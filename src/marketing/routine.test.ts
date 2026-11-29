@@ -71,6 +71,8 @@ describe('Marketing : routine Publications', () => {
     const vu = await lignes('moi');
     expect(vu.demandes).toMatchObject([{ semaine: '2099-01-05', plan: false }]);
     expect(vu.executions).toMatchObject([{ statut: 'demandee', demandePar: 'pilote' }]);
+    const vue = await app.inject({ method: 'GET', url: '/api/i/moi/marketing' });
+    expect(vue.json()).toMatchObject({ enPreparation: true });
     expect((await preparer({ plan: true })).statusCode).toBe(409);
     expect((await lignes('moi')).demandes).toMatchObject([{ plan: false }]);
   });

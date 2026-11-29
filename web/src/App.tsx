@@ -19,6 +19,8 @@ import { Barre } from './shell/Barre.js';
 import { Console } from './shell/Console.js';
 import { EngagementIA } from './shell/EngagementIA.js';
 import type { KindFiche } from './api.js';
+import { Plan } from './pages/marketing/Plan.js';
+import { Publications } from './pages/marketing/Publications.js';
 import { Contacts } from './pages/Contacts.js';
 import { Entreprises } from './pages/Entreprises.js';
 import { Pipeline } from './pages/Pipeline.js';
@@ -311,6 +313,10 @@ export function App() {
         ) : (
           <CoursListe slug={current.slug} />
         );
+      case 'publications':
+        return <Publications key={current.slug} slug={current.slug} />;
+      case 'plan-com':
+        return <Plan key={current.slug} slug={current.slug} />;
       case 'bases':
         return (
           <Bases

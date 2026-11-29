@@ -138,6 +138,70 @@ const sendJson = <T>(method: 'PUT' | 'PATCH' | 'POST' | 'DELETE', url: string, p
 
 const inst = (slug: string, path: string) => `/api/i/${encodeURIComponent(slug)}/${path}`;
 
+// Marketing : plan de communication et publications de la semaine.
+export type ThemeMarketing = { nom: string; message: string; jour: number; mois: string[] };
+export type PlanMarketing = {
+  cible: string;
+  objectif: string;
+  debut: string;
+  fin: string;
+  themes: ThemeMarketing[];
+};
+export type GenreRetouche = 'raccourcir' | 'direct' | 'autre';
+export type PublicationMarketing = {
+  id: string;
+  jour: string;
+  theme: string;
+  texte: string;
+  sources: string[];
+  aVerifier: string[];
+  origine: 'claude' | 'importee';
+  retouche: {
+    statut: 'demandee' | 'prete' | 'echec';
+    genre: GenreRetouche;
+    base: string;
+    propose?: string;
+    erreur?: string;
+  } | null;
+  etat: 'publiee' | 'passee' | 'a_relire';
+};
+export type VueMarketing = {
+  aujourdhui: string;
+  semaine: string;
+  plan: PlanMarketing | null;
+  brouillon: PlanMarketing | null;
+  planEchu: boolean;
+  enPreparation: boolean;
+  publications: PublicationMarketing[];
+};
+const mkt = (slug: string, chemin = '') => inst(slug, `marketing${chemin}`);
+export const fetchMarketing = (slug: string, semaine?: string) =>
+  getJson<VueMarketing>(mkt(slug, semaine ? `?semaine=${semaine}` : ''));
+export const sauverPlanMarketing = (slug: string, plan: PlanMarketing) =>
+  sendJson('PUT', mkt(slug, '/plan'), plan);
+export const adopterPlanMarketing = (slug: string) =>
+  sendJson('POST', mkt(slug, '/plan/adopter'), {});
+export const ecarterPlanMarketing = (slug: string) =>
+  sendJson('DELETE', mkt(slug, '/plan/brouillon'), {});
+export const preparerMarketing = (slug: string, demande: { semaine?: string; plan?: boolean }) =>
+  sendJson('POST', mkt(slug, '/preparer'), demande);
+export const modifierPublication = (
+  slug: string,
+  id: string,
+  change: { texte?: string; publiee?: boolean },
+) => sendJson('PATCH', mkt(slug, `/publications/${id}`), change);
+export const importerPublication = (
+  slug: string,
+  jour: string,
+  corps: { texte: string; remplacer?: boolean },
+) => sendJson('PUT', mkt(slug, `/publications/${jour}/import`), corps);
+export const demanderRetouche = (slug: string, id: string, genre: GenreRetouche) =>
+  sendJson('POST', mkt(slug, `/publications/${id}/retouche`), { genre });
+export const appliquerRetouche = (slug: string, id: string) =>
+  sendJson('POST', mkt(slug, `/publications/${id}/retouche/appliquer`), {});
+export const ecarterRetouche = (slug: string, id: string) =>
+  sendJson('DELETE', mkt(slug, `/publications/${id}/retouche`), {});
+
 // Supports : fichiers texte d'un dossier hors du dépôt, lus par le lecteur de l'OS.
 export type DeckCours = {
   id: string;

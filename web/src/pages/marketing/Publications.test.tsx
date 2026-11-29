@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Publications } from './Publications.js';
+
+type Call = { url: string; method: string; body: unknown };
+let calls: Call[] = [];
+let refus: string | null = null;
+
+const pub = (jour: string, etat: string, plus: object = {}) => ({
+  id: `id-${jour}`,
+  jour,
+  theme: 'Terrain',
+  texte: `Texte du ${jour}`,
+  sources: ['brain/profil/offre.md'],
+  aVerifier: ['Confirmer la scène'],
+  origine: 'claude',
+  retouche: null,
+  etat,
+  ...plus,
+});
+const plan = { cible: 'x', objectif: 'y', debut: '2026-12-01', fin: '2027-02-28', themes: [] };
+let vue: Record<string, unknown>;
+
+beforeEach(() => {
+  calls = [];
+  refus = null;
+  vue = {
+    aujourdhui: '2026-12-02',
+    semaine: '2026-11-30',
+    plan,
+    brouillon: null,
+    planEchu: false,
+    enPreparation: false,
+    publications: [
+      pub('2026-11-30', 'publiee'),
+      pub('2026-12-01', 'passee'),
+      pub('2026-12-02', 'a_relire'),
+    ],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method, body: init?.body ? JSON.parse(init.body as string) : null });
+      const refuse = method !== 'GET' && refus;
+      return Promise.resolve(
+        new Response(JSON.stringify(refuse ? { error: refus } : method === 'GET' ? vue : {}), {
+          status: refuse ? 409 : 200,
+        }),
+      );
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const afficher = async () => {
+  render(<Publications slug="moi" />);
+  await screen.findByRole('button', { name: /Mer\. 2/ });
+};
+const envois = () => calls.filter((c) => c.method !== 'GET');
+const texte = () => screen.getByLabelText<HTMLTextAreaElement>('Texte de la publication');
+const clic = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+describe('Marketing : écran Publications', () => {
+  it('ouvre le jour courant et montre les états de la semaine', async () => {
+    await afficher();
+    expect(texte().value).toBe('Texte du 2026-12-02');
+    expect(screen.getByRole('button', { name: /Lun\. 30.*Publiée/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mar\. 1.*Passée/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mer\. 2.*À relire/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Jeu\. 3.*Vide/ })).toBeTruthy();
+    expect(screen.getByText('Confirmer la scène')).toBeTruthy();
+  });
+
+  it('change de semaine', async () => {
+    await afficher();
+    clic('Semaine suivante');
+    await waitFor(() => expect(calls.at(-1)?.url).toContain('semaine=2026-12-07'));
+  });
+
+  it('enregistre le texte quand on quitte le champ', async () => {
+    await afficher();
+    fireEvent.change(texte(), { target: { value: 'Neuf' } });
+    fireEvent.blur(texte());
+    await waitFor(() =>
+      expect(envois()).toEqual([
+        {
+          url: '/api/i/moi/marketing/publications/id-2026-12-02',
+          method: 'PATCH',
+          body: { texte: 'Neuf' },
+        },
+      ]),
+    );
+  });
+
+  it('enregistre le texte avant de demander une retouche', async () => {
+    await afficher();
+    fireEvent.change(texte(), { target: { value: 'Neuf' } });
+    fireEvent.blur(texte());
+    clic('Raccourcir');
+    await waitFor(() => expect(envois()).toHaveLength(2));
+    expect(envois().map((c) => c.method)).toEqual(['PATCH', 'POST']);
+    expect(envois()[1]?.body).toEqual({ genre: 'raccourcir' });
+  });
+
+  it('copie le texte et ouvre LinkedIn', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    const open = vi.fn();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    vi.stubGlobal('open', open);
+    await afficher();
+    clic('Copier et ouvrir LinkedIn');
+    expect(writeText).toHaveBeenCalledWith('Texte du 2026-12-02');
+    expect(open).toHaveBeenCalledWith('https://www.linkedin.com/feed/', '_blank', 'noopener');
+  });
+
+  it('propose d’utiliser ou non la retouche, et signale un texte changé', async () => {
+    vue.publications = [
+      pub('2026-12-02', 'a_relire', {
+        retouche: { statut: 'prete', genre: 'direct', base: 'Ancien', propose: 'Proposé' },
+      }),
+    ];
+    await afficher();
+    expect(screen.getByText('Proposé')).toBeTruthy();
+    expect(screen.getByText(/Votre texte a changé depuis la demande/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Garder le mien' })).toBeTruthy();
+    clic('Utiliser');
+    await waitFor(() => expect(envois()[0]?.url).toContain('/retouche/appliquer'));
+  });
+
+  it('sans plan, invite à le construire', async () => {
+    vue.plan = null;
+    vue.publications = [];
+    await afficher();
+    expect(screen.getByRole('link', { name: 'Construire le plan' }).getAttribute('href')).toBe(
+      '#/moi/plan-com',
+    );
+    expect(screen.queryByRole('button', { name: 'Préparer la semaine' })).toBeNull();
+  });
+
+  it('prépare la semaine et affiche le refus du serveur', async () => {
+    vue.publications = [];
+    refus = 'Routine en pause : activez-la pour la lancer.';
+    await afficher();
+    clic('Préparer la semaine');
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', refus);
+    expect(envois()[0]?.body).toEqual({ semaine: '2026-11-30' });
+  });
+
+  it('demande confirmation avant de remplacer un jour déjà pris', async () => {
+    await afficher();
+    clic('Importer ma publication');
+    fireEvent.change(screen.getByLabelText('Ma publication'), { target: { value: 'La mienne' } });
+    clic('Remplacer la publication du jour');
+    await waitFor(() =>
+      expect(envois()[0]).toMatchObject({
+        url: '/api/i/moi/marketing/publications/2026-12-02/import',
+        body: { texte: 'La mienne', remplacer: true },
+      }),
+    );
+  });
+});

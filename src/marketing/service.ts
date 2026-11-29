@@ -1,10 +1,11 @@
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import { etatPublication, lundiDe, type ContenuPlan } from './contenu.js';
+import { executions } from '../routines/schema.js';
 import { demanderExecution } from '../routines/service.js';
 import { marketingDemandes, marketingPlans, marketingPublications } from './schema.js';
 
@@ -105,7 +106,19 @@ export async function vueMarketing(
         ),
       )
       .orderBy(asc(marketingPublications.jour));
+    const [enCours] = await tx
+      .select({ id: executions.id })
+      .from(executions)
+      .where(
+        and(
+          eq(executions.instanceId, currentInstance),
+          eq(executions.routine, 'marketing'),
+          inArray(executions.statut, ['demandee', 'en_cours']),
+        ),
+      )
+      .limit(1);
     return {
+      enPreparation: !!enCours,
       aujourdhui,
       semaine: lundi,
       plan: actif,

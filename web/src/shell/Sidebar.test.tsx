@@ -87,6 +87,7 @@ describe('Sidebar', () => {
       'Ma journée',
       'Détecter',
       'Vendre',
+      'Marketing',
       'Ma base',
       "Piloter l'activité",
       'Plus',
@@ -97,7 +98,8 @@ describe('Sidebar', () => {
     expect(libelles(0)).toEqual(['Cockpit', 'Agenda']);
     expect(libelles(1)).toEqual(['Radar', 'Recherches', 'ICP', 'Campagnes', 'Base des suspects']);
     expect(libelles(2)).toContain('Pipeline');
-    expect(libelles(3)).toEqual(['Entreprises', 'Contacts']);
+    expect(libelles(3)).toContain('Supports');
+    expect(libelles(4)).toEqual(['Entreprises', 'Contacts']);
   });
 
   it('pins the Agenda right under the Cockpit, above Mon espace', () => {
