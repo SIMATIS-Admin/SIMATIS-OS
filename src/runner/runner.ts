@@ -1,4 +1,5 @@
 import { passerPreparations } from './devis-preparation.js';
+import { passerRetouches } from './marketing-retouches.js';
 import { consigneMatiere, OUTILS_PUBLICATIONS, SKILL_PUBLICATIONS } from './marketing-sources.js';
 import { lancerClaudeTexte, passerResumes } from './resume.js';
 import { amorceDepuisGlossaire, outilsDepuisEnv, passerTranscriptions } from './transcription.js';
@@ -527,6 +528,13 @@ export async function tourPreparationsDevis(opts: RunnerOptions): Promise<number
   const api = clientOs(opts);
   if (!(await moteurChoisi(api)).engage) return 0;
   return passerPreparations(api, opts.claude, lancerClaudeTexte);
+}
+
+// « Raccourcir », « Plus direct », « Autre proposition » sur une publication Marketing.
+export async function tourRetouches(opts: RunnerOptions): Promise<number> {
+  const api = clientOs(opts);
+  if (!(await moteurChoisi(api)).engage) return 0;
+  return passerRetouches(api, opts.claude, lancerClaudeTexte);
 }
 
 // Transcription locale des visios enregistrées : ffmpeg et whisper.cpp du poste, sans service payant.
@@ -2221,6 +2229,19 @@ function main() {
       });
   };
   setInterval(passePreparation, 15_000);
+
+  // Le pilote attend la retouche à l'écran.
+  let occupeRetouche = false;
+  const passeRetouche = () => {
+    if (occupeRetouche) return;
+    occupeRetouche = true;
+    tourRetouches(opts)
+      .catch((err: unknown) => console.error('runner :', err instanceof Error ? err.message : err))
+      .finally(() => {
+        occupeRetouche = false;
+      });
+  };
+  setInterval(passeRetouche, 5_000);
 
   // Journal de consommation IA : relevé des sessions du Mac, 30 jours au premier passage.
   const etatConso = { depuis: new Date(Date.now() - 30 * 24 * 3_600_000) };

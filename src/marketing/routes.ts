@@ -6,6 +6,7 @@ import { getInstanceBySlug } from '../instances/service.js';
 import { DejaEnCours } from '../routines/service.js';
 import { marketingActif } from './actif.js';
 import { contenuPlanSchema, jourSchema } from './contenu.js';
+import { appliquerRetouche, demanderRetouche, ecarterRetouche } from './retouches.js';
 import {
   adopterBrouillon,
   demanderPreparation,
@@ -26,6 +27,7 @@ const texte = z.string().trim().min(1).max(3000);
 const changement = z.object({ texte: texte.optional(), publiee: z.boolean().optional() });
 const importe = z.object({ texte, remplacer: z.boolean().optional() });
 const identifiant = z.uuid();
+const genre = z.object({ genre: z.enum(['raccourcir', 'direct', 'autre']) });
 const preparation = z.object({ semaine: jourSchema.optional(), plan: z.boolean().optional() });
 
 export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Database }): void {
@@ -74,6 +76,20 @@ export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Data
     surMarketing<ParId>((i, r) =>
       modifierPublication(db, i, identifiant.parse(r.params.id), changement.parse(r.body)),
     ),
+  );
+  app.post<ParId>(
+    `${racine}/publications/:id/retouche`,
+    surMarketing<ParId>((i, r) =>
+      demanderRetouche(db, i, identifiant.parse(r.params.id), genre.parse(r.body).genre),
+    ),
+  );
+  app.post<ParId>(
+    `${racine}/publications/:id/retouche/appliquer`,
+    surMarketing<ParId>((i, r) => appliquerRetouche(db, i, identifiant.parse(r.params.id))),
+  );
+  app.delete<ParId>(
+    `${racine}/publications/:id/retouche`,
+    surMarketing<ParId>((i, r) => ecarterRetouche(db, i, identifiant.parse(r.params.id))),
   );
   app.put<ParJour>(
     `${racine}/publications/:jour/import`,
