@@ -61,10 +61,14 @@ import {
   rechercheSessions,
 } from '../enrichissement/schema.js';
 import { diagnosticReglesJournal } from '../diagnostic/schema.js';
+import { marketingDemandes, marketingPlans, marketingPublications } from '../marketing/schema.js';
 
 // Every business table, children before parents (purge order). Each new business table goes here.
 export const METIER_TABLES = [
   diagnosticReglesJournal,
+  marketingDemandes,
+  marketingPlans,
+  marketingPublications,
   rechercheSessions,
   enrichissementSuggestions,
   enrichissementLignes,

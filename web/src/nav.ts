@@ -46,6 +46,16 @@ export const NAV: NavGroup[] = [
       item('relais', 'Relais internes', 'users', 'relais'),
     ],
   },
+  // Plan de communication et publications (spec du 29 novembre 2026).
+  {
+    title: 'Marketing',
+    items: [
+      item('publications', 'Publications', 'send', 'marketing'),
+      item('plan-com', 'Plan', 'map', 'marketing'),
+      item('cours', 'Supports', 'file'),
+      item('siteweb', 'Site web', 'globe', 'site-web'),
+    ],
+  },
   {
     title: 'Ma base',
     items: [item('entreprises', 'Entreprises', 'building'), item('contacts', 'Contacts', 'users')],
@@ -63,11 +73,7 @@ export const NAV: NavGroup[] = [
   {
     title: 'Plus',
     later: true,
-    items: [
-      item('cours', 'Supports', 'file'),
-      item('siteweb', 'Site web', 'globe', 'site-web'),
-      item('parametres', 'Paramètres', 'gear'),
-    ],
+    items: [item('parametres', 'Paramètres', 'gear')],
   },
 ];
 
@@ -92,6 +98,8 @@ export const BUILT = new Set([
   'cerveau',
   'prospection',
   'cours',
+  'publications',
+  'plan-com',
 ]);
 
 // Where each screen comes from in docs/plans/2026-10-08-implementation-maquette.md.

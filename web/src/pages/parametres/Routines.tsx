@@ -19,6 +19,15 @@ type Champ =
 
 // « Quand » fields come first, then « Quoi ». Same fields and bounds as the server (routines/params.ts, from the mockup's PARAMS_DEF).
 const CHAMPS: Record<string, Champ[]> = {
+  marketing: [
+    {
+      k: 'jour',
+      l: 'Jour de préparation',
+      t: 'select',
+      o: ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'],
+    },
+    { k: 'heure', l: 'Heure de lancement', t: 'select', o: HEURES },
+  ],
   inbox: [
     { k: 'heure', l: 'Heure de lancement', t: 'select', o: HEURES },
     {

@@ -1,5 +1,6 @@
 import { creerAffairePourContact } from '../crm/affaire-contact.js';
 import { ajouterAuRadar } from '../crm/ajout-radar.js';
+import { registerMarketingRoutes } from '../marketing/routes.js';
 import { and, count, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -203,7 +204,7 @@ import {
 } from '../crm/fiches.js';
 import { deciderProposition, listPropositions, type Filtre } from '../pilotage/validations.js';
 import { PropositionRefusee } from '../propositions/service.js';
-import { paramsOf, ROUTINES, rythme } from '../routines/params.js';
+import { paramsOf, ROUTINES, rythme, concerne } from '../routines/params.js';
 import { santeRoutines } from '../routines/sante.js';
 import {
   cleOf,
@@ -355,6 +356,8 @@ export function registerApi(
       if (!instance) return reply.code(404).send({ error: 'Instance inconnue' });
       return handler(instance, request, reply);
     };
+
+  registerMarketingRoutes(app, { db });
 
   type Search = SlugParams & { Querystring: { q?: string } };
   app.get<Search>(
@@ -2442,25 +2445,32 @@ export function registerApi(
         throw error;
       }
     });
+  const cleDe = (i: Instance, cle: string) => {
+    const connue = cleOf(cle);
+    if (!concerne(connue, i)) throw new RoutineInconnue(`Routine inconnue : ${cle}`);
+    return connue;
+  };
   app.get<SlugParams>(
     '/api/i/:slug/routines',
     surRoutine((i) =>
       withInstance(db, i.id, async (tx) => {
         const rows = await listerRoutines(tx);
         const dernieres = await dernieresExecutions(tx);
-        return rows.map((r) => {
-          const def = ROUTINES.find((x) => x.cle === r.cle);
-          return {
-            cle: r.cle,
-            nom: def?.nom ?? r.cle,
-            etapes: def?.etapes.map((x) => x.texte) ?? [],
-            skill: r.skill,
-            actif: r.actif,
-            params: paramsOf(r.cle, r.params),
-            rythme: rythme(r.cle, r.params),
-            derniere: dernieres.find((d) => d.cle === r.cle)?.derniere ?? null,
-          };
-        });
+        return rows
+          .filter((r) => concerne(r.cle, i))
+          .map((r) => {
+            const def = ROUTINES.find((x) => x.cle === r.cle);
+            return {
+              cle: r.cle,
+              nom: def?.nom ?? r.cle,
+              etapes: def?.etapes.map((x) => x.texte) ?? [],
+              skill: r.skill,
+              actif: r.actif,
+              params: paramsOf(r.cle, r.params),
+              rythme: rythme(r.cle, r.params),
+              derniere: dernieres.find((d) => d.cle === r.cle)?.derniere ?? null,
+            };
+          });
       }),
     ),
   );
@@ -2476,14 +2486,14 @@ export function registerApi(
     '/api/i/:slug/routines/:cle',
     surRoutine<CleRoute>((i, request) =>
       withInstance(db, i.id, (tx) =>
-        modifierRoutine(tx, cleOf(request.params.cle), routineChange.parse(request.body)),
+        modifierRoutine(tx, cleDe(i, request.params.cle), routineChange.parse(request.body)),
       ),
     ),
   );
   app.post<CleRoute>(
     '/api/i/:slug/routines/:cle/executions',
     surRoutine<CleRoute>((i, request) =>
-      withInstance(db, i.id, (tx) => demanderExecution(tx, cleOf(request.params.cle), 'pilote')),
+      withInstance(db, i.id, (tx) => demanderExecution(tx, cleDe(i, request.params.cle), 'pilote')),
     ),
   );
   app.get<ById>(

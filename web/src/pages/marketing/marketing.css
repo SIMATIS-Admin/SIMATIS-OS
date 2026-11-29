@@ -1,0 +1,101 @@
+.mkt {
+  display: grid;
+  gap: 16px;
+}
+.mkt-tete,
+.mkt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.mkt-tete {
+  justify-content: space-between;
+}
+.mkt-semaine {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.mkt-jour {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mkt-jour strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.mkt-jour.actif {
+  border: 2px solid var(--teal);
+  background: var(--surface-hover);
+}
+.mkt .panel-b {
+  display: grid;
+  gap: 12px;
+}
+.mkt-champ {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.mkt-champ :is(input, textarea),
+.mkt-theme :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  font: inherit;
+  font-weight: 400;
+}
+.mkt-theme {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+}
+.mkt-preparer {
+  justify-self: start;
+}
+.mkt-propose {
+  border: 1px solid var(--teal);
+  border-radius: var(--r-s);
+}
+div.mkt-propose {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+.mkt-texte {
+  white-space: pre-wrap;
+}
+.mkt-info {
+  color: var(--ink-2);
+}
+.mkt-erreur {
+  color: var(--red);
+}
+.mkt h3 {
+  margin: 0;
+  font-size: 15px;
+}
+@media (max-width: 640px) {
+  .mkt-semaine {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

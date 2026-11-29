@@ -6,7 +6,7 @@ import { withInstance } from '../db/context.js';
 import { abandonnerEchanges } from '../inbox/echanges.js';
 import { listInstances } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
-import { paramsOf } from './params.js';
+import { concerne, JOURS_SEMAINE, paramsOf } from './params.js';
 import { executions, type CleRoutine } from './schema.js';
 import {
   abandonnerEnCoursPerimees,
@@ -48,6 +48,10 @@ export function heurePrevue(
   if (cle === 'nettoyage') {
     const p = paramsOf('nettoyage', params);
     return p.declenchement === 'Chaque jour à 18h00' ? zoned(jour, '18:00', FUSEAU) : null;
+  }
+  if (cle === 'marketing') {
+    const p = paramsOf('marketing', params);
+    return j === JOURS_SEMAINE.indexOf(p.jour) + 1 ? zoned(jour, hhmm(p.heure), FUSEAU) : null;
   }
   // « Sur événement » is triggered by events, not by the clock.
   return null;
@@ -114,7 +118,7 @@ export async function planifier(db: Database, maintenant = new Date()): Promise<
       let n = 0;
       for (const r of await listerRoutines(tx)) {
         const prevue = heurePrevue(r.cle, r.params, jour);
-        if (!r.actif || !prevue || maintenant < prevue) continue;
+        if (!r.actif || !concerne(r.cle, instance) || !prevue || maintenant < prevue) continue;
         const [deja] = await tx
           .select({ id: executions.id })
           .from(executions)
