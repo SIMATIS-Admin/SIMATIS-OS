@@ -1,6 +1,6 @@
 # Marketing : publications LinkedIn et retombées (conception)
 
-Date : 29 novembre 2026. Statut : à valider par le pilote.
+Date : 29 novembre 2026. Statut : validée par le pilote le 29 novembre 2026.
 
 ## Intention
 Le pilote veut se faire connaître auprès des dirigeants de PME et décrocher des rendez-vous. La
