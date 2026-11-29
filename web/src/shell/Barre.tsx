@@ -15,6 +15,7 @@ import { NouvelleEntreprise } from '../pages/Entreprises.js';
 import { NouvelleAffaire } from '../pages/Pipeline.js';
 import { PastilleInstance } from '../pages/transfert/PastilleInstance.js';
 import { EditionTache } from '../pages/taches/Edition.js';
+import { Ambiance } from './Ambiance.js';
 
 // Pipedrive top bar: one search over deals, people and organisations, and a « + » quick add.
 
@@ -244,6 +245,7 @@ export function Barre({ slug }: { slug: string }) {
           </div>
         )}
       </div>
+      <Ambiance />
       <div className="barre-ajout">
         <button
           className="btn primary"
