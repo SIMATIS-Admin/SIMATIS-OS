@@ -1,4 +1,5 @@
 import { passerPreparations } from './devis-preparation.js';
+import { consigneMatiere, OUTILS_PUBLICATIONS, SKILL_PUBLICATIONS } from './marketing-sources.js';
 import { lancerClaudeTexte, passerResumes } from './resume.js';
 import { amorceDepuisGlossaire, outilsDepuisEnv, passerTranscriptions } from './transcription.js';
 import { randomUUID } from 'node:crypto';
@@ -211,11 +212,23 @@ export async function lancementCodexRoutine(
   base: string,
   token: string,
   cerveau: string | undefined,
+  lire: (skill: string) => Promise<string> = lireSkill,
 ) {
+  if (d.skill === SKILL_PUBLICATIONS)
+    return argumentsCodex({
+      base,
+      token,
+      consigne: [
+        prompt(d),
+        `Voici la skill « ${d.skill} » à suivre pour cette routine :\n${await lire(d.skill)}`,
+        await consigneMatiere(d.cerveau ? cerveau : undefined),
+      ].join('\n'),
+      outils: OUTILS_PUBLICATIONS,
+    });
   const dossier = d.cerveau && cerveau && (await dossierExiste(cerveau)) ? cerveau : undefined;
   const consigne = [
     prompt(d),
-    `Voici la skill « ${d.skill} » à suivre pour cette routine :\n${await lireSkill(d.skill)}`,
+    `Voici la skill « ${d.skill} » à suivre pour cette routine :\n${await lire(d.skill)}`,
     d.skill === 'alimenter-inbox' && d.cerveau
       ? "Wispr Flow et l'espace partagé ne sont pas accessibles avec Codex : saute ces sources et signale-le dans le rapport."
       : '',
@@ -243,6 +256,23 @@ export async function argumentsClaude(
   config: string,
   cerveau: string | undefined,
 ): Promise<{ args: string[]; cwd?: string }> {
+  if (d.skill === SKILL_PUBLICATIONS) {
+    // Sans la liste des refus, Claude lirait encore les fichiers de son dossier de travail.
+    const matiere = await consigneMatiere(d.cerveau ? cerveau : undefined);
+    return {
+      args: [
+        '-p',
+        `${prompt(d)}\n${matiere}`,
+        '--mcp-config',
+        config,
+        '--strict-mcp-config',
+        '--disallowedTools',
+        'Read,Glob,Grep,Bash,Edit,Write,WebFetch,WebSearch',
+        '--allowedTools',
+        OUTILS_PUBLICATIONS.join(','),
+      ],
+    };
+  }
   // Le connecteur Wispr Flow vient du compte claude.ai, que le mode strict masque. En mode non
   // interactif tout outil non listé est refusé : les autres connecteurs claude.ai restent inutilisables.
   // Jamais pour une démo (`cerveau` faux) : elle lirait de vraies réunions pour des données fictives.
