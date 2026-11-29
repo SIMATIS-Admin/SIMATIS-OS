@@ -6,6 +6,7 @@ import { buildApp } from '../app.js';
 import { withInstance } from '../db/context.js';
 import { createInstance, getInstanceBySlug, setModule } from '../instances/service.js';
 import { heurePrevue, planifier } from '../routines/planification.js';
+import { resume } from '../routines/params.js';
 import { executions } from '../routines/schema.js';
 import { marketingDemandes } from './schema.js';
 
@@ -50,6 +51,12 @@ describe('Marketing : routine Publications', () => {
       '2026-12-04T07:00:00.000Z',
     );
     expect(heurePrevue('marketing', {}, '2026-12-03')).toBeNull();
+  });
+
+  it('se décrit par ce qu’elle fait', () => {
+    expect(resume('marketing', {})).toBe(
+      'Vendredi à 8h00 : prépare les publications de la semaine suivante, ou propose un plan. Rien n’est publié : vous relisez et publiez vous-même.',
+    );
   });
 
   it("n'existe que là où le marketing est activé, et en pause", async () => {

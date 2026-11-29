@@ -179,8 +179,12 @@ function Editeur({
   agir: (action: () => Promise<unknown>) => void;
 }) {
   const [saisie, setSaisie] = useState({ origine: p.texte, texte: p.texte });
-  // Le texte du serveur a changé (retouche appliquée, import) : la saisie repart de lui.
-  if (saisie.origine !== p.texte) setSaisie({ origine: p.texte, texte: p.texte });
+  // Le texte du serveur a changé (retouche appliquée, import) : la saisie repart de lui, sauf si le
+  // pilote a continué à taper depuis.
+  if (saisie.origine !== p.texte) {
+    const intacte = saisie.texte === saisie.origine || saisie.texte.trim() === p.texte;
+    setSaisie({ origine: p.texte, texte: intacte ? p.texte : saisie.texte });
+  }
   const texte = saisie.texte;
   const publiee = p.etat === 'publiee';
   const retouche = p.retouche;
@@ -208,7 +212,7 @@ function Editeur({
             rows={12}
             maxLength={3000}
             value={texte}
-            onChange={(e) => setSaisie({ origine: p.texte, texte: e.target.value })}
+            onChange={(e) => setSaisie({ origine: saisie.origine, texte: e.target.value })}
             onBlur={enregistrer}
           />
         </label>

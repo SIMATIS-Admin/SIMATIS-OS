@@ -97,6 +97,20 @@ describe('Marketing : écran Publications', () => {
     );
   });
 
+  it('garde ce qui est tapé pendant qu’un enregistrement revient', async () => {
+    await afficher();
+    fireEvent.change(texte(), { target: { value: 'Neuf' } });
+    fireEvent.blur(texte());
+    fireEvent.change(texte(), { target: { value: 'Neuf et la suite' } });
+    const lus = calls.filter((c) => c.method === 'GET').length;
+    vue = { ...vue, publications: [pub('2026-12-02', 'a_relire', { texte: 'Neuf' })] };
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === 'GET').length).toBeGreaterThan(lus),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(texte().value).toBe('Neuf et la suite');
+  });
+
   it('enregistre le texte avant de demander une retouche', async () => {
     await afficher();
     fireEvent.change(texte(), { target: { value: 'Neuf' } });

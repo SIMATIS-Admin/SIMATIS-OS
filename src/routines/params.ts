@@ -286,6 +286,10 @@ export function resume(cle: CleRoutine, params: Record<string, unknown>): string
   if (cle === 'salesnav') {
     return `${rythme(cle, params)} : ouvre le profil dans votre Chrome, vérifie que c'est la bonne personne et envoie la demande de connexion avec la note que vous avez validée. Une seule demande à la fois, dans le quota et les horaires de la page SalesNav ; rien d'autre n'est lu ni cliqué.`;
   }
+  if (cle === 'marketing') {
+    const p = paramsOf('marketing', params);
+    return `${p.jour} à ${p.heure} : prépare les publications de la semaine suivante, ou propose un plan. Rien n’est publié : vous relisez et publiez vous-même.`;
+  }
   const p = paramsOf('evenement', params);
   return `Relance un devis sans réponse après ${pluriel(p.devis, 'jour')}${p.stop ? ", et arrête la séquence dès qu'un contact répond" : ''}.`;
 }
