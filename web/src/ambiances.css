@@ -208,8 +208,31 @@
 :root[data-ambiance]:not([data-ambiance='classique']) .main > .content {
   background: transparent;
 }
-:root[data-ambiance]:not([data-ambiance='classique']) .main > .content:not(:has(.cockpit)) {
-  background: color-mix(in srgb, var(--amb-bg) 96%, transparent);
+/* La lecture se protège dans les blocs, jamais avec un voile qui efface une page entière. */
+:root[data-ambiance]:not([data-ambiance='classique'])
+  .content
+  :is(
+    .com-entete,
+    .com-onglets,
+    .pipeline-toolbar,
+    .pipeline-settings,
+    .pipeline-closing,
+    .g-onglets,
+    .ag-barre,
+    .cerveau-entete,
+    .tb,
+    .page-actions
+  ),
+:root[data-ambiance]:not([data-ambiance='classique'])
+  .content
+  > :is(h2, h3, p, .empty, .muted, .small),
+:root[data-ambiance]:not([data-ambiance='classique'])
+  .content
+  > :not(.cockpit)
+  > :is(h2, h3, p, .empty, .muted, .small) {
+  background: var(--amb-panel);
+  border-radius: 10px;
+  padding: 12px 16px;
 }
 :root[data-ambiance]:not([data-ambiance='classique'])
   .cockpit
@@ -267,10 +290,6 @@
   :is(.console, .console-log-compacte, .console-journal-ouvert, .console-jauges-bascule.barre) {
   background: var(--amb-deep);
   color: #f5f8fa;
-}
-/* Les feuilles de présentation et les documents restent des surfaces de lecture opaques. */
-:root[data-ambiance]:not([data-ambiance='classique']) .main.presentation {
-  background: var(--amb-bg);
 }
 @media (max-width: 540px) {
   .main .top > .barre {
