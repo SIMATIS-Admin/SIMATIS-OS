@@ -94,8 +94,161 @@ div.mkt-propose {
   margin: 0;
   font-size: 15px;
 }
+.mkt-choix {
+  display: inline-flex;
+  justify-self: start;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.mkt-choix > * {
+  min-height: 36px;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.mkt-choix > .actif {
+  background: var(--teal);
+  color: #fff;
+}
+.mkt-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--r-s);
+}
+.mkt-vignette {
+  display: block;
+  align-self: start;
+}
+.mkt-vignette.vide {
+  aspect-ratio: 1;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-s);
+}
+.mkt-liste {
+  display: grid;
+  gap: 12px;
+}
+.mkt-carte {
+  display: grid;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px;
+}
+.mkt-carte.vide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mkt-corps,
+.mkt-publier {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.mkt-corps p,
+.mkt-publier p {
+  margin: 0;
+}
+.mkt-etat {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.mkt-etat.validee,
+.mkt-etat.publiee {
+  color: var(--teal);
+}
+.mkt-extrait {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.mkt-apercu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.mkt-post {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.mkt-auteur {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mkt-auteur span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--teal);
+  color: #fff;
+  font-weight: 700;
+}
+.mkt-pages {
+  justify-content: center;
+}
+.mkt-table {
+  overflow-x: auto;
+}
+.mkt-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.mkt-table :is(th, td) {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.mkt-impression {
+  display: none;
+}
+@media print {
+  body.mkt-imprime > :not(.mkt-impression) {
+    display: none !important;
+  }
+  body.mkt-imprime .mkt-impression {
+    display: block;
+  }
+  .mkt-impression .mkt-image {
+    width: 1080px;
+    height: 1080px;
+    border-radius: 0;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+@media (max-width: 900px) {
+  .mkt-apercu {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 640px) {
   .mkt-semaine {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .mkt-carte {
+    grid-template-columns: minmax(0, 96px) minmax(0, 1fr);
+    gap: 10px;
   }
 }

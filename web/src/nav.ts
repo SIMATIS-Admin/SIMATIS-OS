@@ -51,7 +51,6 @@ export const NAV: NavGroup[] = [
     title: 'Marketing',
     items: [
       item('publications', 'Publications', 'send', 'marketing'),
-      item('plan-com', 'Plan', 'map', 'marketing'),
       item('cours', 'Supports', 'file'),
       item('siteweb', 'Site web', 'globe', 'site-web'),
     ],
@@ -99,7 +98,6 @@ export const BUILT = new Set([
   'prospection',
   'cours',
   'publications',
-  'plan-com',
 ]);
 
 // Where each screen comes from in docs/plans/2026-10-08-implementation-maquette.md.

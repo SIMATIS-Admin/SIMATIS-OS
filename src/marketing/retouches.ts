@@ -37,7 +37,14 @@ export const appliquerRetouche = (db: Executor, i: Instance, id: string) =>
     if (!propose || p.publieeLe) throw new MarketingRefuse('Aucune proposition à utiliser');
     await tx
       .update(marketingPublications)
-      .set({ texte: propose, modifiee: true, retouche: null, updatedAt: new Date() })
+      .set({
+        texte: propose,
+        modifiee: true,
+        retouche: null,
+        // Le texte vient de Claude : il est à relire.
+        valideeLe: null,
+        updatedAt: new Date(),
+      })
       .where(eq(marketingPublications.id, id));
     return { ok: true };
   });

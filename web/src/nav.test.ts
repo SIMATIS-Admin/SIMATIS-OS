@@ -67,7 +67,7 @@ describe('nav', () => {
     expect(ids('Vendre')).toEqual(['pipeline', 'rendez-vous', 'devis', 'diagnostics', 'relais']);
     expect(ids('Ma base')).toEqual(['entreprises', 'contacts']);
     expect(ids("Piloter l'activité")).toEqual(['atelier', 'tableau', 'cerveau', 'demarrage']);
-    expect(ids('Marketing')).toEqual(['publications', 'plan-com', 'cours', 'siteweb']);
+    expect(ids('Marketing')).toEqual(['publications', 'cours', 'siteweb']);
     expect(ids('Plus')).toEqual(['parametres']);
     expect(NAV.map((g) => g.title).indexOf('Marketing')).toBe(
       NAV.map((g) => g.title).indexOf('Vendre') + 1,
@@ -77,10 +77,9 @@ describe('nav', () => {
     expect(marketing.filter((i) => allowed(i, [])).map((i) => i.id)).toEqual(['cours']);
     expect(marketing.filter((i) => allowed(i, ['marketing'])).map((i) => i.id)).toEqual([
       'publications',
-      'plan-com',
       'cours',
     ]);
-    expect(isBuilt('publications') && isBuilt('plan-com')).toBe(true);
+    expect(isBuilt('publications')).toBe(true);
     // Rubriques retirées : Automatismes, Plan d'action, Détection, Autonomie, Journal d'audit.
     for (const ancien of ['routines', 'plan', 'detection', 'autonomie', 'journal'])
       expect(vueCanonique(ancien)).toBe('parametres');

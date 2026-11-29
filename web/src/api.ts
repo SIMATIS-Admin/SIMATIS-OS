@@ -163,7 +163,15 @@ export type PublicationMarketing = {
     propose?: string;
     erreur?: string;
   } | null;
-  etat: 'publiee' | 'passee' | 'a_relire';
+  visuel: {
+    format: 'phrase' | 'chiffre' | 'carrousel' | 'photo';
+    titre: string;
+    sousTitre?: string;
+    pages?: string[];
+  } | null;
+  // Version de la photo du pilote, pour son adresse ; absente sans photo.
+  photo: string | null;
+  etat: 'publiee' | 'passee' | 'validee' | 'a_relire';
 };
 export type VueMarketing = {
   aujourdhui: string;
@@ -188,8 +196,20 @@ export const preparerMarketing = (slug: string, demande: { semaine?: string; pla
 export const modifierPublication = (
   slug: string,
   id: string,
-  change: { texte?: string; publiee?: boolean },
+  change: {
+    texte?: string;
+    publiee?: boolean;
+    validee?: boolean;
+    visuel?: NonNullable<PublicationMarketing['visuel']>;
+  },
 ) => sendJson('PATCH', mkt(slug, `/publications/${id}`), change);
+export const urlPhotoMarketing = (slug: string, id: string, version: string) =>
+  mkt(slug, `/publications/${id}/photo?v=${version}`);
+export const envoyerPhotoMarketing = (
+  slug: string,
+  id: string,
+  photo: { typeMime: string; imageBase64: string },
+) => sendJson('PUT', mkt(slug, `/publications/${id}/photo`), photo);
 export const importerPublication = (
   slug: string,
   jour: string,

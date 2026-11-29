@@ -5,7 +5,8 @@ import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { DejaEnCours } from '../routines/service.js';
 import { marketingActif } from './actif.js';
-import { contenuPlanSchema, jourSchema } from './contenu.js';
+import { contenuPlanSchema, jourSchema, visuelSchema } from './contenu.js';
+import { lirePhoto, poserPhoto } from './photos.js';
 import { appliquerRetouche, demanderRetouche, ecarterRetouche } from './retouches.js';
 import {
   adopterBrouillon,
@@ -24,7 +25,13 @@ type ParId = { Params: { slug: string; id: string } };
 type ParJour = { Params: { slug: string; jour: string } };
 
 const texte = z.string().trim().min(1).max(3000);
-const changement = z.object({ texte: texte.optional(), publiee: z.boolean().optional() });
+const changement = z.object({
+  texte: texte.optional(),
+  publiee: z.boolean().optional(),
+  validee: z.boolean().optional(),
+  visuel: visuelSchema.optional(),
+});
+const photo = z.object({ typeMime: z.string(), imageBase64: z.string().min(1) });
 const importe = z.object({ texte, remplacer: z.boolean().optional() });
 const identifiant = z.uuid();
 const genre = z.object({ genre: z.enum(['raccourcir', 'direct', 'autre']) });
@@ -77,6 +84,27 @@ export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Data
       modifierPublication(db, i, identifiant.parse(r.params.id), changement.parse(r.body)),
     ),
   );
+  // 5 Mo de photo, soit environ 7 Mo une fois encodée.
+  app.put<ParId>(
+    `${racine}/publications/:id/photo`,
+    { bodyLimit: 7_500_000 },
+    surMarketing<ParId>((i, r) =>
+      poserPhoto(db, i, identifiant.parse(r.params.id), photo.parse(r.body)),
+    ),
+  );
+  app.get<ParId>(`${racine}/publications/:id/photo`, async (request, reply) => {
+    const instance = await getInstanceBySlug(db, request.params.slug);
+    const id = identifiant.safeParse(request.params.id);
+    const image =
+      instance && marketingActif(instance) && id.success
+        ? await lirePhoto(db, instance, id.data)
+        : null;
+    if (!image) return reply.code(404).send({ error: 'Pas de photo' });
+    return reply
+      .header('content-type', image.typeMime)
+      .header('x-content-type-options', 'nosniff')
+      .send(image.octets);
+  });
   app.post<ParId>(
     `${racine}/publications/:id/retouche`,
     surMarketing<ParId>((i, r) =>

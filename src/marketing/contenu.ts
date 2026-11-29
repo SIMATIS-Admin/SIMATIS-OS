@@ -12,13 +12,19 @@ export const themeSchema = z.object({
   mois: z.array(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).max(24),
 });
 
-export const contenuPlanSchema = z.object({
-  cible: texte(500),
-  objectif: texte(500),
-  debut: jourSchema,
-  fin: jourSchema,
-  themes: z.array(themeSchema).min(1).max(12),
-});
+export const contenuPlanSchema = z
+  .object({
+    cible: texte(500),
+    objectif: texte(500),
+    debut: jourSchema,
+    fin: jourSchema,
+    themes: z.array(themeSchema).min(1).max(12),
+  })
+  .refine((p) => p.fin >= p.debut, { message: 'La fin précède le début', path: ['fin'] })
+  .refine((p) => new Set(p.themes.map((t) => t.nom.toLowerCase())).size === p.themes.length, {
+    message: 'Deux thèmes portent le même nom',
+    path: ['themes'],
+  });
 
 export const visuelSchema = z.object({
   format: z.enum(['phrase', 'chiffre', 'carrousel', 'photo']),
@@ -53,7 +59,7 @@ export type Retouche = {
   erreur?: string;
 };
 
-export type EtatPublication = 'publiee' | 'passee' | 'a_relire';
+export type EtatPublication = 'publiee' | 'passee' | 'validee' | 'a_relire';
 
 // 0 = lundi … 6 = dimanche.
 const rang = (jour: string) => (new Date(`${jour}T12:00:00Z`).getUTCDay() + 6) % 7;
@@ -77,9 +83,10 @@ export function themeDuJour(
 }
 
 export function etatPublication(
-  p: { jour: string; publieeLe: Date | null },
+  p: { jour: string; publieeLe: Date | null; valideeLe?: Date | null },
   aujourdhui: string,
 ): EtatPublication {
   if (p.publieeLe) return 'publiee';
-  return p.jour < aujourdhui ? 'passee' : 'a_relire';
+  if (p.jour < aujourdhui) return 'passee';
+  return p.valideeLe ? 'validee' : 'a_relire';
 }

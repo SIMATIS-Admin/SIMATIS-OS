@@ -34,7 +34,7 @@ afterEach(() => {
 
 const afficher = async () => {
   render(<Plan slug="moi" />);
-  await screen.findByLabelText('Cible');
+  fireEvent.click(await screen.findByRole('button', { name: 'Modifier le plan' }));
 };
 const envois = () => calls.filter((c) => c.method !== 'GET');
 const clic = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -80,9 +80,20 @@ describe('Marketing : écran Plan', () => {
     expect(screen.getByText('La période est terminée : revoyez le plan.')).toBeTruthy();
   });
 
+  it('se lit comme une page avant toute modification', async () => {
+    render(<Plan slug="moi" />);
+    expect(await screen.findByText('Dirigeants fictifs')).toBeTruthy();
+    expect(
+      screen.getByRole('row', { name: /Terrain.*Une scène.*Lundi.*décembre 2026/ }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('Cible')).toBeNull();
+    expect(screen.getByText('Du 1er décembre 2026 au 28 février 2027')).toBeTruthy();
+  });
+
   it('propose trois mois à partir du mois courant quand il n’y a pas de plan', async () => {
     vue.plan = null;
-    await afficher();
+    render(<Plan slug="moi" />);
+    await screen.findByLabelText('Cible');
     expect(screen.getByLabelText<HTMLInputElement>('Début').value).toBe('2026-12-01');
     expect(screen.getByLabelText<HTMLInputElement>('Fin').value).toBe('2027-02-28');
     expect(screen.getByLabelText('Thème 1, février 2027')).toBeTruthy();

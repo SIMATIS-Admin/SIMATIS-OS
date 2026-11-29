@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Publications } from './Publications.js';
+import { telechargerPng } from './export.js';
+
+vi.mock('./export.js', () => ({ telechargerPng: vi.fn(() => Promise.resolve()) }));
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
@@ -16,6 +19,8 @@ const pub = (jour: string, etat: string, plus: object = {}) => ({
   aVerifier: ['Confirmer la scène'],
   origine: 'claude',
   retouche: null,
+  visuel: null,
+  photo: null,
   etat,
   ...plus,
 });
@@ -24,6 +29,9 @@ let vue: Record<string, unknown>;
 
 beforeEach(() => {
   calls = [];
+  localStorage.clear();
+  localStorage.setItem('simatis-marketing-vue', 'apercu');
+  vi.mocked(telechargerPng).mockClear();
   refus = null;
   vue = {
     aujourdhui: '2026-12-02',
@@ -58,7 +66,7 @@ afterEach(() => {
 });
 
 const afficher = async () => {
-  render(<Publications slug="moi" />);
+  render(<Publications slug="moi" marque="Démo" />);
   await screen.findByRole('button', { name: /Mer\. 2/ });
 };
 const envois = () => calls.filter((c) => c.method !== 'GET');
@@ -121,15 +129,108 @@ describe('Marketing : écran Publications', () => {
     expect(envois()[1]?.body).toEqual({ genre: 'raccourcir' });
   });
 
-  it('copie le texte et ouvre LinkedIn', async () => {
+  const navigateur = () => {
     const writeText = vi.fn(() => Promise.resolve());
     const open = vi.fn();
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     vi.stubGlobal('open', open);
+    return { writeText, open };
+  };
+
+  it('publie : copie, télécharge l’image, ouvre LinkedIn puis propose de marquer', async () => {
+    const { writeText, open } = navigateur();
     await afficher();
-    clic('Copier et ouvrir LinkedIn');
+    clic('Publier sur LinkedIn');
     expect(writeText).toHaveBeenCalledWith('Texte du 2026-12-02');
     expect(open).toHaveBeenCalledWith('https://www.linkedin.com/feed/', '_blank', 'noopener');
+    expect(telechargerPng).toHaveBeenCalledWith(expect.any(Array), 'publication-2026-12-02.png');
+    expect(await screen.findByText(/joignez l’image/)).toBeTruthy();
+    clic('Marquer publiée');
+    await waitFor(() => expect(envois()[0]?.body).toEqual({ publiee: true }));
+  });
+
+  it('montre l’image et enregistre ses champs et son format', async () => {
+    await afficher();
+    expect(screen.getByRole('img', { name: 'Image de la publication' }).textContent).toContain(
+      'Texte du 2026-12-02',
+    );
+    fireEvent.change(screen.getByLabelText('Titre de l’image'), { target: { value: 'Neuf' } });
+    fireEvent.blur(screen.getByLabelText('Titre de l’image'));
+    await waitFor(() =>
+      expect(envois()[0]?.body).toEqual({ visuel: { format: 'phrase', titre: 'Neuf' } }),
+    );
+    clic('Carrousel');
+    await waitFor(() =>
+      expect(envois()[1]?.body).toEqual({ visuel: { format: 'carrousel', titre: 'Neuf' } }),
+    );
+  });
+
+  it('quitter un champ d’image sans rien changer n’enregistre rien', async () => {
+    await afficher();
+    fireEvent.blur(screen.getByLabelText('Titre de l’image'));
+    fireEvent.blur(screen.getByLabelText('Sous-titre'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(envois()).toEqual([]);
+  });
+
+  it('refuse plus de dix pages de carrousel sans rien couper', async () => {
+    vue.publications = [
+      pub('2026-12-02', 'a_relire', { visuel: { format: 'carrousel', titre: 'T', pages: [] } }),
+    ];
+    await afficher();
+    const pages = screen.getByLabelText('Pages du carrousel');
+    const trop = Array.from({ length: 11 }, (_, i) => `p${i}`).join('\n\n');
+    fireEvent.change(pages, { target: { value: trop } });
+    fireEvent.blur(pages);
+    expect(screen.getByRole('alert').textContent).toContain('10 pages');
+    expect(envois()).toEqual([]);
+  });
+
+  it('envoie la photo choisie', async () => {
+    vue.publications = [pub('2026-12-02', 'a_relire', { visuel: { format: 'photo', titre: 'T' } })];
+    await afficher();
+    const fichier = new File(['abc'], 'moi.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Ma photo (PNG ou JPEG, 5 Mo au plus)'), {
+      target: { files: [fichier] },
+    });
+    await waitFor(() =>
+      expect(envois()[0]).toEqual({
+        url: '/api/i/moi/marketing/publications/id-2026-12-02/photo',
+        method: 'PUT',
+        body: { typeMime: 'image/png', imageBase64: 'YWJj' },
+      }),
+    );
+  });
+
+  const enListe = async () => {
+    localStorage.clear();
+    render(<Publications slug="moi" marque="Démo" />);
+    await screen.findByRole('article', { name: /Mer\. 2/ });
+  };
+  const carte = (jour: RegExp) => within(screen.getByRole('article', { name: jour }));
+
+  it('liste la semaine par défaut, avec le compte des validées', async () => {
+    vue.publications = [
+      pub('2026-11-30', 'publiee'),
+      pub('2026-12-02', 'a_relire'),
+      pub('2026-12-03', 'validee'),
+    ];
+    await enListe();
+    expect(screen.getByText('2 validées sur 3')).toBeTruthy();
+    expect(screen.getAllByRole('article')).toHaveLength(5);
+    expect(carte(/Mar\. 1/).getByText('Aucune publication.')).toBeTruthy();
+    expect(carte(/Mer\. 2/).queryByRole('button', { name: 'Publier sur LinkedIn' })).toBeNull();
+    expect(carte(/Jeu\. 3/).getByRole('button', { name: 'Publier sur LinkedIn' })).toBeTruthy();
+    fireEvent.click(carte(/Mer\. 2/).getByRole('button', { name: 'Valider' }));
+    await waitFor(() => expect(envois()[0]?.body).toEqual({ validee: true }));
+  });
+
+  it('« Modifier » ouvre ce jour dans l’aperçu, et le choix est retenu', async () => {
+    vue.publications = [pub('2026-12-03', 'a_relire')];
+    await enListe();
+    fireEvent.click(carte(/Jeu\. 3/).getByRole('button', { name: 'Modifier' }));
+    expect(texte().value).toBe('Texte du 2026-12-03');
+    expect(localStorage.getItem('simatis-marketing-vue')).toBe('apercu');
   });
 
   it('propose d’utiliser ou non la retouche, et signale un texte changé', async () => {
@@ -151,7 +252,7 @@ describe('Marketing : écran Publications', () => {
     vue.publications = [];
     await afficher();
     expect(screen.getByRole('link', { name: 'Construire le plan' }).getAttribute('href')).toBe(
-      '#/moi/plan-com',
+      '#/moi/publications/onglet/plan',
     );
     expect(screen.queryByRole('button', { name: 'Préparer la semaine' })).toBeNull();
   });
