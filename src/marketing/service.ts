@@ -5,13 +5,11 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import { etatPublication, lundiDe, type ContenuPlan } from './contenu.js';
-import { marketingPlans, marketingPublications } from './schema.js';
+import { demanderExecution } from '../routines/service.js';
+import { marketingDemandes, marketingPlans, marketingPublications } from './schema.js';
 
 export class MarketingRefuse extends Error {}
 export class JourPris extends MarketingRefuse {}
-
-export const marketingActif = (instance: Instance) =>
-  instance.type === 'propre' && (instance.config.modules ?? []).includes('marketing');
 
 export async function plans(tx: Tx) {
   const rows = await tx
@@ -59,6 +57,29 @@ export const adopterBrouillon = (db: Executor, i: Instance) =>
 export const ecarterBrouillon = (db: Executor, i: Instance) =>
   withInstance(db, i.id, async (tx) => {
     await supprimerPlan(tx, 'brouillon');
+    return { ok: true };
+  });
+
+// La demande est enregistrée avec l'exécution : un refus (routine en pause) ne laisse rien.
+export const demanderPreparation = (
+  db: Executor,
+  i: Instance,
+  demande: { semaine?: string | undefined; plan?: boolean | undefined },
+  maintenant = new Date(),
+) =>
+  withInstance(db, i.id, async (tx) => {
+    const semaine = demande.semaine ? lundiDe(demande.semaine) : null;
+    if (semaine && decaler(semaine, 4) < jourDe(maintenant))
+      throw new MarketingRefuse('Cette semaine est passée');
+    const valeurs = { semaine, plan: demande.plan === true };
+    await tx
+      .insert(marketingDemandes)
+      .values({ instanceId: currentInstance, ...valeurs })
+      .onConflictDoUpdate({
+        target: marketingDemandes.instanceId,
+        set: { ...valeurs, updatedAt: new Date() },
+      });
+    await demanderExecution(tx, 'marketing', 'pilote');
     return { ok: true };
   });
 

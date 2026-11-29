@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { Instance } from '../instances/schema.js';
+import { marketingActif } from '../marketing/actif.js';
 import type { CleRoutine } from './schema.js';
 
 // The four routines of the mockup, plus the Inbox one (data.js routinesStd, v-plateforme.js PARAMS_DEF): what each one
@@ -25,6 +27,9 @@ const DECLENCHEMENTS_LINKEDIN = [
   'Une fois par jour, si de nouveaux messages sont arrivés',
   'À la demande seulement',
 ] as const;
+
+// Jour de préparation des publications ; l'ordre donne le rang du jour (lundi = 1).
+export const JOURS_SEMAINE = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'] as const;
 
 export const paramsSchemas = {
   inbox: z.object({
@@ -61,6 +66,10 @@ export const paramsSchemas = {
   }),
   // Aucun réglage : l'envoi se déclenche au clic du pilote, les règles sont celles de la page SalesNav.
   salesnav: z.object({}),
+  marketing: z.object({
+    jour: z.enum(JOURS_SEMAINE),
+    heure: z.enum(HEURES),
+  }),
 } satisfies Record<CleRoutine, z.ZodObject>;
 
 export type ParamsQuotidienne = z.infer<typeof paramsSchemas.quotidienne>;
@@ -84,6 +93,7 @@ export const PARAMS_DEFAUT: { [K in CleRoutine]: z.infer<(typeof paramsSchemas)[
   base: { declenchement: 'Après chaque rapprochement de boîte mail' },
   linkedin: { declenchement: 'Une fois par jour, si de nouveaux messages sont arrivés' },
   salesnav: {},
+  marketing: { jour: 'Vendredi', heure: '8h00' },
 };
 
 // Steps that need a connection stop the run when the instance does not have it.
@@ -190,9 +200,25 @@ export const ROUTINES: {
       e("Rendre compte à l'OS : envoyée, déjà connecté, introuvable ou avertissement"),
     ],
   },
+  {
+    cle: 'marketing',
+    nom: 'Publications',
+    skill: 'preparer-publications',
+    cerveau: true,
+    pause: true,
+    etapes: [
+      e('Lire le plan et les jours à préparer'),
+      e('Rédiger les propositions'),
+      e("Les déposer dans l'OS"),
+    ],
+  },
 ];
 
 export const CLES = ROUTINES.map((r) => r.cle);
+
+// La routine Publications n'existe que dans les espaces où la rubrique Marketing est activée.
+export const concerne = (cle: CleRoutine, instance: Instance) =>
+  cle !== 'marketing' || marketingActif(instance);
 
 // Stored settings may predate a field or carry an old value: fall back on the defaults.
 export function paramsOf<K extends CleRoutine>(cle: K, stored: unknown) {
@@ -215,6 +241,10 @@ export function rythme(cle: CleRoutine, params: Record<string, unknown>): string
   if (cle === 'hebdo') {
     const p = paramsOf('hebdo', params);
     return `${p.jour} à ${p.heure}`;
+  }
+  if (cle === 'marketing') {
+    const p = paramsOf('marketing', params);
+    return `${p.jour} à ${p.heure}, ou à la demande`;
   }
   return 'Nouveau lead, réponse reçue, devis sans réponse';
 }

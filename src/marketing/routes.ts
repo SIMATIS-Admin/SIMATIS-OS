@@ -3,13 +3,15 @@ import { z } from 'zod';
 import type { Database } from '../db.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
+import { DejaEnCours } from '../routines/service.js';
+import { marketingActif } from './actif.js';
 import { contenuPlanSchema, jourSchema } from './contenu.js';
 import {
   adopterBrouillon,
+  demanderPreparation,
   ecarterBrouillon,
   importerPublication,
   JourPris,
-  marketingActif,
   MarketingRefuse,
   modifierPublication,
   sauverPlan,
@@ -24,6 +26,7 @@ const texte = z.string().trim().min(1).max(3000);
 const changement = z.object({ texte: texte.optional(), publiee: z.boolean().optional() });
 const importe = z.object({ texte, remplacer: z.boolean().optional() });
 const identifiant = z.uuid();
+const preparation = z.object({ semaine: jourSchema.optional(), plan: z.boolean().optional() });
 
 export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Database }): void {
   const surMarketing =
@@ -35,6 +38,7 @@ export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Data
       try {
         return await handler(instance, request);
       } catch (error) {
+        if (error instanceof DejaEnCours) return reply.code(409).send({ error: error.message });
         if (error instanceof JourPris) return reply.code(409).send({ error: error.message });
         if (error instanceof MarketingRefuse) return reply.code(400).send({ error: error.message });
         if (error instanceof z.ZodError) return reply.code(400).send({ error: 'Demande invalide' });
@@ -48,6 +52,10 @@ export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Data
     surMarketing<Slug & { Querystring: { semaine?: string } }>((i, r) =>
       vueMarketing(db, i, jourSchema.optional().parse(r.query.semaine)),
     ),
+  );
+  app.post<Slug>(
+    `${racine}/preparer`,
+    surMarketing<Slug>((i, r) => demanderPreparation(db, i, preparation.parse(r.body))),
   );
   app.put<Slug>(
     `${racine}/plan`,

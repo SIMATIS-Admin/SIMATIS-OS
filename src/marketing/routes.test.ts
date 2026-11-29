@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
 import { createInstance, setModule } from '../instances/service.js';
+import type { ContenuPlan } from './contenu.js';
 
 type Publication = {
   id: string;
@@ -21,7 +22,7 @@ type Vue = {
   publications: Publication[];
 };
 
-const plan = {
+const plan: ContenuPlan = {
   cible: 'Dirigeants fictifs',
   objectif: 'Des rendez-vous',
   debut: '2026-12-01',
@@ -36,7 +37,7 @@ describe('Marketing : plan et publications', () => {
   const api = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', u: string, payload?: object) =>
     app.inject({ method, url: u, ...(payload ? { payload } : {}) });
   const vue = async (semaine = '2099-01-05') =>
-    (await api('GET', url(`?semaine=${semaine}`))).json() as Vue;
+    (await api('GET', url(`?semaine=${semaine}`))).json<Vue>();
 
   beforeAll(async () => {
     t = await setupTestApp();

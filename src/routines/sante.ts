@@ -6,7 +6,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
-import { ROUTINES, resume, rythme } from './params.js';
+import { concerne, ROUTINES, resume, rythme } from './params.js';
 import { heurePrevue } from './planification.js';
 import { postes } from './schema.js';
 import { dernieresExecutions, listerRoutines } from './service.js';
@@ -50,7 +50,7 @@ export async function santeRoutines(db: Executor, instance: Instance, maintenant
   const enVie = !!poste && maintenant.getTime() - poste.vuLe.getTime() < PRESENCE_MS;
 
   return withInstance(db, instance.id, async (tx) => {
-    const routines = await listerRoutines(tx);
+    const routines = (await listerRoutines(tx)).filter((r) => concerne(r.cle, instance));
     const dernieres = await dernieresExecutions(tx);
     const conn = await tx
       .select({ kind: connexions.kind, fournisseur: connexions.fournisseur, etat: connexions.etat })
