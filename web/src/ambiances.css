@@ -1,0 +1,298 @@
+/* Le sélecteur reste compact, y compris lorsque le thème porte un nom long. */
+.ambiances {
+  position: relative;
+  flex: none;
+}
+.ambiances > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 58px;
+  height: 44px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  cursor: pointer;
+  list-style: none;
+}
+.ambiances > summary::-webkit-details-marker {
+  display: none;
+}
+.ambiances > summary:hover {
+  background: var(--surface-subtle);
+}
+.ambiances > summary > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ink);
+}
+.ambiance-vignette {
+  display: inline-block;
+  flex: none;
+  width: 26px;
+  height: 24px;
+  border-radius: 5px;
+  background-color: var(--bg);
+  background-position: center;
+  background-size: cover;
+}
+.ambiance-vignette.classique {
+  background: linear-gradient(135deg, #164a88 50%, #9ff7e8 50%);
+}
+.ambiance-vignette.vice-sunset {
+  background-image: url('/ambiances/vice-sunset-mini.webp');
+}
+.ambiance-vignette.mont-blanc-hiver {
+  background-image: url('/ambiances/mont-blanc-hiver-mini.webp');
+}
+.ambiance-vignette.mont-blanc-ete {
+  background-image: url('/ambiances/mont-blanc-ete-mini.webp');
+}
+.ambiances-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 150;
+  width: min(260px, calc(100vw - 32px));
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--white);
+  color: var(--ink);
+  box-shadow: 0 12px 32px #12253f30;
+}
+.ambiances-menu > legend {
+  float: left;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.ambiances-menu > label {
+  clear: both;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.ambiances-menu > label:hover {
+  background: var(--surface-subtle);
+}
+.ambiances-menu > label:has(:checked) {
+  background: var(--blue-bg);
+  font-weight: 600;
+}
+.ambiances-menu input {
+  margin-left: auto;
+  accent-color: var(--teal);
+}
+.main .top > .barre {
+  min-width: 0;
+  flex: 1 1 350px;
+}
+.main .barre-recherche {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.main .barre-recherche .input {
+  width: 100%;
+  min-width: 0;
+}
+
+:root[data-ambiance='mont-blanc-hiver'] {
+  --amb-navy: #20465f;
+  --amb-deep: #16374e;
+  --amb-link: #235c7a;
+  --amb-accent: #176985;
+  --amb-light: #c5eaf5;
+  --amb-soft: #e5f4fa;
+  --amb-bg: #eef6fa;
+  --amb-panel: #ffffff;
+  --amb-ink: #133349;
+  --amb-muted: #3d5c70;
+  --amb-line: #c8dce7;
+  --amb-photo: url('/ambiances/mont-blanc-hiver.webp');
+  --amb-veil: #eef6fa70;
+  --amb-logo: hue-rotate(12deg) saturate(0.85) brightness(1.12);
+}
+:root[data-ambiance='mont-blanc-ete'] {
+  --amb-navy: #234e42;
+  --amb-deep: #173c33;
+  --amb-link: #315e3d;
+  --amb-accent: #436e3c;
+  --amb-light: #dfedc6;
+  --amb-soft: #edf3e3;
+  --amb-bg: #f3f6ed;
+  --amb-panel: #ffffff;
+  --amb-ink: #1e392e;
+  --amb-muted: #4a6152;
+  --amb-line: #d3dfce;
+  --amb-photo: url('/ambiances/mont-blanc-ete.webp');
+  --amb-veil: #f4f6ed70;
+  --amb-logo: hue-rotate(305deg) saturate(0.75) brightness(1.15);
+}
+:root[data-ambiance='vice-sunset'] {
+  --amb-navy: #411b3f;
+  --amb-deep: #30132e;
+  --amb-link: #71405d;
+  --amb-accent: #95445c;
+  --amb-light: #ffd0b6;
+  --amb-soft: #ffeadf;
+  --amb-bg: #fff1e8;
+  --amb-panel: #fffaf4;
+  --amb-ink: #391c36;
+  --amb-muted: #69455c;
+  --amb-line: #e6cdd6;
+  --amb-photo: url('/ambiances/vice-sunset.webp');
+  --amb-veil: #fff1e840;
+  --amb-logo: hue-rotate(110deg) saturate(0.85) brightness(1.18);
+}
+:root[data-ambiance]:not([data-ambiance='classique']),
+:root[data-ambiance]:not([data-ambiance='classique']) .main {
+  --navy: var(--amb-navy);
+  --navy-2: var(--amb-deep);
+  --navy-3: var(--amb-link);
+  --mint: var(--amb-light);
+  --teal: var(--amb-accent);
+  --teal-mid: var(--amb-light);
+  --ink: var(--amb-ink);
+  --ink-2: var(--amb-muted);
+  --ink-3: var(--amb-muted);
+  --line: var(--amb-line);
+  --line-2: var(--amb-soft);
+  --bg: var(--amb-bg);
+  --white: var(--amb-panel);
+  --panel: var(--amb-panel);
+  --blue-bg: var(--amb-soft);
+  --surface-subtle: var(--amb-soft);
+  --surface-raised: var(--amb-panel);
+  --surface-hover: var(--amb-soft);
+  --pipeline-accent: var(--amb-accent);
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .side {
+  background: var(--amb-navy);
+  color: #f5f8fa;
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .brand-mark {
+  filter: var(--amb-logo);
+}
+:root[data-ambiance]:not([data-ambiance='classique'])
+  .side
+  :is(.inst-btn small, .nav-espace-titre, .later-btn, .espaces-btn, .fav, .fav-order) {
+  color: #e6edf0;
+}
+:root[data-ambiance]:not([data-ambiance='classique'])
+  .side
+  :is(.inst-btn, .espaces-btn, .side-feuille, .nav-espace-titre) {
+  border-color: #ffffff35;
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .nav a.on :is(.fav, .fav-order) {
+  color: var(--amb-ink);
+}
+/* Le décor est fixe derrière le contenu défilant ; les cartes le recouvrent librement. */
+:root[data-ambiance]:not([data-ambiance='classique']) .main {
+  background-color: var(--amb-bg);
+  background-image: linear-gradient(var(--amb-veil), var(--amb-veil)), var(--amb-photo);
+  background-size: cover;
+  background-position: center;
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .main > .content {
+  background: transparent;
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .main > .content:not(:has(.cockpit)) {
+  background: color-mix(in srgb, var(--amb-bg) 96%, transparent);
+}
+:root[data-ambiance]:not([data-ambiance='classique'])
+  .cockpit
+  :is(.cockpit-intro, .cockpit-raccourcis, .cockpit-brief) {
+  max-width: none;
+}
+:root[data-ambiance]:not([data-ambiance='classique'])
+  .cockpit
+  :is(.cockpit-intro, .brief-reperes-titre, .cockpit-commercial-entete) {
+  background: color-mix(in srgb, var(--amb-bg) 92%, transparent);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .cockpit .brief-priorite {
+  background: var(--amb-soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .cockpit .brief-priorite :is(p, .small) {
+  color: var(--ink);
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .brief-agenda-icone {
+  color: var(--teal);
+  background: var(--mint);
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .main .cockpit .brief-priorite .btn {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .main .cockpit .brief-priorite .btn:hover {
+  background: var(--navy-3);
+  border-color: var(--navy-3);
+}
+:root[data-ambiance='vice-sunset']:not([data-ambiance='classique']) .cockpit .brief-priorite {
+  background: var(--amb-navy);
+  color: #fffaf4;
+}
+:root[data-ambiance='vice-sunset']:not([data-ambiance='classique'])
+  .cockpit
+  .brief-priorite
+  :is(p, .small) {
+  color: #fffaf4;
+}
+:root[data-ambiance='vice-sunset']:not([data-ambiance='classique'])
+  .main
+  .cockpit
+  .brief-priorite
+  .btn {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: var(--ink);
+}
+:root[data-ambiance]:not([data-ambiance='classique'])
+  :is(.console, .console-log-compacte, .console-journal-ouvert, .console-jauges-bascule.barre) {
+  background: var(--amb-deep);
+  color: #f5f8fa;
+}
+/* Les feuilles de présentation et les documents restent des surfaces de lecture opaques. */
+:root[data-ambiance]:not([data-ambiance='classique']) .main.presentation {
+  background: var(--amb-bg);
+}
+@media (max-width: 540px) {
+  .main .top > .barre {
+    flex: none;
+    width: 100%;
+  }
+}
+@media print {
+  .ambiances {
+    display: none;
+  }
+  :root[data-ambiance]:not([data-ambiance='classique']) .main {
+    background: #fff;
+  }
+}
+
+:root[data-ambiance='vice-sunset']:not([data-ambiance='classique'])
+  .main
+  .cockpit
+  .brief-priorite
+  .btn:hover {
+  background: #ffe2d2;
+  border-color: #ffe2d2;
+  color: var(--ink);
+}
