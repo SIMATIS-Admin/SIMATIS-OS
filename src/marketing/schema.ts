@@ -1,6 +1,7 @@
 import {
   boolean,
   date,
+  index,
   jsonb,
   pgTable,
   text,
@@ -8,6 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { contacts, opportunites } from '../crm/schema.js';
 import { instanceIsolation, metierColumns } from '../db/columns.js';
 import type { ContenuPlan, Retouche, Visuel } from './contenu.js';
 
@@ -98,5 +100,33 @@ export const marketingSemainesLancees = pgTable(
   (t) => [
     uniqueIndex('marketing_semaines_lancees_idx').on(t.instanceId, t.semaine),
     instanceIsolation('marketing_semaines_lancees'),
+  ],
+);
+
+// Une réaction notée par le pilote : qui, à quelle publication, et la suite au Radar.
+export const marketingReactions = pgTable(
+  'marketing_reactions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    publicationId: uuid('publication_id')
+      .notNull()
+      .references(() => marketingPublications.id, { onDelete: 'cascade' }),
+    reagiLe: date('reagi_le').notNull(),
+    type: text('type', { enum: ['aime', 'commentaire', 'message', 'autre'] }).notNull(),
+    prenom: text('prenom').notNull().default(''),
+    nom: text('nom').notNull(),
+    fonction: text('fonction').notNull().default(''),
+    entreprise: text('entreprise').notNull().default(''),
+    lienLinkedin: text('lien_linkedin').notNull().default(''),
+    note: text('note').notNull().default(''),
+    contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
+    opportuniteId: uuid('opportunite_id').references(() => opportunites.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (t) => [
+    index('marketing_reactions_instance_idx').on(t.instanceId),
+    instanceIsolation('marketing_reactions'),
   ],
 );
