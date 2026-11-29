@@ -5,9 +5,11 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
 import { withInstance } from '../db/context.js';
 import { createInstance, getInstanceBySlug, setModule } from '../instances/service.js';
+import { decaler, jourDe } from '../pilotage/realisees.js';
 import { heurePrevue, planifier } from '../routines/planification.js';
 import { resume } from '../routines/params.js';
 import { executions } from '../routines/schema.js';
+import { lundiDe } from './contenu.js';
 import { marketingDemandes } from './schema.js';
 
 describe('Marketing : routine Publications', () => {
@@ -59,13 +61,18 @@ describe('Marketing : routine Publications', () => {
     );
   });
 
-  it("n'existe que là où le marketing est activé, et en pause", async () => {
-    expect((await liste('moi')).find((r) => r.cle === 'marketing')?.actif).toBe(false);
+  it("n'existe que là où le marketing est activé, et active d'emblée", async () => {
+    expect((await liste('moi')).find((r) => r.cle === 'marketing')?.actif).toBe(true);
     expect((await liste('mandat')).some((r) => r.cle === 'marketing')).toBe(false);
     expect((await activer('mandat')).statusCode).toBe(404);
   });
 
   it('ne garde aucune demande tant que la routine est en pause', async () => {
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/i/moi/routines/marketing',
+      payload: { actif: false },
+    });
     const r = await preparer({ semaine: '2099-01-05' });
     expect(r.statusCode).toBe(409);
     expect(await lignes('moi')).toMatchObject({ demandes: [], executions: [] });
@@ -82,6 +89,29 @@ describe('Marketing : routine Publications', () => {
     expect(vue.json()).toMatchObject({ enPreparation: true });
     expect((await preparer({ plan: true })).statusCode).toBe(409);
     expect((await lignes('moi')).demandes).toMatchObject([{ plan: false }]);
+  });
+
+  it('à l’ouverture, ne lance la préparation d’une semaine qu’une fois', async () => {
+    await createInstance(t.owner.db, { slug: 'auto', nom: 'Démo', type: 'propre' });
+    await setModule(t.owner.db, 'auto', 'marketing', true);
+    const ouvrir = async (semaine: string) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/i/auto/marketing/preparer',
+          payload: { semaine, auto: true },
+        })
+      ).json<{ lancee: boolean }>();
+    const semaine = lundiDe(decaler(jourDe(new Date()), 7));
+    // Une semaine lointaine ne part jamais toute seule.
+    expect(await ouvrir(decaler(semaine, 70))).toMatchObject({ lancee: false });
+    expect(await ouvrir(semaine)).toMatchObject({ lancee: true });
+    const i = await getInstanceBySlug(t.app.db, 'auto');
+    await withInstance(t.app.db, i!.id, (tx) =>
+      tx.update(executions).set({ statut: 'echouee' }).where(eq(executions.routine, 'marketing')),
+    );
+    expect(await ouvrir(semaine)).toMatchObject({ lancee: false });
+    expect((await lignes('auto')).executions).toHaveLength(1);
   });
 
   it('ne se planifie jamais hors du module', async () => {

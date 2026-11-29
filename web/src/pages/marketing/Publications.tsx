@@ -9,6 +9,7 @@ import { decaler, jourCourt, jourLong } from '../../marketing.js';
 import { Fenetre } from '../Fenetre.js';
 import { Apercu } from './Apercu.js';
 import { dessin, ETATS } from './commun.js';
+import { Etat } from './Etat.js';
 import { Image } from './Image.js';
 import { Liste } from './Liste.js';
 
@@ -52,6 +53,23 @@ export function Publications({ slug, marque }: { slug: string; marque: string })
     return () => clearInterval(minuterie);
   }, [attend, charger]);
 
+  // Une semaine à venir encore vide se prépare seule ; le serveur ne l'accepte qu'une fois.
+  const tentees = useRef(new Set<string>());
+  const aLancer =
+    vue &&
+    !vue.enPreparation &&
+    vue.publications.length === 0 &&
+    decaler(vue.semaine, 4) >= vue.aujourdhui
+      ? vue.semaine
+      : null;
+  useEffect(() => {
+    if (!aLancer || tentees.current.has(aLancer)) return;
+    tentees.current.add(aLancer);
+    preparerMarketing(slug, { semaine: aLancer, auto: true }).then(charger, (e: Error) =>
+      setErreur(e.message),
+    );
+  }, [aLancer, slug, charger]);
+
   const agir = (action: () => Promise<unknown>) => {
     file.current = file.current.then(async () => {
       setErreur('');
@@ -75,7 +93,8 @@ export function Publications({ slug, marque }: { slug: string; marque: string })
         : vue.semaine;
   const de = (j: string) => vue.publications.find((p) => p.jour === j);
   const publication = de(jour);
-  const aPreparer = !!vue.plan && jours.some((j) => j >= vue.aujourdhui && !de(j));
+  const aPreparer = jours.some((j) => j >= vue.aujourdhui && !de(j));
+  const preparer = () => preparerMarketing(slug, { semaine: vue.semaine });
   const validees = vue.publications.filter(
     (p) => p.etat === 'validee' || p.etat === 'publiee',
   ).length;
@@ -133,22 +152,21 @@ export function Publications({ slug, marque }: { slug: string; marque: string })
           {erreur}
         </p>
       )}
-      {vue.enPreparation && <p className="mkt-info">Claude prépare les publications…</p>}
-      {!vue.plan && (
-        <div className="panel">
-          <div className="panel-b">
-            <p>Commencez par le plan de communication : les propositions en découlent.</p>
-            <a className="btn primary" href={`#/${slug}/publications/onglet/plan`}>
-              Construire le plan
-            </a>
-          </div>
-        </div>
+      <Etat slug={slug} enPreparation={vue.enPreparation} agir={agir} preparer={preparer} />
+      {vue.enPreparation && (
+        <p className="mkt-info">
+          Claude prépare {vue.plan ? 'les publications' : 'votre plan puis la semaine'}… L’écran se
+          met à jour seul.
+        </p>
+      )}
+      {vue.planARelire && (
+        <p className="mkt-bandeau">
+          Plan proposé par Claude :{' '}
+          <a href={`#/${slug}/publications/onglet/plan`}>Relire le plan</a>
+        </p>
       )}
       {aPreparer && !vue.enPreparation && (
-        <button
-          className="btn go mkt-preparer"
-          onClick={() => agir(() => preparerMarketing(slug, { semaine: vue.semaine }))}
-        >
+        <button className="btn go mkt-preparer" onClick={() => agir(preparer)}>
           Préparer la semaine
         </button>
       )}

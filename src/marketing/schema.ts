@@ -19,6 +19,8 @@ export const marketingPlans = pgTable(
     ...metierColumns(),
     statut: text('statut', { enum: ['brouillon', 'actif'] }).notNull(),
     contenu: jsonb('contenu').$type<ContenuPlan>().notNull(),
+    // Premier plan appliqué sans accord préalable : le pilote est invité à le relire.
+    aRelire: boolean('a_relire').notNull().default(false),
   },
   (t) => [
     uniqueIndex('marketing_plans_statut_idx').on(t.instanceId, t.statut),
@@ -82,5 +84,19 @@ export const marketingDemandes = pgTable(
   (t) => [
     uniqueIndex('marketing_demandes_instance_idx').on(t.instanceId),
     instanceIsolation('marketing_demandes'),
+  ],
+);
+
+// Semaines dont la préparation est déjà partie seule : l'écran ne la relance jamais.
+export const marketingSemainesLancees = pgTable(
+  'marketing_semaines_lancees',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    semaine: date('semaine').notNull(),
+  },
+  (t) => [
+    uniqueIndex('marketing_semaines_lancees_idx').on(t.instanceId, t.semaine),
+    instanceIsolation('marketing_semaines_lancees'),
   ],
 );

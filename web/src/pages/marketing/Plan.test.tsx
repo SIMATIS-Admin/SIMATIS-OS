@@ -74,6 +74,13 @@ describe('Marketing : écran Plan', () => {
     await waitFor(() => expect(envois()[0]?.url).toBe('/api/i/moi/marketing/plan/adopter'));
   });
 
+  it('fait confirmer le premier plan proposé', async () => {
+    vue.planARelire = true;
+    render(<Plan slug="moi" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'C’est bon' }));
+    await waitFor(() => expect(envois()[0]).toMatchObject({ method: 'PUT', body: plan }));
+  });
+
   it('signale la période terminée', async () => {
     vue.planEchu = true;
     await afficher();

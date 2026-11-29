@@ -14,7 +14,7 @@ import {
   type PropositionPublication,
 } from './contenu.js';
 import { marketingDemandes, marketingPublications } from './schema.js';
-import { deposerBrouillon, plans } from './service.js';
+import { deposerBrouillon, plans, poserPlan } from './service.js';
 
 const executionId = z.uuid().describe("Identifiant de l'exécution de routine en cours");
 const REPLI = 'Thème de remplacement : aucun thème prévu ce jour-là';
@@ -113,11 +113,21 @@ registerTool({
 
 registerTool({
   name: 'marketing_deposer_plan',
-  description: 'Dépose un plan proposé, en brouillon que le pilote adopte ou écarte.',
+  description:
+    'Dépose un plan. Sans plan actif, il est appliqué (à relire) et la semaine reste à préparer ; sinon il reste un brouillon que le pilote adopte ou écarte.',
   input: z.object({ executionId, plan: contenuPlanSchema }),
   scope: 'instance',
   handler: async (ctx, input) => {
-    await passage(ctx, input.executionId);
+    const p = await passage(ctx, input.executionId);
+    if (!p.plan) {
+      await poserPlan(ctx.tx, 'actif', input.plan, true);
+      // La semaine demandée reste à préparer dans ce même passage.
+      await ctx.tx
+        .update(marketingDemandes)
+        .set({ plan: false })
+        .where(eq(marketingDemandes.instanceId, currentInstance));
+      return { depose: 'actif', suite: 'Rappelle marketing_contexte et prépare la semaine.' };
+    }
     await deposerBrouillon(ctx.tx, input.plan);
     await finirDemande(ctx.tx);
     return { depose: 'brouillon' };
