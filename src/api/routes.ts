@@ -1,5 +1,6 @@
 import { creerAffairePourContact } from '../crm/affaire-contact.js';
 import { ajouterAuRadar } from '../crm/ajout-radar.js';
+import { registerMarketingRoutes } from '../marketing/routes.js';
 import { and, count, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -355,6 +356,8 @@ export function registerApi(
       if (!instance) return reply.code(404).send({ error: 'Instance inconnue' });
       return handler(instance, request, reply);
     };
+
+  registerMarketingRoutes(app, { db });
 
   type Search = SlugParams & { Querystring: { q?: string } };
   app.get<Search>(
