@@ -35,7 +35,11 @@ const photo = z.object({ typeMime: z.string(), imageBase64: z.string().min(1) })
 const importe = z.object({ texte, remplacer: z.boolean().optional() });
 const identifiant = z.uuid();
 const genre = z.object({ genre: z.enum(['raccourcir', 'direct', 'autre']) });
-const preparation = z.object({ semaine: jourSchema.optional(), plan: z.boolean().optional() });
+const preparation = z.object({
+  semaine: jourSchema.optional(),
+  plan: z.boolean().optional(),
+  auto: z.boolean().optional(),
+});
 
 export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Database }): void {
   const surMarketing =

@@ -13,7 +13,7 @@ La matière dont tu disposes est dans la consigne (notes du second cerveau) et d
 
 1. `etape_routine`, puis `marketing_contexte` avec l'identifiant d'exécution.
 2. Selon le champ `mode` :
-   - `plan` : propose un plan sur trois mois (cible, objectif, période, 3 à 5 thèmes avec leur message, leur jour de 1 = lundi à 5 = vendredi, et leurs mois actifs). Un seul appel à `marketing_deposer_plan`, puis arrête-toi après le rapport.
+   - `plan` : propose un plan sur trois mois (cible, objectif, période, 3 à 5 thèmes avec leur message, leur jour de 1 = lundi à 5 = vendredi, et leurs mois actifs). Un seul appel à `marketing_deposer_plan`. Si sa réponse indique `depose: actif` (premier plan), rappelle `marketing_contexte` et prépare la semaine dans la foulée ; si elle indique `brouillon`, passe au rapport.
    - `semaine` : une publication par jour de la liste `jours`, avec le thème indiqué. Un seul appel à `marketing_deposer_publications`. Un jour sans thème ne se prépare pas : signale-le.
 3. Termine toujours par `rapport_routine` : ce qui est déposé, ce qui manque (notes absentes, histoires, thèmes), les jours ignorés.
 

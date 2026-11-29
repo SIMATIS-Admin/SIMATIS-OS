@@ -205,7 +205,6 @@ export const ROUTINES: {
     nom: 'Publications',
     skill: 'preparer-publications',
     cerveau: true,
-    pause: true,
     etapes: [
       e('Lire le plan et les jours à préparer'),
       e('Rédiger les propositions'),

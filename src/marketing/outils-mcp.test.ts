@@ -107,17 +107,38 @@ describe('Marketing : outils de la routine', () => {
     expect(r.texte).toContain('Pas de marketing');
   });
 
-  it('demande un plan tant qu’il n’y en a pas, et le dépose en brouillon', async () => {
+  it('sans plan : l’applique à relire, puis prépare la semaine dans le même passage', async () => {
+    await dans((tx) =>
+      tx.insert(marketingDemandes).values({ instanceId: moi.id, semaine: lundi, plan: true }),
+    );
     const c = await appeler(client, 'marketing_contexte', { executionId });
     expect(c.json<Contexte>()).toMatchObject({ mode: 'plan', jours: [] });
-    await appeler(client, 'marketing_deposer_plan', { executionId, plan });
+    const r = await appeler(client, 'marketing_deposer_plan', { executionId, plan });
+    expect(r.json()).toMatchObject({ depose: 'actif' });
+    expect(await dans((tx) => tx.select().from(marketingPlans))).toMatchObject([
+      { statut: 'actif', aRelire: true },
+    ]);
+    const apres = (await appeler(client, 'marketing_contexte', { executionId })).json<Contexte>();
+    expect(apres.mode).toBe('semaine');
+    expect(apres.jours).toHaveLength(5);
+  });
+
+  it('ne remplace jamais un plan existant : le nouveau reste un brouillon', async () => {
+    await dans((tx) => tx.update(marketingDemandes).set({ plan: true }));
+    const r = await appeler(client, 'marketing_deposer_plan', {
+      executionId,
+      plan: { ...plan, cible: 'Autre cible' },
+    });
+    expect(r.json()).toMatchObject({ depose: 'brouillon' });
     const rows = await dans((tx) => tx.select().from(marketingPlans));
-    expect(rows).toMatchObject([{ statut: 'brouillon' }]);
+    expect(rows.map((p) => [p.statut, p.contenu.cible]).sort()).toEqual([
+      ['actif', 'Dirigeants fictifs'],
+      ['brouillon', 'Autre cible'],
+    ]);
   });
 
   it('prépare les jours libres de la semaine, avec le repli signalé', async () => {
     await dans(async (tx) => {
-      await tx.update(marketingPlans).set({ statut: 'actif' });
       await tx.insert(marketingPublications).values({
         instanceId: moi.id,
         jour: jours[2]!,

@@ -13,6 +13,7 @@ import {
   marketingPhotos,
   marketingPlans,
   marketingPublications,
+  marketingSemainesLancees,
 } from './schema.js';
 
 export class MarketingRefuse extends Error {}
@@ -25,16 +26,25 @@ export async function plans(tx: Tx) {
     .where(eq(marketingPlans.instanceId, currentInstance));
   const de = (statut: 'actif' | 'brouillon') =>
     rows.find((r) => r.statut === statut)?.contenu ?? null;
-  return { actif: de('actif'), brouillon: de('brouillon') };
+  return {
+    actif: de('actif'),
+    brouillon: de('brouillon'),
+    aRelire: rows.some((r) => r.statut === 'actif' && r.aRelire),
+  };
 }
 
-async function poserPlan(tx: Tx, statut: 'actif' | 'brouillon', contenu: ContenuPlan) {
+export async function poserPlan(
+  tx: Tx,
+  statut: 'actif' | 'brouillon',
+  contenu: ContenuPlan,
+  aRelire = false,
+) {
   await tx
     .insert(marketingPlans)
-    .values({ instanceId: currentInstance, statut, contenu })
+    .values({ instanceId: currentInstance, statut, contenu, aRelire })
     .onConflictDoUpdate({
       target: [marketingPlans.instanceId, marketingPlans.statut],
-      set: { contenu, updatedAt: new Date() },
+      set: { contenu, aRelire, updatedAt: new Date() },
     });
 }
 
@@ -71,13 +81,25 @@ export const ecarterBrouillon = (db: Executor, i: Instance) =>
 export const demanderPreparation = (
   db: Executor,
   i: Instance,
-  demande: { semaine?: string | undefined; plan?: boolean | undefined },
+  demande: { semaine?: string | undefined; plan?: boolean | undefined; auto?: boolean | undefined },
   maintenant = new Date(),
 ) =>
   withInstance(db, i.id, async (tx) => {
     const semaine = demande.semaine ? lundiDe(demande.semaine) : null;
     if (semaine && decaler(semaine, 4) < jourDe(maintenant))
       throw new MarketingRefuse('Cette semaine est passée');
+    // À l'ouverture de l'écran : seulement la semaine en cours ou la suivante, et une seule fois.
+    if (demande.auto) {
+      const courante = lundiDe(jourDe(maintenant));
+      if (!semaine || (semaine !== courante && semaine !== decaler(courante, 7)))
+        return { ok: true, lancee: false };
+      const [premiere] = await tx
+        .insert(marketingSemainesLancees)
+        .values({ instanceId: currentInstance, semaine })
+        .onConflictDoNothing()
+        .returning({ id: marketingSemainesLancees.id });
+      if (!premiere) return { ok: true, lancee: false };
+    }
     const valeurs = { semaine, plan: demande.plan === true };
     await tx
       .insert(marketingDemandes)
@@ -87,7 +109,7 @@ export const demanderPreparation = (
         set: { ...valeurs, updatedAt: new Date() },
       });
     await demanderExecution(tx, 'marketing', 'pilote');
-    return { ok: true };
+    return { ok: true, lancee: true };
   });
 
 export async function vueMarketing(
@@ -100,7 +122,7 @@ export async function vueMarketing(
   // Le week-end, on regarde déjà la semaine qui vient.
   const lundi = lundiDe(semaine ?? decaler(aujourdhui, 2));
   return withInstance(db, i.id, async (tx) => {
-    const { actif, brouillon } = await plans(tx);
+    const { actif, brouillon, aRelire } = await plans(tx);
     const rows = await tx
       .select()
       .from(marketingPublications)
@@ -135,6 +157,7 @@ export async function vueMarketing(
       semaine: lundi,
       plan: actif,
       brouillon,
+      planARelire: aRelire,
       planEchu: !!actif && actif.fin < aujourdhui,
       publications: rows.map((p) => ({
         ...p,

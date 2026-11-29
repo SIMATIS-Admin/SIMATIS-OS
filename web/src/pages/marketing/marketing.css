@@ -69,6 +69,13 @@
   border: 1px solid var(--line);
   border-radius: var(--r-s);
 }
+.mkt-bandeau {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--teal);
+  border-radius: var(--r-s);
+  background: var(--surface-hover);
+}
 .mkt-preparer {
   justify-self: start;
 }

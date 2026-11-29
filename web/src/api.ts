@@ -179,6 +179,7 @@ export type VueMarketing = {
   plan: PlanMarketing | null;
   brouillon: PlanMarketing | null;
   planEchu: boolean;
+  planARelire: boolean;
   enPreparation: boolean;
   publications: PublicationMarketing[];
 };
@@ -191,8 +192,10 @@ export const adopterPlanMarketing = (slug: string) =>
   sendJson('POST', mkt(slug, '/plan/adopter'), {});
 export const ecarterPlanMarketing = (slug: string) =>
   sendJson('DELETE', mkt(slug, '/plan/brouillon'), {});
-export const preparerMarketing = (slug: string, demande: { semaine?: string; plan?: boolean }) =>
-  sendJson('POST', mkt(slug, '/preparer'), demande);
+export const preparerMarketing = (
+  slug: string,
+  demande: { semaine?: string; plan?: boolean; auto?: boolean },
+) => sendJson('POST', mkt(slug, '/preparer'), demande);
 export const modifierPublication = (
   slug: string,
   id: string,

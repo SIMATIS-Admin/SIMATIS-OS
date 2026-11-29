@@ -9,6 +9,7 @@ vi.mock('./export.js', () => ({ telechargerPng: vi.fn(() => Promise.resolve()) }
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let refus: string | null = null;
+let sante: { actif: boolean; derniere: object | null; executeur: boolean };
 
 const pub = (jour: string, etat: string, plus: object = {}) => ({
   id: `id-${jour}`,
@@ -33,6 +34,7 @@ beforeEach(() => {
   localStorage.setItem('simatis-marketing-vue', 'apercu');
   vi.mocked(telechargerPng).mockClear();
   refus = null;
+  sante = { actif: true, derniere: null, executeur: true };
   vue = {
     aujourdhui: '2026-12-02',
     semaine: '2026-11-30',
@@ -52,8 +54,13 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       calls.push({ url, method, body: init?.body ? JSON.parse(init.body as string) : null });
       const refuse = method !== 'GET' && refus;
+      const etat = {
+        executeur: { actif: sante.executeur },
+        routines: [{ cle: 'marketing', actif: sante.actif, derniere: sante.derniere }],
+      };
+      const lu = url.endsWith('/routines/sante') ? etat : vue;
       return Promise.resolve(
-        new Response(JSON.stringify(refuse ? { error: refus } : method === 'GET' ? vue : {}), {
+        new Response(JSON.stringify(refuse ? { error: refus } : method === 'GET' ? lu : {}), {
           status: refuse ? 409 : 200,
         }),
       );
@@ -247,23 +254,59 @@ describe('Marketing : écran Publications', () => {
     await waitFor(() => expect(envois()[0]?.url).toContain('/retouche/appliquer'));
   });
 
-  it('sans plan, invite à le construire', async () => {
+  it('ouvre une semaine vide en lançant seul la préparation, une fois', async () => {
     vue.plan = null;
     vue.publications = [];
+    render(<Publications slug="moi" marque="Démo" />);
+    await waitFor(() => expect(envois()[0]?.body).toEqual({ semaine: '2026-11-30', auto: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(envois()).toHaveLength(1);
+  });
+
+  it('ne lance rien tout seul pour une semaine passée ou déjà remplie', async () => {
     await afficher();
-    expect(screen.getByRole('link', { name: 'Construire le plan' }).getAttribute('href')).toBe(
-      '#/moi/publications/onglet/plan',
-    );
-    expect(screen.queryByRole('button', { name: 'Préparer la semaine' })).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(envois()).toEqual([]);
   });
 
   it('prépare la semaine et affiche le refus du serveur', async () => {
-    vue.publications = [];
     refus = 'Routine en pause : activez-la pour la lancer.';
     await afficher();
     clic('Préparer la semaine');
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', refus);
     expect(envois()[0]?.body).toEqual({ semaine: '2026-11-30' });
+  });
+
+  it('propose d’activer la routine en pause, puis prépare', async () => {
+    sante.actif = false;
+    await afficher();
+    fireEvent.click(await screen.findByRole('button', { name: 'Activer la routine' }));
+    await waitFor(() => expect(envois()).toHaveLength(2));
+    expect(envois()[0]).toMatchObject({
+      url: '/api/i/moi/routines/marketing',
+      body: { actif: true },
+    });
+    expect(envois()[1]?.body).toEqual({ semaine: '2026-11-30' });
+  });
+
+  it('dit pourquoi la préparation a échoué et permet de réessayer', async () => {
+    sante.derniere = { statut: 'echouee', rapport: { echec: ['Second cerveau absent'] } };
+    await afficher();
+    expect(await screen.findByText(/Second cerveau absent/)).toBeTruthy();
+    clic('Réessayer');
+    await waitFor(() => expect(envois()[0]?.body).toEqual({ semaine: '2026-11-30' }));
+  });
+
+  it('signale un poste d’exécution injoignable', async () => {
+    sante.executeur = false;
+    await afficher();
+    expect(await screen.findByText(/poste d’exécution ne répond pas/)).toBeTruthy();
+  });
+
+  it('invite à relire le premier plan', async () => {
+    vue.planARelire = true;
+    await afficher();
+    expect(screen.getByRole('link', { name: 'Relire le plan' })).toBeTruthy();
   });
 
   it('demande confirmation avant de remplacer un jour déjà pris', async () => {

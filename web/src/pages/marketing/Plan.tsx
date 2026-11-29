@@ -107,6 +107,17 @@ export function Plan({ slug }: { slug: string }) {
         </p>
       )}
       {vue.enPreparation && <p className="mkt-info">Claude travaille…</p>}
+      {vue.planARelire && vue.plan && (
+        <div className="mkt-bandeau mkt-actions">
+          <span>Plan proposé par Claude et déjà appliqué : relisez-le, modifiez-le au besoin.</span>
+          <button
+            className="btn go"
+            onClick={() => void agir(() => sauverPlanMarketing(slug, vue.plan!))}
+          >
+            C’est bon
+          </button>
+        </div>
+      )}
       {vue.planEchu && <p className="mkt-erreur">La période est terminée : revoyez le plan.</p>}
 
       {vue.brouillon && (

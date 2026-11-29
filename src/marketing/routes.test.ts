@@ -192,4 +192,9 @@ describe('Marketing : plan et publications', () => {
     expect((await lue()).photo).toBeNull();
     expect((await api('GET', url(`/publications/${p.id}/photo`))).statusCode).toBe(404);
   });
+
+  it('un plan enregistré n’est plus à relire', async () => {
+    await api('PUT', url('/plan'), plan);
+    expect((await api('GET', url())).json()).toMatchObject({ planARelire: false });
+  });
 });
