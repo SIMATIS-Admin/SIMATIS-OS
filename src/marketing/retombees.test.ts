@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, getTableName } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -6,8 +6,14 @@ import { buildApp } from '../app.js';
 import { contacts, opportunites, rdvContacts, rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
-import { createInstance, getInstanceBySlug, setModule } from '../instances/service.js';
+import {
+  createInstance,
+  getInstanceBySlug,
+  purgeInstance,
+  setModule,
+} from '../instances/service.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
+import { marketingPhotos, marketingReactions, marketingSemainesLancees } from './schema.js';
 
 type Reaction = {
   id: string;
@@ -148,5 +154,22 @@ describe('Marketing : retombées', () => {
     expect(
       await dans((tx) => tx.select().from(opportunites).where(eq(opportunites.instanceId, moi.id))),
     ).toHaveLength(1);
+  });
+
+  it('la purge de l’instance emporte aussi les données Marketing', async () => {
+    await api('PUT', url(`/publications/${publicationId}/photo`), {
+      typeMime: 'image/png',
+      imageBase64: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64'),
+    });
+    await dans((tx) =>
+      tx.insert(marketingSemainesLancees).values({ instanceId: moi.id, semaine: '2099-01-05' }),
+    );
+    await purgeInstance(t.owner.db, 'moi');
+    for (const table of [marketingReactions, marketingPhotos, marketingSemainesLancees]) {
+      const { rows } = await t.owner.pool.query<{ n: number }>(
+        `select count(*)::int as n from ${getTableName(table)}`,
+      );
+      expect(rows[0]?.n, getTableName(table)).toBe(0);
+    }
   });
 });
