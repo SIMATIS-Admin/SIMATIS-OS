@@ -43,10 +43,30 @@ export const marketingPublications = pgTable(
     modifiee: boolean('modifiee').notNull().default(false),
     publieeLe: timestamp('publiee_le', { withTimezone: true }),
     retouche: jsonb('retouche').$type<Retouche>(),
+    // Repère du pilote : « relue, bonne à publier ». Elle ne déclenche aucun envoi.
+    valideeLe: timestamp('validee_le', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('marketing_publications_jour_idx').on(t.instanceId, t.jour),
     instanceIsolation('marketing_publications'),
+  ],
+);
+
+// Photo du pilote pour une publication : en base, jamais dans le dépôt.
+export const marketingPhotos = pgTable(
+  'marketing_photos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    publicationId: uuid('publication_id')
+      .notNull()
+      .references(() => marketingPublications.id, { onDelete: 'cascade' }),
+    typeMime: text('type_mime').notNull(),
+    image: text('image').notNull(),
+  },
+  (t) => [
+    uniqueIndex('marketing_photos_publication_idx').on(t.instanceId, t.publicationId),
+    instanceIsolation('marketing_photos'),
   ],
 );
 

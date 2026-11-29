@@ -13,6 +13,8 @@ type Publication = {
   origine: string;
   modifiee: boolean;
   etat: string;
+  photo: string | null;
+  visuel: unknown;
 };
 type Vue = {
   semaine: string;
@@ -120,5 +122,74 @@ describe('Marketing : plan et publications', () => {
     await withInstance(t.app.db, moi!.id, (tx) => deposerBrouillon(tx, plan));
     await api('DELETE', url('/plan/brouillon'), {});
     expect(await vue()).toMatchObject({ plan: { cible: 'Brouillon' }, brouillon: null });
+  });
+
+  it('refuse une fin avant le début et deux thèmes du même nom', async () => {
+    const theme = plan.themes[0]!;
+    for (const mauvais of [
+      { ...plan, fin: '2026-11-01' },
+      { ...plan, themes: [theme, { ...theme, nom: 'terrain' }] },
+    ])
+      expect((await api('PUT', url('/plan'), mauvais)).statusCode).toBe(400);
+  });
+
+  const importer = async (jour: string) => {
+    await api('PUT', url(`/publications/${jour}/import`), {
+      texte: 'Texte fictif',
+      remplacer: true,
+    });
+    return (await vue(jour)).publications.find((p) => p.jour === jour)!;
+  };
+
+  it('valide une publication, garde la validation après une retouche à la main', async () => {
+    const p = await importer('2099-02-02');
+    const changer = (corps: object) => api('PATCH', url(`/publications/${p.id}`), corps);
+    const lue = async () => (await vue('2099-02-02')).publications[0]!;
+    await changer({ validee: true });
+    expect((await lue()).etat).toBe('validee');
+    await changer({ texte: 'Texte corrigé' });
+    expect((await lue()).etat).toBe('validee');
+    await changer({ validee: false });
+    expect((await lue()).etat).toBe('a_relire');
+    await changer({ validee: true });
+    expect((await importer('2099-02-02')).etat).toBe('a_relire');
+    await changer({ publiee: true });
+    expect((await changer({ validee: false })).statusCode).toBe(400);
+  });
+
+  it('enregistre les champs de l’image', async () => {
+    const p = await importer('2099-02-03');
+    const visuel = { format: 'chiffre', titre: '3', sousTitre: 'questions' };
+    expect((await api('PATCH', url(`/publications/${p.id}`), { visuel })).statusCode).toBe(200);
+    expect((await vue('2099-02-03')).publications.find((x) => x.id === p.id)).toMatchObject({
+      visuel,
+      modifiee: true,
+    });
+  });
+
+  it('garde une photo PNG ou JPEG, la rend, et l’oublie à l’import', async () => {
+    const p = await importer('2099-02-04');
+    const octets = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const envoyer = (typeMime: string, contenu: Buffer) =>
+      api('PUT', url(`/publications/${p.id}/photo`), {
+        typeMime,
+        imageBase64: contenu.toString('base64'),
+      });
+    expect((await envoyer('image/png', Buffer.from('pas une image'))).statusCode).toBe(400);
+    expect((await envoyer('image/gif', octets)).statusCode).toBe(400);
+    const lourde = Buffer.concat([octets, Buffer.alloc(5 * 1024 * 1024)]);
+    expect((await envoyer('image/png', lourde)).json()).toEqual({
+      error: 'Photo trop lourde : 5 Mo au maximum.',
+    });
+    expect((await envoyer('image/png', octets)).statusCode).toBe(200);
+    const lue = async () => (await vue('2099-02-04')).publications.find((x) => x.id === p.id)!;
+    expect((await lue()).photo).toBeTruthy();
+    const r = await api('GET', url(`/publications/${p.id}/photo`));
+    expect(r.headers['content-type']).toBe('image/png');
+    expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.rawPayload.equals(octets)).toBe(true);
+    await importer('2099-02-04');
+    expect((await lue()).photo).toBeNull();
+    expect((await api('GET', url(`/publications/${p.id}/photo`))).statusCode).toBe(404);
   });
 });

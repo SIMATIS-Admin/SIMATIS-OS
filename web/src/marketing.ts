@@ -21,6 +21,9 @@ export const jourLong = (jour: string) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
+export const dateLongue = (jour: string) =>
+  fr(jour, { day: 'numeric', month: 'long', year: 'numeric' }).replace(/^1 /, '1er ');
+
 export const nomMois = (mois: string) => fr(`${mois}-01`, { month: 'long', year: 'numeric' });
 
 // `n` mois consécutifs à partir du mois de `jour`, au format AAAA-MM.

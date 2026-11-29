@@ -19,8 +19,7 @@ import { Barre } from './shell/Barre.js';
 import { Console } from './shell/Console.js';
 import { EngagementIA } from './shell/EngagementIA.js';
 import type { KindFiche } from './api.js';
-import { Plan } from './pages/marketing/Plan.js';
-import { Publications } from './pages/marketing/Publications.js';
+import { Marketing } from './pages/marketing/Marketing.js';
 import { Contacts } from './pages/Contacts.js';
 import { Entreprises } from './pages/Entreprises.js';
 import { Pipeline } from './pages/Pipeline.js';
@@ -84,6 +83,11 @@ function readHash(): {
 } {
   const m = /^#\/([\w-]+)\/([\w-]+)(?:\/([\w-]+)\/([^/?#]+))?/.exec(location.hash);
   if (!m) return { slug: null, view: DEFAULT_VIEW };
+  // Le Plan est devenu un onglet de Publications.
+  if (m[1] && m[2] === 'plan-com') {
+    history.replaceState(null, '', `#/${m[1]}/publications/onglet/plan`);
+    return { slug: m[1], view: 'publications', kind: 'onglet', id: 'plan' };
+  }
   const view = vueCanonique(m[2] ?? DEFAULT_VIEW);
   if (m[1] && view !== m[2]) history.replaceState(null, '', `#/${m[1]}/${view}`);
   // A calendar event id is not always plain letters and digits: links carry it encoded.
@@ -314,9 +318,14 @@ export function App() {
           <CoursListe slug={current.slug} />
         );
       case 'publications':
-        return <Publications key={current.slug} slug={current.slug} />;
-      case 'plan-com':
-        return <Plan key={current.slug} slug={current.slug} />;
+        return (
+          <Marketing
+            key={current.slug}
+            slug={current.slug}
+            marque={current.nom}
+            onglet={route.kind === 'onglet' ? route.id : undefined}
+          />
+        );
       case 'bases':
         return (
           <Bases

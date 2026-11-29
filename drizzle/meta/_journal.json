@@ -827,6 +827,13 @@
       "when": 1795972966375,
       "tag": "0117_tricky_captain_cross",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1795981997181,
+      "tag": "0118_overconfident_stranger",
+      "breakpoints": true
     }
   ]
 }

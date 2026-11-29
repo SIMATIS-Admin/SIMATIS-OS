@@ -22,7 +22,12 @@ La matière dont tu disposes est dans la consigne (notes du second cerveau) et d
 - `texte` : 600 à 1 300 caractères, à la première personne, une idée, une accroche en première ligne, une question ou une invitation pour finir. Pas de rafale de mots-dièse.
 - Applique les règles de rédaction naturelle et le style du pilote.
 - Ne répète pas les publications récentes données par `marketing_contexte`.
-- `visuel` : le format conseillé (`phrase`, `chiffre`, `carrousel` ou `photo`) avec un titre court, un sous-titre ou des pages.
+- `visuel` : l'image carrée de la publication, toujours renseignée. Textes courts, ils sont écrits en grand :
+  - `phrase` : `titre` = une phrase de 60 caractères au plus ; `sousTitre` facultatif.
+  - `chiffre` : `titre` = le chiffre seul (« 3 », « 40 % ») ; `sousTitre` = ce qu'il compte. Un chiffre vient de la matière, jamais inventé.
+  - `carrousel` : `titre` = couverture ; `pages` = 2 à 8 pages de 150 caractères au plus.
+  - `photo` : `titre` = légende courte ; le pilote ajoute sa photo.
+  Varie les formats sur la semaine.
 - `sources` : les notes réellement utilisées.
 - `aVerifier` : tout ce que le pilote doit confirmer avant de publier.
 - `matiere` : les faits et idées utilisés, en quelques lignes, pour permettre une retouche sans le second cerveau.

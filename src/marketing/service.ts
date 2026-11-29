@@ -4,10 +4,16 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
-import { etatPublication, lundiDe, type ContenuPlan } from './contenu.js';
+import { etatPublication, lundiDe, type ContenuPlan, type Visuel } from './contenu.js';
+import { oublierPhoto } from './photos.js';
 import { executions } from '../routines/schema.js';
 import { demanderExecution } from '../routines/service.js';
-import { marketingDemandes, marketingPlans, marketingPublications } from './schema.js';
+import {
+  marketingDemandes,
+  marketingPhotos,
+  marketingPlans,
+  marketingPublications,
+} from './schema.js';
 
 export class MarketingRefuse extends Error {}
 export class JourPris extends MarketingRefuse {}
@@ -117,6 +123,12 @@ export async function vueMarketing(
         ),
       )
       .limit(1);
+    // Sans l'image elle-même : seulement sa version, pour son adresse.
+    const photos = await tx
+      .select({ id: marketingPhotos.publicationId, maj: marketingPhotos.updatedAt })
+      .from(marketingPhotos)
+      .where(eq(marketingPhotos.instanceId, currentInstance));
+    const versions = new Map(photos.map((p) => [p.id, String(p.maj.getTime())]));
     return {
       enPreparation: !!enCours,
       aujourdhui,
@@ -124,7 +136,11 @@ export async function vueMarketing(
       plan: actif,
       brouillon,
       planEchu: !!actif && actif.fin < aujourdhui,
-      publications: rows.map((p) => ({ ...p, etat: etatPublication(p, aujourdhui) })),
+      publications: rows.map((p) => ({
+        ...p,
+        etat: etatPublication(p, aujourdhui),
+        photo: versions.get(p.id) ?? null,
+      })),
     };
   });
 }
@@ -144,16 +160,25 @@ export const modifierPublication = (
   db: Executor,
   i: Instance,
   id: string,
-  change: { texte?: string | undefined; publiee?: boolean | undefined },
+  change: {
+    texte?: string | undefined;
+    publiee?: boolean | undefined;
+    validee?: boolean | undefined;
+    visuel?: Visuel | undefined;
+  },
 ) =>
   withInstance(db, i.id, async (tx) => {
     const p = await publication(tx, id);
     const texte = change.texte !== undefined && change.texte !== p.texte ? change.texte : undefined;
+    if (change.validee !== undefined && p.publieeLe)
+      throw new MarketingRefuse('Cette publication est déjà publiée');
     await tx
       .update(marketingPublications)
       .set({
         ...(texte === undefined ? {} : { texte, modifiee: true }),
+        ...(change.visuel === undefined ? {} : { visuel: change.visuel, modifiee: true }),
         ...(change.publiee === undefined ? {} : { publieeLe: change.publiee ? new Date() : null }),
+        ...(change.validee === undefined ? {} : { valideeLe: change.validee ? new Date() : null }),
         updatedAt: new Date(),
       })
       .where(eq(marketingPublications.id, id));
@@ -190,7 +215,9 @@ export const importerPublication = (
       origine: 'importee' as const,
       modifiee: false,
       retouche: null,
+      valideeLe: null,
     };
+    if (pris) await oublierPhoto(tx, pris.id);
     await tx
       .insert(marketingPublications)
       .values({ instanceId: currentInstance, jour, ...neuf })
