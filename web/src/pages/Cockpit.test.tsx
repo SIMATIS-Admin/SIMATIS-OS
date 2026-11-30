@@ -25,7 +25,29 @@ vi.mock('./Brief.js', () => ({
   ),
 }));
 
+import { EssentielContext } from '../shell/essentiel.js';
 import { Cockpit } from './Cockpit.js';
+
+const essentiel = () =>
+  render(
+    <EssentielContext.Provider value>
+      <Cockpit slug="demo" />
+    </EssentielContext.Provider>,
+  );
+const compteurs = (demandes = 0) => ({
+  demande_envoyee: demandes,
+  demande_recue: 0,
+  message_envoye: 0,
+  reponse_recue: 0,
+});
+const indicateurs = (jour = 0, semaine = 0) => ({
+  jour: compteurs(jour),
+  semaine: compteurs(semaine),
+  quotaJour: 8,
+  restantAujourdhui: 8,
+  pause: false,
+});
+const ligne = () => screen.findByRole('link', { name: 'Activité Prospection du jour' });
 
 describe('Cockpit', () => {
   beforeEach(() => {
@@ -183,5 +205,53 @@ describe('Cockpit', () => {
     await screen.findByRole('region', { name: 'État du Radar et du Pipeline' });
     await waitFor(() => expect(api.fetchIndicateursSalesnav).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: 'Activité SalesNav du jour' })).toBeNull();
+  });
+
+  it('essentiel : nomme le bandeau et la fenêtre « À traiter »', async () => {
+    api.fetchCompteurInbox.mockResolvedValue(3);
+    essentiel();
+    expect(screen.getByRole('region', { name: 'À traiter' })).toBeTruthy();
+    expect(await screen.findByText('3 en attente')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }));
+    expect(screen.getByRole('dialog', { name: 'À traiter' })).toBeTruthy();
+  });
+
+  it('essentiel : dit qu’il n’y a rien en attente', async () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    essentiel();
+    expect(await screen.findByText('Rien en attente')).toBeTruthy();
+  });
+
+  it('essentiel : prospection pas encore connectée quand les chiffres manquent', async () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    essentiel();
+    expect((await ligne()).textContent).toContain('pas encore connectée');
+  });
+
+  it('essentiel : prospection pas encore connectée sans aucune activité sur 7 jours', async () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    api.fetchIndicateursSalesnav.mockResolvedValue(indicateurs(0, 0));
+    essentiel();
+    const barre = await ligne();
+    expect(barre.textContent).toContain('pas encore connectée');
+    expect(barre.textContent).not.toContain('par jour');
+  });
+
+  it('essentiel : montre les chiffres dès qu’il y a eu une activité dans la semaine', async () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    api.fetchIndicateursSalesnav.mockResolvedValue(indicateurs(0, 4));
+    essentiel();
+    const barre = await ligne();
+    expect(barre.textContent).toContain('4 sur 7 jours');
+    expect(barre.textContent).not.toContain('pas encore connectée');
+    expect(barre.textContent).not.toContain('SalesNav');
+  });
+
+  it('essentiel : n’annonce rien tant que les chiffres se chargent', async () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    api.fetchIndicateursSalesnav.mockReturnValue(new Promise(() => undefined));
+    essentiel();
+    await waitFor(() => expect(api.fetchIndicateursSalesnav).toHaveBeenCalled());
+    expect(screen.queryByRole('link', { name: 'Activité Prospection du jour' })).toBeNull();
   });
 });

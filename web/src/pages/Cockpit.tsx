@@ -7,6 +7,7 @@ import { Brief } from './Brief.js';
 import { EtatCommercial } from './EtatCommercial.js';
 import { Fenetre } from './Fenetre.js';
 import { Inbox } from './Inbox.js';
+import { useLibelles } from '../shell/essentiel.js';
 
 type InboxProps = Parameters<typeof Inbox>[0];
 type Props = InboxProps & {
@@ -19,6 +20,7 @@ type Props = InboxProps & {
 export function Cockpit({ onFerme, ...props }: Props) {
   const { slug, onChange, ajoutOuvert, pasAPas } = props;
   const [ouvert, setOuvert] = useState(false);
+  const { essentiel, boite } = useLibelles();
   const [aTraiter, setATraiter] = useState<number | null>(null);
 
   const compter = useCallback(() => {
@@ -50,18 +52,20 @@ export function Cockpit({ onFerme, ...props }: Props) {
         <p>Votre activité, vos priorités et vos actions du jour.</p>
       </header>
       <div className="cockpit-raccourcis">
-        <section className={`cockpit-bandeau ${aTraiter === 0 ? 'vide' : ''}`} aria-label="Inbox">
+        <section className={`cockpit-bandeau ${aTraiter === 0 ? 'vide' : ''}`} aria-label={boite}>
           <span className="cockpit-bandeau-icone">
             <Icon name={aTraiter === 0 ? 'check' : 'inbox'} />
           </span>
           <span className="cockpit-bandeau-texte">
-            <strong>Inbox</strong>
+            <strong>{boite}</strong>
             <span>
               {aTraiter === null
                 ? 'Chargement en cours'
                 : aTraiter === 0
-                  ? 'Rien à traiter'
-                  : `${aTraiter} à traiter`}
+                  ? essentiel
+                    ? 'Rien en attente'
+                    : 'Rien à traiter'
+                  : `${aTraiter} ${essentiel ? 'en attente' : 'à traiter'}`}
             </span>
           </span>
           <button className="btn sm" onClick={() => setOuvert(true)}>
@@ -77,7 +81,7 @@ export function Cockpit({ onFerme, ...props }: Props) {
         </Brief>
       </section>
       {ouvert && (
-        <Fenetre titre="Inbox" large onFermer={fermer}>
+        <Fenetre titre={boite} large onFermer={fermer}>
           <Inbox
             {...props}
             onChange={() => {
