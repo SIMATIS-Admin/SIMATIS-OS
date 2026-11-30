@@ -22,6 +22,7 @@ import { EnteteCommercial, useChoixCommercial } from './commercial/commun.js';
 import { ApercuCommercial, type ReferenceCommerciale } from './commercial/Apercu.js';
 import { SearchBox } from './SearchBox.js';
 import { Lien } from './taches/Edition.js';
+import { useLibelles } from '../shell/essentiel.js';
 
 type Choix = { id: string; nom: string } | null;
 
@@ -86,6 +87,7 @@ export function PreparationPanel({ slug, rdv }: { slug: string; rdv: Pick<Rdv, '
 }
 
 function CompteRendu({ slug, rdv, onDone }: { slug: string; rdv: Rdv; onDone: () => void }) {
+  const { dansBoite } = useLibelles();
   const [texte, setTexte] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -93,7 +95,7 @@ function CompteRendu({ slug, rdv, onDone }: { slug: string; rdv: Rdv; onDone: ()
     setBusy(true);
     envoyerCompteRendu(slug, rdv, texte).then(
       () => {
-        setMessage('Compte rendu enregistré : une tâche pour la suite attend dans l’Inbox.');
+        setMessage(`Compte rendu enregistré : une tâche pour la suite attend ${dansBoite}.`);
         onDone();
       },
       (e: unknown) => {

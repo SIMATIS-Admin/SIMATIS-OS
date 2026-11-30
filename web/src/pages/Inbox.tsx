@@ -39,6 +39,7 @@ import { ReponseCampagneCarte } from './inbox/ReponseCampagne.js';
 import { ReponsePreparee } from './inbox/ReponsePreparee.js';
 import { EditionTache } from './taches/Edition.js';
 import { MessagePartage } from './NoteCerveau.js';
+import { useLibelles } from '../shell/essentiel.js';
 
 // Priority of a new entry, from 1 (low) to 5 (high); mirrors the server default.
 const PRIORITE_DEFAUT = 3;
@@ -653,13 +654,14 @@ function MiseAJour({
     );
   };
   const enCours = idOuverte !== null;
+  const { deBoite } = useLibelles();
 
   return (
     <>
       <button
         className={`btn carre ${enCours ? 'tourne' : ''}`}
-        aria-label={enCours ? 'Mise à jour en cours…' : "Mettre à jour l'Inbox"}
-        title={enCours ? 'Mise à jour en cours…' : "Mettre à jour l'Inbox"}
+        aria-label={enCours ? 'Mise à jour en cours…' : `Mettre à jour ${deBoite}`}
+        title={enCours ? 'Mise à jour en cours…' : `Mettre à jour ${deBoite}`}
         disabled={!routine.actif || enCours}
         onClick={lancer}
       >
@@ -685,6 +687,7 @@ function Formulaire({
   onFermer: () => void;
   onAjoute: () => void;
 }) {
+  const { aBoite } = useLibelles();
   const [titre, setTitre] = useState('');
   const [resume, setResume] = useState('');
   const [jour, setJour] = useState('');
@@ -761,7 +764,7 @@ function Formulaire({
       )}
       <div className="row" style={{ gap: 8 }}>
         <button className="btn sm primary" disabled={!titre.trim()} onClick={envoyer}>
-          Ajouter à l'Inbox
+          Ajouter {aBoite}
         </button>
         <button className="btn sm" onClick={fermer}>
           Annuler
@@ -785,6 +788,7 @@ function AvecClaude({
   onFermer: () => void;
   onAjoute: () => void;
 }) {
+  const { aBoite } = useLibelles();
   const [echange, setEchange] = useState<EchangeAjout | null>(null);
   const [texte, setTexte] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -895,7 +899,7 @@ function AvecClaude({
           disabled={!b || echange?.statut !== 'attente_pilote'}
           onClick={ajouter}
         >
-          Ajouter à l'Inbox
+          Ajouter {aBoite}
         </button>
         <button className="btn sm" onClick={annuler}>
           Annuler
@@ -977,6 +981,7 @@ export function Inbox({
   // Mon activité : bouton qui lit les messages LinkedIn reçus (notifications rangées dans Gmail).
   linkedin?: boolean;
 }) {
+  const { essentiel } = useLibelles();
   const [filtre, setFiltre] = useState<Filtre>('tout');
   const [list, setList] = useState<SujetVue[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -1130,7 +1135,7 @@ export function Inbox({
             onFermer={onAjoutFerme}
             onAjoute={() =>
               apres(
-                'Entrée ajoutée. Elle sera notée dans le second cerveau à la prochaine mise à jour de l’Inbox.',
+                `Entrée ajoutée. Elle sera notée dans le second cerveau à la prochaine mise à jour ${essentiel ? 'de « À traiter »' : 'de l’Inbox'}.`,
               )
             }
           />
