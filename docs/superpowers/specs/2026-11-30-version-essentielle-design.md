@@ -25,15 +25,15 @@ autre poste ; accès à distance. Un espace sans l'option ne change en rien.
 
 ## Ce que change le module `essentiel`
 
-| Élément | Comportement |
-| --- | --- |
-| Console de log en bas d'écran (avec les jauges de consommation IA) | masquée |
-| Boutons Claude et ChatGPT de l'en-tête | masqués ; leurs réglages ne changent pas |
-| Choix du thème | masqué ; le thème enregistré, sinon le thème par défaut, reste appliqué |
-| Bouton « Pas à pas » | masqué |
-| « Inbox » | devient « À traiter » : bandeau, fenêtre, boutons d'ajout et de mise à jour, messages qui y renvoient |
-| « SalesNav » | devient « Prospection » : ligne de l'état commercial et sous-section du Radar |
-| Ligne « Prospection » sans aucune activité sur 7 jours, ou sans chiffres | affiche « pas encore connectée » |
+| Élément                                                                  | Comportement                                                                                          |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Console de log en bas d'écran (avec les jauges de consommation IA)       | masquée                                                                                               |
+| Boutons Claude et ChatGPT de l'en-tête                                   | masqués ; leurs réglages ne changent pas                                                              |
+| Choix du thème                                                           | masqué ; le thème enregistré, sinon le thème par défaut, reste appliqué                               |
+| Bouton « Pas à pas »                                                     | masqué                                                                                                |
+| « Inbox »                                                                | devient « À traiter » : bandeau, fenêtre, boutons d'ajout et de mise à jour, messages qui y renvoient |
+| « SalesNav »                                                             | devient « Prospection » : ligne de l'état commercial et sous-section du Radar                         |
+| Ligne « Prospection » sans aucune activité sur 7 jours, ou sans chiffres | affiche « pas encore connectée »                                                                      |
 
 Le reste du cockpit est conservé : date, « À traiter », enregistrements, prochain rendez-vous et
 agenda, indicateurs du jour, état commercial, « À faire maintenant », activité récente, prospection
