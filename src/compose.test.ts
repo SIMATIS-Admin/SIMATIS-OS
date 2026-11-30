@@ -22,4 +22,9 @@ describe('compose.yaml', () => {
     expect(variables).toHaveLength(4);
     for (const v of variables) expect(compose, v).toContain(`${v}: \${${v}:-}`);
   });
+
+  it('transmet DEMO au conteneur', async () => {
+    expect(await readFile('.env.example', 'utf8')).toMatch(/^DEMO=$/m);
+    expect(await readFile('compose.yaml', 'utf8')).toContain('DEMO: ${DEMO:-}');
+  });
 });

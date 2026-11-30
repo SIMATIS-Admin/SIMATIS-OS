@@ -65,7 +65,7 @@ async function prepareDatabase(): Promise<void> {
   try {
     await runMigrations(owner.db);
     await ensureAppRole(owner.pool, { role: config.appDbRole, password: config.appDbPassword });
-    if (await seedDemoIfEmpty(owner.db)) {
+    if (config.demo && (await seedDemoIfEmpty(owner.db))) {
       app.log.info('empty database: fictive demo instances loaded');
     }
   } finally {

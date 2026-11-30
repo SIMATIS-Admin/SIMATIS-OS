@@ -24,7 +24,15 @@ describe('loadConfig', () => {
       relaisCleInscription: null,
       partageKdriveUrl: null,
       enrichissement: null,
+      demo: true,
     });
+  });
+
+  it('DEMO=off coupe les démos, vide ou on les garde, autre valeur refusée', () => {
+    expect(loadConfig({ ...BASE, DEMO: 'off' }).demo).toBe(false);
+    expect(loadConfig({ ...BASE, DEMO: '' }).demo).toBe(true);
+    expect(loadConfig({ ...BASE, DEMO: 'on' }).demo).toBe(true);
+    expect(() => loadConfig({ ...BASE, DEMO: 'non' })).toThrow(/DEMO/);
   });
 
   it('reads the agents relay URL, empty meaning unset, and refuses another scheme', () => {
