@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
   fetchCompteurInbox,
   fetchCompteurRdv,
@@ -17,6 +17,8 @@ import {
 } from './nav.js';
 import { Barre } from './shell/Barre.js';
 import { Ambiance } from './shell/Ambiance.js';
+import { lireAmbiance } from './shell/ambiances.js';
+import { EssentielContext, MODULE_ESSENTIEL } from './shell/essentiel.js';
 import { Console } from './shell/Console.js';
 import { EngagementIA } from './shell/EngagementIA.js';
 import type { KindFiche } from './api.js';
@@ -169,6 +171,16 @@ export function App() {
     const minuteur = window.setInterval(() => void charger(), 5 * 60_000);
     return () => window.clearInterval(minuteur);
   }, [slugCourant, route.view, recharge]);
+
+  const essentiel = Boolean(
+    (instances?.find((i) => i.slug === route.slug) ?? instances?.[0])?.modules.includes(
+      MODULE_ESSENTIEL,
+    ),
+  );
+  // Le sélecteur de thème est masqué en mode essentiel : le thème enregistré reste appliqué.
+  useLayoutEffect(() => {
+    if (essentiel) document.documentElement.dataset.ambiance = lireAmbiance();
+  }, [essentiel]);
 
   // Optimistic: the menu changes at once, then follows what the server kept.
   const updateFavoris = (next: string[]) => {
@@ -392,85 +404,95 @@ export function App() {
   };
 
   return (
-    <div className="app" data-view={view}>
-      <Sidebar
-        instances={instances}
-        current={current}
-        view={
-          view === 'fiche'
-            ? ({
-                contact: 'contacts',
-                entreprise: 'entreprises',
-                affaire: route.depuis === 'radar' ? 'radar' : 'pipeline',
-                rdv: 'rendez-vous',
-              }[route.kind ?? ''] ?? view)
-            : estVuePresentation(view)
-              ? 'diagnostics'
-              : view
-        }
-        open={menuOpen}
-        favoris={favoris}
-        compteurs={compteurs}
-        onToggleFavori={(id) => updateFavoris(toggleFavori(favoris, id))}
-        onMoveFavori={(id, cible, apres) =>
-          updateFavoris(reorderFavoris(favoris, id, cible, apres))
-        }
-      />
-      <ModePresentationContext.Provider
-        value={{
-          actif: presentation && estVuePresentation(view),
-          basculer: () => setPresentation((p) => !p),
-        }}
-      >
-        <main className={presentation && estVuePresentation(view) ? 'main presentation' : 'main'}>
-          <div className="top">
-            <div>
-              <button
-                className="btn ghost menu-btn"
-                aria-label="Menu"
-                onClick={() => setMenuOpen(!menuOpen)}
-              >
-                <Icon name="menu" />
-              </button>
-              <h1>
-                {(view === 'diagnostics' || view === 'atelier') && titreOutil ? titreOutil : title}
-              </h1>
-              {view === 'cockpit' && (
+    <EssentielContext.Provider value={essentiel}>
+      <div className="app" data-view={view}>
+        <Sidebar
+          instances={instances}
+          current={current}
+          view={
+            view === 'fiche'
+              ? ({
+                  contact: 'contacts',
+                  entreprise: 'entreprises',
+                  affaire: route.depuis === 'radar' ? 'radar' : 'pipeline',
+                  rdv: 'rendez-vous',
+                }[route.kind ?? ''] ?? view)
+              : estVuePresentation(view)
+                ? 'diagnostics'
+                : view
+          }
+          open={menuOpen}
+          favoris={favoris}
+          compteurs={compteurs}
+          onToggleFavori={(id) => updateFavoris(toggleFavori(favoris, id))}
+          onMoveFavori={(id, cible, apres) =>
+            updateFavoris(reorderFavoris(favoris, id, cible, apres))
+          }
+        />
+        <ModePresentationContext.Provider
+          value={{
+            actif: presentation && estVuePresentation(view),
+            basculer: () => setPresentation((p) => !p),
+          }}
+        >
+          <main className={presentation && estVuePresentation(view) ? 'main presentation' : 'main'}>
+            <div className="top">
+              <div>
                 <button
-                  className="btn carre"
-                  aria-label="Ajouter une entrée à l'Inbox"
-                  title="Ajouter une entrée"
-                  onClick={() => setAjoutInbox(true)}
+                  className="btn ghost menu-btn"
+                  aria-label="Menu"
+                  onClick={() => setMenuOpen(!menuOpen)}
                 >
-                  <Icon name="inbox" />
-                  <span className="carre-plus" aria-hidden="true">
-                    +
-                  </span>
+                  <Icon name="menu" />
                 </button>
+                <h1>
+                  {(view === 'diagnostics' || view === 'atelier') && titreOutil
+                    ? titreOutil
+                    : title}
+                </h1>
+                {view === 'cockpit' && (
+                  <button
+                    className="btn carre"
+                    aria-label={
+                      essentiel
+                        ? 'Ajouter une entrée à « À traiter »'
+                        : "Ajouter une entrée à l'Inbox"
+                    }
+                    title="Ajouter une entrée"
+                    onClick={() => setAjoutInbox(true)}
+                  >
+                    <Icon name="inbox" />
+                    <span className="carre-plus" aria-hidden="true">
+                      +
+                    </span>
+                  </button>
+                )}
+                {view === 'cockpit' && <span className="entete-slot" ref={setEnteteDroite} />}
+              </div>
+              {!essentiel && <EngagementIA />}
+              {view !== 'portefeuille' ? (
+                <Barre key={current.slug} slug={current.slug} />
+              ) : (
+                !essentiel && <Ambiance />
               )}
-              {view === 'cockpit' && <span className="entete-slot" ref={setEnteteDroite} />}
             </div>
-            <EngagementIA />
-            {view !== 'portefeuille' ? (
-              <Barre key={current.slug} slug={current.slug} />
-            ) : (
-              <Ambiance />
+            <div className="content">
+              <Suspense
+                fallback={
+                  <div className="empty" role="status" aria-live="polite">
+                    Chargement de l’espace…
+                  </div>
+                }
+              >
+                {page()}
+              </Suspense>
+            </div>
+            {view !== 'portefeuille' && !essentiel && (
+              <Console key={current.slug} slug={current.slug} />
             )}
-          </div>
-          <div className="content">
-            <Suspense
-              fallback={
-                <div className="empty" role="status" aria-live="polite">
-                  Chargement de l’espace…
-                </div>
-              }
-            >
-              {page()}
-            </Suspense>
-          </div>
-          {view !== 'portefeuille' && <Console key={current.slug} slug={current.slug} />}
-        </main>
-      </ModePresentationContext.Provider>
-    </div>
+          </main>
+        </ModePresentationContext.Provider>
+      </div>
+    </EssentielContext.Provider>
   );
 }
