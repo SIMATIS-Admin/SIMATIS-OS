@@ -145,7 +145,7 @@ ouvrir http://localhost:4300. Ajouter : mise à jour, arrêt et relance, sauvega
 
 - [ ] **Step 2:** Suivre la notice telle quelle sur une base vide, dans un projet Compose séparé (`-p essai-essentiel`, `APP_PORT=4399`, `DB_PORT=5499`), sans toucher au conteneur actif. Attendu : un seul espace, aucune démo.
 - [ ] **Step 3:** Dans le navigateur sur ce port : cockpit, fenêtre « À traiter » (ajout d'une entrée), Radar et sous-section Prospection ; ordinateur et mobile ; aucune erreur dans la console du navigateur.
-- [ ] **Step 4:** Arrêter l'essai et supprimer ses seuls volumes (`docker compose -p essai-essentiel down -v` : projet jetable créé à l'étape 2 ; vérifier le nom du projet avant de lancer, demander confirmation au pilote).
+- [ ] **Step 4:** Arrêter l'essai (`docker compose -p essai-essentiel stop`). Ne jamais lancer `down -v` ; signaler les volumes d'essai laissés en place.
 - [ ] **Step 5:** `npm run verify`, commit « Notice d'installation d'un poste en version essentielle ».
 
 Après la tâche 4 : livraison selon `AGENTS.md` (rebase, PR, revue, CI verte, merge, conteneur reconstruit, second cerveau à jour).
