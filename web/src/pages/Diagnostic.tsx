@@ -146,8 +146,9 @@ export function Diagnostic({ slug }: { slug: string }) {
   const alerte = erreur && (
     <div className="alert amber diag-alerte" role="alert">
       <span>{erreur}</span>
-      <button className="btn" onClick={() => setErreur(null)}>
-        Fermer
+      <button className="btn carre" onClick={() => setErreur(null)} title="Fermer">
+        <Icon name="x" />
+        <span className="sr-only">Fermer</span>
       </button>
     </div>
   );
@@ -232,8 +233,13 @@ function ListeProjets({
             </div>
           </div>
           {!creation && (
-            <button className="btn go" onClick={() => setCreation(true)}>
-              Nouveau projet
+            <button
+              className="btn go carre"
+              onClick={() => setCreation(true)}
+              title="Nouveau projet"
+            >
+              <Icon name="plus" />
+              <span className="sr-only">Nouveau projet</span>
             </button>
           )}
         </div>
@@ -277,11 +283,18 @@ function ListeProjets({
             </label>
             {manque && <div className="alert amber">{manque}</div>}
             <div className="decision">
-              <button className="btn go" type="submit">
-                Créer et préparer
+              <button className="btn go carre" type="submit" title="Créer et préparer">
+                <Icon name="check" />
+                <span className="sr-only">Créer et préparer</span>
               </button>
-              <button className="btn" type="button" onClick={() => setCreation(false)}>
-                Annuler
+              <button
+                className="btn carre"
+                type="button"
+                onClick={() => setCreation(false)}
+                title="Annuler"
+              >
+                <Icon name="x" />
+                <span className="sr-only">Annuler</span>
               </button>
             </div>
           </form>
@@ -376,8 +389,9 @@ export function ProjetVue({
             <h2>{projet.nom}</h2>
             <div className="small muted">{libelle(ACTIVITES, projet.activite)}</div>
           </div>
-          <button className="btn" onClick={onRetour}>
-            ← Tous les projets
+          <button className="btn carre" onClick={onRetour} title="Tous les projets">
+            <Icon name="left" />
+            <span className="sr-only">← Tous les projets</span>
           </button>
         </div>
         <div className="panel-b">
@@ -573,13 +587,14 @@ function Preparation({
         <div className="diag-titre-baguette">
           <h2>Contexte de l’entreprise</h2>
           <button
-            className="btn"
+            className="btn carre"
             type="button"
             title="Claude remplit le contexte, ce que le dirigeant a dit et les hypothèses, à partir de l’OS (rendez-vous, comptes rendus, Test de VMA) et du site de l’entreprise"
             disabled={occupe || projet.supportStatut === 'final'}
             onClick={() => void preRemplir()}
           >
-            <Icon name="wand" /> Baguette magique
+            <Icon name="wand" />
+            <span className="sr-only">Baguette magique</span>
           </button>
         </div>
         <span className="small muted">Enregistré à la sortie de chaque champ</span>
@@ -787,8 +802,13 @@ function Support({
                 alt={`Logo de ${projet.nom}`}
               />
               {statut !== 'final' && (
-                <button className="btn" onClick={() => void onSauver({ logo: null })}>
-                  Retirer le logo
+                <button
+                  className="btn carre"
+                  onClick={() => void onSauver({ logo: null })}
+                  title="Retirer le logo"
+                >
+                  <Icon name="trash" />
+                  <span className="sr-only">Retirer le logo</span>
                 </button>
               )}
             </div>
@@ -814,27 +834,51 @@ function Support({
             <span className="diag-groupe-titre">Deck sur claude.ai</span>
             <div className="diag-groupe-boutons">
               {projet.supportLien && (
-                <a className="btn" href={projet.supportLien} target="_blank" rel="noreferrer">
-                  Ouvrir le deck ↗
+                <a
+                  className="btn carre"
+                  href={projet.supportLien}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Ouvrir le deck"
+                >
+                  <Icon name="external" />
+                  <span className="sr-only">Ouvrir le deck ↗</span>
                 </a>
               )}
               {(statut === 'aucun' || statut === 'pret') && (
                 <button
-                  className="btn go"
+                  className="btn go carre"
                   disabled={occupe}
                   onClick={() => void demander('preparer')}
+
+                  title={statut === 'aucun' ? 'Préparer le support' : 'Mettre à jour le deck'}
                 >
-                  {statut === 'aucun' ? 'Préparer le support' : 'Mettre à jour le deck'}
+                  <Icon name="file" />
+                  <span className="sr-only">
+                    {statut === 'aucun' ? 'Préparer le support' : 'Mettre à jour le deck'}
+                  </span>
                 </button>
               )}
               {statut === 'pret' && (
-                <button className="btn" disabled={occupe} onClick={() => void demander('final')}>
-                  Support final
+                <button
+                  className="btn carre"
+                  disabled={occupe}
+                  onClick={() => void demander('final')}
+                  title="Support final"
+                >
+                  <Icon name="flag" />
+                  <span className="sr-only">Support final</span>
                 </button>
               )}
               {statut === 'final' && (
-                <button className="btn" disabled={occupe} onClick={() => void demander('rouvrir')}>
-                  Modifier le support
+                <button
+                  className="btn carre"
+                  disabled={occupe}
+                  onClick={() => void demander('rouvrir')}
+                  title="Modifier le support"
+                >
+                  <Icon name="edit" />
+                  <span className="sr-only">Modifier le support</span>
                 </button>
               )}
             </div>
@@ -845,28 +889,41 @@ function Support({
               <div className="diag-groupe-boutons">
                 {!!projet.supportLien && statut !== 'preparation' && (
                   <button
-                    className="btn"
+                    className="btn carre"
                     disabled={occupe}
                     title={
                       introDansLeLecteur
-                        ? 'Recharge le deck de claude.ai tel qu’il est maintenant et remplace la version déjà dans le lecteur'
-                        : undefined
+                        ? 'Remplacer dans le lecteur : recharge le deck de claude.ai tel qu’il est maintenant et remplace la version déjà dans le lecteur'
+                        : 'Envoyer au lecteur de l’OS'
                     }
                     onClick={() => void demander('envoyer')}
                   >
-                    {introDansLeLecteur
-                      ? 'Remplacer dans le lecteur'
-                      : 'Envoyer au lecteur de l’OS'}
+                    <Icon name="send" />
+                    <span className="sr-only">
+                      {introDansLeLecteur
+                        ? 'Remplacer dans le lecteur'
+                        : 'Envoyer au lecteur de l’OS'}
+                    </span>
                   </button>
                 )}
                 {introDansLeLecteur && (
-                  <a className="btn go" href={`#/${slug}/cours/deck/${projet.supportIntroId}`}>
-                    Présenter dans le lecteur
+                  <a
+                    className="btn go carre"
+                    href={`#/${slug}/cours/deck/${projet.supportIntroId}`}
+                    title="Présenter dans le lecteur"
+                  >
+                    <Icon name="screen" />
+                    <span className="sr-only">Présenter dans le lecteur</span>
                   </a>
                 )}
                 {!!projet.supportTexte?.length && (
-                  <a className="btn" href={`#/${slug}/diaporama/support/${projet.id}`}>
-                    Présenter dans l’OS
+                  <a
+                    className="btn carre"
+                    href={`#/${slug}/diaporama/support/${projet.id}`}
+                    title="Présenter dans l’OS"
+                  >
+                    <Icon name="panel" />
+                    <span className="sr-only">Présenter dans l’OS</span>
                   </a>
                 )}
               </div>
@@ -877,13 +934,22 @@ function Support({
               <span className="diag-groupe-titre">Diagnostic</span>
               <div className="diag-groupe-boutons">
                 <button
-                  className="btn go"
+                  className="btn go carre"
                   onClick={() => void lancerDiagnostic(slug, projet.id, onErreur)}
+
+                  title="Lancer le diagnostic"
                 >
-                  Lancer le diagnostic
+                  <Icon name="play" />
+                  <span className="sr-only">Lancer le diagnostic</span>
                 </button>
-                <button className="btn" disabled={occupe} onClick={() => void capitaliser()}>
-                  Capitaliser ce support
+                <button
+                  className="btn carre"
+                  disabled={occupe}
+                  onClick={() => void capitaliser()}
+                  title="Capitaliser ce support"
+                >
+                  <Icon name="brain" />
+                  <span className="sr-only">Capitaliser ce support</span>
                 </button>
               </div>
             </div>
@@ -984,28 +1050,27 @@ function QuestionsAdaptees({
         className="small"
         style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}
       >
-        <span>
-          {n === 0 ? (
-            <>Questions du diagnostic : celles de base.</>
-          ) : (
-            <>
-              Questions du diagnostic : <b>{n} adaptée(s) à ce client</b>, affichées au prochain «
-              Lancer le diagnostic ».
-            </>
-          )}
-        </span>
+        <span>{n === 0 ? <>Questions de base</> : <b>{n} questions adaptées</b>}</span>
         <button
-          className="btn"
+          className="btn carre"
           type="button"
           title="Claude remodèle les questions du diagnostic avec les mots du client, à partir de l’étape 1 : même notion, même calcul"
           disabled={occupe}
           onClick={() => void adapter()}
         >
-          <Icon name="wand" /> Baguette magique
+          <Icon name="wand" />
+          <span className="sr-only">Baguette magique</span>
         </button>
         {n > 0 && (
-          <button className="btn" type="button" disabled={occupe} onClick={retirer}>
-            Revenir aux questions de base
+          <button
+            className="btn carre"
+            type="button"
+            disabled={occupe}
+            onClick={retirer}
+            title="Revenir aux questions de base"
+          >
+            <Icon name="undo" />
+            <span className="sr-only">Revenir aux questions de base</span>
           </button>
         )}
       </div>
@@ -1056,10 +1121,13 @@ function Resultat({
       <div className="panel-b stack">
         <div className="diag-actions">
           <button
-            className="btn go"
+            className="btn go carre"
             onClick={() => void lancerDiagnostic(slug, projet.id, onErreur)}
+
+            title="Lancer le diagnostic"
           >
-            Lancer le diagnostic
+            <Icon name="play" />
+            <span className="sr-only">Lancer le diagnostic</span>
           </button>
         </div>
         <QuestionsAdaptees
@@ -1097,8 +1165,14 @@ function Resultat({
         </label>
         {message && <div className="ok-note">{message}</div>}
         <div className="diag-actions">
-          <button className="btn go" disabled={!projet.dims} onClick={() => void enregistrer()}>
-            Enregistrer le résultat
+          <button
+            className="btn go carre"
+            disabled={!projet.dims}
+            onClick={() => void enregistrer()}
+            title="Enregistrer le résultat"
+          >
+            <Icon name="check" />
+            <span className="sr-only">Enregistrer le résultat</span>
           </button>
         </div>
       </div>
@@ -1179,11 +1253,14 @@ function Revue({
           <div className="panel-b stack">
             <div className="row">
               <button
-                className="btn go"
+                className="btn go carre"
                 disabled={projet.statutChat !== 'repos'}
                 onClick={() => void preparer()}
+
+                title="Préparer la revue avec Claude"
               >
-                Préparer la revue avec Claude
+                <Icon name="wand" />
+                <span className="sr-only">Préparer la revue avec Claude</span>
               </button>
             </div>
             <p className="small muted" style={{ margin: 0 }}>
@@ -1197,35 +1274,57 @@ function Revue({
         <>
           <div className="row">
             <button
-              className="btn go"
+              className="btn go carre"
               disabled={projet.revue.statut === 'validée'}
               onClick={() => void onSauver({ revue: { ...projet.revue, statut: 'validée' } })}
+
+              title="Valider la revue"
             >
-              Valider la revue
+              <Icon name="check" />
+              <span className="sr-only">Valider la revue</span>
             </button>
             {projet.revue.statut === 'validée' && (
               <button
-                className="btn"
+                className="btn carre"
                 disabled={projet.statutChat !== 'repos'}
                 onClick={() => void capitaliser()}
+
+                title="Capitaliser cette analyse"
               >
-                Capitaliser cette analyse
+                <Icon name="brain" />
+                <span className="sr-only">Capitaliser cette analyse</span>
               </button>
             )}
             {projet.revue.statut === 'validée' && !exportEnCours && projet.revueExportLien && (
-              <a className="btn" href={projet.revueExportLien} target="_blank" rel="noreferrer">
-                Ouvrir la revue pour Claude Chat
+              <a
+                className="btn carre"
+                href={projet.revueExportLien}
+                target="_blank"
+                rel="noreferrer"
+                title="Ouvrir la revue pour Claude Chat"
+              >
+                <Icon name="external" />
+                <span className="sr-only">Ouvrir la revue pour Claude Chat</span>
               </a>
             )}
             {projet.revue.statut === 'validée' && (
               <button
-                className="btn"
+                className="btn carre"
                 disabled={projet.statutChat !== 'repos' || exportEnCours}
                 onClick={() => void exporter()}
+
+                title={
+                  projet.revueExportLien
+                    ? 'Mettre à jour l’export'
+                    : 'Exporter la revue pour Claude Chat'
+                }
               >
-                {projet.revueExportLien
-                  ? 'Mettre à jour l’export'
-                  : 'Exporter la revue pour Claude Chat'}
+                <Icon name="download" />
+                <span className="sr-only">
+                  {projet.revueExportLien
+                    ? 'Mettre à jour l’export'
+                    : 'Exporter la revue pour Claude Chat'}
+                </span>
               </button>
             )}
           </div>
@@ -1432,21 +1531,41 @@ function Rapport({
         )}
         <div className="diag-actions">
           {!dossierEnCours && projet.dossierExportLien && (
-            <a className="btn go" href={projet.dossierExportLien} target="_blank" rel="noreferrer">
-              Ouvrir le dossier pour Claude Chat
+            <a
+              className="btn go carre"
+              href={projet.dossierExportLien}
+              target="_blank"
+              rel="noreferrer"
+              title="Ouvrir le dossier pour Claude Chat"
+            >
+              <Icon name="external" />
+              <span className="sr-only">Ouvrir le dossier pour Claude Chat</span>
             </a>
           )}
           <button
-            className={`btn ${projet.dossierExportLien ? '' : 'go'}`}
+            className={`btn carre ${projet.dossierExportLien ? '' : 'go'}`}
             disabled={enCours || dossierEnCours || raison !== null || projet.statutChat !== 'repos'}
             onClick={() => void preparerDossier()}
+
+            title={
+              projet.dossierExportLien
+                ? 'Mettre à jour le dossier'
+                : 'Préparer le dossier pour Claude Chat'
+            }
           >
-            {projet.dossierExportLien
-              ? 'Mettre à jour le dossier'
-              : 'Préparer le dossier pour Claude Chat'}
+            <Icon name="file" />
+            <span className="sr-only">
+              {projet.dossierExportLien
+                ? 'Mettre à jour le dossier'
+                : 'Préparer le dossier pour Claude Chat'}
+            </span>
           </button>
-          <label className={`btn ${enCours ? 'off' : ''}`}>
-            Importer ma version (.docx)
+          <label
+            className={`btn carre ${enCours ? 'off' : ''}`}
+            title="Importer ma version (.docx)"
+          >
+            <Icon name="upload" />
+            <span className="sr-only">Importer ma version (.docx)</span>
             <input
               type="file"
               hidden
@@ -1460,33 +1579,64 @@ function Rapport({
             />
           </label>
           {!enCours && projet.rapportLien && (
-            <a className="btn" href={projet.rapportLien} target="_blank" rel="noreferrer">
-              {docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}
+            <a
+              className="btn carre"
+              href={projet.rapportLien}
+              target="_blank"
+              rel="noreferrer"
+              title={docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}
+            >
+              <Icon name="file" />
+              <span className="sr-only">
+                {docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}
+              </span>
             </a>
           )}
           {!enCours && docGoogle && (
-            <a className="btn" href={urlExportRapportDiag(slug, projet.id)}>
-              Exporter en .docx
+            <a
+              className="btn carre"
+              href={urlExportRapportDiag(slug, projet.id)}
+              title="Exporter en .docx"
+            >
+              <Icon name="download" />
+              <span className="sr-only">Exporter en .docx</span>
             </a>
           )}
           {!enCours && projet.aRapport && !docGoogle && (
-            <button className="btn" onClick={() => void envoyerSurDrive()}>
-              Envoyer sur Drive
+            <button
+              className="btn carre"
+              onClick={() => void envoyerSurDrive()}
+              title="Envoyer sur Drive"
+            >
+              <Icon name="send" />
+              <span className="sr-only">Envoyer sur Drive</span>
             </button>
           )}
           <details className="diag-plus">
             <summary className="btn">Plus d’actions</summary>
             <div className="diag-plus-liste">
               <button
+                className="btn carre"
                 disabled={enCours || raison !== null || projet.statutChat !== 'repos'}
                 onClick={() => void cadrer()}
+
+                title="Cadrer le rapport avec Claude"
               >
-                Cadrer le rapport avec Claude
+                <Icon name="list" />
+                <span className="sr-only">Cadrer le rapport avec Claude</span>
               </button>
-              <button disabled={enCours || raison !== null} onClick={() => void demander()}>
-                {projet.aRapport || projet.rapportLien
-                  ? `Produire la version ${prochaine}`
-                  : 'Produire le rapport'}
+              <button
+                className="btn carre"
+                disabled={enCours || raison !== null}
+                onClick={() => void demander()}
+                title={`${projet.aRapport || projet.rapportLien ? `Produire la version ${prochaine}` : 'Produire le rapport'}`}
+              >
+                <Icon name="file" />
+                <span className="sr-only">
+                  {projet.aRapport || projet.rapportLien
+                    ? `Produire la version ${prochaine}`
+                    : 'Produire le rapport'}
+                </span>
               </button>
             </div>
           </details>
@@ -1553,11 +1703,14 @@ function Rapport({
         {versionsDrive.some((r) => r.finale) && (
           <div className="diag-actions">
             <button
-              className="btn"
+              className="btn carre"
               disabled={enCours || projet.statutChat !== 'repos'}
               onClick={() => void capitaliser()}
+
+              title="Capitaliser cette version"
             >
-              Capitaliser cette version
+              <Icon name="brain" />
+              <span className="sr-only">Capitaliser cette version</span>
             </button>
           </div>
         )}
@@ -1578,12 +1731,15 @@ function Rapport({
                   )}{' '}
                   {e.statut === 'actif' && ['ajoutée', 'durcie', 'modifiée'].includes(e.action) && (
                     <button
-                      className="btn"
+                      className="btn carre"
                       disabled={projet.statutChat !== 'repos'}
                       aria-label={`Annuler la règle : ${e.libelle}`}
                       onClick={() => void annulerRegle(e.id)}
+
+                      title="Annuler"
                     >
-                      Annuler
+                      <Icon name="x" />
+                      <span className="sr-only">Annuler</span>
                     </button>
                   )}
                 </li>
@@ -1732,17 +1888,21 @@ function PropositionForm({
               />
             </label>
             <button
-              className="btn"
+              className="btn carre"
               onClick={() => setOptions((os) => os.filter((_, j) => j !== i))}
+
+              title={`Retirer l’option ${i + 1}`}
             >
-              Retirer l’option {i + 1}
+              <Icon name="trash" />
+              <span className="sr-only">Retirer l’option {i + 1}</span>
             </button>
           </div>
         </div>
       ))}
       <div className="row">
         <button
-          className="btn"
+          className="btn carre"
+          title="Ajouter une option"
           onClick={() =>
             setOptions((os) => [
               ...os,
@@ -1756,18 +1916,27 @@ function PropositionForm({
             ])
           }
         >
-          Ajouter une option
+          <Icon name="plus" />
+          <span className="sr-only">Ajouter une option</span>
         </button>
         <button
-          className="btn go"
+          className="btn go carre"
           disabled={libelle.trim() === ''}
           onClick={() => void enregistrer()}
+
+          title="Enregistrer la proposition"
         >
-          Enregistrer la proposition
+          <Icon name="check" />
+          <span className="sr-only">Enregistrer la proposition</span>
         </button>
         {proposition && (
-          <button className="btn" onClick={() => void onSauver({ proposition: null })}>
-            Retirer la proposition
+          <button
+            className="btn carre"
+            onClick={() => void onSauver({ proposition: null })}
+            title="Retirer la proposition"
+          >
+            <Icon name="trash" />
+            <span className="sr-only">Retirer la proposition</span>
           </button>
         )}
       </div>
@@ -1929,44 +2098,82 @@ function RestitutionDeck({
         )}
         <div className="diag-actions">
           {!enCours && projet.restitutionLien ? (
-            <a className="btn go" href={projet.restitutionLien} target="_blank" rel="noreferrer">
-              Ouvrir le deck de restitution
+            <a
+              className="btn go carre"
+              href={projet.restitutionLien}
+              target="_blank"
+              rel="noreferrer"
+              title="Ouvrir le deck de restitution"
+            >
+              <Icon name="external" />
+              <span className="sr-only">Ouvrir le deck de restitution</span>
             </a>
           ) : (
             !projet.restitutionLien && (
               <button
-                className="btn go"
+                className="btn go carre"
                 disabled={enCours || raison !== null}
                 onClick={() => void demander()}
+
+                title="Produire le deck de restitution"
               >
-                Produire le deck de restitution
+                <Icon name="file" />
+                <span className="sr-only">Produire le deck de restitution</span>
               </button>
             )
           )}
           {!exportEnCours && projet.aPptx && projet.restitutionExportLe && (
-            <a className="btn" href={urlPptxRestitutionDiag(slug, projet.id)} download>
-              Télécharger le PowerPoint
+            <a
+              className="btn carre"
+              href={urlPptxRestitutionDiag(slug, projet.id)}
+              download
+              title="Télécharger le PowerPoint"
+            >
+              <Icon name="download" />
+              <span className="sr-only">Télécharger le PowerPoint</span>
             </a>
           )}
           {!exportEnCours && projet.aPptx && (
-            <a className="btn" href={`#/${slug}/diaporama/restitution/${projet.id}`}>
-              Présenter dans l’OS
+            <a
+              className="btn carre"
+              href={`#/${slug}/diaporama/restitution/${projet.id}`}
+              title="Présenter dans l’OS"
+            >
+              <Icon name="panel" />
+              <span className="sr-only">Présenter dans l’OS</span>
             </a>
           )}
           {!exportEnCours && (projet.aPptx || projet.aPdfDeck) && (
-            <button className="btn" onClick={() => void purger()}>
-              Supprimer la présentation de l’OS
+            <button
+              className="btn carre"
+              onClick={() => void purger()}
+              title="Supprimer la présentation de l’OS"
+            >
+              <Icon name="trash" />
+              <span className="sr-only">Supprimer la présentation de l’OS</span>
             </button>
           )}
           {projet.restitutionLien && (
             <details className="diag-plus">
               <summary className="btn">Plus d’actions</summary>
               <div className="diag-plus-liste">
-                <button disabled={enCours || raison !== null} onClick={() => void demander()}>
-                  Produire un nouveau deck
+                <button
+                  className="btn carre"
+                  disabled={enCours || raison !== null}
+                  onClick={() => void demander()}
+                  title="Produire un nouveau deck"
+                >
+                  <Icon name="refresh" />
+                  <span className="sr-only">Produire un nouveau deck</span>
                 </button>
-                <button disabled={enCours || exportEnCours} onClick={() => void exporter()}>
-                  Exporter en PowerPoint
+                <button
+                  className="btn carre"
+                  disabled={enCours || exportEnCours}
+                  onClick={() => void exporter()}
+                  title="Exporter en PowerPoint"
+                >
+                  <Icon name="download" />
+                  <span className="sr-only">Exporter en PowerPoint</span>
                 </button>
               </div>
             </details>
@@ -1986,15 +2193,23 @@ function RestitutionDeck({
               onChange={(e) => setLienImport(e.target.value)}
             />
             <button
-              className="btn go"
+              className="btn go carre"
               disabled={enCours || exportEnCours || lienImport.trim() === ''}
               onClick={() => void envoyerAuLecteur()}
+
+              title="Envoyer au lecteur de l’OS"
             >
-              Envoyer au lecteur de l’OS
+              <Icon name="send" />
+              <span className="sr-only">Envoyer au lecteur de l’OS</span>
             </button>
             {dansLeLecteur && (
-              <a className="btn go" href={`#/${slug}/cours/deck/${projet.supportId}`}>
-                Présenter dans le lecteur
+              <a
+                className="btn go carre"
+                href={`#/${slug}/cours/deck/${projet.supportId}`}
+                title="Présenter dans le lecteur"
+              >
+                <Icon name="screen" />
+                <span className="sr-only">Présenter dans le lecteur</span>
               </a>
             )}
             <p className="small muted" style={{ margin: 0 }}>
@@ -2011,8 +2226,13 @@ function RestitutionDeck({
               onChange={(e) => void importerPdf(e.target.files?.[0])}
             />
             {projet.aPdfDeck && (
-              <a className="btn" href={`#/${slug}/diaporama/deck/${projet.id}`}>
-                Présenter le deck
+              <a
+                className="btn carre"
+                href={`#/${slug}/diaporama/deck/${projet.id}`}
+                title="Présenter le deck"
+              >
+                <Icon name="screen" />
+                <span className="sr-only">Présenter le deck</span>
               </a>
             )}
             <button
@@ -2043,8 +2263,14 @@ function RestitutionDeck({
           <div className="row" style={{ gap: 12, alignItems: 'center' }}>
             {caseFinale(projet.restitutionLiens[0], 'deck affiché')}
             {aDeckFinal && (
-              <button className="btn" disabled={occupe} onClick={() => void capitaliser()}>
-                Capitaliser ce deck
+              <button
+                className="btn carre"
+                disabled={occupe}
+                onClick={() => void capitaliser()}
+                title="Capitaliser ce deck"
+              >
+                <Icon name="brain" />
+                <span className="sr-only">Capitaliser ce deck</span>
               </button>
             )}
           </div>
@@ -2165,19 +2391,25 @@ function CapitalisationRestitution({
         )}
         <div className="diag-actions">
           <button
-            className="btn go"
+            className="btn go carre"
             disabled={occupe || !choix}
             onClick={() => void lancer(() => proposerCapitalisationDiag(slug, projet.id, choix))}
+
+            title="Capitaliser la restitution"
           >
-            Capitaliser la restitution
+            <Icon name="brain" />
+            <span className="sr-only">Capitaliser la restitution</span>
           </button>
           {projet.capitalisationStatut === 'propose' && (
             <button
-              className="btn go"
+              className="btn go carre"
               disabled={occupe}
               onClick={() => void lancer(() => enregistrerCapitalisationDiag(slug, projet.id))}
+
+              title="Enregistrer dans le second cerveau"
             >
-              Enregistrer dans le second cerveau
+              <Icon name="check" />
+              <span className="sr-only">Enregistrer dans le second cerveau</span>
             </button>
           )}
         </div>
@@ -2204,17 +2436,23 @@ function Restitution({ projet, onSauver }: { projet: ProjetDiag; onSauver: Sauve
         <div className="row">
           {restitue ? (
             <button
-              className="btn"
+              className="btn carre"
               onClick={() => void onSauver({ statutDiagnostic: 'Rapport à rédiger' })}
+
+              title="Annuler la restitution"
             >
-              Annuler la restitution
+              <Icon name="undo" />
+              <span className="sr-only">Annuler la restitution</span>
             </button>
           ) : (
             <button
-              className="btn go"
+              className="btn go carre"
               onClick={() => void onSauver({ statutDiagnostic: 'Restitué' })}
+
+              title="Marquer comme restitué"
             >
-              Marquer comme restitué
+              <Icon name="check" />
+              <span className="sr-only">Marquer comme restitué</span>
             </button>
           )}
         </div>
@@ -2398,15 +2636,25 @@ function Pied({ projet, onSauver }: { projet: ProjetDiag; onSauver: Sauver }) {
   return (
     <div className="diag-pied">
       {projet.etape > 1 ? (
-        <button className="btn" onClick={() => void onSauver({ etape: projet.etape - 1 })}>
-          ← Étape précédente
+        <button
+          className="btn carre"
+          onClick={() => void onSauver({ etape: projet.etape - 1 })}
+          title="Étape précédente"
+        >
+          <Icon name="left" />
+          <span className="sr-only">← Étape précédente</span>
         </button>
       ) : (
         <span />
       )}
       {projet.etape < ETAPES.length && (
-        <button className="btn go" onClick={() => void onSauver({ etape: projet.etape + 1 })}>
-          Étape suivante →
+        <button
+          className="btn go carre"
+          onClick={() => void onSauver({ etape: projet.etape + 1 })}
+          title="Étape suivante"
+        >
+          <Icon name="right" />
+          <span className="sr-only">Étape suivante →</span>
         </button>
       )}
     </div>
@@ -2495,11 +2743,14 @@ function Assistant({
           </div>
         </div>
         <button
-          className="btn diag-vider"
+          className="btn diag-vider carre"
           disabled={enAttente || messages.length === 0}
           onClick={() => void vider()}
+
+          title="Vider la conversation"
         >
-          Vider la conversation
+          <Icon name="trash" />
+          <span className="sr-only">Vider la conversation</span>
         </button>
         {controles}
       </div>
@@ -2561,11 +2812,14 @@ function Assistant({
             onChange={(e) => setTexte(e.target.value)}
           />
           <button
-            className="btn go"
+            className="btn go carre"
             disabled={enAttente || !texte.trim()}
             onClick={() => void envoyer()}
+
+            title={enAttente ? 'En cours…' : 'Envoyer'}
           >
-            {enAttente ? 'En cours…' : 'Envoyer'}
+            <Icon name="send" />
+            <span className="sr-only">{enAttente ? 'En cours…' : 'Envoyer'}</span>
           </button>
         </div>
         <label className="field">

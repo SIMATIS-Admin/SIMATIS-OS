@@ -386,13 +386,13 @@ describe('Questions adaptées à l’étape 2', () => {
 
   it('dit que ce sont les questions de base quand rien n’est adapté', async () => {
     await ouvrir({});
-    expect(await screen.findByText(/celles de base/)).toBeTruthy();
+    expect(await screen.findByText(/Questions de base/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Revenir aux questions de base/ })).toBeNull();
   });
 
   it('compte les questions adaptées et permet de revenir à la base après confirmation', async () => {
     await ouvrir({ questionsAdaptees: { 'R1#1': { texte: 'A ?' }, 'R1#2': { texte: 'B ?' } } });
-    expect(await screen.findByText(/2 adaptée\(s\) à ce client/)).toBeTruthy();
+    expect(await screen.findByText(/2 questions adaptées/)).toBeTruthy();
     const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(screen.getByRole('button', { name: /Revenir aux questions de base/ }));
     expect(api.majProjetDiag).not.toHaveBeenCalled();
