@@ -931,6 +931,40 @@ const dureeLisible = (ms: number) => {
     : `${min} min`;
 };
 
+// Questions de la passation : celles de base, ou remodelées pour ce client (envoyées au site au prochain
+// « Lancer le diagnostic », tant que la passation n'est pas terminée).
+function QuestionsAdaptees({ projet, onSauver }: { projet: ProjetDiag; onSauver: Sauver }) {
+  const n = Object.keys(projet.questionsAdaptees ?? {}).length;
+  if (n === 0)
+    return (
+      <p className="small muted" style={{ margin: 0 }}>
+        Questions du diagnostic : celles de base.
+      </p>
+    );
+  const retirer = () => {
+    if (
+      window.confirm(
+        'Revenir aux questions de base ? Les questions adaptées à ce client seront retirées.',
+      )
+    )
+      void onSauver({ questionsAdaptees: null });
+  };
+  return (
+    <div
+      className="small"
+      style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}
+    >
+      <span>
+        Questions du diagnostic : <b>{n} adaptée(s) à ce client</b>, affichées au prochain « Lancer
+        le diagnostic ».
+      </span>
+      <button className="btn" type="button" onClick={retirer}>
+        Revenir aux questions de base
+      </button>
+    </div>
+  );
+}
+
 function Resultat({
   slug,
   projet,
@@ -972,6 +1006,7 @@ function Resultat({
             Lancer le diagnostic
           </button>
         </div>
+        <QuestionsAdaptees projet={projet} onSauver={onSauver} />
         {projet.passation && (
           <p className="small muted" style={{ margin: 0 }}>
             Passation reçue du site le{' '}

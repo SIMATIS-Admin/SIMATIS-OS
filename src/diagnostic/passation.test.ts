@@ -6,13 +6,14 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import {
+  ouvrirPassation,
   PassationImpossible,
   preparerPassation,
   releverPassations,
   trancheEffectif,
   versReponsesEntretien,
 } from './passation.js';
-import { createProjet, listProjets } from './service.js';
+import { createProjet, listProjets, updateProjet } from './service.js';
 
 // Grille fictive : la passation du site porte plus de questions que la grille (les autres sont gardées à part).
 const grilleFictive = {
@@ -112,6 +113,44 @@ describe('Passation : préparation sur le site', () => {
         projet,
       ),
     ).rejects.toBeInstanceOf(PassationImpossible);
+  });
+});
+
+describe('Passation : questions adaptées', () => {
+  const fiche = {
+    id: '11111111-2222-3333-4444-555555555555',
+    entreprise: 'Entreprise Fictive',
+    interlocuteur: '',
+    activite: 'services',
+    taille: '',
+    rdv: '',
+    contexte: '',
+  };
+  const corpsEnvoye = async (
+    adaptation?: Parameters<typeof preparerPassation>[1]['adaptation'],
+  ) => {
+    let corps: Record<string, unknown> = {};
+    const fetchFictif = ((_u: string, init?: RequestInit) => {
+      corps = JSON.parse(init?.body as string) as Record<string, unknown>;
+      return Promise.resolve(
+        jsonRes({ lien: 'https://site.test/d', expireLe: '2026-12-02T00:00:00Z' }),
+      );
+    }) as unknown as typeof fetch;
+    await preparerPassation(
+      { url: 'https://site.test', token: 'j'.repeat(32), fetch: fetchFictif },
+      { ...fiche, ...(adaptation === undefined ? {} : { adaptation }) },
+    );
+    return corps;
+  };
+
+  it('envoie les questions adaptées au site', async () => {
+    const adaptation = { 'R1#1': { texte: 'Question adaptée ?', options: { A: 'Oui, adapté' } } };
+    expect((await corpsEnvoye(adaptation)).adaptation).toEqual(adaptation);
+  });
+
+  it('envoie null sans adaptation, pour que le site revienne aux questions de base', async () => {
+    expect((await corpsEnvoye()).adaptation).toBeNull();
+    expect((await corpsEnvoye(null)).adaptation).toBeNull();
   });
 });
 
@@ -262,5 +301,28 @@ describe('Passation : relève par l’OS', () => {
     } finally {
       process.env.DIAGNOSTIC_GRILLE = garde;
     }
+  });
+  it('ouvrir la passation envoie les questions adaptées du projet, puis null une fois retirées', async () => {
+    const p = await createProjet(t.app.db, simatis, { nom: 'Adaptées', activite: 'services' });
+    const corps: unknown[] = [];
+    const deps = {
+      url: 'https://site.test',
+      token: 'j'.repeat(32),
+      fetch: ((_u: string, init?: RequestInit) => {
+        corps.push(JSON.parse(init?.body as string));
+        return Promise.resolve(
+          jsonRes({ lien: 'https://site.test/d', expireLe: '2026-12-02T00:00:00Z' }),
+        );
+      }) as unknown as typeof fetch,
+    };
+    const adaptation = { 'R1#1': { texte: 'Votre projet est-il précis ?' } };
+    await updateProjet(t.app.db, simatis, p.id, { questionsAdaptees: adaptation });
+    await ouvrirPassation(t.app.db, simatis, p.id, deps);
+    await updateProjet(t.app.db, simatis, p.id, { questionsAdaptees: null });
+    await ouvrirPassation(t.app.db, simatis, p.id, deps);
+    expect(corps.map((c) => (c as { adaptation: unknown }).adaptation)).toEqual([adaptation, null]);
+    expect(
+      (await listProjets(t.app.db, simatis)).find((x) => x.id === p.id)?.questionsAdaptees,
+    ).toBeNull();
   });
 });
