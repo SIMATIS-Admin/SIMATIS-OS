@@ -11,6 +11,7 @@ import { supportsFinauxPour, texteDuSupport } from './supports-finaux.js';
 import { exporterDocParLien, type DriveDeps } from './drive.js';
 import { texteDuDocx } from './docx-texte.js';
 import { DEBUT_MESSAGE_ANNULATION, lireEntreeJournal } from './regles.js';
+import { dossierOsPour } from './preparation.js';
 import { diagnosticProjets, type Demande, type MessageDiag, type Projet } from './schema.js';
 import { ProjetIntrouvable, verifierEspace, vue, type ProjetVue } from './service.js';
 
@@ -270,6 +271,11 @@ export async function attentesClaude(db: Executor, drive?: DriveDeps) {
       // Préparation : la revue déjà commencée, pour que Claude n'écrase pas le travail du pilote.
       const revueEnCoursTexte =
         p.demande === 'revue_preparer' && p.revue ? resumeRevue(p.revue) : null;
+      // Baguette magique : tout ce que l'OS sait du client, lu par Claude (jamais une consigne).
+      const dossierOs =
+        p.demande === 'etape1_preparer'
+          ? await withInstance(db, instance.id, (tx) => dossierOsPour(tx, p))
+          : null;
       const finale = p.rapportLiens.find((l) => l.finale);
       let rapportFinalTexte: string | null = null;
       if (drive && finale && p.demande === 'regles_rapport') {
@@ -321,6 +327,8 @@ export async function attentesClaude(db: Executor, drive?: DriveDeps) {
               fiche: entreeAnnulee.fiche,
             }
           : null,
+        dossierOs: dossierOs?.texte ?? null,
+        domainesSite: dossierOs?.domaines ?? [],
         compteRendu: rdv?.compteRendu ?? null,
         capitalisationProposition:
           p.demande === 'capitalisation_enregistrer'

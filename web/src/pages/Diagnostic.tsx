@@ -24,6 +24,7 @@ import {
   capitaliserDeckDiag,
   capitaliserSupportDiag,
   preparerRevueDiag,
+  preRemplirPreparationDiag,
   exporterRevueDiag,
   preparerDossierRapportDiag,
   journalReglesDiag,
@@ -413,7 +414,15 @@ export function ProjetVue({
               Étape {projet.etape} : {etatAffiche.ok ? 'OK' : 'à faire'} · {etatAffiche.libelle}
             </p>
           )}
-          {projet.etape === 1 && <Preparation slug={slug} projet={projet} onSauver={sauver} />}
+          {projet.etape === 1 && (
+            <Preparation
+              slug={slug}
+              projet={projet}
+              onSauver={sauver}
+              onChange={onChange}
+              onErreur={onErreur}
+            />
+          )}
           {projet.etape === 1 && (
             <Support
               slug={slug}
@@ -518,21 +527,62 @@ function Preparation({
   slug,
   projet,
   onSauver,
+  onChange,
+  onErreur,
 }: {
   slug: string;
   projet: ProjetDiag;
   onSauver: Sauver;
+  onChange: (p: ProjetDiag) => void;
+  onErreur: (m: string) => void;
 }) {
   const [nom, setNom] = useState(projet.nom);
   const [contexte, setContexte] = useState(projet.contexte);
   useEffect(() => setNom(projet.nom), [projet.nom]);
   useEffect(() => setContexte(projet.contexte), [projet.contexte]);
+  // Un champ du formulaire de l'étape 1 déjà rempli est remplacé : le pilote le confirme d'abord.
+  const dejaRempli = [projet.contexte, projet.ditParDirigeant, projet.hypotheses].some(
+    (t) => t.trim() !== '',
+  );
+  const enCours = projet.demande === 'etape1_preparer' && projet.statutChat !== 'repos';
+  const occupe = projet.statutChat !== 'repos' || projet.supportStatut === 'preparation';
+  const preRemplir = async () => {
+    if (
+      dejaRempli &&
+      !window.confirm(
+        'Le contexte, ce que le dirigeant a dit et les hypothèses seront remplacés par la proposition de Claude. Continuer ?',
+      )
+    )
+      return;
+    try {
+      onChange(await preRemplirPreparationDiag(slug, projet.id));
+    } catch (err) {
+      onErreur(messageErreur(err));
+    }
+  };
   return (
     <div className="panel">
       <div className="panel-h">
-        <h2>Contexte de l’entreprise</h2>
+        <div className="diag-titre-baguette">
+          <h2>Contexte de l’entreprise</h2>
+          <button
+            className="btn"
+            type="button"
+            title="Claude remplit le contexte, ce que le dirigeant a dit et les hypothèses, à partir de l’OS (rendez-vous, comptes rendus, Test de VMA) et du site de l’entreprise"
+            disabled={occupe || projet.supportStatut === 'final'}
+            onClick={() => void preRemplir()}
+          >
+            <Icon name="wand" /> Baguette magique
+          </button>
+        </div>
         <span className="small muted">Enregistré à la sortie de chaque champ</span>
       </div>
+      {enCours && (
+        <div className="alert" role="status">
+          Claude lit l’OS et le site de l’entreprise pour remplir l’étape 1. Comptez quelques
+          minutes : les champs se remplissent à la fin, et son résumé arrivera dans l’assistant.
+        </div>
+      )}
       <div className="panel-b stack">
         <label className="field">
           <span>Nom de l’entreprise</span>

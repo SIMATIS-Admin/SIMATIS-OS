@@ -3937,6 +3937,17 @@ label.btn.off {
   letter-spacing: 0.04em;
   color: var(--muted, #6b7a90);
 }
+.diag-titre-baguette {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.diag-titre-baguette .btn svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+}
 .diag-groupe-boutons {
   display: flex;
   flex-wrap: wrap;

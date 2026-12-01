@@ -43,6 +43,8 @@ export type StatutSupport = (typeof STATUTS_SUPPORT)[number];
 // Travail demandé au runner avec le message du pilote (sans : une simple réponse dans le chat).
 export const DEMANDES = [
   'preparer_support',
+  // Baguette magique de l'étape 1 : Claude remplit le formulaire à partir de l'OS et du site du client.
+  'etape1_preparer',
   'support_final',
   'rapport',
   'restitution',

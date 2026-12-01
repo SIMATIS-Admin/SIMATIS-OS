@@ -1938,6 +1938,7 @@ export type ProjetDiag = {
   statutChat: 'repos' | 'attente_claude' | 'en_cours';
   demande:
     | 'preparer_support'
+    | 'etape1_preparer'
     | 'support_final'
     | 'rapport'
     | 'restitution'
@@ -2049,6 +2050,13 @@ export const envoyerMessageDiag = (slug: string, id: string, texte: string) =>
     'POST',
     inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/messages`),
     { texte },
+  );
+// Baguette magique de l'étape 1 : Claude remplit le formulaire à partir de l'OS et du site du client.
+export const preRemplirPreparationDiag = (slug: string, id: string) =>
+  sendJson<ProjetDiag>(
+    'POST',
+    inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/preparation/pre-remplir`),
+    {},
   );
 export const demandeSupportDiag = (
   slug: string,
