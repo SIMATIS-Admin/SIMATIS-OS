@@ -1611,7 +1611,7 @@ describe('Baguette magique de l’étape 1 par le runner', () => {
     expect(outils).not.toMatch(/Read|Edit|Write|Bash/);
   });
 
-  it('lance Claude sans skill, sans second cerveau, avec la demande d autorisation de l OS', async () => {
+  it('lance Claude sans second cerveau ni Artifact, même si la skill du support est sur le poste, avec la demande d autorisation de l OS', async () => {
     const appels: { url: string; body: unknown }[] = [];
     let vu: { args: string[] } | undefined;
     await tourDiagnostic({
@@ -1619,7 +1619,7 @@ describe('Baguette magique de l’étape 1 par le runner', () => {
       token: 'r',
       claude: 'claude',
       fetch: fauxOs(preparer, appels),
-      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [] }),
+      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [SKILL_SUPPORT] }),
       cerveau: '/cerveau-fictif',
       lancer: (_c, args) => {
         vu = { args };
