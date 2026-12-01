@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   envoyerMessageDiag: vi.fn(),
   demandeSupportDiag: vi.fn(),
   preRemplirPreparationDiag: vi.fn(),
+  adapterQuestionsDiag: vi.fn(),
   cadrerRapportDiag: vi.fn(),
   demandeRapportDiag: vi.fn(),
   demandeRestitutionDiag: vi.fn(),
@@ -401,6 +402,54 @@ describe('Questions adaptées à l’étape 2', () => {
       expect(api.majProjetDiag).toHaveBeenCalledWith('simatis', 'p1', { questionsAdaptees: null }),
     );
     confirmer.mockRestore();
+  });
+});
+
+describe('Baguette magique de l’étape 2', () => {
+  const ouvrir = async (maj: Partial<ProjetDiag>) => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 2, etapeMax: 2, ...maj })]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    return screen.findByRole('button', { name: /Baguette magique/ });
+  };
+
+  it('lance l’adaptation sans confirmation tant qu’aucune question n’est adaptée', async () => {
+    const confirmer = vi.spyOn(window, 'confirm');
+    api.adapterQuestionsDiag.mockResolvedValue(
+      projet({ etape: 2, statutChat: 'attente_claude', demande: 'questions_adapter' }),
+    );
+    fireEvent.click(await ouvrir({}));
+    await waitFor(() => expect(api.adapterQuestionsDiag).toHaveBeenCalledWith('simatis', 'p1'));
+    expect(confirmer).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Claude remodèle les questions/)).toBeTruthy();
+    confirmer.mockRestore();
+  });
+
+  it('demande confirmation avant de refaire des questions déjà adaptées', async () => {
+    api.adapterQuestionsDiag.mockResolvedValue(projet({ etape: 2 }));
+    const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(await ouvrir({ questionsAdaptees: { 'R1#1': { texte: 'A ?' } } }));
+    expect(confirmer).toHaveBeenCalledTimes(1);
+    expect(api.adapterQuestionsDiag).not.toHaveBeenCalled();
+    confirmer.mockRestore();
+  });
+
+  it('est désactivée pendant que Claude répond et quand la passation est terminée', async () => {
+    expect((await ouvrir({ statutChat: 'en_cours' })).hasAttribute('disabled')).toBe(true);
+    cleanup();
+    const passation = {
+      recueLe: '2026-12-02T15:00:00.000Z',
+      tempsMs: 1000,
+      reponses: {},
+      commentaires: {},
+    };
+    expect((await ouvrir({ passation })).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('affiche l’erreur du serveur', async () => {
+    api.adapterQuestionsDiag.mockRejectedValue(new Error("Remplissez d'abord l'étape 1"));
+    fireEvent.click(await ouvrir({}));
+    expect(await screen.findByText("Remplissez d'abord l'étape 1")).toBeTruthy();
   });
 });
 

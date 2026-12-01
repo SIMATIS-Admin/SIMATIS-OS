@@ -8,6 +8,7 @@ import {
   enregistrerPreparation,
   preparationSchema,
 } from './preparation.js';
+import { adaptationSchema, enregistrerQuestionsAdaptees } from './questions-adaptees.js';
 import { enregistrerRapport } from './rapport.js';
 import { enregistrerReglesRapport } from './regles.js';
 import { autoriserSiDossier, enregistrerDossier } from './dossier-export.js';
@@ -48,6 +49,19 @@ registerTool({
   handler: async ({ tx }, input) => {
     await enregistrerPreparation(tx, input);
     return { ok: true };
+  },
+});
+
+// Baguette magique de l'étape 2 : Claude rend les questions du diagnostic remodelées pour le client.
+registerTool({
+  name: 'enregistrer_questions_adaptees',
+  description:
+    "Enregistre les questions du diagnostic remodelées pour le client d'un projet : un objet clé « rubrique#numéro » (celle de la liste donnée) vers { texte, options? }. Même notion que la question de base, texte au plus 600 caractères. Une seule fois, avec toutes les questions, à la fin de ton travail.",
+  input: adaptationSchema,
+  scope: 'instance',
+  handler: async ({ tx }, input) => {
+    await enregistrerQuestionsAdaptees(tx, input);
+    return { ok: true, questions: Object.keys(input.questions).length };
   },
 });
 

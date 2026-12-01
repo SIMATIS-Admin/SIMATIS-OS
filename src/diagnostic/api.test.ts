@@ -395,6 +395,28 @@ describe('Entretien : API', () => {
     expect(mauvais.statusCode).toBe(400);
   });
 
+  it('baguette magique des questions : lance la demande, 409 sans étape 1, 400 sur identifiant invalide', async () => {
+    const projet = await creerProjet('Questions adapter API');
+    const url = `/api/i/simatis/diagnostic/projets/${projet.id}/questions/adapter`;
+    expect((await app.inject({ method: 'POST', url })).statusCode).toBe(409);
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/i/simatis/diagnostic/projets/${projet.id}`,
+      payload: { contexte: 'Contexte fictif' },
+    });
+    const ok = await app.inject({ method: 'POST', url });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ demande: string }>().demande).toBe('questions_adapter');
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/i/simatis/diagnostic/projets/pas-un-uuid/questions/adapter',
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
   it('questions adaptées : enregistrées, bornées, retirées avec null', async () => {
     const projet = await creerProjet('Questions adaptées API');
     const url = `/api/i/simatis/diagnostic/projets/${projet.id}`;

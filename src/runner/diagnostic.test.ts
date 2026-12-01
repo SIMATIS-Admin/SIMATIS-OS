@@ -18,6 +18,9 @@ import {
   outilsCadrageRapport,
   outilsRevue,
   outilsPreparation,
+  outilsQuestions,
+  promptQuestions,
+  FICHE_QUESTIONNAIRE,
   promptPreparation,
   outilsExportRestitution,
   outilsRestitution,
@@ -1631,6 +1634,112 @@ describe('Baguette magique de l’étape 1 par le runner', () => {
     expect(ligne).not.toContain('--add-dir');
     expect(vu!.args[vu!.args.indexOf('--allowedTools') + 1]).toBe(outilsPreparation());
     expect(appels.at(-1)?.body).not.toHaveProperty('erreur');
+  });
+});
+
+describe('Baguette magique de l’étape 2 par le runner', () => {
+  const adapter: AttenteDiag = {
+    ...attente,
+    etape: 2,
+    etapeMessage: 2,
+    demande: 'questions_adapter',
+    contexte: 'Contexte fictif du client.',
+    ditParDirigeant: 'Propos fictifs du dirigeant.',
+    hypotheses: 'Hypothèse fictive.',
+  };
+  const base = [
+    {
+      cle: 'Rubrique Un#1',
+      repere: '1.1',
+      texte: 'Question de base fictive ?',
+      dimension: 'Dimension fictive',
+    },
+    { cle: 'Rubrique Un#5', repere: '1.2', texte: 'Autre question fictive ?', dimension: null },
+  ];
+  const fauxOs = (a: AttenteDiag, appels: { url: string; body: unknown }[]) =>
+    ((url: string, init?: RequestInit) => {
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      appels.push({ url, body });
+      const reponse = url.endsWith('/attentes')
+        ? [a]
+        : url.endsWith('/demarrer')
+          ? { tokenId: 't1', token: 'jeton-fictif' }
+          : { ok: true };
+      return Promise.resolve(new Response(JSON.stringify(reponse), { status: 200 }));
+    }) as typeof fetch;
+
+  it('donne l’étape 1, les clés des questions de base et les règles de reformulation', () => {
+    const texte = promptQuestions(adapter, base);
+    expect(texte).toContain('Contexte fictif du client.');
+    expect(texte).toContain('Propos fictifs du dirigeant.');
+    expect(texte).toContain('Rubrique Un#1 · 1.1 ★ Dimension fictive · Question de base fictive ?');
+    expect(texte).toContain('Rubrique Un#5 · 1.2 · Autre question fictive ?');
+    expect(texte).toMatch(/même notion/);
+    expect(texte).toMatch(/deuxième personne du pluriel/);
+    expect(texte).toMatch(/Aucun nom de personne du client/);
+    expect(texte).toMatch(/jamais de libellé pour E/i);
+    expect(texte).toContain('les 2 clés');
+    expect(texte).toContain(`projetId ${adapter.id}`);
+    expect(texte).toContain('enregistrer_questions_adaptees');
+  });
+
+  it('outils : l’enregistrement et la réponse seulement', () => {
+    const outils = outilsQuestions();
+    expect(outils).toContain('mcp__simatis__enregistrer_questions_adaptees');
+    expect(outils).toContain('mcp__simatis__repondre_diagnostic');
+    expect(outils).not.toMatch(/Web|Read|Edit|Write|Bash|Artifact/);
+  });
+
+  it('lit le questionnaire de base dans le second cerveau, puis lance Claude avec ces questions', async () => {
+    const cerveau = await mkdtemp(path.join(tmpdir(), 'cerveau-fictif-'));
+    await mkdir(path.dirname(path.join(cerveau, FICHE_QUESTIONNAIRE)), { recursive: true });
+    await writeFile(
+      path.join(cerveau, FICHE_QUESTIONNAIRE),
+      '## 1. Rubrique Un\n\n**1.1** (n° 1 du classeur) ★ Dimension fictive  \nQuestion lue dans la fiche fictive ?\n',
+    );
+    const appels: { url: string; body: unknown }[] = [];
+    let vu: string[] = [];
+    await tourDiagnostic({
+      base: 'http://os.test',
+      token: 'r',
+      claude: 'claude',
+      fetch: fauxOs(adapter, appels),
+      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [SKILL_SUPPORT] }),
+      cerveau,
+      lancer: (_c, args) => {
+        vu = args;
+        return Promise.resolve(0);
+      },
+    });
+    await rm(cerveau, { recursive: true });
+    expect(vu[vu.indexOf('-p') + 1]).toContain('Question lue dans la fiche fictive ?');
+    expect(vu[vu.indexOf('--allowedTools') + 1]).toBe(outilsQuestions());
+    expect(vu.join(' ')).not.toContain('--add-dir');
+    expect(appels.at(-1)?.body).not.toHaveProperty('erreur');
+  });
+
+  it('sans second cerveau ou sans la fiche, ne lance rien et prévient le pilote', async () => {
+    for (const cerveau of [undefined, await mkdtemp(path.join(tmpdir(), 'cerveau-vide-'))]) {
+      const appels: { url: string; body: unknown }[] = [];
+      let lance = false;
+      await tourDiagnostic({
+        base: 'http://os.test',
+        token: 'r',
+        claude: 'claude',
+        fetch: fauxOs(adapter, appels),
+        poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [] }),
+        ...(cerveau ? { cerveau } : {}),
+        lancer: () => {
+          lance = true;
+          return Promise.resolve(0);
+        },
+      });
+      expect(lance).toBe(false);
+      expect((appels.at(-1)?.body as { erreur?: string }).erreur).toMatch(
+        /Questionnaire de base introuvable/,
+      );
+      if (cerveau) await rm(cerveau, { recursive: true });
+    }
   });
 });
 

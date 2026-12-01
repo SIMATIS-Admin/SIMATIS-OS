@@ -53,6 +53,8 @@ export const DEMANDES = [
   'preparer_support',
   // Baguette magique de l'étape 1 : Claude remplit le formulaire à partir de l'OS et du site du client.
   'etape1_preparer',
+  // Baguette magique de l'étape 2 : Claude remodèle les questions du diagnostic pour ce client.
+  'questions_adapter',
   'support_final',
   'rapport',
   'restitution',
