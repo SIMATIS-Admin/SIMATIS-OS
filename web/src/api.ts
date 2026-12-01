@@ -225,6 +225,43 @@ export const appliquerRetouche = (slug: string, id: string) =>
 export const ecarterRetouche = (slug: string, id: string) =>
   sendJson('DELETE', mkt(slug, `/publications/${id}/retouche`), {});
 
+export type TypeReaction = 'aime' | 'commentaire' | 'message' | 'autre';
+export type PublicationCitee = { id: string; jour: string; theme: string; extrait: string };
+export type VueRetombees = {
+  compteurs: { publications: number; personnes: number; auRadar: number; rdv: number };
+  themes: { theme: string; publications: number; reactions: number; rdv: number }[];
+  reactions: {
+    id: string;
+    prenom: string;
+    nom: string;
+    entreprise: string;
+    type: TypeReaction;
+    reagiLe: string;
+    opportuniteId: string | null;
+    rdv: boolean;
+    publication: PublicationCitee;
+  }[];
+  publications: PublicationCitee[];
+};
+export type ReactionNotee = {
+  publicationId: string;
+  type: TypeReaction;
+  prenom: string;
+  nom: string;
+  fonction: string;
+  entreprise: string;
+  lienLinkedin: string;
+  note: string;
+  contactId?: string;
+};
+export const fetchRetombees = (slug: string) => getJson<VueRetombees>(mkt(slug, '/retombees'));
+export const noterReaction = (slug: string, reaction: ReactionNotee) =>
+  sendJson('POST', mkt(slug, '/reactions'), reaction);
+export const retirerReaction = (slug: string, id: string) =>
+  sendJson('DELETE', mkt(slug, `/reactions/${id}`), {});
+export const envoyerReactionAuRadar = (slug: string, id: string) =>
+  sendJson('POST', mkt(slug, `/reactions/${id}/radar`), {});
+
 // Supports : fichiers texte d'un dossier hors du dépôt, lus par le lecteur de l'OS.
 export type DeckCours = {
   id: string;

@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { ConnexionDeps } from '../connexions/service.js';
+import { ChangementInvalide } from '../crm/pipeline.js';
 import type { Database } from '../db.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
@@ -7,6 +9,13 @@ import { DejaEnCours } from '../routines/service.js';
 import { marketingActif } from './actif.js';
 import { contenuPlanSchema, jourSchema, visuelSchema } from './contenu.js';
 import { lirePhoto, poserPhoto } from './photos.js';
+import {
+  envoyerAuRadar,
+  noterReaction,
+  reactionSchema,
+  retirerReaction,
+  vueRetombees,
+} from './retombees.js';
 import { appliquerRetouche, demanderRetouche, ecarterRetouche } from './retouches.js';
 import {
   adopterBrouillon,
@@ -41,7 +50,10 @@ const preparation = z.object({
   auto: z.boolean().optional(),
 });
 
-export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Database }): void {
+export function registerMarketingRoutes(
+  app: FastifyInstance,
+  { db, connexionDeps }: { db: Database; connexionDeps: ConnexionDeps },
+): void {
   const surMarketing =
     <R extends Slug>(handler: (i: Instance, request: FastifyRequest<R>) => Promise<unknown>) =>
     async (request: FastifyRequest<R>, reply: FastifyReply) => {
@@ -53,6 +65,8 @@ export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Data
       } catch (error) {
         if (error instanceof DejaEnCours) return reply.code(409).send({ error: error.message });
         if (error instanceof JourPris) return reply.code(409).send({ error: error.message });
+        if (error instanceof ChangementInvalide)
+          return reply.code(400).send({ error: error.message });
         if (error instanceof MarketingRefuse) return reply.code(400).send({ error: error.message });
         if (error instanceof z.ZodError) return reply.code(400).send({ error: 'Demande invalide' });
         throw error;
@@ -60,6 +74,24 @@ export function registerMarketingRoutes(app: FastifyInstance, { db }: { db: Data
     };
 
   const racine = '/api/i/:slug/marketing';
+  app.get<Slug>(
+    `${racine}/retombees`,
+    surMarketing<Slug>((i) => vueRetombees(db, i)),
+  );
+  app.post<Slug>(
+    `${racine}/reactions`,
+    surMarketing<Slug>((i, r) => noterReaction(db, i, reactionSchema.parse(r.body))),
+  );
+  app.delete<ParId>(
+    `${racine}/reactions/:id`,
+    surMarketing<ParId>((i, r) => retirerReaction(db, i, identifiant.parse(r.params.id))),
+  );
+  app.post<ParId>(
+    `${racine}/reactions/:id/radar`,
+    surMarketing<ParId>((i, r) =>
+      envoyerAuRadar(db, i, identifiant.parse(r.params.id), connexionDeps),
+    ),
+  );
   app.get<Slug & { Querystring: { semaine?: string } }>(
     racine,
     surMarketing<Slug & { Querystring: { semaine?: string } }>((i, r) =>

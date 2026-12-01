@@ -208,6 +208,7 @@ describe('Lecteur de supports', () => {
         </ModePresentationContext.Provider>,
       );
       await screen.findByRole('heading', { name: /Bonjour/ });
+      await act(async () => {});
       fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }));
       fireEvent.keyDown(document, { key: 'f' });
       expect(basculer).toHaveBeenCalledTimes(2);
@@ -225,6 +226,7 @@ describe('Lecteur de supports', () => {
       </ModePresentationContext.Provider>,
     );
     await screen.findByRole('heading', { name: /Bonjour/ });
+    await act(async () => {});
     const racine = screen.getByRole('region');
     expect(racine.className).not.toContain('barre-masquee');
     fireEvent.click(screen.getByRole('button', { name: 'Masquer la barre' }));
