@@ -385,6 +385,7 @@ export type PatchFiche = {
   taciteReconduction?: boolean;
   probabiliteManuelle?: number | null;
   signatureEstimee?: string | null;
+  debutEngagement?: string | null;
   echeance?: string | null;
   nom?: string;
   fonction?: string | null;
@@ -410,6 +411,7 @@ const CHAMPS: Record<Kind, (keyof PatchFiche)[]> = {
     'taciteReconduction',
     'probabiliteManuelle',
     'signatureEstimee',
+    'debutEngagement',
     'echeance',
     'contactId',
     'entrepriseId',
@@ -426,6 +428,7 @@ const CHAMPS_LOCAUX: (keyof PatchFiche)[] = [
   'radarCanalManuel',
   'probabiliteManuelle',
   'signatureEstimee',
+  'debutEngagement',
   'modeFacturation',
   'dureeEngagementMois',
   'taciteReconduction',

@@ -1316,6 +1316,7 @@ export function registerApi(
       taciteReconduction: z.boolean(),
       probabiliteManuelle: z.number().int().min(0).max(100).nullable(),
       signatureEstimee: z.iso.date().nullable(),
+      debutEngagement: z.iso.date().nullable(),
       echeance: z.iso.date().nullable(),
       fonction: texteCourt.nullable(),
       email: z.email().nullable(),

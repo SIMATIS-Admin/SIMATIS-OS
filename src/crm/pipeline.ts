@@ -135,6 +135,7 @@ export async function getPipeline(db: Executor, instance: Instance, maintenant =
         modeFacturation: opportunites.modeFacturation,
         dureeEngagementMois: opportunites.dureeEngagementMois,
         taciteReconduction: opportunites.taciteReconduction,
+        debutEngagement: opportunites.debutEngagement,
         probabiliteManuelle: opportunites.probabiliteManuelle,
         echeance: opportunites.echeance,
         qualification: opportunites.qualification,
@@ -421,6 +422,9 @@ export async function changeOpportunite(
       .update(opportunites)
       .set({
         ...next,
+        ...(next.clos === 'gagne' && opp.clos !== 'gagne' && !opp.debutEngagement
+          ? { debutEngagement: jourDe(new Date(), 'Europe/Paris') }
+          : {}),
         // Stage entry dates feed the progress bar of the deal page.
         ...(next.etape !== opp.etape && !simulation
           ? { etapesDates: { ...opp.etapesDates, [next.etape]: new Date().toISOString() } }

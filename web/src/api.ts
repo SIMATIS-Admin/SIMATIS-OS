@@ -892,6 +892,7 @@ export type PipelineOpp = {
   modeFacturation: 'spot' | 'recurrent';
   dureeEngagementMois: number;
   taciteReconduction: boolean;
+  debutEngagement: string | null;
   probabiliteManuelle: number | null;
   echeance: string | null;
   qualification: Qualification | null;

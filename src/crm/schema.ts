@@ -86,6 +86,9 @@ export const opportunites = pgTable(
     // Estimated signing date, hand-set; OS-only like the probability. Falls back on `echeance` (the
     // HubSpot close date) when empty. Drives the pipe's cash projection in Gestion.
     signatureEstimee: date('signature_estimee'),
+    // Start of a won recurring deal: past `dureeEngagementMois` after it, the deal leaves the signed
+    // revenue. Set when the deal is won, hand-editable, OS-only; null = never ends.
+    debutEngagement: date('debut_engagement'),
     montant: integer('montant'),
     echeance: date('echeance'),
     clos: text('clos', { enum: ['gagne', 'perdu'] }),

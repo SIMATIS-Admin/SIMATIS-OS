@@ -19,7 +19,7 @@ import {
   type FicheDetail,
   type KindFiche,
 } from '../api.js';
-import { eur, montantEur } from '../crm.js';
+import { dernierJourEngagement, eur, montantEur } from '../crm.js';
 import type { InstanceSummary } from '../nav.js';
 import { Icon } from '../icons.js';
 import { ActionsFiche } from './liens/ActionsFiche.js';
@@ -35,6 +35,8 @@ import { estSimulation } from './Taches.js';
 
 // Pipedrive-like detail page: summary and editable details on the left, note / activity composer
 // and the record's timeline on the right; a deal adds its stage bar and Won / Lost buttons.
+
+const jourFr = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString('fr-FR');
 
 type Champ = {
   cle: string;
@@ -409,6 +411,12 @@ export function Fiche({
   const hubspot = f.origine === 'hubspot';
   const mode = f.modeFacturation === 'recurrent' ? 'recurrent' : 'spot';
   const mensuel = mode === 'recurrent';
+  const finEngagement = dernierJourEngagement({
+    modeFacturation: mode,
+    debutEngagement: (f.debutEngagement as string | null) ?? null,
+    dureeEngagementMois: Number(f.dureeEngagementMois ?? 12),
+  });
+  const aujourdhui = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
   const titre = enTexte(f.titre) || enTexte(f.nom);
   const mailsLus = mails === 'chargement' ? [] : mails.mails;
   const historique = [...data.historique, ...mailsLus].sort((x, y) => y.at.localeCompare(x.at));
@@ -665,6 +673,29 @@ export function Fiche({
                       typeof v === 'number' && v >= 1 && modifier({ dureeEngagementMois: v })
                     }
                   />
+                  <ChampEditable
+                    champ={{
+                      cle: 'debutEngagement',
+                      label: 'Début d’engagement',
+                      type: 'date',
+                      affiche: (v) => (v ? jourFr(enTexte(v)) : ''),
+                    }}
+                    valeur={f.debutEngagement}
+                    modifiable
+                    onSave={(v) =>
+                      v !== (f.debutEngagement ?? null) && modifier({ debutEngagement: v })
+                    }
+                  />
+                  {finEngagement && (
+                    <div className="fi-champ">
+                      <span className="muted small">Dernier jour d’engagement</span>
+                      <span className="fi-valeur">
+                        {jourFr(finEngagement)}
+                        {finEngagement < aujourdhui &&
+                          ' : terminé, allongez la durée pour prolonger'}
+                      </span>
+                    </div>
+                  )}
                   <div className="fi-champ">
                     <span className="muted small">Tacite reconduction</span>
                     <span className="fi-valeur">
