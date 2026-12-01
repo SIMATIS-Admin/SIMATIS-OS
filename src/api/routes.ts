@@ -16,6 +16,7 @@ import {
   rapportDe,
   updateProjet,
 } from '../diagnostic/service.js';
+import { demanderAdaptationQuestions } from '../diagnostic/questions-adaptees.js';
 import { demanderPreRemplissage } from '../diagnostic/preparation.js';
 import { creationSchema, projetSchema } from '../diagnostic/saisie.js';
 import { ChatIndisponible, envoyerMessage, viderConversation } from '../diagnostic/chat.js';
@@ -1239,6 +1240,20 @@ export function registerApi(
       if (!UUID.test(request.params.id)) return reply.code(400).send({ error: 'Projet invalide' });
       try {
         return await demanderPreRemplissage(db, i, request.params.id);
+      } catch (error) {
+        if (error instanceof ChatIndisponible)
+          return reply.code(409).send({ error: error.message });
+        return diagnosticErreur(error, reply);
+      }
+    }),
+  );
+  // Baguette magique de l'étape 2 : Claude remodèle les questions du diagnostic pour ce client.
+  app.post<ProjetRoute>(
+    '/api/i/:slug/diagnostic/projets/:id/questions/adapter',
+    onInstance<ProjetRoute>(async (i, request, reply) => {
+      if (!UUID.test(request.params.id)) return reply.code(400).send({ error: 'Projet invalide' });
+      try {
+        return await demanderAdaptationQuestions(db, i, request.params.id);
       } catch (error) {
         if (error instanceof ChatIndisponible)
           return reply.code(409).send({ error: error.message });

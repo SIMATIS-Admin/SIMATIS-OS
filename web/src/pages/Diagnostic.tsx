@@ -25,6 +25,7 @@ import {
   capitaliserSupportDiag,
   preparerRevueDiag,
   preRemplirPreparationDiag,
+  adapterQuestionsDiag,
   exporterRevueDiag,
   preparerDossierRapportDiag,
   journalReglesDiag,
@@ -433,7 +434,13 @@ export function ProjetVue({
             />
           )}
           {projet.etape === 2 && (
-            <Resultat slug={slug} projet={projet} onSauver={sauver} onErreur={onErreur} />
+            <Resultat
+              slug={slug}
+              projet={projet}
+              onSauver={sauver}
+              onChange={onChange}
+              onErreur={onErreur}
+            />
           )}
           {projet.etape === 3 && (
             <Revue
@@ -933,14 +940,36 @@ const dureeLisible = (ms: number) => {
 
 // Questions de la passation : celles de base, ou remodelées pour ce client (envoyées au site au prochain
 // « Lancer le diagnostic », tant que la passation n'est pas terminée).
-function QuestionsAdaptees({ projet, onSauver }: { projet: ProjetDiag; onSauver: Sauver }) {
+function QuestionsAdaptees({
+  slug,
+  projet,
+  onSauver,
+  onChange,
+  onErreur,
+}: {
+  slug: string;
+  projet: ProjetDiag;
+  onSauver: Sauver;
+  onChange: (p: ProjetDiag) => void;
+  onErreur: (m: string) => void;
+}) {
   const n = Object.keys(projet.questionsAdaptees ?? {}).length;
-  if (n === 0)
-    return (
-      <p className="small muted" style={{ margin: 0 }}>
-        Questions du diagnostic : celles de base.
-      </p>
-    );
+  const enCours = projet.demande === 'questions_adapter' && projet.statutChat !== 'repos';
+  const occupe = projet.statutChat !== 'repos' || !!projet.passation;
+  const adapter = async () => {
+    if (
+      n > 0 &&
+      !window.confirm(
+        'Claude va refaire les questions adaptées : elles remplaceront les actuelles. Continuer ?',
+      )
+    )
+      return;
+    try {
+      onChange(await adapterQuestionsDiag(slug, projet.id));
+    } catch (err) {
+      onErreur(messageErreur(err));
+    }
+  };
   const retirer = () => {
     if (
       window.confirm(
@@ -950,17 +979,42 @@ function QuestionsAdaptees({ projet, onSauver }: { projet: ProjetDiag; onSauver:
       void onSauver({ questionsAdaptees: null });
   };
   return (
-    <div
-      className="small"
-      style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}
-    >
-      <span>
-        Questions du diagnostic : <b>{n} adaptée(s) à ce client</b>, affichées au prochain « Lancer
-        le diagnostic ».
-      </span>
-      <button className="btn" type="button" onClick={retirer}>
-        Revenir aux questions de base
-      </button>
+    <div className="stack">
+      <div
+        className="small"
+        style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}
+      >
+        <span>
+          {n === 0 ? (
+            <>Questions du diagnostic : celles de base.</>
+          ) : (
+            <>
+              Questions du diagnostic : <b>{n} adaptée(s) à ce client</b>, affichées au prochain «
+              Lancer le diagnostic ».
+            </>
+          )}
+        </span>
+        <button
+          className="btn"
+          type="button"
+          title="Claude remodèle les questions du diagnostic avec les mots du client, à partir de l’étape 1 : même notion, même calcul"
+          disabled={occupe}
+          onClick={() => void adapter()}
+        >
+          <Icon name="wand" /> Baguette magique
+        </button>
+        {n > 0 && (
+          <button className="btn" type="button" disabled={occupe} onClick={retirer}>
+            Revenir aux questions de base
+          </button>
+        )}
+      </div>
+      {enCours && (
+        <div className="alert" role="status">
+          Claude remodèle les questions à partir de l’étape 1. Comptez quelques minutes : son résumé
+          arrivera dans l’assistant.
+        </div>
+      )}
     </div>
   );
 }
@@ -969,11 +1023,13 @@ function Resultat({
   slug,
   projet,
   onSauver,
+  onChange,
   onErreur,
 }: {
   slug: string;
   projet: ProjetDiag;
   onSauver: Sauver;
+  onChange: (p: ProjetDiag) => void;
   onErreur: (m: string) => void;
 }) {
   const [date, setDate] = useState(projet.dateDiagnostic ?? '');
@@ -1006,7 +1062,13 @@ function Resultat({
             Lancer le diagnostic
           </button>
         </div>
-        <QuestionsAdaptees projet={projet} onSauver={onSauver} />
+        <QuestionsAdaptees
+          slug={slug}
+          projet={projet}
+          onSauver={onSauver}
+          onChange={onChange}
+          onErreur={onErreur}
+        />
         {projet.passation && (
           <p className="small muted" style={{ margin: 0 }}>
             Passation reçue du site le{' '}

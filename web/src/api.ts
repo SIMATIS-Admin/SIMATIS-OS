@@ -1939,6 +1939,7 @@ export type ProjetDiag = {
   demande:
     | 'preparer_support'
     | 'etape1_preparer'
+    | 'questions_adapter'
     | 'support_final'
     | 'rapport'
     | 'restitution'
@@ -2062,6 +2063,13 @@ export const preRemplirPreparationDiag = (slug: string, id: string) =>
   sendJson<ProjetDiag>(
     'POST',
     inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/preparation/pre-remplir`),
+    {},
+  );
+// Baguette magique de l'étape 2 : Claude remodèle les questions du diagnostic pour ce client.
+export const adapterQuestionsDiag = (slug: string, id: string) =>
+  sendJson<ProjetDiag>(
+    'POST',
+    inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/questions/adapter`),
     {},
   );
 export const demandeSupportDiag = (
