@@ -372,6 +372,32 @@ describe('pipeline API', () => {
     expect((await patch({ radarCanalManuel: 'Pigeon voyageur' })).status).toBe(400);
   });
 
+  it('date le début d’engagement au gain, et laisse le corriger', async () => {
+    const cree = await req('POST', '/api/i/simatis/opportunites', {
+      titre: 'Abonnement gagné',
+      montant: 900,
+      etape: 'prospection',
+      modeFacturation: 'recurrent',
+    });
+    const id = (cree.body as { id: string }).id;
+    const gagne = await req('PATCH', `/api/i/simatis/opportunites/${id}`, { clos: 'gagne' });
+    const jour = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+    expect(gagne.body).toMatchObject({ opportunite: { debutEngagement: jour } });
+    const corrige = await req('PATCH', `/api/i/simatis/fiches/affaire/${id}`, {
+      debutEngagement: '2027-01-01',
+    });
+    expect(corrige.body).toMatchObject({ fiche: { debutEngagement: '2027-01-01' } });
+    // Une date saisie à la main n'est pas écrasée par un nouveau gain.
+    await req('PATCH', `/api/i/simatis/opportunites/${id}`, { rouvrir: true });
+    const regagne = await req('PATCH', `/api/i/simatis/opportunites/${id}`, { clos: 'gagne' });
+    expect(regagne.body).toMatchObject({ opportunite: { debutEngagement: '2027-01-01' } });
+    const pipe = (await req('GET', '/api/i/simatis/pipeline')).body.opportunites as {
+      id: string;
+      debutEngagement: string | null;
+    }[];
+    expect(pipe.find((o) => o.id === id)?.debutEngagement).toBe('2027-01-01');
+  });
+
   it('creates a spot deal by default and a recurring one with its commitment, and patches it', async () => {
     const spot = await req('POST', '/api/i/simatis/opportunites', {
       titre: 'Mission ponctuelle',

@@ -28,6 +28,25 @@ export const montantEur = (o: Pick<Facturation, 'montant' | 'modeFacturation'>) 
   o.montant ? `${eur(o.montant)}${o.modeFacturation === 'recurrent' ? '/mois' : ''}` : '';
 export const engagement = (o: Facturation) =>
   `${o.dureeEngagementMois} mois${o.taciteReconduction ? ', tacite reconduction' : ''}`;
+type Engagement = Pick<Facturation, 'modeFacturation' | 'dureeEngagementMois'> & {
+  debutEngagement?: string | null;
+};
+// Dernier jour couvert (AAAA-MM-JJ) : la veille du même quantième, `durée` mois après le début,
+// borné à la fin du mois. Sans objet pour une vente ponctuelle ou sans date de début.
+export const dernierJourEngagement = (o: Engagement): string | null => {
+  if (o.modeFacturation !== 'recurrent' || !o.debutEngagement) return null;
+  const [a, m, j] = o.debutEngagement.split('-').map(Number) as [number, number, number];
+  const mois = m - 1 + o.dureeEngagementMois;
+  const finDeMois = new Date(Date.UTC(a, mois + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(a, mois, Math.min(j, finDeMois) - 1)).toISOString().slice(0, 10);
+};
+export const engagementTermine = (
+  o: Engagement,
+  aujourdhui = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }),
+) => {
+  const fin = dernierJourEngagement(o);
+  return fin !== null && aujourdhui > fin;
+};
 // The hand-set probability of a deal wins over its stage's standard one.
 export const probabiliteEffective = (
   manuelle: number | null | undefined,

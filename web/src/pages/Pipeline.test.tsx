@@ -331,6 +331,23 @@ describe('Pipeline screen', () => {
     expect(entete()).toMatch(/Signé 5 000 € \+ 2 000 €\/mois/);
   });
 
+  it('retire du signé un engagement terminé et propose de le prolonger', async () => {
+    const abo = { clos: 'gagne', modeFacturation: 'recurrent', dureeEngagementMois: 12 };
+    gagnees = [
+      opp('g1', 'proposition', { ...abo, montant: 2000, debutEngagement: '2999-01-01' }),
+      opp('g2', 'proposition', { ...abo, montant: 700, debutEngagement: '2000-01-01' }),
+    ];
+    const { container } = render(<Pipeline slug="simatis" />);
+    await screen.findByText('Entreprise o1');
+    const entete = container.querySelector('.pipe-totaux')?.textContent?.replace(/\s/g, ' ');
+    expect(entete).toMatch(/Signé 2 000 €\/mois/);
+    expect(entete).toMatch(/Total 30 000 € \+ 2 000 €\/mois/);
+    expect(screen.getByRole('link', { name: /Entreprise g2 : engagement terminé/ })).toHaveProperty(
+      'hash',
+      '#/simatis/fiche/affaire/g2',
+    );
+  });
+
   it('n’affiche pas de signé tant qu’aucune affaire n’est gagnée', async () => {
     const { container } = render(<Pipeline slug="simatis" />);
     await screen.findByText('Entreprise o1');

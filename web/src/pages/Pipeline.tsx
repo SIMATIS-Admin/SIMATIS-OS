@@ -13,7 +13,7 @@ import {
   type PipelineOpp,
   type Qualification,
 } from '../api.js';
-import { montantEur, probabiliteEffective, sommeEur, sommes } from '../crm.js';
+import { engagementTermine, montantEur, probabiliteEffective, sommeEur, sommes } from '../crm.js';
 import { Icon } from '../icons.js';
 import { fusionnerDeux, supprimerEnLot } from './listes/lots.js';
 import { Tableau } from './listes/Tableau.js';
@@ -504,7 +504,9 @@ export function Pipeline({
   });
   const ouvertes = visibles.filter((o) => !o.clos);
   // Le revenu signé suit la recherche mais pas les filtres d'activité, propres aux affaires ouvertes.
-  const signees = data.opportunites.filter((o) => o.clos === 'gagne' && correspondRecherche(o));
+  const gagnees = data.opportunites.filter((o) => o.clos === 'gagne' && correspondRecherche(o));
+  const signees = gagnees.filter((o) => !engagementTermine(o));
+  const terminees = gagnees.filter((o) => engagementTermine(o));
 
   const move = (id: string, cible: string) => {
     if (!data.ecrit) return;
@@ -776,7 +778,7 @@ export function Pipeline({
             {signees.length > 0 && (
               <span>
                 Signé <b className="num">{sommeEur(sommes(signees))}</b>
-                <Tip text="Affaires gagnées. Les montants « /mois » sont votre revenu mensuel signé ; les autres sont des ventes ponctuelles. Le total et le pondéré les comptent à 100 %." />
+                <Tip text="Affaires gagnées. Les montants « /mois » sont votre revenu mensuel signé ; les autres sont des ventes ponctuelles. Le total et le pondéré les comptent à 100 %. Un abonnement dont l’engagement est terminé n’est plus compté." />
               </span>
             )}
             <span>
@@ -791,6 +793,11 @@ export function Pipeline({
               {ouvertes.length} affaire{ouvertes.length > 1 ? 's' : ''} ouverte
               {ouvertes.length > 1 ? 's' : ''}
             </span>
+            {terminees.map((o) => (
+              <a key={o.id} className="link" href={`#/${slug}/fiche/affaire/${o.id}`}>
+                {o.entreprise ?? o.titre} : engagement terminé, à prolonger
+              </a>
+            ))}
           </div>
           <div className="board">
             <section className="col radar-raccourci">
