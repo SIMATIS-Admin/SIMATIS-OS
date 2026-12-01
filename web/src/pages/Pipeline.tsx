@@ -486,11 +486,10 @@ export function Pipeline({
   const estAuRadar = (o: PipelineOpp) =>
     !o.clos && (rangEtape.get(o.etape) ?? Infinity) < limiteRadar;
   const auRadar = data.opportunites.filter(estAuRadar);
+  const correspondRecherche = (o: PipelineOpp) =>
+    normaliser([o.titre, o.entreprise, o.contact].join(' ')).includes(normaliser(recherche.trim()));
   const visibles = data.opportunites.filter((o) => {
     if (estAuRadar(o)) return false;
-    const correspond = normaliser([o.titre, o.entreprise, o.contact].join(' ')).includes(
-      normaliser(recherche.trim()),
-    );
     const activityMatch =
       activite === 'toutes' ||
       (!o.clos &&
@@ -501,9 +500,11 @@ export function Pipeline({
             : activite === 'sansrdv'
               ? o.sansRdv
               : (o.joursInactif ?? 0) > data.inactiviteJours));
-    return correspond && activityMatch;
+    return correspondRecherche(o) && activityMatch;
   });
   const ouvertes = visibles.filter((o) => !o.clos);
+  // Le revenu signé suit la recherche mais pas les filtres d'activité, propres aux affaires ouvertes.
+  const signees = data.opportunites.filter((o) => o.clos === 'gagne' && correspondRecherche(o));
 
   const move = (id: string, cible: string) => {
     if (!data.ecrit) return;
@@ -621,12 +622,11 @@ export function Pipeline({
   };
 
   const closing = cloture ? find(cloture.id) : undefined;
-  // Pipedrive header: total and weighted value of the open deals (stage probability).
+  // Header: won deals count in full, open ones in full (total) or at their probability (weighted).
   const probas = new Map(data.etapes.map((e) => [e.id, e.probabilite ?? null]));
   const pondere = [...probas.values()].some((p) => p !== null)
-    ? sommes(
-        ouvertes,
-        (o) => (probabiliteEffective(o.probabiliteManuelle, probas.get(o.etape)) ?? 0) / 100,
+    ? sommes([...signees, ...ouvertes], (o) =>
+        o.clos ? 1 : (probabiliteEffective(o.probabiliteManuelle, probas.get(o.etape)) ?? 0) / 100,
       )
     : null;
   // Pipedrive: a card opens the deal page.
@@ -773,8 +773,14 @@ export function Pipeline({
       {mode === 'board' ? (
         <>
           <div className="pipe-totaux">
+            {signees.length > 0 && (
+              <span>
+                Signé <b className="num">{sommeEur(sommes(signees))}</b>
+                <Tip text="Affaires gagnées. Les montants « /mois » sont votre revenu mensuel signé ; les autres sont des ventes ponctuelles. Le total et le pondéré les comptent à 100 %." />
+              </span>
+            )}
             <span>
-              Total <b className="num">{sommeEur(sommes(ouvertes))}</b>
+              Total <b className="num">{sommeEur(sommes([...signees, ...ouvertes]))}</b>
             </span>
             {pondere !== null && (
               <span>
