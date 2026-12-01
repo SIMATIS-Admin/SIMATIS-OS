@@ -395,6 +395,23 @@ describe('Entretien : API', () => {
     expect(mauvais.statusCode).toBe(400);
   });
 
+  it('baguette magique : lance le pré-remplissage, 409 si Claude répond déjà, 400 sur identifiant invalide', async () => {
+    const projet = await creerProjet('Baguette API');
+    const url = `/api/i/simatis/diagnostic/projets/${projet.id}/preparation/pre-remplir`;
+    const ok = await app.inject({ method: 'POST', url });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ demande: string; statutChat: string }>()).toMatchObject({
+      demande: 'etape1_preparer',
+      statutChat: 'attente_claude',
+    });
+    expect((await app.inject({ method: 'POST', url })).statusCode).toBe(409);
+    const mauvais = await app.inject({
+      method: 'POST',
+      url: '/api/i/simatis/diagnostic/projets/pas-un-uuid/preparation/pre-remplir',
+    });
+    expect(mauvais.statusCode).toBe(400);
+  });
+
   it('valider la revue lance la capitalisation, une seule fois par validation', async () => {
     const projet = await creerProjet('Revue capitalisation API');
     const url = `/api/i/simatis/diagnostic/projets/${projet.id}`;

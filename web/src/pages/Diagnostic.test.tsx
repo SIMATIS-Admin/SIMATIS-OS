@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   majProjetDiag: vi.fn(),
   envoyerMessageDiag: vi.fn(),
   demandeSupportDiag: vi.fn(),
+  preRemplirPreparationDiag: vi.fn(),
   cadrerRapportDiag: vi.fn(),
   demandeRapportDiag: vi.fn(),
   demandeRestitutionDiag: vi.fn(),
@@ -318,6 +319,59 @@ describe('Diagnostic : liste et réglages', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
     fireEvent.change(await screen.findByLabelText('Effort'), { target: { value: 'max' } });
     expect(await screen.findByText('Réglage refusé')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Atelier Fictif Nord' })).toBeTruthy();
+  });
+});
+
+describe('Baguette magique de l’étape 1', () => {
+  beforeEach(() => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1 })]);
+  });
+  const ouvrir = async () => {
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    return screen.findByRole('button', { name: /Baguette magique/ });
+  };
+
+  it('lance le pré-remplissage à côté du titre, sans confirmation quand le formulaire est vide', async () => {
+    const confirmer = vi.spyOn(window, 'confirm');
+    api.preRemplirPreparationDiag.mockResolvedValue(
+      projet({ etape: 1, statutChat: 'attente_claude', demande: 'etape1_preparer' }),
+    );
+    fireEvent.click(await ouvrir());
+    await waitFor(() =>
+      expect(api.preRemplirPreparationDiag).toHaveBeenCalledWith('simatis', 'p1'),
+    );
+    expect(confirmer).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Claude lit l’OS et le site de l’entreprise/)).toBeTruthy();
+    confirmer.mockRestore();
+  });
+
+  it('demande confirmation avant de remplacer un formulaire déjà rempli', async () => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1, hypotheses: 'Mes hypothèses' })]);
+    api.preRemplirPreparationDiag.mockResolvedValue(projet({ etape: 1 }));
+    const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(await ouvrir());
+    expect(confirmer).toHaveBeenCalledTimes(1);
+    expect(api.preRemplirPreparationDiag).not.toHaveBeenCalled();
+    confirmer.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: /Baguette magique/ }));
+    await waitFor(() => expect(api.preRemplirPreparationDiag).toHaveBeenCalledTimes(1));
+    confirmer.mockRestore();
+  });
+
+  it('est désactivée pendant que Claude répond et quand le support est final', async () => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1, statutChat: 'en_cours' })]);
+    expect((await ouvrir()).hasAttribute('disabled')).toBe(true);
+    cleanup();
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1, supportStatut: 'final' })]);
+    expect((await ouvrir()).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('affiche l’erreur et laisse la page en place', async () => {
+    api.preRemplirPreparationDiag.mockRejectedValue(new Error('Claude répond déjà à ce projet'));
+    fireEvent.click(await ouvrir());
+    expect(await screen.findByText('Claude répond déjà à ce projet')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Atelier Fictif Nord' })).toBeTruthy();
   });
 });

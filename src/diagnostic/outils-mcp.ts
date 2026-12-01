@@ -3,6 +3,11 @@ import { registerTool } from '../mcp/tools.js';
 import { enregistrerCapitalisation } from './capitalisation.js';
 import { repondreClaude } from './chat.js';
 import { autoriserSiEntretien, enregistrerReponses, reponsesSchema } from './entretien.js';
+import {
+  autoriserSiPreparation,
+  enregistrerPreparation,
+  preparationSchema,
+} from './preparation.js';
 import { enregistrerRapport } from './rapport.js';
 import { enregistrerReglesRapport } from './regles.js';
 import { autoriserSiDossier, enregistrerDossier } from './dossier-export.js';
@@ -29,6 +34,19 @@ registerTool({
   scope: 'instance',
   handler: async ({ tx }, { projetId, message }) => {
     await repondreClaude(tx, projetId, message);
+    return { ok: true };
+  },
+});
+
+// Baguette magique de l'étape 1 : Claude rend le contexte, ce que le dirigeant a dit et les hypothèses.
+registerTool({
+  name: 'enregistrer_preparation',
+  description:
+    "Enregistre le pré-remplissage de l'étape 1 d'un projet de diagnostic : contexte de l'entreprise, ce que le dirigeant a dit, hypothèses à confirmer, et la date du diagnostic si un rendez-vous est déjà posé. Une seule fois, à la fin de ton travail. Tu n'écris rien d'autre.",
+  input: preparationSchema,
+  scope: 'instance',
+  handler: async ({ tx }, input) => {
+    await enregistrerPreparation(tx, input);
     return { ok: true };
   },
 });
@@ -78,6 +96,7 @@ registerTool({
     (await autoriserSiRestitution(tx, tool_name, input)) ??
     (await autoriserSiExportRevue(tx, tool_name, input)) ??
     (await autoriserSiDossier(tx, tool_name, input)) ??
+    (await autoriserSiPreparation(tx, tool_name, input)) ??
     (await autoriserSiEntretien(tx, tool_name, input)) ??
     autoriserOutil(tx, tool_name, input),
 });

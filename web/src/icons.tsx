@@ -37,6 +37,8 @@ const PATHS: Record<string, string> = {
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  // Baguette magique (pré-remplissage de l'étape 1 du diagnostic).
+  wand: '<path d="M4 20L15 9"/><path d="M13 7l4 4"/><path d="M18 3v3M16.5 4.5h3M7 3v2M6 4h2M20 14v2M19 15h2"/>',
   star: '<polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',

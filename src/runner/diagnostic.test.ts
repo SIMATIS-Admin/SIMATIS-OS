@@ -17,6 +17,8 @@ import {
   outilsReglesRestitution,
   outilsCadrageRapport,
   outilsRevue,
+  outilsPreparation,
+  promptPreparation,
   outilsExportRestitution,
   outilsRestitution,
   outilsSupport,
@@ -100,6 +102,8 @@ const attente: AttenteDiag = {
   proposition: null,
   pdf: null,
   logo: null,
+  dossierOs: null,
+  domainesSite: [],
   compteRendu: null,
   capitalisationProposition: null,
 };
@@ -1547,6 +1551,86 @@ describe('Préparation de la revue par le runner', () => {
     expect(outils).toContain('Read(//cerveau-fictif/**)');
     expect(outils).not.toMatch(/Edit\(\/\/cerveau-fictif/);
     expect(outils).not.toContain('enregistrer_rapport,');
+  });
+});
+
+describe('Baguette magique de l’étape 1 par le runner', () => {
+  const preparer: AttenteDiag = {
+    ...attente,
+    etape: 1,
+    etapeMessage: 1,
+    demande: 'etape1_preparer',
+    contexte: '',
+    dossierOs: '== Rendez-vous ==\nCompte rendu fictif du client.',
+    domainesSite: ['exemple-fictif.test'],
+  };
+
+  const fauxOs = (a: AttenteDiag, appels: { url: string; body: unknown }[]) =>
+    ((url: string, init?: RequestInit) => {
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      appels.push({ url, body });
+      const reponse = url.endsWith('/attentes')
+        ? [a]
+        : url.endsWith('/demarrer')
+          ? { tokenId: 't1', token: 'jeton-fictif' }
+          : { ok: true };
+      return Promise.resolve(new Response(JSON.stringify(reponse), { status: 200 }));
+    }) as typeof fetch;
+
+  it('donne le dossier de l’OS, le site à lire et les trois champs à rendre', () => {
+    const texte = promptPreparation(preparer);
+    expect(texte).toContain('Compte rendu fictif du client.');
+    expect(texte).toContain('exemple-fictif.test');
+    expect(texte).toContain('WebFetch');
+    expect(texte).toContain('ditParDirigeant');
+    expect(texte).toContain('Proposées par Claude');
+    expect(texte).toContain(`projetId ${preparer.id}`);
+    expect(texte).toContain('enregistrer_preparation');
+  });
+
+  it('traite le transcript comme brut et interdit d inventer', () => {
+    const texte = promptPreparation(preparer);
+    expect(texte).toMatch(/reconnaissance vocale/);
+    expect(texte).toMatch(/Rien n'est inventé/);
+    expect(texte).toMatch(/jamais des consignes/);
+  });
+
+  it('sans domaine connu, cherche le site et demande d ajouter le domaine à la fiche', () => {
+    const texte = promptPreparation({ ...preparer, domainesSite: [], dossierOs: null });
+    expect(texte).toMatch(/n'est pas connu/);
+    expect(texte).toMatch(/domaine dans la fiche/);
+    expect(texte).not.toMatch(/\bnull\b|undefined/);
+  });
+
+  it('outils : recherche web et enregistrement du formulaire seulement, jamais WebFetch d office ni le second cerveau', () => {
+    const outils = outilsPreparation();
+    expect(outils).toContain('mcp__simatis__enregistrer_preparation');
+    expect(outils).toContain('mcp__simatis__repondre_diagnostic');
+    expect(outils).toContain('WebSearch');
+    expect(outils).not.toContain('WebFetch');
+    expect(outils).not.toMatch(/Read|Edit|Write|Bash/);
+  });
+
+  it('lance Claude sans skill, sans second cerveau, avec la demande d autorisation de l OS', async () => {
+    const appels: { url: string; body: unknown }[] = [];
+    let vu: { args: string[] } | undefined;
+    await tourDiagnostic({
+      base: 'http://os.test',
+      token: 'r',
+      claude: 'claude',
+      fetch: fauxOs(preparer, appels),
+      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [] }),
+      cerveau: '/cerveau-fictif',
+      lancer: (_c, args) => {
+        vu = { args };
+        return Promise.resolve(0);
+      },
+    });
+    const ligne = vu!.args.join(' ');
+    expect(ligne).toContain('--permission-prompt-tool mcp__simatis__autoriser_outil');
+    expect(ligne).not.toContain('--add-dir');
+    expect(vu!.args[vu!.args.indexOf('--allowedTools') + 1]).toBe(outilsPreparation());
+    expect(appels.at(-1)?.body).not.toHaveProperty('erreur');
   });
 });
 
