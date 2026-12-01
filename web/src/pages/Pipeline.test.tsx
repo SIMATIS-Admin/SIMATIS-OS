@@ -7,6 +7,7 @@ type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let lectureSeule = false;
 let devisExistants: { id: string; opportuniteId: string }[] = [];
+let gagnees: ReturnType<typeof opp>[] = [];
 
 const opp = (id: string, etape: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -60,6 +61,7 @@ const pipeline = () => ({
     opp('o3', 'proposition', { clos: 'perdu', motif: 'Budget reporté' }),
     // Écrite sans réponse : suivie dans le Radar, absente du Pipeline.
     opp('o5', 'lead', { sansRdv: true, radar: 'sans_reponse' }),
+    ...gagnees,
   ],
 });
 
@@ -89,6 +91,7 @@ describe('Pipeline screen', () => {
     calls = [];
     lectureSeule = false;
     devisExistants = [];
+    gagnees = [];
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
   afterEach(() => {
@@ -308,6 +311,32 @@ describe('Pipeline screen', () => {
     );
   });
 
+  it('compte les affaires gagnées dans le signé, le total et le pondéré', async () => {
+    gagnees = [
+      opp('g1', 'proposition', { clos: 'gagne', montant: 2000, modeFacturation: 'recurrent' }),
+      opp('g2', 'proposition', { clos: 'gagne', montant: 5000 }),
+    ];
+    const { container } = render(<Pipeline slug="simatis" />);
+    await screen.findByText('Entreprise o1');
+    const entete = () =>
+      container.querySelector('.pipe-totaux')?.textContent?.replace(/\s/g, ' ') ?? '';
+    expect(entete()).toMatch(/Signé 5 000 € \+ 2 000 €\/mois/);
+    expect(entete()).toMatch(/Total 35 000 € \+ 2 000 €\/mois/);
+    expect(entete()).toMatch(/Pondéré 17 000 € \+ 2 000 €\/mois/);
+    expect(entete()).toMatch(/3 affaires ouvertes/);
+    // Le revenu signé ne dépend pas des filtres d'activité, qui ne concernent que l'ouvert.
+    fireEvent.change(screen.getByLabelText('Filtrer les activités'), {
+      target: { value: 'retard' },
+    });
+    expect(entete()).toMatch(/Signé 5 000 € \+ 2 000 €\/mois/);
+  });
+
+  it('n’affiche pas de signé tant qu’aucune affaire n’est gagnée', async () => {
+    const { container } = render(<Pipeline slug="simatis" />);
+    await screen.findByText('Entreprise o1');
+    expect(container.querySelector('.pipe-totaux')?.textContent).not.toContain('Signé');
+  });
+
   it('shows the person of each deal on its card', async () => {
     render(<Pipeline slug="simatis" />);
     const carte = (await screen.findByText('Entreprise o1')).closest('.card') as HTMLElement;
@@ -366,6 +395,7 @@ describe('Pipeline : devis', () => {
     calls = [];
     lectureSeule = false;
     devisExistants = [];
+    gagnees = [];
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
   afterEach(() => {
