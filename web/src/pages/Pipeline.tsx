@@ -622,7 +622,7 @@ export function Pipeline({
   };
 
   const closing = cloture ? find(cloture.id) : undefined;
-  // Pipedrive header: total and weighted value of the open deals (stage probability).
+  // Header: won deals count in full, open ones in full (total) or at their probability (weighted).
   const probas = new Map(data.etapes.map((e) => [e.id, e.probabilite ?? null]));
   const pondere = [...probas.values()].some((p) => p !== null)
     ? sommes([...signees, ...ouvertes], (o) =>
