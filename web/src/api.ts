@@ -1969,6 +1969,11 @@ export type ProjetDiag = {
   } | null;
   historiqueReponses: { question: string; ancienne: string; nouvelle: string; le: string }[];
   ditParDirigeant: string;
+  // Questions adaptées à ce client (null : questionnaire de base).
+  questionsAdaptees?: Record<
+    string,
+    { texte?: string; options?: Partial<Record<'A' | 'B' | 'C' | 'D' | 'E', string>> }
+  > | null;
   hypotheses: string;
   aLogo: boolean;
   logoNom: string | null;
@@ -2021,6 +2026,7 @@ export type ProjetDiagPatch = Partial<
     | 'revue'
     | 'ditParDirigeant'
     | 'hypotheses'
+    | 'questionsAdaptees'
     | 'restitutionAvecProposition'
     | 'proposition'
   >

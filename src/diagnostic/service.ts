@@ -75,6 +75,7 @@ export type ProjetPatch = Partial<
     | 'revue'
     | 'ditParDirigeant'
     | 'hypotheses'
+    | 'questionsAdaptees'
     | 'restitutionAvecProposition'
     | 'proposition'
   >

@@ -7,7 +7,7 @@ import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { chargerGrille, cleQuestion, GrilleInvalide, type Grille } from './grille.js';
 import { profilDe } from './profil.js';
-import { diagnosticProjets } from './schema.js';
+import { diagnosticProjets, type QuestionsAdaptees } from './schema.js';
 import { scorer, ScoreIncomplet, type ReponseQuestion } from './score.js';
 import { ProjetIntrouvable, verifierEspace } from './service.js';
 
@@ -24,6 +24,8 @@ export type FichePassation = {
   taille: string;
   rdv: string;
   contexte: string;
+  // Questions remodelées pour ce client ; null : le site garde celles de base.
+  adaptation?: QuestionsAdaptees | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -73,6 +75,8 @@ export async function preparerPassation(
       taille: fiche.taille,
       rdv: fiche.rdv,
       contexte: fiche.contexte,
+      // Toujours envoyée : null remet les questions de base si l'adaptation a été retirée.
+      adaptation: fiche.adaptation ?? null,
     }),
   });
   if (!res.ok) throw new PassationImpossible(`Site : préparation refusée (${res.status})`);
@@ -122,6 +126,7 @@ export async function ouvrirPassation(
         ? new Date(`${p.dateDiagnostic}T12:00:00Z`).toLocaleDateString('fr-FR')
         : '',
       contexte: p.contexte,
+      adaptation: p.questionsAdaptees,
     } satisfies FichePassation;
   });
   return preparerPassation(deps, fiche);

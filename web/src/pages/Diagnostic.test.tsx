@@ -376,6 +376,34 @@ describe('Baguette magique de l’étape 1', () => {
   });
 });
 
+describe('Questions adaptées à l’étape 2', () => {
+  const ouvrir = async (maj: Partial<ProjetDiag>) => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 2, etapeMax: 2, ...maj })]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+  };
+
+  it('dit que ce sont les questions de base quand rien n’est adapté', async () => {
+    await ouvrir({});
+    expect(await screen.findByText(/celles de base/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Revenir aux questions de base/ })).toBeNull();
+  });
+
+  it('compte les questions adaptées et permet de revenir à la base après confirmation', async () => {
+    await ouvrir({ questionsAdaptees: { 'R1#1': { texte: 'A ?' }, 'R1#2': { texte: 'B ?' } } });
+    expect(await screen.findByText(/2 adaptée\(s\) à ce client/)).toBeTruthy();
+    const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: /Revenir aux questions de base/ }));
+    expect(api.majProjetDiag).not.toHaveBeenCalled();
+    confirmer.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: /Revenir aux questions de base/ }));
+    await waitFor(() =>
+      expect(api.majProjetDiag).toHaveBeenCalledWith('simatis', 'p1', { questionsAdaptees: null }),
+    );
+    confirmer.mockRestore();
+  });
+});
+
 describe('Diagnostic en cinq étapes', () => {
   it('propose les cinq étapes du processus', async () => {
     render(<Diagnostic slug="simatis" />);
