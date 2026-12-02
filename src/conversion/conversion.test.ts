@@ -389,6 +389,17 @@ describe('Rendez-vous and Devis', () => {
       (await lien({ contactId: '00000000-0000-4000-8000-000000000000', entrepriseId: null }))
         .status,
     ).toBe(400);
+
+    // Marc defines the slot as a rendez-vous: it joins the list; « à trier » would not.
+    expect(
+      (await send('PATCH', '/api/i/helioval/rendez-vous/evt-creneau', { statut: 'a_trier' }))
+        .status,
+    ).toBe(200);
+    expect((await lister()).rdv.map((r) => r.id)).toEqual(['evt-1']);
+    expect(
+      (await send('PATCH', '/api/i/helioval/rendez-vous/evt-creneau', { statut: 'rdv' })).status,
+    ).toBe(200);
+    expect((await lister()).rdv.map((r) => r.id)).toEqual(['evt-creneau', 'evt-1']);
   });
 
   it('classe seul les événements, laisse le doute à Marc, respecte ses choix et trie en masse', async () => {

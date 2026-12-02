@@ -1,4 +1,4 @@
-import type { CSSProperties, DragEvent } from 'react';
+import { useState, type CSSProperties, type DragEvent } from 'react';
 import type { RdvAgenda, SemaineTaches, TacheSaisie, TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import {
@@ -11,6 +11,7 @@ import {
 } from './agenda.js';
 import { ACTIVITES } from './commun.js';
 import { heureParis, jourParis, memeHeure } from './creneaux.js';
+import { DefinirRdv } from './DefinirRdv.js';
 import { DEBUT, LIGNES, placer, versCreneau } from './placement.js';
 
 const HAUTEUR = 24; // px per half hour, kept in sync with .gr-creneau in styles.css
@@ -30,6 +31,7 @@ export function Grille({
   onPatch,
   onJour,
   onRdv,
+  onRdvDefini,
 }: {
   jours: string[];
   data: SemaineTaches;
@@ -40,7 +42,10 @@ export function Grille({
   onPatch: (t: TacheVue, patch: TacheSaisie) => void;
   onRdv?: (id: string) => void;
   onJour?: (jour: string) => void;
+  // Un créneau vient d'être défini comme rendez-vous : l'agenda se recharge.
+  onRdvDefini?: () => void;
 }) {
+  const [creneau, setCreneau] = useState<RdvAgenda | null>(null);
   const toutes = [...data.enRetard, ...data.taches, ...data.sansEcheance];
   const reunions = data.taches.filter((t) => t.echeance && estRendezVous(t));
 
@@ -125,10 +130,19 @@ export function Grille({
               style={{ height: p.hauteur * HAUTEUR - 2, ...couleur(couleurRdv(r)) }}
               title={`Créneau ${heureParis(r.debut)} – ${heureParis(r.fin)} · ${r.titre}`}
             >
-              <small>
-                {heureParis(r.debut)}–{heureParis(r.fin)}
-              </small>{' '}
-              {r.titre}
+              {/* Seule l'étiquette est cliquable : le reste du créneau laisse passer les tâches
+                  glissées vers les heures qu'il recouvre. */}
+              <button
+                type="button"
+                className="gr-plage-titre"
+                title="Créneau de plus de 2 h : cliquer pour en faire un rendez-vous"
+                onClick={() => setCreneau(r)}
+              >
+                <small>
+                  {heureParis(r.debut)}–{heureParis(r.fin)}
+                </small>{' '}
+                {r.titre}
+              </button>
             </div>
           ) : null;
         })}
@@ -249,6 +263,14 @@ export function Grille({
           </div>
         ))}
       </div>
+      {creneau && (
+        <DefinirRdv
+          slug={slug}
+          creneau={creneau}
+          onFermer={() => setCreneau(null)}
+          onDefini={() => onRdvDefini?.()}
+        />
+      )}
     </div>
   );
 }

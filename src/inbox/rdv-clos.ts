@@ -31,3 +31,21 @@ export async function sansRendezVousClos(
   );
   return rdvs.filter((r) => !clos.has(r.eventId));
 }
+
+// Les créneaux (plus de 2 h) que le pilote a lui-même définis comme rendez-vous, parmi ces
+// événements : ils se traitent comme les autres rendez-vous (liste, compte rendu à rédiger).
+export async function creneauxDefinisRdv(tx: Tx, eventIds: string[]): Promise<Set<string>> {
+  if (eventIds.length === 0) return new Set();
+  const lignes = await tx
+    .select({ eventId: rendezVous.eventId })
+    .from(rendezVous)
+    .where(
+      and(
+        eq(rendezVous.instanceId, currentInstance),
+        inArray(rendezVous.eventId, eventIds),
+        eq(rendezVous.statut, 'rdv'),
+        eq(rendezVous.tri, 'manuel'),
+      ),
+    );
+  return new Set(lignes.map((l) => l.eventId));
+}

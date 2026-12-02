@@ -5,6 +5,7 @@ import { messagerieDe } from '../connecteurs/messagerie.js';
 import { contactEmails, contacts, entreprises } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
+import { estCreneau } from '../pilotage/realisees.js';
 import { connexion, google } from '../routines/outils-mcp.js';
 import {
   brouillonsAnciens,
@@ -16,7 +17,7 @@ import {
 } from './lecture.js';
 import { cleDejaDansUnAutreEspace } from './cle-unique.js';
 import { deposerSujet } from './depot.js';
-import { evenementsClos, sansRendezVousClos } from './rdv-clos.js';
+import { creneauxDefinisRdv, evenementsClos, sansRendezVousClos } from './rdv-clos.js';
 import { brouillonSchema, repondreClaude } from './echanges.js';
 import { preparerCompteRendu } from './compte-rendu-prepare.js';
 import { preparerReponse } from './reponse-preparee.js';
@@ -260,14 +261,19 @@ registerTool({
       ? (c.reglages.calendriers as string[])
       : ['primary'];
     const g = await google(ctx);
+    const liste = await evenements(g, debut < plancher ? plancher : debut, maintenant, calendriers);
     // Sans ceux déjà écartés ou documentés dans l'OS : la routine ne les propose plus jamais.
     return sansRendezVousClos(
       ctx.tx,
       rendezVousExternes(
-        await evenements(g, debut < plancher ? plancher : debut, maintenant, calendriers),
+        liste,
         domaineDe(await compteAgenda(g)),
         await annuaire(ctx),
         maintenant,
+        await creneauxDefinisRdv(
+          ctx.tx,
+          liste.filter(estCreneau).map((e) => e.id),
+        ),
       ),
     );
   },
