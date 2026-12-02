@@ -56,14 +56,15 @@
   border-radius: 10px;
   background: var(--white);
 }
-/* Chrono du plein écran : le cadran du Test de VMA, en haut à droite de la slide. */
+/* Chrono du plein écran : le cadran du Test de VMA, collé au coin haut droit de la slide et aussi
+   petit que possible pour masquer le moins de contenu. */
 .cours-chrono {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 6px;
+  right: 6px;
   z-index: 3;
-  width: 84px;
-  height: 84px;
+  width: 58px;
+  height: 58px;
   padding: 0;
   border: 0;
   border-radius: 50%;
