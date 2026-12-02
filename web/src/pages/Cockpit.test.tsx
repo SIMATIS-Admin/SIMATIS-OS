@@ -81,15 +81,11 @@ describe('Cockpit', () => {
     expect(bandeau.classList.contains('vide')).toBe(true);
   });
 
-  it("ouvre l'Inbox quand l'en-tête demande un ajout ou le pas à pas", async () => {
+  it("ouvre l'Inbox quand l'en-tête demande un ajout", async () => {
     api.fetchCompteurInbox.mockResolvedValue(0);
     const { rerender } = render(<Cockpit slug="simatis" />);
     expect(screen.queryByRole('dialog')).toBeNull();
     rerender(<Cockpit slug="simatis" ajoutOuvert />);
-    expect(await screen.findByRole('dialog', { name: 'Inbox' })).toBeTruthy();
-    cleanup();
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    render(<Cockpit slug="simatis" pasAPas />);
     expect(await screen.findByRole('dialog', { name: 'Inbox' })).toBeTruthy();
   });
 

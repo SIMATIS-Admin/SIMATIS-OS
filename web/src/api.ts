@@ -1436,11 +1436,27 @@ export type EnregistrementListe = {
   finAt: string | null;
   statut: SessionVisio['statut'];
   aResume: boolean;
+  // Lancé hors agenda : à relier à la visio qui a eu lieu.
+  libre?: boolean;
+  // À revoir dans le cockpit ; sinon rangé dans l'archive (relié à l'agenda, ou déjà vu).
+  aRevoir?: boolean;
   // Enregistrement libre tombé pendant un seul rendez-vous de l'agenda : la fusion est suggérée.
   suggestion?: { rdvId: string; titre: string; debut: string | null } | null;
 };
 export const fetchEnregistrements = (slug: string) =>
   getJson<EnregistrementListe[]>(inst(slug, 'visio/enregistrements'));
+// Marc a vu l'enregistrement : il passe dans l'archive.
+export const marquerEnregistrementVu = (slug: string, sessionId: string) =>
+  request<unknown>(inst(slug, `visio/sessions/${sessionId}/vu`), { method: 'POST' });
+export type VisioCandidate = {
+  rdvId: string;
+  titre: string;
+  debut: string | null;
+  aCompteRendu: boolean;
+};
+// Les visios de l'agenda autour de l'enregistrement, de la plus proche à la plus lointaine.
+export const fetchVisiosCandidates = (slug: string, sessionId: string) =>
+  getJson<VisioCandidate[]>(inst(slug, `visio/sessions/${sessionId}/candidates`));
 export const fetchPreparation = (slug: string, opportuniteId: string) =>
   getJson<Preparation>(inst(slug, `opportunites/${encodeURIComponent(opportuniteId)}/preparation`));
 export const lierRendezVous = (
