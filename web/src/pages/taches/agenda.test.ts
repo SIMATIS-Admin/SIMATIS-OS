@@ -26,6 +26,9 @@ describe('Agenda placement', () => {
   it('tells a slot of more than two hours from a meeting', () => {
     expect(estCreneau(rdv({ fin: '2026-10-20T10:00:00.000Z' }))).toBe(false);
     expect(estCreneau(rdv({ fin: '2026-10-20T10:01:00.000Z' }))).toBe(true);
+    // Defined as a rendez-vous by Marc: no longer a slot. « À trier » stays one.
+    expect(estCreneau(rdv({ fin: '2026-10-20T10:01:00.000Z', statut: 'rdv' }))).toBe(false);
+    expect(estCreneau(rdv({ fin: '2026-10-20T10:01:00.000Z', statut: 'a_trier' }))).toBe(true);
     expect(
       estCreneau(
         rdv({ journee: true, debut: '2026-10-20T00:00:00.000Z', fin: '2026-10-21T00:00:00.000Z' }),

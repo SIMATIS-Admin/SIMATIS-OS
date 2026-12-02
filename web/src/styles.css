@@ -2828,6 +2828,26 @@ textarea.input {
   text-overflow: ellipsis;
   pointer-events: none;
 }
+/* L'étiquette du créneau reste cliquable alors que le créneau laisse passer la souris. */
+.gr-plage-titre {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.gr-plage-titre:hover,
+.gr-plage-titre:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+}
 .gr-plage small {
   font-family: var(--f-num);
 }
@@ -2983,6 +3003,8 @@ textarea.input {
   color: var(--red);
 }
 .ag-plage {
+  font: inherit;
+  cursor: pointer;
   font-size: 11px;
   color: var(--ink-2);
   border: 1px dashed color-mix(in srgb, var(--c) 55%, var(--white));

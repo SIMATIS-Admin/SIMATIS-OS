@@ -198,5 +198,20 @@ describe('Inbox : sélection des lectures', () => {
         entrepriseId: 'e1',
       },
     ]);
+
+    // Défini comme rendez-vous par le pilote, le créneau est gardé.
+    const definis = rendezVousExternes(
+      [
+        e('creneau', ['paul@client.example'], {
+          debut: new Date('2026-10-06T06:00:00Z'),
+          fin: new Date('2026-10-06T09:00:00Z'),
+        }),
+      ],
+      'exemple.fr',
+      annuaire,
+      MERCREDI,
+      new Set(['creneau']),
+    );
+    expect(definis.map((r) => r.eventId)).toEqual(['creneau']);
   });
 });

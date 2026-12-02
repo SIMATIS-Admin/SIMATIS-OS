@@ -40,6 +40,7 @@ import { loadInstanceSecrets } from '../secrets.js';
 import { reunionsWispr, sujets } from '../inbox/schema.js';
 import { classerEvenement } from './classement-rdv.js';
 import { plusProche, PROCHE_MS } from './reunion-rdv.js';
+import { creneauxDefinisRdv } from '../inbox/rdv-clos.js';
 
 const FUSEAU = 'Europe/Paris';
 
@@ -111,14 +112,21 @@ export async function listerRendezVous(
   if (ignores.length === calendriers.length) {
     return { etat: 'erreur' as const, erreur: derniereErreur, rdv: await relier(db, instance, os) };
   }
+  const retenus = await withInstance(db, instance.id, (tx) =>
+    creneauxDefinisRdv(
+      tx,
+      liste.filter(estCreneau).map((e) => e.id),
+    ),
+  );
   return {
     etat: 'ok' as const,
     // One read per agenda: put them back in time order.
     rdv: await relier(
       db,
       instance,
-      // Slots of more than two hours are bookings, not meetings to prepare.
-      [...liste.filter((e) => !estCreneau(e)), ...os].sort(
+      // Slots of more than two hours are bookings, not meetings to prepare, unless Marc
+      // defined one as a rendez-vous.
+      [...liste.filter((e) => !estCreneau(e) || retenus.has(e.id)), ...os].sort(
         (a, b) => a.debut.getTime() - b.debut.getTime(),
       ),
       maintenant,

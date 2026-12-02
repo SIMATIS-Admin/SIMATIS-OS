@@ -114,9 +114,11 @@ export function rendezVousExternes(
   domaineMoi: string,
   a: Annuaire,
   maintenant: Date,
+  // Créneaux de plus de 2 h que le pilote a définis comme rendez-vous : gardés comme les autres.
+  definisRdv: ReadonlySet<string> = new Set(),
 ): RendezVousPasse[] {
   return evenements.flatMap((e) => {
-    if (e.journee || estCreneau(e) || e.fin > maintenant) return [];
+    if (e.journee || (estCreneau(e) && !definisRdv.has(e.id)) || e.fin > maintenant) return [];
     const exterieurs = e.participants.filter((p) => domaineDe(p) !== domaineMoi.toLowerCase());
     if (exterieurs.length === 0) return [];
     const lien = exterieurs.map((p) => rattacher(p, a)).find((x) => x !== null) ?? null;
