@@ -10,14 +10,14 @@ import { Inbox } from './Inbox.js';
 
 type InboxProps = Parameters<typeof Inbox>[0];
 type Props = InboxProps & {
-  // Appelé à la fermeture de la fenêtre de l'Inbox : l'écran remet à zéro l'ajout et le pas à pas.
+  // Appelé à la fermeture de la fenêtre de l'Inbox : l'écran remet à zéro l'ajout.
   onFerme?: () => void;
 };
 
 // Le poste de pilotage : une synthèse (le brief du jour), avec l'Inbox repliée en un bandeau.
 // L'Inbox complète s'ouvre dans une fenêtre quand on veut agir dessus.
 export function Cockpit({ onFerme, ...props }: Props) {
-  const { slug, onChange, ajoutOuvert, pasAPas } = props;
+  const { slug, onChange, ajoutOuvert } = props;
   const [ouvert, setOuvert] = useState(false);
   const [aTraiter, setATraiter] = useState<number | null>(null);
 
@@ -25,10 +25,10 @@ export function Cockpit({ onFerme, ...props }: Props) {
     fetchCompteurInbox(slug).then(setATraiter, () => setATraiter(null));
   }, [slug]);
   useEffect(compter, [compter]);
-  // Le « + » et le « Pas à pas » de l'en-tête agissent sur l'Inbox : on l'ouvre pour eux.
+  // Le « + » de l'en-tête agit sur l'Inbox : on l'ouvre pour lui.
   useEffect(() => {
-    if (ajoutOuvert || pasAPas) setOuvert(true);
-  }, [ajoutOuvert, pasAPas]);
+    if (ajoutOuvert) setOuvert(true);
+  }, [ajoutOuvert]);
 
   const fermer = () => {
     setOuvert(false);

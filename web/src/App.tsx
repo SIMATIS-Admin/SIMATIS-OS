@@ -153,11 +153,8 @@ export function App() {
   // The « + » beside the Inbox title opens the manual entry form; it never stays open across screens.
   const [ajoutInbox, setAjoutInbox] = useState(false);
   useEffect(() => setAjoutInbox(false), [route.view, slugCourant]);
-  // Subject by subject mode of the Inbox, switched by the button beside the « + ».
-  const [pasAPasInbox, setPasAPasInbox] = useState(false);
-  // Header slots of the Inbox: the update button goes left of the title, the mandate filter right of « Pas à pas ».
+  // Header slot of the Inbox: the mandate filter goes right of the « + ».
   const [enteteDroite, setEnteteDroite] = useState<HTMLSpanElement | null>(null);
-  useEffect(() => setPasAPasInbox(false), [route.view, slugCourant]);
   useEffect(() => {
     if (!slugCourant || route.view === 'portefeuille') return setCompteurs({});
     const charger = () =>
@@ -224,11 +221,7 @@ export function App() {
             onChange={() => setRecharge((n) => n + 1)}
             ajoutOuvert={ajoutInbox}
             onAjoutFerme={() => setAjoutInbox(false)}
-            onFerme={() => {
-              setAjoutInbox(false);
-              setPasAPasInbox(false);
-            }}
-            pasAPas={pasAPasInbox}
+            onFerme={() => setAjoutInbox(false)}
             entete={{ droite: enteteDroite }}
             linkedin={current.type === 'propre'}
           />
@@ -453,15 +446,6 @@ export function App() {
                   <span className="carre-plus" aria-hidden="true">
                     +
                   </span>
-                </button>
-              )}
-              {view === 'cockpit' && (
-                <button
-                  className={`btn sm ${pasAPasInbox ? '' : 'primary'}`}
-                  aria-pressed={pasAPasInbox}
-                  onClick={() => setPasAPasInbox(!pasAPasInbox)}
-                >
-                  {pasAPasInbox ? 'Quitter le pas à pas' : 'Pas à pas'}
                 </button>
               )}
               {view === 'cockpit' && <span className="entete-slot" ref={setEnteteDroite} />}

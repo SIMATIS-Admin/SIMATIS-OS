@@ -19,6 +19,7 @@ import {
   finaliserCloses,
   FusionImpossible,
   fusionnerSession,
+  marquerVu,
   garderTranscriptDansRdv,
   lireSession,
   ouvrirSession,
@@ -26,6 +27,7 @@ import {
   rattacherSession,
   recevoirMorceau,
   SessionCloseErreur,
+  visiosCandidates,
 } from './enregistrement.js';
 import { RESUME_MAX } from './resume.js';
 import { enregistrementsVisio, morceauxVisio, PISTES } from './schema.js';
@@ -253,6 +255,30 @@ export function registerEnregistrementRoutes(app: FastifyInstance, { db }: { db:
         if (e instanceof FusionImpossible) return reply.code(409).send({ error: e.message });
         throw e;
       }
+    },
+  );
+
+  // Marc a vu l'enregistrement : il quitte les « à revoir » du cockpit pour l'archive.
+  app.post<{ Params: SessionParams }>(
+    '/api/i/:slug/visio/sessions/:id/vu',
+    async (request, reply) => {
+      const instance = await instanceDe(request.params.slug, reply);
+      if (!instance) return reply;
+      const fait = await withInstance(db, instance.id, (tx) => marquerVu(tx, request.params.id));
+      return fait ? reply.code(204).send() : reply.code(404).send({ error: 'Session introuvable' });
+    },
+  );
+
+  // Les visios de l'agenda auxquelles relier un enregistrement, de la plus proche à la plus lointaine.
+  app.get<{ Params: SessionParams }>(
+    '/api/i/:slug/visio/sessions/:id/candidates',
+    async (request, reply) => {
+      const instance = await instanceDe(request.params.slug, reply);
+      if (!instance) return reply;
+      const liste = await withInstance(db, instance.id, (tx) =>
+        visiosCandidates(tx, request.params.id),
+      );
+      return liste ?? reply.code(404).send({ error: 'Session introuvable' });
     },
   );
 

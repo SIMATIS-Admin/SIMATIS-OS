@@ -8095,6 +8095,17 @@ div.pb-ligne {
   align-items: center;
   gap: 8px;
 }
+.enregistrements-archive {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.enregistrements-archive > .btn {
+  color: var(--ink-3);
+}
+.enregistrements-archive > .enregistrements-liste {
+  width: 100%;
+}
 .enregistrement-detail {
   padding: 16px;
   border-top: 1px solid var(--line-2);
