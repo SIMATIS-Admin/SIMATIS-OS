@@ -1,12 +1,12 @@
 /* Chrono de présentation : le cadran du Test de VMA, posé par défaut dans le coin haut droit de la
-   scène, aussi petit que possible pour masquer le moins de contenu. Déplaçable à la souris. */
+   scène, à la taille du cadran du test (lisible de loin). Déplaçable à la souris. */
 .chrono-presentation {
   position: absolute;
   top: 6px;
   right: 6px;
   z-index: 3;
-  width: 58px;
-  height: 58px;
+  width: 84px;
+  height: 84px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -17,9 +17,9 @@
   user-select: none;
 }
 .chrono-presentation.deplace {
-  top: min(var(--chrono-y), calc(100% - 64px));
+  top: min(var(--chrono-y), calc(100% - 92px));
   right: auto;
-  left: min(var(--chrono-x), calc(100% - 64px));
+  left: min(var(--chrono-x), calc(100% - 92px));
 }
 .chrono-presentation:active {
   cursor: grabbing;
@@ -97,50 +97,135 @@
   }
 }
 
-/* Réglage (double-clic) : un petit panneau sous le chrono, ou au-dessus s'il est en bas. */
+/* Réglage (double-clic) : un panneau sous le chrono, ou au-dessus s'il est en bas. Ses boutons ont
+   leurs propres styles : ceux de l'OS changent avec l'ambiance et débordaient du panneau. */
 .chrono-reglage {
   position: absolute;
-  top: 72px;
-  right: 6px;
+  top: 98px;
+  right: 8px;
   z-index: 4;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: 236px;
-  padding: 12px;
+  gap: 12px;
+  width: 240px;
+  padding: 14px 16px 12px;
   /* Bordure menthe : le panneau reste visible sur une slide bleu nuit. */
-  border: 1px solid rgba(159, 247, 232, 0.55);
-  border-radius: 10px;
+  border: 1px solid rgba(159, 247, 232, 0.45);
+  border-radius: 14px;
   background: #0b1b33;
   color: #fff;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  font-size: 13px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  font-family: inherit;
+  font-size: 14px;
+}
+.chrono-reglage * {
+  box-sizing: border-box;
+}
+.chrono-reglage-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9ff7e8;
+}
+.chrono-fermer {
+  width: 26px;
+  height: 26px;
+  margin: -4px -6px -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #9fb3d1;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.chrono-fermer:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
 }
 .chrono-reglage label {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: #9fb3d1;
+  color: #c9d6e8;
 }
 .chrono-reglage label span {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: #fff;
+  gap: 8px;
+  color: #9fb3d1;
 }
 .chrono-reglage input {
-  width: 64px;
-  padding: 4px 6px;
+  width: 72px;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid #35507a;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #13284a;
   color: #fff;
   font: inherit;
+  font-weight: 600;
   text-align: right;
+}
+.chrono-reglage input:focus {
+  outline: 2px solid #9ff7e8;
+  outline-offset: 1px;
 }
 .chrono-reglage-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 8px;
+}
+.chrono-bouton {
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid rgba(159, 247, 232, 0.35);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chrono-bouton:hover {
+  background: rgba(159, 247, 232, 0.1);
+}
+.chrono-bouton.principal {
+  border-color: #9ff7e8;
+  background: #9ff7e8;
+  color: #0b1b33;
+}
+.chrono-bouton.principal:hover {
+  background: #c4fbf1;
+}
+.chrono-lien {
+  align-self: center;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: #9fb3d1;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.chrono-lien:hover {
+  color: #fff;
+}
+.chrono-bouton:focus-visible,
+.chrono-lien:focus-visible,
+.chrono-fermer:focus-visible {
+  outline: 2px solid #9ff7e8;
+  outline-offset: 2px;
 }
