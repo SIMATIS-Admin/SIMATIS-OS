@@ -242,6 +242,22 @@ describe('Lecteur de supports', () => {
     }
   });
 
+  it('affiche en plein écran le chrono de la durée prévue du support, et seulement là', async () => {
+    for (const actif of [false, true]) {
+      render(
+        <ModePresentationContext.Provider value={{ actif, basculer: vi.fn() }}>
+          <Cours slug="simatis" deck="exemple-fictif" />
+        </ModePresentationContext.Provider>,
+      );
+      await screen.findByRole('heading', { name: /Bonjour/ });
+      await act(async () => {});
+      // Un seul module a une durée (20 minutes) : c'est la durée du support.
+      const chrono = screen.queryByRole('button', { name: /Temps restant 20:00/ });
+      expect(Boolean(chrono)).toBe(actif);
+      cleanup();
+    }
+  });
+
   it('affiche l’aide des raccourcis à la touche ?', async () => {
     await ouvrir();
     fireEvent.keyDown(document, { key: '?' });

@@ -10,6 +10,7 @@ import {
   urlFichierCours,
   type DeckCours,
 } from '../api.js';
+import { Chrono } from '../shell/Chrono.js';
 import { useModePresentation } from '../shell/modePresentation.js';
 import { documentImpression, documentSlide, incorporerImages, lireSlideHtml } from './html.js';
 import { Editeur } from './Editeur.js';
@@ -43,6 +44,7 @@ type Charge = {
   impression: string | null;
 };
 type Position = { m: number; s: number };
+const DUREE_PAR_DEFAUT = 30;
 
 const AIDE: [string, string][] = [
   ['← → espace', 'Slide précédente ou suivante'],
@@ -324,6 +326,9 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
   const documents = etat.documents;
   const fichierEdite = enHtmlFichier(etat.manifest, slide.html, m);
   const enHtml = etat.manifest.format === 'html';
+  // Durée prévue du support : la somme des durées de ses parties, 30 minutes faute de mieux
+  // (réglable sur le chrono).
+  const dureeTotale = modules.reduce((t, mod) => t + (mod.duree ?? 0), 0) || DUREE_PAR_DEFAUT;
   // Slide HTML sans volet ouvert : le cadre épouse la slide 16:9, le fond de l'OS se voit autour.
   const ajuste = enHtml && Boolean(slide.html) && !notes && !(edition && fichierEdite);
   const lancer =
@@ -353,6 +358,7 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
     >
       <div className="cours-cadre">
         <div className="cours-scene">
+          <Chrono cle={`cours:${slug}:${deck}`} dureeMin={dureeTotale} actif={actif} />
           {!(enHtml && slide.html) && lancer}
           {enHtml && slide.html ? (
             <article
