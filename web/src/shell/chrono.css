@@ -1,0 +1,146 @@
+/* Chrono de présentation : le cadran du Test de VMA, posé par défaut dans le coin haut droit de la
+   scène, aussi petit que possible pour masquer le moins de contenu. Déplaçable à la souris. */
+.chrono-presentation {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #0b1b33;
+  box-shadow: 0 2px 10px rgba(11, 27, 51, 0.35);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.chrono-presentation.deplace {
+  top: min(var(--chrono-y), calc(100% - 64px));
+  right: auto;
+  left: min(var(--chrono-x), calc(100% - 64px));
+}
+.chrono-presentation:active {
+  cursor: grabbing;
+}
+.chrono-presentation:focus-visible {
+  outline: 2px solid #9ff7e8;
+  outline-offset: 2px;
+}
+.chrono-presentation svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.chrono-presentation .graduations line {
+  stroke: #5b6f8c;
+  stroke-width: 1;
+}
+.chrono-presentation .c-fond {
+  fill: none;
+  stroke: #1e3558;
+  stroke-width: 5;
+}
+.chrono-presentation .c-reste {
+  fill: none;
+  stroke: #9ff7e8;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 194.8;
+  transition:
+    stroke-dashoffset 0.9s linear,
+    stroke 0.3s;
+}
+.chrono-presentation .c-temps {
+  fill: #fff;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.chrono-presentation .c-lib {
+  fill: #9fb3d1;
+  font-size: 6.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.chrono-presentation.attention .c-reste {
+  stroke: #f2b84b;
+}
+.chrono-presentation.depasse .c-reste {
+  stroke: #ff6b5e;
+  stroke-dashoffset: 0 !important;
+  animation: chrono-pulse 1.4s ease-in-out infinite;
+}
+.chrono-presentation.depasse .c-temps {
+  fill: #ffb4ac;
+}
+.chrono-presentation.pause .c-reste {
+  stroke: #7f93b2;
+}
+.chrono-presentation.pause .c-temps {
+  fill: #c9d6e8;
+}
+@keyframes chrono-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chrono-presentation .c-reste {
+    transition: none;
+  }
+  .chrono-presentation.depasse .c-reste {
+    animation: none;
+  }
+}
+
+/* Réglage (double-clic) : un petit panneau sous le chrono, ou au-dessus s'il est en bas. */
+.chrono-reglage {
+  position: absolute;
+  top: 72px;
+  right: 6px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 236px;
+  padding: 12px;
+  /* Bordure menthe : le panneau reste visible sur une slide bleu nuit. */
+  border: 1px solid rgba(159, 247, 232, 0.55);
+  border-radius: 10px;
+  background: #0b1b33;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+.chrono-reglage label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #9fb3d1;
+}
+.chrono-reglage label span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+}
+.chrono-reglage input {
+  width: 64px;
+  padding: 4px 6px;
+  border: 1px solid #35507a;
+  border-radius: 6px;
+  background: #13284a;
+  color: #fff;
+  font: inherit;
+  text-align: right;
+}
+.chrono-reglage-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
