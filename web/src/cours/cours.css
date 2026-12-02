@@ -56,6 +56,88 @@
   border-radius: 10px;
   background: var(--white);
 }
+/* Chrono du plein écran : le cadran du Test de VMA, en haut à droite de la slide. */
+.cours-chrono {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #0b1b33;
+  box-shadow: 0 2px 10px rgba(11, 27, 51, 0.35);
+  cursor: pointer;
+}
+.cours-chrono svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cours-chrono .graduations line {
+  stroke: #5b6f8c;
+  stroke-width: 1;
+}
+.cours-chrono .c-fond {
+  fill: none;
+  stroke: #1e3558;
+  stroke-width: 5;
+}
+.cours-chrono .c-reste {
+  fill: none;
+  stroke: #9ff7e8;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 194.8;
+  transition:
+    stroke-dashoffset 0.9s linear,
+    stroke 0.3s;
+}
+.cours-chrono .c-temps {
+  fill: #fff;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.cours-chrono .c-lib {
+  fill: #9fb3d1;
+  font-size: 6.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.cours-chrono.attention .c-reste {
+  stroke: #f2b84b;
+}
+.cours-chrono.depasse .c-reste {
+  stroke: #ff6b5e;
+  stroke-dashoffset: 0 !important;
+  animation: cours-chrono-pulse 1.4s ease-in-out infinite;
+}
+.cours-chrono.depasse .c-temps {
+  fill: #ffb4ac;
+}
+.cours-chrono.pause .c-reste {
+  stroke: #7f93b2;
+}
+.cours-chrono.pause .c-temps {
+  fill: #c9d6e8;
+}
+@keyframes cours-chrono-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cours-chrono .c-reste {
+    transition: none;
+  }
+  .cours-chrono.depasse .c-reste {
+    animation: none;
+  }
+}
 .cours-lancer {
   position: absolute;
   right: 24px;
