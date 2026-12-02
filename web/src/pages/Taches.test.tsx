@@ -532,6 +532,11 @@ describe('Tâches screen', () => {
         (c) => c.method === 'PATCH' && c.url === '/api/i/simatis/rendez-vous/g3',
       );
       expect(tri.map((c) => c.body)).toEqual([{ statut: 'rdv' }]);
+      // The meetings are read right after, which saves the new one's title and times.
+      const ordre = calls.map((c) => `${c.method} ${c.url}`);
+      expect(ordre.indexOf('GET /api/i/simatis/rendez-vous')).toBeGreaterThan(
+        ordre.indexOf('PATCH /api/i/simatis/rendez-vous/g3'),
+      );
 
       fireEvent.click(screen.getByRole('button', { name: 'Liste' }));
       const vendredi = await screen.findByRole('region', { name: 'Vendredi 16 octobre' });
