@@ -218,25 +218,39 @@ describe('Lecteur de supports', () => {
     }
   });
 
-  it('masque la barre du bas en plein écran, au bouton ou à la touche B', async () => {
-    render(
-      <ModePresentationContext.Provider value={{ actif: true, basculer: vi.fn() }}>
-        <Cours slug="simatis" deck="exemple-fictif" />
-      </ModePresentationContext.Provider>,
-    );
-    await screen.findByRole('heading', { name: /Bonjour/ });
-    const racine = screen.getByRole('region');
-    expect(racine.className).not.toContain('barre-masquee');
-    fireEvent.click(screen.getByRole('button', { name: 'Masquer la barre' }));
-    expect(racine.className).toContain('barre-masquee');
-    fireEvent.keyDown(document, { key: 'b' });
-    expect(racine.className).not.toContain('barre-masquee');
+  it('masque la barre du bas, en plein écran ou non : un bouton à bascule ou la touche B', async () => {
+    for (const actif of [true, false]) {
+      render(
+        <ModePresentationContext.Provider value={{ actif, basculer: vi.fn() }}>
+          <Cours slug="simatis" deck="exemple-fictif" />
+        </ModePresentationContext.Provider>,
+      );
+      await screen.findByRole('heading', { name: /Bonjour/ });
+      await act(async () => {});
+      const racine = screen.getByRole('region');
+      const bouton = screen.getByRole('button', { name: 'Masquer la barre' });
+      expect(racine.className).not.toContain('barre-masquee');
+      expect(bouton.getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(bouton);
+      expect(racine.className).toContain('barre-masquee');
+      // Allumé tant que la barre est masquée.
+      expect(bouton.getAttribute('aria-pressed')).toBe('true');
+      fireEvent.keyDown(document, { key: 'b' });
+      expect(racine.className).not.toContain('barre-masquee');
+      expect(bouton.getAttribute('aria-pressed')).toBe('false');
+      cleanup();
+    }
   });
 
   it('affiche l’aide des raccourcis à la touche ?', async () => {
     await ouvrir();
     fireEvent.keyDown(document, { key: '?' });
     expect(screen.getByRole('dialog', { name: 'Raccourcis' })).toBeTruthy();
+  });
+
+  it('laisse une slide en markdown occuper toute la zone', async () => {
+    await ouvrir();
+    expect(screen.getByRole('region').className).not.toContain('ajuste');
   });
 
   it('découpe une slide en colonnes', async () => {
@@ -413,6 +427,15 @@ describe('Lecteur, support en HTML libre', () => {
     expect(cadre()!.getAttribute('srcdoc')).toContain('<h2>Première</h2>');
     expect(cadre()!.getAttribute('srcdoc')).toContain('section { color: #0b2038; }');
     expect(cadre()!.getAttribute('srcdoc')).not.toContain('Note une.');
+  });
+
+  it('ajuste le cadre à la slide 16:9, sans bandes autour, sauf quand un volet s’ouvre à côté', async () => {
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    const racine = screen.getByRole('region');
+    expect(racine.className).toContain('ajuste');
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    expect(racine.className).not.toContain('ajuste');
   });
 
   it('navigue entre les slides et les parties, et affiche les notes', async () => {
