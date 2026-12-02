@@ -14,7 +14,7 @@ import './chrono.css';
 // navigateur, par support : recharger la page ne remet pas le chrono à zéro.
 const CIRCONFERENCE = 194.8; // 2π × 31, le rayon de l'arc.
 const GRADUATIONS = Array.from({ length: 60 }, (_, i) => i * 6);
-const TAILLE = 58;
+const TAILLE = 84;
 const SEUIL_GLISSER = 4;
 const DELAI_DOUBLE_CLIC = 250;
 
@@ -282,6 +282,17 @@ export function Chrono({
             if (ev.key === 'Escape') setReglage(false);
           }}
         >
+          <div className="chrono-reglage-tete">
+            <span>Régler le chrono</span>
+            <button
+              type="button"
+              className="chrono-fermer"
+              aria-label="Fermer"
+              onClick={() => setReglage(false)}
+            >
+              ×
+            </button>
+          </div>
           <label>
             Durée
             <span>
@@ -297,19 +308,16 @@ export function Chrono({
             </span>
           </label>
           <div className="chrono-reglage-actions">
-            <button type="submit" className="btn sm primary">
+            <button type="submit" className="chrono-bouton principal">
               Appliquer
             </button>
-            <button type="button" className="btn sm" onClick={recommencer}>
+            <button type="button" className="chrono-bouton" onClick={recommencer}>
               Recommencer
             </button>
-            <button type="button" className="btn sm" onClick={auCoin}>
-              Remettre au coin
-            </button>
-            <button type="button" className="btn sm" onClick={() => setReglage(false)}>
-              Fermer
-            </button>
           </div>
+          <button type="button" className="chrono-lien" onClick={auCoin}>
+            Remettre au coin
+          </button>
         </form>
       )}
     </>
