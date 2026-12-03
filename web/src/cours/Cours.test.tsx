@@ -434,7 +434,12 @@ describe('Lecteur, support en HTML libre', () => {
     location.hash = '#/simatis/cours/deck/html-fictif';
   });
 
-  const cadre = () => document.querySelector('iframe');
+  // Le cadre de la slide en cours (les voisines sont chargées d'avance, cachées).
+  const cadre = () => document.querySelector('.cours-couche[data-courante] iframe');
+  const couche = (id: string) =>
+    [...document.querySelectorAll('.cours-couche')].find((c) =>
+      c.querySelector('iframe')?.getAttribute('srcdoc')?.includes(`id="${id}"`),
+    );
 
   it('affiche chaque slide dans un cadre isolé, sans droits', async () => {
     render(<Cours slug="simatis" deck="html-fictif" />);
@@ -464,6 +469,40 @@ describe('Lecteur, support en HTML libre', () => {
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(cadre()!.getAttribute('srcdoc')).toContain('<h2>Troisième</h2>');
     expect(screen.getByText('1 / 1', { exact: false })).toBeTruthy();
+  });
+
+  it('charge d’avance les slides voisines, cachées, même d’une partie à l’autre', async () => {
+    location.hash = '#/simatis/cours/deck/html-fictif?m=0&s=1';
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    expect(cadre()!.getAttribute('srcdoc')).toContain('id="deux"');
+    expect(couche('une')?.getAttribute('aria-hidden')).toBe('true');
+    expect(couche('trois')?.getAttribute('aria-hidden')).toBe('true');
+    expect(couche('trois')?.querySelector('iframe')?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('n’affiche une nouvelle slide qu’une fois chargée, en fondu par-dessus l’ancienne', async () => {
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    fireEvent.load(couche('une')!.querySelector('iframe')!);
+    await waitFor(() => expect(couche('une')!.classList.contains('on')).toBe(true));
+    // Saut à la partie 2 : sa slide n'était pas chargée d'avance.
+    expect(couche('trois')).toBeUndefined();
+    fireEvent.keyDown(document, { key: '2' });
+    // Pas encore chargée : l'ancienne reste affichée, aucune page blanche entre les deux.
+    expect(couche('trois')!.classList.contains('on')).toBe(false);
+    expect(couche('une')!.classList.contains('on')).toBe(true);
+    fireEvent.load(couche('trois')!.querySelector('iframe')!);
+    await waitFor(() => expect(couche('trois')!.classList.contains('on')).toBe(true));
+    expect(couche('une')!.classList.contains('on')).toBe(false);
+  });
+
+  it('pose la barre de commande sous l’écran, jamais dedans', async () => {
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    const barre = screen.getByRole('navigation', { name: 'Navigation du support' });
+    expect(barre.closest('.cours-cadre')).toBeNull();
+    expect(barre.parentElement).toBe(screen.getByRole('region'));
   });
 });
 
