@@ -1,6 +1,7 @@
 /* Lecteur de supports : une slide par écran, bandeau et couleur selon son type.
    La zone (.cours) est transparente : le fond de l'OS reste visible autour du cadre (.cours-cadre),
-   dessiné comme un écran (bord fin, barre de commande dans le « menton »). */
+   dessiné comme un écran à bord fin. La barre de commande est une console à part, posée en bas de
+   la zone : elle a sa propre place et ne recouvre jamais l'écran. */
 .cours {
   --marque: var(--navy);
   --accent: #9ff7e8;
@@ -8,25 +9,24 @@
   --ecran: color-mix(in srgb, var(--navy) 38%, #070c14);
   --bord: 6px;
   --barre: 54px;
-  /* Hauteur prise par la barre dans le cadre (nulle quand elle est masquée). */
-  --barre-place: var(--barre);
+  --ecart: 14px;
+  /* Hauteur réservée sous l'écran à la barre, masquée ou non : l'écran ne bouge jamais. */
+  --barre-place: calc(var(--barre) + var(--ecart));
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  row-gap: var(--ecart);
   place-items: center;
   container: cours-zone / size;
-}
-.cours.barre-masquee {
-  --barre-place: 0px;
 }
 .cours-cadre {
   position: relative;
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   padding: var(--bord);
   background: var(--ecran);
@@ -36,13 +36,12 @@
     0 0 0 1px rgb(255 255 255 / 0.22),
     0 0 0 2px rgb(7 12 20 / 0.12),
     0 22px 56px rgb(7 12 20 / 0.32);
-  container: cours-cadre / inline-size;
 }
 /* Slide en HTML libre : le cadre épouse la slide 16:9, sans bande autour. */
 .cours.ajuste .cours-cadre {
   width: min(100cqw, (100cqh - var(--barre-place) - 2 * var(--bord)) * 16 / 9 + 2 * var(--bord));
   height: auto;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto;
 }
 .cours.ajuste .cours-scene {
   aspect-ratio: 16 / 9;
@@ -265,9 +264,18 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   height: var(--barre);
-  padding: var(--bord) 2px 0;
+  padding: 0 var(--bord);
+  border-radius: 14px;
+  background: var(--ecran);
+  /* Même liseré que l'écran : deux objets distincts, de la même famille. */
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.22),
+    0 0 0 2px rgb(7 12 20 / 0.12),
+    0 14px 36px rgb(7 12 20 / 0.28);
   color: rgb(255 255 255 / 0.74);
+  transition: opacity 0.18s ease-out;
 }
 .cours-sep {
   flex: none;
@@ -339,7 +347,7 @@
 }
 .cours-modules {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   gap: 4px;
   overflow-x: auto;
@@ -398,7 +406,7 @@
   font-feature-settings: 'tnum';
 }
 /* Écran moyen : seul le module en cours garde son nom ; écran étroit : les numéros suffisent. */
-@container cours-cadre (max-width: 1100px) {
+@container cours-zone (max-width: 1100px) {
   .cours-modules button:not(.on) .cours-module-nom,
   .cours-retour span {
     display: none;
@@ -407,7 +415,7 @@
     padding: 0 7px;
   }
 }
-@container cours-cadre (max-width: 700px) {
+@container cours-zone (max-width: 700px) {
   .cours-modules button.on .cours-module-nom {
     display: none;
   }
@@ -597,18 +605,10 @@
     align-self: center;
   }
 }
-/* « Masquer la barre » (ou B) : la barre quitte le menton et ne réapparaît qu'au survol du bas de la
-   slide. */
+/* « Masquer la barre » (ou B) : la barre s'efface mais garde sa place sous l'écran ; elle
+   réapparaît au survol de cette place, sans jamais recouvrir la slide. */
 .cours.barre-masquee .cours-commande {
-  position: absolute;
-  inset: auto var(--bord) var(--bord);
-  z-index: 3;
-  padding: 0 6px;
-  border-radius: 0 0 10px 10px;
-  background: color-mix(in srgb, var(--ecran) 88%, transparent);
-  backdrop-filter: blur(10px);
   opacity: 0;
-  transition: opacity 0.15s;
 }
 .cours.barre-masquee .cours-commande:hover,
 .cours.barre-masquee .cours-commande:has(:focus-visible) {
@@ -632,6 +632,8 @@
 .cours-html {
   position: absolute;
   inset: 0;
+  /* Les couches des slides restent sous l'aide, le chrono et les volets. */
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -645,6 +647,39 @@
   transform-origin: top left;
   display: block;
   background: #fff;
+}
+/* Une couche par slide chargée : seule la slide affichée est visible. Elle apparaît en fondu
+   par-dessus la précédente, qui ne s'efface qu'une fois recouverte (pas de creux entre les deux). */
+.cours-couche {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  /* Un peu après la fin du fondu : jamais d'image où les deux slides sont à moitié visibles. */
+  transition: opacity 0s linear 320ms;
+}
+.cours-couche.on {
+  z-index: 1;
+  opacity: 1;
+  transition: opacity 280ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+/* Slide en markdown : un fondu d'entrée, de la même durée. */
+.cours-slide:not(.cours-slide-html) {
+  animation: cours-fondu 280ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+@keyframes cours-fondu {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cours-couche,
+  .cours-couche.on {
+    transition: none;
+  }
+  .cours-slide:not(.cours-slide-html) {
+    animation: none;
+  }
 }
 
 /* Le lecteur remplit la zone de contenu, comme les présentations. */

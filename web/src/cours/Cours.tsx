@@ -87,7 +87,7 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
   const [pos, setPos] = useState<Position>(lirePosition);
   const [notes, setNotes] = useState(false);
   const [aide, setAide] = useState(false);
-  // La barre du bas peut se masquer (elle revient au survol du bas de la slide).
+  // La barre du bas peut se masquer : sa place reste sous l'écran, elle y revient au survol.
   const [barreMasquee, setBarreMasquee] = useState(false);
   const [edition, setEdition] = useState(false);
   // Relire le support après un enregistrement, sans quitter la slide.
@@ -324,6 +324,8 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
   const prochaine = slides[s + 1] ?? modules[m + 1]?.slides[0];
 
   const documents = etat.documents;
+  // Toutes les slides du support, parties comprises : les voisines se chargent d'avance.
+  const ordre = modules.flatMap((mod) => mod.slides.map((sl) => sl.html ?? ''));
   const fichierEdite = enHtmlFichier(etat.manifest, slide.html, m);
   const enHtml = etat.manifest.format === 'html';
   // Durée prévue du support : la somme des durées de ses parties, 30 minutes faute de mieux
@@ -366,13 +368,16 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
               aria-label={`Slide ${s + 1} sur ${slides.length}`}
             >
               <SlideHtml
-                document={documents.get(slide.html) ?? ''}
+                cle={slide.html}
+                ordre={ordre}
+                documentDe={(f) => documents.get(f) ?? ''}
                 titre={slide.titre}
                 superposition={lancer}
               />
             </article>
           ) : (
             <article
+              key={`${m}-${s}`}
               className={`cours-slide type-${slide.type}`}
               aria-label={`Slide ${s + 1} sur ${slides.length}`}
             >
@@ -439,141 +444,141 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
             </div>
           )}
         </div>
-        <nav className="cours-commande" aria-label="Navigation du support">
-          <a
-            className="cours-outil texte cours-retour"
-            href={`#/${slug}/cours`}
-            title="Tous les supports"
-          >
-            <Icone nom="retour" />
-            <span>Supports</span>
-          </a>
-          <span className="cours-sep" aria-hidden="true" />
-          <div className="cours-modules" role="group" aria-label="Modules">
-            {modules.map((mod, k) => (
-              <button
-                key={k}
-                type="button"
-                className={k === m ? 'on' : ''}
-                aria-current={k === m ? 'step' : undefined}
-                title={mod.titre || `Module ${k + 1}`}
-                onClick={() => aller({ m: k, s: 0 })}
-              >
-                <span className="cours-module-num">{k + 1}</span>
-                {mod.titre && <span className="cours-module-nom">{mod.titre}</span>}
-              </button>
-            ))}
-          </div>
-          <div className="cours-pas" role="group" aria-label="Slides">
-            <button
-              className="cours-outil"
-              type="button"
-              aria-label="Slide précédente"
-              title="Slide précédente (←)"
-              disabled={m === 0 && s === 0}
-              onClick={precedente}
-            >
-              <Icone nom="precedente" />
-            </button>
-            <span className="cours-compteur">
-              {s + 1} / {slides.length}
-            </span>
-            <button
-              className="cours-outil"
-              type="button"
-              aria-label="Slide suivante"
-              title="Slide suivante (→)"
-              disabled={m === modules.length - 1 && s === slides.length - 1}
-              onClick={suivante}
-            >
-              <Icone nom="suivante" />
-            </button>
-          </div>
-          <span className="cours-sep" aria-hidden="true" />
-          <div className="cours-outils" role="group" aria-label="Outils">
-            {etat.manifest.action === 'testeur-vma' && (
-              <button
-                className="cours-outil texte"
-                type="button"
-                onClick={() => void ouvrirTesteur()}
-              >
-                Module d’essai
-              </button>
-            )}
-            {etat.manifest.action === 'console-diagnostic' && (
-              <button
-                className="cours-outil texte"
-                type="button"
-                onClick={() => void ouvrirConsole()}
-              >
-                Console du diagnostic
-              </button>
-            )}
-            <button
-              className="cours-outil"
-              type="button"
-              aria-label="Notes"
-              title="Notes du formateur (N)"
-              aria-pressed={notes}
-              onClick={() => setNotes((v) => !v)}
-            >
-              <Icone nom="notes" />
-            </button>
-            <button
-              className="cours-outil"
-              type="button"
-              aria-label="Modifier"
-              title="Modifier la slide (E)"
-              aria-pressed={edition}
-              onClick={() => setEdition((v) => !v)}
-            >
-              <Icone nom="modifier" />
-            </button>
-            {etat.impression && (
-              <button
-                className="cours-outil"
-                type="button"
-                aria-label="Imprimer en PDF"
-                title="Imprimer en PDF"
-                onClick={() => imprimer(etat.impression!)}
-              >
-                <Icone nom="imprimer" />
-              </button>
-            )}
-            {!etat.manifest.permanent && (
-              <button
-                className="cours-outil"
-                type="button"
-                aria-label="Terminer et supprimer"
-                title="Terminer et supprimer le support"
-                onClick={() => void terminer()}
-              >
-                <Icone nom="supprimer" />
-              </button>
-            )}
-            <button
-              className="cours-outil"
-              type="button"
-              aria-label="Plein écran"
-              title="Plein écran (F)"
-              aria-pressed={actif}
-              onClick={basculer}
-            >
-              <Icone nom={actif ? 'reduire' : 'plein-ecran'} />
-            </button>
-            <button
-              className="cours-outil"
-              type="button"
-              aria-label="Masquer la barre"
-              title="Masquer la barre (B) : elle revient au survol"
-              aria-pressed={barreMasquee}
-              onClick={() => setBarreMasquee((v) => !v)}
-            >
-              <Icone nom="barre" />
-            </button>
-          </div>
-        </nav>
       </div>
+      <nav className="cours-commande" aria-label="Navigation du support">
+        <a
+          className="cours-outil texte cours-retour"
+          href={`#/${slug}/cours`}
+          title="Tous les supports"
+        >
+          <Icone nom="retour" />
+          <span>Supports</span>
+        </a>
+        <span className="cours-sep" aria-hidden="true" />
+        <div className="cours-modules" role="group" aria-label="Modules">
+          {modules.map((mod, k) => (
+            <button
+              key={k}
+              type="button"
+              className={k === m ? 'on' : ''}
+              aria-current={k === m ? 'step' : undefined}
+              title={mod.titre || `Module ${k + 1}`}
+              onClick={() => aller({ m: k, s: 0 })}
+            >
+              <span className="cours-module-num">{k + 1}</span>
+              {mod.titre && <span className="cours-module-nom">{mod.titre}</span>}
+            </button>
+          ))}
+        </div>
+        <div className="cours-pas" role="group" aria-label="Slides">
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Slide précédente"
+            title="Slide précédente (←)"
+            disabled={m === 0 && s === 0}
+            onClick={precedente}
+          >
+            <Icone nom="precedente" />
+          </button>
+          <span className="cours-compteur">
+            {s + 1} / {slides.length}
+          </span>
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Slide suivante"
+            title="Slide suivante (→)"
+            disabled={m === modules.length - 1 && s === slides.length - 1}
+            onClick={suivante}
+          >
+            <Icone nom="suivante" />
+          </button>
+        </div>
+        <span className="cours-sep" aria-hidden="true" />
+        <div className="cours-outils" role="group" aria-label="Outils">
+          {etat.manifest.action === 'testeur-vma' && (
+            <button
+              className="cours-outil texte"
+              type="button"
+              onClick={() => void ouvrirTesteur()}
+            >
+              Module d’essai
+            </button>
+          )}
+          {etat.manifest.action === 'console-diagnostic' && (
+            <button
+              className="cours-outil texte"
+              type="button"
+              onClick={() => void ouvrirConsole()}
+            >
+              Console du diagnostic
+            </button>
+          )}
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Notes"
+            title="Notes du formateur (N)"
+            aria-pressed={notes}
+            onClick={() => setNotes((v) => !v)}
+          >
+            <Icone nom="notes" />
+          </button>
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Modifier"
+            title="Modifier la slide (E)"
+            aria-pressed={edition}
+            onClick={() => setEdition((v) => !v)}
+          >
+            <Icone nom="modifier" />
+          </button>
+          {etat.impression && (
+            <button
+              className="cours-outil"
+              type="button"
+              aria-label="Imprimer en PDF"
+              title="Imprimer en PDF"
+              onClick={() => imprimer(etat.impression!)}
+            >
+              <Icone nom="imprimer" />
+            </button>
+          )}
+          {!etat.manifest.permanent && (
+            <button
+              className="cours-outil"
+              type="button"
+              aria-label="Terminer et supprimer"
+              title="Terminer et supprimer le support"
+              onClick={() => void terminer()}
+            >
+              <Icone nom="supprimer" />
+            </button>
+          )}
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Plein écran"
+            title="Plein écran (F)"
+            aria-pressed={actif}
+            onClick={basculer}
+          >
+            <Icone nom={actif ? 'reduire' : 'plein-ecran'} />
+          </button>
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Masquer la barre"
+            title="Masquer la barre (B) : elle revient au survol"
+            aria-pressed={barreMasquee}
+            onClick={() => setBarreMasquee((v) => !v)}
+          >
+            <Icone nom="barre" />
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }
