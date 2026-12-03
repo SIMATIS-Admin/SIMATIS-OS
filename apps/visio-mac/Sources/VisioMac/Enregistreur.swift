@@ -16,6 +16,7 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private var fichiers: [Piste: FichierMorceau] = [:]
     private var minuteur: DispatchSourceTimer?
     private var expediteur: ExpediteurOrdonne?
+    private let eveil = ResteEveille()
     private let dossier = FileManager.default.temporaryDirectory.appendingPathComponent("visio-mac", isDirectory: true)
     var surErreur: (@Sendable (String) -> Void)?
     // Les buffers du micro, pour l'arrêt à la voix.
@@ -73,6 +74,7 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: file)
         try await s.startCapture()
         flux = s
+        eveil.activer()
 
         let t = DispatchSource.makeTimerSource(queue: file)
         t.schedule(deadline: .now() + 30, repeating: 30)
@@ -101,6 +103,8 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         }
         sessionId = nil
         expediteur = nil
+        // Relâché seulement ici : le Mac reste éveillé jusqu'à l'envoi du dernier morceau.
+        eveil.relacher()
     }
 
     // Ferme les fichiers en cours et les envoie ; de nouveaux s'ouvrent au prochain son reçu.
