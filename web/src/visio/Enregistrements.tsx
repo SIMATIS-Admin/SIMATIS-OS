@@ -204,7 +204,7 @@ function RelierVisio({
   );
 }
 
-// L'enregistrement se lance dans l'appli Mac « Visio SIMATIS », qui capte tout le son du Mac : le
+// L'enregistrement se lance dans l'appli Mac « Autis », qui capte tout le son du Mac : le
 // bouton l'ouvre par son adresse (visio-simatis://).
 const ouvrirAppliMac = () => {
   location.href = 'visio-simatis://enregistrer';
@@ -416,7 +416,7 @@ export function Enregistrements({
               </span>
               <div>
                 <strong>Démarrer un nouvel enregistrement</strong>
-                <p>Visio SIMATIS enregistrera le micro et le son du Mac.</p>
+                <p>Autis enregistrera le micro et le son du Mac.</p>
               </div>
               <button className="btn primary" onClick={onEnregistrer}>
                 <Icon name="play" />

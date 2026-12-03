@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T14:18:26.836065+00:00",
+  "title": "Design System: Autis",
+  "extensions": {
+    "colorMeta": {
+      "navy": {
+        "role": "primary",
+        "displayName": "Marine",
+        "canonical": "#0C376B",
+        "tonalRamp": [
+          "oklch(15% 0.0203 256.0)",
+          "oklch(27% 0.0508 256.0)",
+          "oklch(39% 0.0813 256.0)",
+          "oklch(51% 0.1016 256.0)",
+          "oklch(63% 0.1016 256.0)",
+          "oklch(75% 0.0813 256.0)",
+          "oklch(87% 0.0457 256.0)",
+          "oklch(95% 0.0152 256.0)"
+        ]
+      },
+      "mint": {
+        "role": "primary",
+        "displayName": "Menthe",
+        "canonical": "#9FF7E8",
+        "tonalRamp": [
+          "oklch(15% 0.0175 182.4)",
+          "oklch(27% 0.0438 182.4)",
+          "oklch(39% 0.0701 182.4)",
+          "oklch(51% 0.0876 182.4)",
+          "oklch(63% 0.0876 182.4)",
+          "oklch(75% 0.0701 182.4)",
+          "oklch(87% 0.0394 182.4)",
+          "oklch(95% 0.0131 182.4)"
+        ]
+      },
+      "papyrus": {
+        "role": "neutral",
+        "displayName": "Papyrus",
+        "canonical": "#F7F5EF",
+        "tonalRamp": [
+          "oklch(15% 0.0016 91.5)",
+          "oklch(27% 0.0041 91.5)",
+          "oklch(39% 0.0066 91.5)",
+          "oklch(51% 0.0082 91.5)",
+          "oklch(63% 0.0082 91.5)",
+          "oklch(75% 0.0066 91.5)",
+          "oklch(87% 0.0037 91.5)",
+          "oklch(95% 0.0012 91.5)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface claire",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.9)",
+          "oklch(27% 0.0000 89.9)",
+          "oklch(39% 0.0000 89.9)",
+          "oklch(51% 0.0000 89.9)",
+          "oklch(63% 0.0000 89.9)",
+          "oklch(75% 0.0000 89.9)",
+          "oklch(87% 0.0000 89.9)",
+          "oklch(95% 0.0000 89.9)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Encre",
+        "canonical": "#17324D",
+        "tonalRamp": [
+          "oklch(15% 0.0118 250.3)",
+          "oklch(27% 0.0295 250.3)",
+          "oklch(39% 0.0472 250.3)",
+          "oklch(51% 0.0590 250.3)",
+          "oklch(63% 0.0590 250.3)",
+          "oklch(75% 0.0472 250.3)",
+          "oklch(87% 0.0266 250.3)",
+          "oklch(95% 0.0089 250.3)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Texte secondaire clair",
+        "canonical": "#526579",
+        "tonalRamp": [
+          "oklch(15% 0.0079 249.9)",
+          "oklch(27% 0.0198 249.9)",
+          "oklch(39% 0.0316 249.9)",
+          "oklch(51% 0.0395 249.9)",
+          "oklch(63% 0.0395 249.9)",
+          "oklch(75% 0.0316 249.9)",
+          "oklch(87% 0.0178 249.9)",
+          "oklch(95% 0.0059 249.9)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Trait clair",
+        "canonical": "#D8E1E6",
+        "tonalRamp": [
+          "oklch(15% 0.0024 231.7)",
+          "oklch(27% 0.0059 231.7)",
+          "oklch(39% 0.0095 231.7)",
+          "oklch(51% 0.0119 231.7)",
+          "oklch(63% 0.0119 231.7)",
+          "oklch(75% 0.0095 231.7)",
+          "oklch(87% 0.0053 231.7)",
+          "oklch(95% 0.0018 231.7)"
+        ]
+      },
+      "success": {
+        "role": "secondary",
+        "displayName": "Vert lisible",
+        "canonical": "#1B6B5E",
+        "tonalRamp": [
+          "oklch(15% 0.0155 179.5)",
+          "oklch(27% 0.0388 179.5)",
+          "oklch(39% 0.0622 179.5)",
+          "oklch(51% 0.0777 179.5)",
+          "oklch(63% 0.0777 179.5)",
+          "oklch(75% 0.0622 179.5)",
+          "oklch(87% 0.0350 179.5)",
+          "oklch(95% 0.0117 179.5)"
+        ]
+      },
+      "danger": {
+        "role": "secondary",
+        "displayName": "Danger clair",
+        "canonical": "#B42332",
+        "tonalRamp": [
+          "oklch(15% 0.0359 21.8)",
+          "oklch(27% 0.0897 21.8)",
+          "oklch(39% 0.1435 21.8)",
+          "oklch(51% 0.1793 21.8)",
+          "oklch(63% 0.1793 21.8)",
+          "oklch(75% 0.1435 21.8)",
+          "oklch(87% 0.0807 21.8)",
+          "oklch(95% 0.0269 21.8)"
+        ]
+      },
+      "danger-bg": {
+        "role": "secondary",
+        "displayName": "Fond danger clair",
+        "canonical": "#FFF0F1",
+        "tonalRamp": [
+          "oklch(15% 0.0033 12.8)",
+          "oklch(27% 0.0081 12.8)",
+          "oklch(39% 0.0130 12.8)",
+          "oklch(51% 0.0163 12.8)",
+          "oklch(63% 0.0163 12.8)",
+          "oklch(75% 0.0130 12.8)",
+          "oklch(87% 0.0073 12.8)",
+          "oklch(95% 0.0024 12.8)"
+        ]
+      },
+      "night": {
+        "role": "neutral",
+        "displayName": "Nuit",
+        "canonical": "#101D2D",
+        "tonalRamp": [
+          "oklch(15% 0.0073 254.3)",
+          "oklch(27% 0.0182 254.3)",
+          "oklch(39% 0.0291 254.3)",
+          "oklch(51% 0.0363 254.3)",
+          "oklch(63% 0.0363 254.3)",
+          "oklch(75% 0.0291 254.3)",
+          "oklch(87% 0.0163 254.3)",
+          "oklch(95% 0.0054 254.3)"
+        ]
+      },
+      "night-surface": {
+        "role": "neutral",
+        "displayName": "Surface nuit",
+        "canonical": "#192C42",
+        "tonalRamp": [
+          "oklch(15% 0.0095 253.0)",
+          "oklch(27% 0.0238 253.0)",
+          "oklch(39% 0.0381 253.0)",
+          "oklch(51% 0.0477 253.0)",
+          "oklch(63% 0.0477 253.0)",
+          "oklch(75% 0.0381 253.0)",
+          "oklch(87% 0.0215 253.0)",
+          "oklch(95% 0.0072 253.0)"
+        ]
+      },
+      "night-text": {
+        "role": "neutral",
+        "displayName": "Texte nuit",
+        "canonical": "#E9F2FC",
+        "tonalRamp": [
+          "oklch(15% 0.0033 250.8)",
+          "oklch(27% 0.0083 250.8)",
+          "oklch(39% 0.0132 250.8)",
+          "oklch(51% 0.0165 250.8)",
+          "oklch(63% 0.0165 250.8)",
+          "oklch(75% 0.0132 250.8)",
+          "oklch(87% 0.0074 250.8)",
+          "oklch(95% 0.0025 250.8)"
+        ]
+      },
+      "night-muted": {
+        "role": "neutral",
+        "displayName": "Texte secondaire nuit",
+        "canonical": "#ACC0D3",
+        "tonalRamp": [
+          "oklch(15% 0.0070 246.9)",
+          "oklch(27% 0.0174 246.9)",
+          "oklch(39% 0.0278 246.9)",
+          "oklch(51% 0.0348 246.9)",
+          "oklch(63% 0.0348 246.9)",
+          "oklch(75% 0.0278 246.9)",
+          "oklch(87% 0.0157 246.9)",
+          "oklch(95% 0.0052 246.9)"
+        ]
+      },
+      "night-line": {
+        "role": "neutral",
+        "displayName": "Trait nuit",
+        "canonical": "#344B63",
+        "tonalRamp": [
+          "oklch(15% 0.0099 250.2)",
+          "oklch(27% 0.0248 250.2)",
+          "oklch(39% 0.0397 250.2)",
+          "oklch(51% 0.0497 250.2)",
+          "oklch(63% 0.0497 250.2)",
+          "oklch(75% 0.0397 250.2)",
+          "oklch(87% 0.0224 250.2)",
+          "oklch(95% 0.0075 250.2)"
+        ]
+      },
+      "night-danger": {
+        "role": "secondary",
+        "displayName": "Danger nuit",
+        "canonical": "#FFB4B9",
+        "tonalRamp": [
+          "oklch(15% 0.0175 14.7)",
+          "oklch(27% 0.0439 14.7)",
+          "oklch(39% 0.0702 14.7)",
+          "oklch(51% 0.0877 14.7)",
+          "oklch(63% 0.0877 14.7)",
+          "oklch(75% 0.0702 14.7)",
+          "oklch(87% 0.0395 14.7)",
+          "oklch(95% 0.0132 14.7)"
+        ]
+      },
+      "night-danger-bg": {
+        "role": "secondary",
+        "displayName": "Fond danger nuit",
+        "canonical": "#48222C",
+        "tonalRamp": [
+          "oklch(15% 0.0118 4.4)",
+          "oklch(27% 0.0295 4.4)",
+          "oklch(39% 0.0472 4.4)",
+          "oklch(51% 0.0590 4.4)",
+          "oklch(63% 0.0590 4.4)",
+          "oklch(75% 0.0472 4.4)",
+          "oklch(87% 0.0265 4.4)",
+          "oklch(95% 0.0088 4.4)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "brand": {
+        "displayName": "Mot-symbole vectorisé",
+        "purpose": "Manrope 800 convertie en tracés dans l’asset de marque."
+      },
+      "title": {
+        "displayName": "Titre natif",
+        "purpose": "SwiftUI title3 semibold ; taille et métriques système."
+      },
+      "body": {
+        "displayName": "Corps natif",
+        "purpose": "Lecture proportionnelle, texte sélectionnable."
+      },
+      "callout": {
+        "displayName": "Contexte natif",
+        "purpose": "Callout système ; monospacedDigit seulement pour compteurs et durées."
+      },
+      "caption": {
+        "displayName": "Légende native",
+        "purpose": "Dates, état et source audio."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Enregistrer",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Représentation HTML documentaire ; le contrôle réel est natif macOS. La géométrie et les états de ce rendu web ne sont pas des tokens SwiftUI.",
+      "html": "<button class=\"ds-primary\">Enregistrer</button>",
+      "css": ".ds-primary{font-family:system-ui,sans-serif;font-size:13px;background:#0C376B;color:#FFFFFF;border:0;border-radius:8px;padding:10px 16px;font-weight:600;}.ds-primary:hover{filter:brightness(.93);}.ds-primary:focus-visible{outline:3px solid #0C376B;outline-offset:3px;}.ds-primary:active{filter:brightness(.85);}.ds-primary:disabled{opacity:.5;}@media(prefers-color-scheme:dark){.ds-primary{background:#9FF7E8;color:#0C376B;}.ds-primary:focus-visible{outline-color:#9FF7E8;}}"
+    },
+    {
+      "name": "Arrêter",
+      "kind": "button",
+      "refersTo": "button-stop",
+      "description": "Représentation HTML documentaire ; le contrôle réel est natif macOS. La géométrie et les états de ce rendu web ne sont pas des tokens SwiftUI.",
+      "html": "<button class=\"ds-stop\">Arrêter l’enregistrement</button>",
+      "css": ".ds-stop{font-family:system-ui,sans-serif;font-size:13px;background:#B42332;color:#FFFFFF;border:0;border-radius:8px;padding:10px 16px;font-weight:600;}.ds-stop:hover{filter:brightness(.93);}.ds-stop:focus-visible{outline:3px solid #0C376B;outline-offset:3px;}.ds-stop:active{filter:brightness(.85);}.ds-stop:disabled{opacity:.5;}@media(prefers-color-scheme:dark){.ds-stop{background:#FFB4B9;color:#101D2D;}.ds-stop:focus-visible{outline-color:#9FF7E8;}}"
+    },
+    {
+      "name": "Ouvrir l’OS",
+      "kind": "button",
+      "refersTo": "button-open",
+      "description": "Représentation HTML documentaire ; le contrôle réel est natif macOS. Bouton secondaire blanc sur fond marine.",
+      "html": "<div class=\"ds-open-wrap\"><button class=\"ds-open\">Ouvrir l’OS <svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M6 18 18 6M6 6h12v12\"/></svg></button></div>",
+      "css": ".ds-open-wrap{background:#0C376B;padding:16px;}.ds-open{font-family:system-ui,sans-serif;font-size:13px;color:#FFFFFF;background:transparent;border:1px solid #FFFFFF80;border-radius:6px;padding:6px 10px;display:inline-flex;gap:8px;align-items:center;font-weight:500;}.ds-open:hover{background:#FFFFFF20;}.ds-open:focus-visible{outline:3px solid #9FF7E8;outline-offset:3px;}.ds-open:active{background:#FFFFFF30;}"
+    },
+    {
+      "name": "Choix du rendez-vous",
+      "kind": "input",
+      "refersTo": "recorder-panel",
+      "description": "Représentation HTML documentaire ; le contrôle réel est natif macOS. Équivalent de lecture du Picker ; aucun champ de texte libre ajouté.",
+      "html": "<label class=\"ds-picker-label\">Pour le rendez-vous <select class=\"ds-picker\"><option>Enregistrement libre</option><option>Échange de démonstration</option></select></label>",
+      "css": ".ds-picker-label{font-family:system-ui,sans-serif;font-size:13px;color:#17324D;display:grid;gap:8px;}.ds-picker{font-family:system-ui,sans-serif;font-size:13px;color:#17324D;background:#FFFFFF;padding:8px;border:1px solid #526579;border-radius:6px;}.ds-picker:hover{border-color:#0C376B;}.ds-picker:focus-visible{outline:3px solid #0C376B;outline-offset:3px;}@media(prefers-color-scheme:dark){.ds-picker-label{color:#E9F2FC;}.ds-picker{color:#E9F2FC;background:#192C42;border-color:#ACC0D3;}.ds-picker:hover{border-color:#9FF7E8;}.ds-picker:focus-visible{outline-color:#9FF7E8;}}"
+    },
+    {
+      "name": "Panneau d’enregistrement",
+      "kind": "card",
+      "refersTo": "recorder-panel",
+      "description": "Représentation HTML documentaire ; le contrôle réel est natif macOS. Surface plate ; contour, rayon et espacement observés dans la couche personnalisée.",
+      "html": "<section class=\"ds-panel\"><h3 class=\"ds-panel-title\">Nouvel enregistrement</h3><p class=\"ds-panel-context\">Choisissez un rendez-vous ou enregistrez librement.</p></section>",
+      "css": ".ds-panel{font-family:system-ui,sans-serif;font-size:13px;background:#FFFFFF;color:#17324D;padding:20px;border:1px solid #D8E1E6;border-radius:14px;}.ds-panel-title{font-size:15px;font-weight:600;margin:0 0 8px;}.ds-panel-context{color:#526579;margin:0;}@media(prefers-color-scheme:dark){.ds-panel{background:#192C42;color:#E9F2FC;border-color:#344B63;}.ds-panel-context{color:#ACC0D3;}}"
+    },
+    {
+      "name": "Message d’erreur",
+      "kind": "custom",
+      "refersTo": "error-banner",
+      "description": "Représentation HTML documentaire ; le contrôle réel est natif macOS. Message et forme portent le sens avec la couleur.",
+      "html": "<div class=\"ds-error\" role=\"alert\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" aria-hidden=\"true\"><path d=\"M12 3 2 21h20L12 3ZM12 9v5M12 17v1\"/></svg><span>Une erreur de démonstration est survenue.</span></div>",
+      "css": ".ds-error{font-family:system-ui,sans-serif;font-size:13px;display:flex;gap:8px;align-items:center;color:#B42332;background:#FFF0F1;padding:14px;border-radius:10px;}@media(prefers-color-scheme:dark){.ds-error{color:#FFB4B9;background:#48222C;}}"
+    },
+    {
+      "name": "État vide au lotus",
+      "kind": "custom",
+      "refersTo": "empty-state",
+      "description": "Représentation HTML documentaire ; le contrôle réel est natif macOS. Lotus décoratif original et texte explicite.",
+      "html": "<section class=\"ds-empty\"><svg class=\"ds-lotus\" width=\"46\" height=\"46\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4C8 8 8 12 12 16C16 12 16 8 12 4M9 10C7 8 5 8 3 8C3 13 6 17 12 17C18 17 21 13 21 8C19 8 17 8 15 10M3 21Q7.5 18 12 21Q16.5 18 21 21\"/></svg><p class=\"ds-empty-title\">Aucun enregistrement pour l’instant.</p><p class=\"ds-empty-caption\">Vos enregistrements et leur texte apparaîtront ici.</p></section>",
+      "css": ".ds-empty{font-family:system-ui,sans-serif;font-size:13px;text-align:center;padding:30px 0;color:#17324D;}.ds-lotus{color:#1B6B5E;}.ds-empty-title{font-weight:500;margin:12px 0;}.ds-empty-caption{color:#526579;margin:0;}@media(prefers-color-scheme:dark){.ds-empty{color:#E9F2FC;}.ds-empty-caption{color:#ACC0D3;}.ds-lotus{color:#9FF7E8;}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Le scribe moderne des échanges",
+    "overview": "Autis associe un papyrus au trait, un point menthe et le mot « autis » pour évoquer la mémoire des échanges. Le marine structure la marque ; les surfaces claires et les détails égyptiens originaux rendent l’ensemble calme, fiable et attentif. Le nom rédactionnel reste « Autis » et la signature est « La mémoire de vos échanges. ».\n\nCe document décrit la présentation réellement implémentée dans l’application macOS existante. Les surfaces natives utilisent les contrôles macOS SwiftUI/AppKit et les polices système. Les styles HTML du sidecar sont seulement une représentation du système pour le panneau de documentation, pas l’application. Le CSS du kit de marque propose une réutilisation web future ; il ne décrit pas une refonte de SIMATIS OS.",
+    "keyCharacteristics": [
+      "Papyrus au trait et point menthe ; mot-symbole vectorisé.",
+      "En-tête marine, fond papyrus ou nuit et surfaces de lecture sobres.",
+      "Commandes et comportements visuels macOS familiers.",
+      "Nil décoratif en en-tête et lotus dans l’état vide."
+    ],
+    "rules": [
+      {
+        "name": "The Native Controls Rule",
+        "body": "Les commandes, menus, sélecteurs, confirmations et indicateurs de progression conservent leur rendu et leur interaction macOS. Les valeurs CSS de représentation ne deviennent pas des mesures natives.",
+        "section": "components"
+      },
+      {
+        "name": "The Meaning Before Color Rule",
+        "body": "Un état est nommé par du texte ou identifié par une forme ; la couleur seule ne porte pas le sens. Le point du logo reste un signe de marque.",
+        "section": "colors"
+      },
+      {
+        "name": "The Brand Asset Rule",
+        "body": "Le mot-symbole utilise l’asset fourni ; Manrope vectorisée appartient à la marque, les polices système appartiennent à l’interface macOS.",
+        "section": "typography"
+      },
+      {
+        "name": "The Quiet Surface Rule",
+        "body": "Les panneaux restent plats ; les fonds, contours et séparateurs structurent la lecture sans ombre décorative ajoutée.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do utiliser les assets de marque fournis et préserver leurs proportions.",
+      "Do conserver les libellés, raccourcis, commandes natives, confirmations et fonctions existants.",
+      "Do adapter ensemble fond, surface, texte, bordure et couleurs sémantiques aux apparences claire et sombre.",
+      "Do garder le résumé, le transcript et les messages d’erreur sélectionnables.",
+      "Do masquer les décors aux lecteurs d’écran et conserver les libellés accessibles des commandes."
+    ],
+    "donts": [
+      "Don’t substituer des symboles égyptiens aux SF Symbols des commandes usuelles.",
+      "Don’t utiliser la menthe comme petit texte sur une surface blanche.",
+      "Don’t traiter le point du logo comme un voyant d’enregistrement.",
+      "Don’t placer un motif derrière un texte de lecture ni ajouter de texture ou d’ombre au logo.",
+      "Don’t renommer le bundle, le schéma d’URL ou l’identité de signature locale pour appliquer cette identité visuelle.",
+      "Don’t importer les polices, breakpoints, animations et mesures CSS proposés pour le web comme des règles déjà implémentées dans l’application native."
+    ]
+  }
+}

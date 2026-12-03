@@ -70,10 +70,10 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     private func montrerFenetre() {
         if fenetre == nil {
             let vue = NSHostingView(rootView: VueAppli(modele: modele))
-            let f = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680),
+            let f = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 760),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
-            f.title = "Visio SIMATIS"
+            f.title = AutisIdentite.nom
             f.contentView = vue
             f.isReleasedWhenClosed = false
             f.center()
@@ -85,6 +85,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
 
     private func rafraichirTitre() {
         let bouton = item.button
+        bouton?.toolTip = "Autis · Enregistrer et transcrire une visio"
         if let debut = modele.debut {
             let s = Int(Date().timeIntervalSince(debut))
             let temps = String(format: "%02d:%02d", s / 60, s % 60)
@@ -94,9 +95,15 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             // Visible aussi dans le Dock, au cas où l'icône de la barre de menus est cachée par l'encoche.
             NSApp.dockTile.badgeLabel = temps
         } else {
-            bouton?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Visio")
+            if let image = AutisIdentite.image("autis-menu") {
+                image.size = NSSize(width: 19, height: 19)
+                image.isTemplate = true
+                bouton?.image = image
+            } else {
+                bouton?.image = NSImage(systemSymbolName: "doc.text", accessibilityDescription: "Autis")
+            }
             bouton?.contentTintColor = nil
-            bouton?.title = modele.occupe ? " Visio …" : " Visio"
+            bouton?.title = modele.occupe ? " Autis …" : " Autis"
             NSApp.dockTile.badgeLabel = nil
         }
     }
