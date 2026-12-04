@@ -54,3 +54,23 @@ Prérequis : Node.js 24 (voir `.nvmrc`) et Docker Desktop lancé (les tests dém
 - `npm ci` : installer les dépendances.
 - `npm run verify` : format, lint, types, tests et build, comme en CI.
 - `npm run dev` : lancer l'app hors Docker, sur la base du conteneur `db` (`DATABASE_URL` dans `.env`).
+
+## Dictée Autis
+
+Dans le diagnostic, étape **3 — Revue des préconisations**, le micro de chaque champ dicte à l’emplacement du curseur. Un second clic arrête la prise ; la croix l’annule. La transcription utilise le runner local et sa configuration Whisper existante (`WHISPER_BIN`, `WHISPER_MODEL`, `FFMPEG_BIN`). Le runner doit être à jour et démarré. Chaque prise est limitée à deux minutes ; son et résultat sont temporaires et ne créent pas d’enregistrement de visio.
+
+Sur Mac, ouvrir **Autis → Dictaphone**. Dans une autre application, placer le curseur puis utiliser **Contrôle + Option + Espace** pour démarrer et terminer la dictée. Le raccourci est modifiable dans Autis. Pour l’insertion automatique, autoriser Autis dans **Réglages Système → Confidentialité et sécurité → Accessibilité**. Si le champ a changé ou n’est pas accessible, le résultat reste dans Autis avec le bouton **Copier**. La dictée ne valide ni n’envoie le formulaire. Pendant une visio, elle réutilise le micro déjà capturé ; arrêter la visio termine aussi la prise en cours.
+
+## Projet Autis pour iPhone
+
+Le projet natif est dans `apps/autis-ios/Autis.xcodeproj` (iPhone, iOS 17 minimum). Il prépare une dictée française locale, un brouillon conservé, la copie/le partage du texte et des notes vocales stockées sur l’iPhone. Le français doit être disponible pour la reconnaissance locale ; aucun repli vers une transcription en ligne n’est activé. Ce premier projet fonctionne indépendamment de l’OS : la synchronisation Mac/iPhone reste à réaliser. Il n’enregistre pas le son des autres applications ni les appels.
+
+Pour l’essayer sur un iPhone 13 Pro :
+
+1. Installer puis ouvrir Xcode ; accepter sa licence et terminer l’installation de ses composants.
+2. Ouvrir `apps/autis-ios/Autis.xcodeproj`, choisir le schéma **Autis**.
+3. Dans **Signing & Capabilities**, sélectionner son équipe Apple ; conserver la signature automatique. Aucun compte ou certificat personnel n’est inclus dans le dépôt.
+4. Brancher et déverrouiller l’iPhone, l’approuver sur le Mac, activer son **Mode développeur** si Xcode le demande, puis sélectionner l’iPhone comme destination et cliquer sur ▶︎.
+5. Autoriser le micro et la reconnaissance vocale à la première dictée. Dicter une courte phrase fictive, terminer, vérifier **Copier**, **Partager**, puis **Enregistrer le texte**. Dans **Enregistrements**, tester une note vocale, sa lecture et sa suppression.
+
+La compilation iOS est contrôlée par la CI ; les essais visuels, permissions, interruptions et audio sur l’iPhone restent nécessaires avant distribution. Le noyau de stockage se teste avec `swift test --package-path apps/autis-ios`. Pour un clavier de dictée dans les autres apps, une étape supplémentaire sera nécessaire : [Apple interdit l’accès direct au micro depuis une extension clavier](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/CustomKeyboard.html). Le parcours disponible dans ce projet est **dicter dans Autis → copier → coller dans le champ choisi**.

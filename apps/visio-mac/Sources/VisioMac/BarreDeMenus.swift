@@ -12,6 +12,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     private let modele = Modele()
     private var fenetre: NSWindow?
     private var minuteur: Timer?
+    private var raccourci: RaccourciDictee?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Notifications : « Réunion détectée » avec les boutons Enregistrer et Ignorer.
@@ -24,6 +25,19 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             ], intentIdentifiers: [])
         ])
         centre.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        let raccourci = RaccourciDictee()
+        self.raccourci = raccourci
+        raccourci.action = { [weak self] in
+            guard let self else { return }
+            guard !self.modele.occupe || self.modele.dictee.actif else { return }
+            self.modele.dictee.basculer(microVisio: self.modele.enregistre, cible: CibleInsertion.capturer())
+        }
+        modele.surRaccourci = { [weak self] in self?.configurerRaccourci() }
+        modele.dictee.montrerResultat = { [weak self] in
+            self?.modele.onglet = "dictee"
+            self?.montrerFenetre()
+        }
+        configurerRaccourci()
         menu.delegate = self
         item.menu = menu
         rafraichirTitre()
@@ -83,10 +97,21 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
         fenetre?.makeKeyAndOrderFront(nil)
     }
 
+    private func configurerRaccourci() {
+        if raccourci?.configurer(modele.raccourciDictee) == false {
+            modele.dictee.message = "Raccourci déjà utilisé. Choisissez-en un autre dans Dictaphone."
+            modele.dictee.echec = true
+        }
+    }
+
     private func rafraichirTitre() {
         let bouton = item.button
         bouton?.toolTip = "Autis · Enregistrer et transcrire une visio"
-        if let debut = modele.debut {
+        if modele.dictee.actif {
+            bouton?.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Dictée en cours")
+            bouton?.contentTintColor = modele.dictee.etat == .ecoute ? .systemRed : nil
+            bouton?.title = modele.dictee.etat == .ecoute ? " Autis · Dictée" : " Autis …"
+        } else if let debut = modele.debut {
             let s = Int(Date().timeIntervalSince(debut))
             let temps = String(format: "%02d:%02d", s / 60, s % 60)
             bouton?.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: "Enregistrement en cours")
@@ -131,6 +156,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             ajouter("Enregistrer maintenant", #selector(demarrerLibre))
         }
         menu.addItem(.separator())
+        ajouter("Dictaphone", #selector(ouvrirDictee))
         ajouter("Ouvrir la fenêtre", #selector(ouvrirFenetre))
         ajouter("Voir les enregistrements dans l'OS", #selector(voirOS))
         ajouter("Quitter", #selector(quitter), "q")
@@ -138,10 +164,12 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
 
     @objc private func demarrerLibre() { modele.demarrer(rendezVousId: nil, titre: "Enregistrement libre") }
     @objc private func arreter() { modele.arreter() }
+    @objc private func ouvrirDictee() { modele.onglet = "dictee"; montrerFenetre() }
     @objc private func ouvrirFenetre() { montrerFenetre() }
     @objc private func voirOS() { NSWorkspace.shared.open(modele.adresseCockpit) }
 
     @objc private func quitter() {
+        modele.dictee.annuler()
         guard modele.enregistre else { NSApplication.shared.terminate(nil); return }
         modele.arreter()
         // L'envoi du dernier morceau et la clôture sont lancés : on laisse le temps de les finir.

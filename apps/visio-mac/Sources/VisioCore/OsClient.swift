@@ -27,7 +27,7 @@ public struct OsClient: Sendable {
         base.appendingPathComponent("api/i/\(instance)/visio/\(chemin)")
     }
 
-    private func envoyer(_ requete: URLRequest) async throws -> Data {
+    func envoyer(_ requete: URLRequest) async throws -> Data {
         let (data, reponse) = try await session.data(for: requete)
         let statut = (reponse as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(statut) else {

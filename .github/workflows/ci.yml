@@ -19,3 +19,12 @@ jobs:
       - run: npm run verify
       - run: docker build -t simatis-os:ci .
       - run: docker build -t simatis-os-backup:ci ./backup
+
+  autis-apple:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path apps/visio-mac
+      - run: swift test --package-path apps/autis-ios
+      - run: xcodebuild -project apps/autis-ios/Autis.xcodeproj -scheme Autis -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
