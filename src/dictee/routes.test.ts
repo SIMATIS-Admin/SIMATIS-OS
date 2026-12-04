@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FileDictees } from './file.js';
+import { AUDIO_MAX, FileDictees } from './file.js';
 import { registerDicteeRoutes, registerDicteeRunnerRoutes } from './routes.js';
 
 const apps: FastifyInstance[] = [];
@@ -72,5 +72,20 @@ describe('API de dictée', () => {
       expect(
         (await app.inject({ method: 'POST', url: '/api/i/alpha/dictees', payload })).statusCode,
       ).toBe(400);
+  });
+  it('accepte la limite de 8 Mo sans dépasser la pile et refuse un octet de plus', async () => {
+    const { app, file } = creer();
+    file.signaler(true);
+    for (const [taille, statut] of [
+      [AUDIO_MAX, 202],
+      [AUDIO_MAX + 1, 413],
+    ] as const) {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/i/alpha/dictees',
+        payload: { mime: 'audio/mp4', audio: Buffer.alloc(taille).toString('base64') },
+      });
+      expect(r.statusCode).toBe(statut);
+    }
   });
 });

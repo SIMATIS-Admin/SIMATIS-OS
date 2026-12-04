@@ -10,7 +10,9 @@ const audioSchema = z
       .string()
       .min(4)
       .max(10_666_668)
-      .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+      // Une répétition de groupes par quartet épuise la pile RegExp près de 8 Mo.
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+      .refine((audio) => audio.length % 4 === 0),
   })
   .strict();
 
