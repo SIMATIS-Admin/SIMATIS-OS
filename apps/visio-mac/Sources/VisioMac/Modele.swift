@@ -15,6 +15,15 @@ final class Modele: ObservableObject {
     @Published var message: String?
     @Published var occupe = false
 
+    @Published var onglet = "visio"
+    @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
+        didSet {
+            UserDefaults.standard.set(raccourciDictee, forKey: "raccourciDictee")
+            surRaccourci?()
+        }
+    }
+    var surRaccourci: (() -> Void)?
+    let dictee: Dictaphone
     let os: OsClient
     private let enregistreur: Enregistreur
     private let voix = ArretVocal()
@@ -26,11 +35,16 @@ final class Modele: ObservableObject {
         let defauts = UserDefaults.standard
         let base = URL(string: defauts.string(forKey: "osURL") ?? "http://127.0.0.1:4300")!
         os = OsClient(base: base, instance: defauts.string(forKey: "instance") ?? "simatis")
+        dictee = Dictaphone(os: os)
         enregistreur = Enregistreur(os: os)
         enregistreur.surErreur = { [weak self] texte in
             DispatchQueue.main.async { self?.message = texte }
         }
-        enregistreur.surMicro = { [weak self] tampon in self?.voix.alimenter(tampon) }
+        let relais = dictee.relais
+        enregistreur.surMicro = { [weak self] tampon in
+            self?.voix.alimenter(tampon)
+            relais.alimenter(tampon)
+        }
         voix.surCommande = { [weak self] in
             Task { @MainActor in
                 guard let self, self.enregistre else { return }
@@ -64,6 +78,10 @@ final class Modele: ObservableObject {
     // `rendezVousId` nil : enregistrement libre, l'OS crée le rendez-vous.
     func demarrer(rendezVousId: String?, titre: String) {
         guard !occupe, !enregistre else { return }
+        guard !dictee.actif else {
+            message = "Terminez la dictée avant de démarrer une visio."
+            return
+        }
         occupe = true
         message = nil
         Task {
@@ -82,6 +100,7 @@ final class Modele: ObservableObject {
 
     func arreter() {
         guard enregistre, !occupe else { return }
+        if dictee.etat == .ecoute { dictee.arreter() }
         occupe = true
         Task {
             voix.arreter()

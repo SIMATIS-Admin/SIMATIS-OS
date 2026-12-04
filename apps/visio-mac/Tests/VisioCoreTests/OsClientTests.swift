@@ -43,6 +43,29 @@ final class FauxServeur: URLProtocol {
         return OsClient(base: URL(string: "http://127.0.0.1:4300")!, instance: "simatis", session: URLSession(configuration: config))
     }
 
+    @Test func dicteeLocaleEphemere() async throws {
+        let c = client()
+        FauxServeur.reponses = [(200, #"{"disponible":true}"#), (202, #"{"id":"dict-fictive"}"#),
+            (200, #"{"statut":"attente"}"#), (200, #"{"statut":"terminee","texte":"Commentaire fictif."}"#), (204, "")]
+        #expect(try await c.dicteeDisponible())
+        let texte = try await c.transcrireDictee(audio: Data("son-fictif".utf8), pause: {})
+        #expect(texte == "Commentaire fictif.")
+        #expect(FauxServeur.requetes[1].url?.absoluteString == "http://127.0.0.1:4300/api/i/simatis/dictees")
+        let body = try JSONSerialization.jsonObject(with: FauxServeur.corps[1]) as! [String: String]
+        #expect(body["mime"] == "audio/mp4")
+        #expect(body["audio"] == Data("son-fictif".utf8).base64EncodedString())
+        #expect(FauxServeur.requetes.last?.httpMethod == "DELETE")
+    }
+
+    @Test func dicteeErreurSansTexteInvente() async throws {
+        let c = client()
+        FauxServeur.reponses = [(202, #"{"id":"dict-fictive"}"#), (200, #"{"statut":"erreur","erreur":"Erreur fictive"}"#), (204, "")]
+        do {
+            _ = try await c.transcrireDictee(audio: Data("son".utf8), pause: {})
+            Issue.record("Une erreur devait être rendue")
+        } catch let erreur as OsErreur { #expect(erreur.message == "Erreur fictive") }
+    }
+
     @Test func ouvreUneSessionPourUnRendezVous() async throws {
         let c = client()
         FauxServeur.reponses = [(201, #"{"id":"s1"}"#)]

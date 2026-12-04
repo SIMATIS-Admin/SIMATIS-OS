@@ -1,4 +1,5 @@
 import { passerPreparations } from './devis-preparation.js';
+import { lancerDictee, passerDictees } from './dictee.js';
 import { passerRetouches } from './marketing-retouches.js';
 import { consigneMatiere, OUTILS_PUBLICATIONS, SKILL_PUBLICATIONS } from './marketing-sources.js';
 import { lancerClaudeTexte, passerResumes } from './resume.js';
@@ -556,6 +557,10 @@ export async function tourTranscriptions(opts: RunnerOptions): Promise<number> {
     outils && amorce ? { ...outils, amorce } : outils,
     lancer,
   );
+}
+
+export async function tourDictees(opts: RunnerOptions): Promise<number> {
+  return passerDictees(clientOs(opts), outilsDepuisEnv(process.env), opts.lancer ?? lancerDictee);
 }
 
 // Answers the waiting add conversations, one Claude call each. Separate from tour() so that a
@@ -2324,6 +2329,19 @@ function main() {
       });
   };
   setInterval(passeTranscription, 3_000);
+
+  let dicteeOccupee = false;
+  const passeDictee = () => {
+    if (dicteeOccupee) return;
+    dicteeOccupee = true;
+    void tourDictees(opts)
+      .catch(() => console.error('runner : dictée momentanément indisponible'))
+      .finally(() => {
+        dicteeOccupee = false;
+      });
+  };
+  passeDictee();
+  setInterval(passeDictee, 3_000);
 
   let occupeResume = false;
   const passeResume = () => {

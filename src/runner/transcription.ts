@@ -56,7 +56,7 @@ export function amorceDepuisGlossaire(glossaire: string): string {
 }
 
 export async function transcrireMorceau(
-  m: { mime: string; audio: Buffer },
+  m: { mime: string; audio: Buffer; dureeMaxSecondes?: number },
   outils: OutilsTranscription,
   lancer: Lanceur,
 ): Promise<string> {
@@ -74,6 +74,7 @@ export async function transcrireMorceau(
       '16000',
       '-ac',
       '1',
+      ...(m.dureeMaxSecondes ? ['-t', String(m.dureeMaxSecondes)] : []),
       wav,
     ]);
     if (conversion !== 0) throw new Error('conversion audio impossible');

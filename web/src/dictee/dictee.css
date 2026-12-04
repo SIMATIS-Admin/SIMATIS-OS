@@ -1,0 +1,89 @@
+.dictee-champ {
+  min-width: 0;
+}
+.dictee-champ > label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+  margin-bottom: 4px;
+}
+.dictee-zone {
+  position: relative;
+}
+.dictee-zone textarea {
+  display: block;
+  width: 100%;
+  padding-right: 48px;
+  min-height: 88px;
+}
+.dictee-zone.dictee-active textarea {
+  padding-right: 88px;
+}
+.dictee-commandes {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 4px;
+}
+.dictee-micro {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dictee-micro svg {
+  width: 18px;
+  height: 18px;
+}
+.dictee-micro:hover:enabled {
+  color: var(--navy);
+  background: var(--blue-bg);
+}
+.dictee-micro:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+.dictee-micro:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dictee-micro.dictee-ecoute {
+  color: var(--red);
+  background: var(--red-bg);
+}
+.dictee-etat {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.dictee-erreur {
+  color: var(--red);
+  font-size: 13px;
+}
+.dictee-recuperation {
+  padding: 10px 0;
+  font-size: 14px;
+}
+.dictee-texte {
+  white-space: pre-wrap;
+  user-select: text;
+}
+@media (pointer: coarse) {
+  .dictee-micro {
+    width: 44px;
+    height: 44px;
+  }
+  .dictee-zone textarea {
+    padding-right: 60px;
+  }
+  .dictee-zone.dictee-active textarea {
+    padding-right: 108px;
+  }
+}

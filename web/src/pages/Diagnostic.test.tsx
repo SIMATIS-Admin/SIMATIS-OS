@@ -534,6 +534,28 @@ describe('Formulaire de revue saisi dans l OS', () => {
 });
 
 describe('Validation de la revue à l étape 3', () => {
+  it('propose un micro pour chaque champ texte, y compris les actions et les commentaires libres', async () => {
+    api.fetchProjetsDiag.mockResolvedValue([
+      projet({
+        etape: 3,
+        etapeMax: 3,
+        dims: { outils: 2, strategie: 4, polyvalence: 6 },
+        profil: 'Joggeur',
+        revue: {
+          statut: 'brouillon',
+          preconisations: { a: { titre: 'Préconisation fictive', detail: 'Texte fictif.' } },
+          planAction: { court: { blocs: { a: { bloc: 'Action fictive', detail: '' } } } },
+        },
+      }),
+    ]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    await screen.findByRole('button', { name: 'Valider la revue' });
+    expect(screen.getAllByRole('button', { name: /^Dicter ·/ }).length).toBe(
+      screen.getAllByRole('textbox').length,
+    );
+    expect(screen.getAllByRole('button', { name: /^Dicter ·/ }).length).toBe(9);
+  });
   it('ne propose pas d assistant Claude à la revue', async () => {
     api.fetchProjetsDiag.mockResolvedValue([
       projet({

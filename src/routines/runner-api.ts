@@ -34,6 +34,8 @@ import { registerMarketingRunnerRoutes } from '../marketing/retouches.routes.js'
 import { registerResumeRunnerRoutes } from '../visio/resume.routes.js';
 import { ROUTINES } from './params.js';
 import { signalerPoste } from './sante.js';
+import type { FileDictees } from '../dictee/file.js';
+import { registerDicteeRunnerRoutes } from '../dictee/routes.js';
 import {
   DejaEnCours,
   demarrerExecution,
@@ -55,12 +57,14 @@ export function registerRunnerApi(
     codex,
     drive,
     engagement,
+    dictees,
   }: {
     db: Database;
     codex?: ReturnType<typeof fileCodex>;
     drive?: DriveDeps;
     // Engagement des IA décidé par le pilote : sans Claude engagé, le runner refuse ses tâches.
     engagement?: () => Promise<Pick<Options, 'claudeEngage' | 'chatgptEngage'>>;
+    dictees?: FileDictees;
   },
 ): void {
   const auth = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -75,6 +79,7 @@ export function registerRunnerApi(
   };
 
   registerTranscriptionRunnerRoutes(app, { db, auth });
+  if (dictees) registerDicteeRunnerRoutes(app, { file: dictees, auth });
   registerResumeRunnerRoutes(app, { db, auth });
   registerDevisPreparationRunnerRoutes(app, { db, auth });
   registerMarketingRunnerRoutes(app, { db, auth });

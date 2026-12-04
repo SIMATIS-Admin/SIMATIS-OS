@@ -48,6 +48,7 @@ import {
   type ProjetDiagPatch,
 } from '../api.js';
 import { Icon } from '../icons.js';
+import { ChampDictee, DicteeProvider } from '../dictee/ChampDictee.js';
 import { etapeEnCours, etatsEtapes } from './etapes.js';
 import { ChoixFiche } from './liens/ChoixFiche.js';
 
@@ -1333,7 +1334,12 @@ function Revue({
               Claude crée l’artefact de la revue… La page se mettra à jour dès qu’il sera prêt.
             </p>
           )}
-          <EditeurRevue revue={projet.revue} onChange={(revue) => void onSauver({ revue })} />
+          <EditeurRevue
+            key={projet.id}
+            slug={slug}
+            revue={projet.revue}
+            onChange={(revue) => void onSauver({ revue })}
+          />
         </>
       ) : (
         <div className="panel empty">
@@ -2558,35 +2564,41 @@ export function entreesRevue(revue: Record<string, unknown>): Entree[] {
 
 // Le formulaire de revue de l'artefact, reproduit dans l'OS : choix et commentaire par entrée.
 function EditeurRevue({
+  slug,
   revue,
   onChange,
 }: {
+  slug: string;
   revue: Record<string, unknown>;
   onChange: (revue: Record<string, unknown>) => void;
 }) {
   const entrees = entreesRevue(revue);
   return (
-    <div className="panel">
-      <div className="panel-h">
-        <h2>Formulaire de revue</h2>
-        <span className="badge amber">{texte(revue.statut) || 'brouillon'}</span>
+    <DicteeProvider key={slug} slug={slug}>
+      <div className="panel">
+        <div className="panel-h">
+          <h2>Formulaire de revue</h2>
+          <span className="badge amber">{texte(revue.statut) || 'brouillon'}</span>
+        </div>
+        <div className="panel-b stack">
+          <p className="small muted" style={{ margin: 0 }}>
+            Vos commentaires s’enregistrent à la sortie de chaque champ. Une proposition retirée
+            n’alimente pas la bibliothèque.
+          </p>
+          {entrees.map((e) => (
+            <EntreeRevue
+              key={`${e.chemin.join('/')}/${e.champ}`}
+              entree={e}
+              onChange={(valeur, champ) =>
+                onChange(
+                  modifierRevue(revue, { chemin: e.chemin, champ: champ ?? e.champ }, valeur),
+                )
+              }
+            />
+          ))}
+        </div>
       </div>
-      <div className="panel-b stack">
-        <p className="small muted" style={{ margin: 0 }}>
-          Vos commentaires s’enregistrent à la sortie de chaque champ. Une proposition retirée
-          n’alimente pas la bibliothèque.
-        </p>
-        {entrees.map((e) => (
-          <EntreeRevue
-            key={`${e.chemin.join('/')}/${e.champ}`}
-            entree={e}
-            onChange={(valeur, champ) =>
-              onChange(modifierRevue(revue, { chemin: e.chemin, champ: champ ?? e.champ }, valeur))
-            }
-          />
-        ))}
-      </div>
-    </div>
+    </DicteeProvider>
   );
 }
 
@@ -2619,15 +2631,17 @@ function EntreeRevue({
         )}
       </div>
       {entree.propose && <div className="diag-propose small muted">{entree.propose}</div>}
-      <label className="field">
-        <span>{libre ? 'Commentaire' : 'Votre commentaire'}</span>
-        <textarea
-          rows={3}
-          value={valeur}
-          onChange={(e) => setValeur(e.target.value)}
-          onBlur={() => valeur !== entree.valeur && onChange(valeur, entree.champ)}
-        />
-      </label>
+      <ChampDictee
+        label={libre ? 'Commentaire' : 'Votre commentaire'}
+        titre={entree.titre}
+        valeur={valeur}
+        onChange={setValeur}
+        onBlur={() => valeur !== entree.valeur && onChange(valeur, entree.champ)}
+        onDictee={(texte) => {
+          setValeur(texte);
+          onChange(texte, entree.champ);
+        }}
+      />
     </div>
   );
 }

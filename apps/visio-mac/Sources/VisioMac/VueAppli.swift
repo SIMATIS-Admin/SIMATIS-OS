@@ -17,25 +17,34 @@ struct VueAppli: View {
     var body: some View {
         VStack(spacing: 0) {
             entete
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    if let message = modele.message {
-                        Label {
-                            Text(message).textSelection(.enabled)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle")
+            Picker("Mode d’Autis", selection: $modele.onglet) {
+                Text("Visios").tag("visio")
+                Text("Dictaphone").tag("dictee")
+            }
+            .pickerStyle(.segmented).padding(.horizontal, 24).padding(.top, 16)
+            if modele.onglet == "dictee" {
+                VueDictaphone(dictee: modele.dictee, modele: modele)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        if let message = modele.message {
+                            Label {
+                                Text(message).textSelection(.enabled)
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle")
+                            }
+                            .font(.callout).foregroundStyle(AutisIdentite.danger)
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(AutisIdentite.fondDanger, in: RoundedRectangle(cornerRadius: 10))
+                            .accessibilityElement(children: .combine)
                         }
-                        .font(.callout).foregroundStyle(AutisIdentite.danger)
-                        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(AutisIdentite.fondDanger, in: RoundedRectangle(cornerRadius: 10))
-                        .accessibilityElement(children: .combine)
+                        enregistrer
+                        liste
                     }
-                    enregistrer
-                    liste
+                    .frame(maxWidth: 760)
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 760)
-                .padding(24)
-                .frame(maxWidth: .infinity)
             }
         }
         .foregroundStyle(AutisIdentite.texte)
