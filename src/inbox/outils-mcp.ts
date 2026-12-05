@@ -21,6 +21,7 @@ import { creneauxDefinisRdv, evenementsClos, sansRendezVousClos } from './rdv-cl
 import { brouillonSchema, repondreClaude } from './echanges.js';
 import { preparerCompteRendu } from './compte-rendu-prepare.js';
 import { preparerReponse } from './reponse-preparee.js';
+import { repondrePartage } from './reponse-partage-auto.js';
 import {
   comptesRendusEnAttente,
   deposerReunion,
@@ -90,6 +91,34 @@ registerTool({
       entrepriseId: input.entrepriseId ?? null,
     });
   },
+});
+
+registerTool({
+  name: 'repondre_partage',
+  description:
+    "Répond à une question de l'espace partagé déjà déposée (clé « partage:<chemin> »). « informative » vrai seulement si la question demande un fait (fonctionnement d'un outil ou de l'OS, organisation, état d'une chose) et que ta réponse, tirée de sources vérifiées, n'engage le pilote sur rien (ni prix, ni date, ni décision, ni avis sur un tiers, ni donnée d'un client) : la réponse part alors seule, au nom du pilote, et il en est prévenu dans l'Inbox. Sinon, ou au moindre doute, « informative » faux : la réponse est préparée et le pilote la valide. Le texte part TEL QUEL. « introuvable » : la question n'est pas dans cet espace ou elle est déjà traitée, ne rien faire de plus.",
+  input: z.object({
+    cle: z.string().trim().min(1).max(300).describe('La clé donnée à deposer_sujet'),
+    sujet: z.string().trim().min(1).max(200).describe('Objet, de la forme « Re : <objet> »'),
+    texte: z.string().trim().min(1).max(10000).describe('Le corps de la réponse, texte brut'),
+    informative: z.boolean(),
+    sources: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .describe('Où sont les faits de la réponse (notes du second cerveau…), pour le pilote'),
+    executionId: execution,
+  }),
+  scope: 'instance',
+  handler: ({ instance, deps }, input) =>
+    repondrePartage(deps.db, instance, deps.realWrites, {
+      cle: input.cle,
+      sujet: input.sujet,
+      texte: input.texte,
+      informative: input.informative,
+      sources: input.sources,
+    }),
 });
 
 registerTool({

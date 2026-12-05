@@ -243,6 +243,7 @@ export function MessagePartage({
   slug,
   enReponseA,
   sujetInitial = '',
+  corpsInitial = '',
   deposer,
   onDepose,
   onFerme,
@@ -250,6 +251,8 @@ export function MessagePartage({
   slug: string;
   enReponseA?: string | undefined;
   sujetInitial?: string;
+  // Réponse préparée par la routine : le pilote la relit et l'envoie d'un clic.
+  corpsInitial?: string;
   // Dépôt propre à l'appelant (l'Inbox range aussi l'entrée) : c'est alors toujours une réponse.
   deposer?: (r: { sujet: string; corps: string }) => Promise<unknown>;
   onDepose: (chemin: string | undefined) => void;
@@ -259,7 +262,7 @@ export function MessagePartage({
     enReponseA ? 'reponse' : 'question',
   );
   const [sujet, setSujet] = useState(sujetInitial);
-  const [corps, setCorps] = useState('');
+  const [corps, setCorps] = useState(corpsInitial);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 

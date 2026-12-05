@@ -490,11 +490,13 @@ export async function repondreMessagePartage(
   reponse: { sujet: string; corps: string },
   demanderOperation: (op: Operation) => Promise<Resultat> = demander,
   realWrites = false,
+  // « agent » quand la routine répond seule à une question informative (autorisation du pilote).
+  par: 'pilote' | 'agent' = 'pilote',
 ): Promise<SujetVue | null> {
   if (reponsesEnCours.has(id)) throw new SujetRefuse('Réponse déjà en cours.');
   reponsesEnCours.add(id);
   try {
-    return await deposerReponse(db, instance, id, reponse, demanderOperation, realWrites);
+    return await deposerReponse(db, instance, id, reponse, demanderOperation, realWrites, par);
   } finally {
     reponsesEnCours.delete(id);
   }
@@ -507,6 +509,7 @@ async function deposerReponse(
   reponse: { sujet: string; corps: string },
   demanderOperation: (op: Operation) => Promise<Resultat>,
   realWrites: boolean,
+  par: 'pilote' | 'agent',
 ): Promise<SujetVue | null> {
   const s = await withInstance(db, instance.id, (tx) => charger(tx, id));
   if (!s) return null;
@@ -544,10 +547,10 @@ async function deposerReponse(
     if (actuel?.statut === 'a_traiter') {
       await tx
         .update(sujets)
-        .set({ statut: 'traite', traiteAt: new Date(), traitePar: 'pilote', updatedAt: new Date() })
+        .set({ statut: 'traite', traiteAt: new Date(), traitePar: par, updatedAt: new Date() })
         .where(eq(sujets.id, id));
       await logEvent(tx, {
-        acteur: 'pilote',
+        acteur: par,
         action: `Réponse déposée à Christophe : ${s.titre}`,
         details: { sujet: id, reponseA: source.chemin, message: depot.chemin ?? null },
       });

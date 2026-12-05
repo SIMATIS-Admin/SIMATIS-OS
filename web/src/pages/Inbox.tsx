@@ -555,7 +555,11 @@ function Detail({
             key={`reponse-partage-${s.id}`}
             slug={s.instance.slug}
             enReponseA={s.partage.chemin}
-            sujetInitial={`Re : ${s.titre.replace(/^(Répondre à|Lire le message de) Christophe : /, '')}`}
+            sujetInitial={
+              s.reponsePreparee?.objet ??
+              `Re : ${s.titre.replace(/^(Répondre à|Lire le message de) Christophe : /, '')}`
+            }
+            corpsInitial={s.reponsePreparee?.texte ?? ''}
             deposer={onRepondre}
             onDepose={() => undefined}
             onFerme={() => setReponse(false)}
