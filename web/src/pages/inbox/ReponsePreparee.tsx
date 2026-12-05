@@ -5,8 +5,11 @@ import type { SujetVue } from '../../api.js';
 // brouillon dans sa messagerie (quand il existe) ou copie le texte, puis l'envoie lui-même.
 export function ReponsePreparee({
   reponse,
+  partage = false,
 }: {
   reponse: NonNullable<SujetVue['reponsePreparee']>;
+  // Question de l'espace partagé : la réponse part par « Répondre », pas par la messagerie.
+  partage?: boolean;
 }) {
   const [copie, setCopie] = useState<'oui' | 'non' | null>(null);
   const copier = () => {
@@ -35,7 +38,11 @@ export function ReponsePreparee({
           <span className="small">Copie impossible : sélectionnez le texte.</span>
         )}
       </div>
-      <p className="small muted">Rien n'est envoyé : vous validez dans votre messagerie.</p>
+      <p className="small muted">
+        {partage
+          ? "Rien n'est envoyé : relisez-la dans « Répondre », déjà remplie, puis déposez-la."
+          : "Rien n'est envoyé : vous validez dans votre messagerie."}
+      </p>
     </section>
   );
 }

@@ -25,6 +25,12 @@ describe('ReponsePreparee', () => {
     expect(screen.getByText(/Rien n'est envoyé/)).toBeTruthy();
   });
 
+  it("renvoie vers « Répondre » pour une question de l'espace partagé", () => {
+    render(<ReponsePreparee reponse={{ ...reponse, lienBrouillon: null }} partage />);
+    expect(screen.getByText(/« Répondre », déjà remplie/)).toBeTruthy();
+    expect(screen.queryByText(/votre messagerie/)).toBeNull();
+  });
+
   it("n'offre pas de lien quand le brouillon n'a pas été créé", () => {
     render(<ReponsePreparee reponse={{ ...reponse, lienBrouillon: null, objet: null }} />);
     expect(screen.queryByRole('link', { name: 'Ouvrir le brouillon' })).toBeNull();

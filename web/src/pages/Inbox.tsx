@@ -545,7 +545,11 @@ function Detail({
           />
         )}
         {s.statut === 'a_traiter' && s.reponsePreparee && (
-          <ReponsePreparee key={`reponse-preparee-${s.id}`} reponse={s.reponsePreparee} />
+          <ReponsePreparee
+            key={`reponse-preparee-${s.id}`}
+            reponse={s.reponsePreparee}
+            partage={s.partage !== null}
+          />
         )}
         {s.statut === 'a_traiter' && s.type === 'mail_a_repondre' && (
           <ReponseCampagneCarte key={`reponse-${s.id}`} slug={s.instance.slug} sujetId={s.id} />
