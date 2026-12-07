@@ -1,6 +1,6 @@
 # Relais SIMATIS : piloter les CRM clients depuis SIMATIS OS
 
-Date : 28 novembre 2026. État : **cadrage à valider**, rien n'est construit.
+Date : 28 novembre 2026. État : **cadrage validé le 7 décembre 2026**, rien n'est construit.
 
 ## Intention
 
@@ -100,8 +100,8 @@ verrou ; une fiche effacée sans confirmation ; la liaison existante interrompue
   Simatis devient donc intermédiaire de données des clients : à prévoir dans les contrats.
 - Un CRM client doit tourner en continu pour relever sa boîte : son hébergement se décide par
   client.
-- SIMATIS OS tourne sur le poste de Marc : éteint, rien n'est relevé ; tout est repris au retour
-  dans la limite des 30 jours.
+- Quand la machine qui héberge SIMATIS OS est éteinte, rien n'est relevé ; tout est repris au
+  retour dans la limite des 30 jours. Un hébergement allumé en permanence est prévu.
 - Dépôt public : aucun nom de client, aucune donnée réelle, aucune clé.
 
 ## Points de départ dans le code
