@@ -91,19 +91,3 @@ public struct OsClient: Sendable {
         _ = try await envoyer(r)
     }
 }
-
-// Un envoi raté (réseau, OS qui redémarre) est repris avant d'abandonner ; `pause` sépare les essais.
-public func envoyerAvecReprises(essaisMax: Int = 5, pause: () async -> Void,
-                                _ operation: () async throws -> Void) async throws {
-    var dernier: Error?
-    for essai in 1...essaisMax {
-        do {
-            try await operation()
-            return
-        } catch {
-            dernier = error
-            if essai < essaisMax { await pause() }
-        }
-    }
-    throw dernier ?? OsErreur(statut: 0, message: "Envoi impossible")
-}

@@ -38,6 +38,12 @@ struct VueAppli: View {
                             .background(AutisIdentite.fondDanger, in: RoundedRectangle(cornerRadius: 10))
                             .accessibilityElement(children: .combine)
                         }
+                        if let attente = texteEnAttente(modele.enAttente) {
+                            Label(attente, systemImage: "arrow.up.circle")
+                                .font(.callout).foregroundStyle(AutisIdentite.succes)
+                                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(AutisIdentite.fondSucces, in: RoundedRectangle(cornerRadius: 10))
+                        }
                         enregistrer
                         liste
                     }

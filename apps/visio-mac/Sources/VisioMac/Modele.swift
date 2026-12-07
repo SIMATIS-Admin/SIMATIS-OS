@@ -14,6 +14,8 @@ final class Modele: ObservableObject {
     @Published var debut: Date?
     @Published var message: String?
     @Published var occupe = false
+    // Morceaux de son gardés sur le Mac, pas encore reçus par l'OS.
+    @Published var enAttente = 0
 
     @Published var onglet = "visio"
     @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
@@ -26,6 +28,7 @@ final class Modele: ObservableObject {
     let dictee: Dictaphone
     let os: OsClient
     private let enregistreur: Enregistreur
+    private let boite: BoiteEnvoi
     private let voix = ArretVocal()
     private var detecteur = Detecteur()
     private var minuteur: Timer?
@@ -36,7 +39,10 @@ final class Modele: ObservableObject {
         let base = URL(string: defauts.string(forKey: "osURL") ?? "http://127.0.0.1:4300")!
         os = OsClient(base: base, instance: defauts.string(forKey: "instance") ?? "simatis")
         dictee = Dictaphone(os: os)
-        enregistreur = Enregistreur(os: os)
+        let dossierBoite = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Autis/en-attente", isDirectory: true)
+        boite = BoiteEnvoi(racine: dossierBoite, os: os)
+        enregistreur = Enregistreur(boite: boite)
         enregistreur.surErreur = { [weak self] texte in
             DispatchQueue.main.async { self?.message = texte }
         }
@@ -59,13 +65,29 @@ final class Modele: ObservableObject {
         minuteur = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.actualiser() }
         }
-        Task { await actualiser() }
+        // Ce qui n'était pas parti avant la fermeture de l'appli repart maintenant.
+        let boite = self.boite
+        Task { [weak self] in
+            await boite.quandAbandon { [weak self] texte in
+                DispatchQueue.main.async { self?.message = texte }
+            }
+            try? await boite.reprendreApresRelance()
+            await self?.actualiser()
+        }
     }
 
     var enregistre: Bool { enCours != nil }
     var adresseCockpit: URL { os.adresseCockpit }
 
     func actualiser() async {
+        // Toutes les 10 s : le son resté sur le Mac repart dès que l'OS répond. Sans attendre : un long
+        // rattrapage ne doit pas retarder la liste.
+        enAttente = await boite.morceauxEnAttente()
+        let boite = self.boite
+        Task {
+            await boite.vider()
+            enAttente = await boite.morceauxEnAttente()
+        }
         do {
             proches = ordonnerPourEnregistrer(try await os.rendezVousProches(), maintenant: Date())
             enregistrements = try await os.enregistrements()

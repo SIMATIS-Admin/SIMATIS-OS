@@ -149,6 +149,10 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             menu.addItem(withTitle: message, action: nil, keyEquivalent: "")
             menu.addItem(.separator())
         }
+        if let attente = texteEnAttente(modele.enAttente) {
+            menu.addItem(withTitle: attente, action: nil, keyEquivalent: "")
+            menu.addItem(.separator())
+        }
         if modele.enregistre {
             menu.addItem(withTitle: "En cours : \(modele.enCours ?? "")", action: nil, keyEquivalent: "")
             ajouter("Arrêter l'enregistrement", #selector(arreter))

@@ -145,28 +145,4 @@ final class FauxServeur: URLProtocol {
             #expect(e.message == "Session déjà close")
         } catch { Issue.record("mauvaise erreur : \(error)") }
     }
-
-    @Test func envoiReprendApresUnEchec() async throws {
-        let c = client()
-        FauxServeur.reponses = [(500, "{}"), (500, "{}"), (204, "")]
-        var pauses = 0
-        try await envoyerAvecReprises(essaisMax: 5, pause: { pauses += 1 }) {
-            try await c.envoyerMorceau(sessionId: "s1", piste: .moi, rang: 0, debutMs: 0, mime: "audio/mp4", audio: Data())
-        }
-        #expect(FauxServeur.requetes.count == 3)
-        #expect(pauses == 2)
-    }
-
-    @Test func abandonneApresLeNombreMaxDEssais() async {
-        let c = client()
-        FauxServeur.reponses = Array(repeating: (500, "{}"), count: 3)
-        do {
-            try await envoyerAvecReprises(essaisMax: 3, pause: {}) {
-                try await c.clore(sessionId: "s1")
-            }
-            Issue.record("une erreur était attendue")
-        } catch {
-            #expect(FauxServeur.requetes.count == 3)
-        }
-    }
 }

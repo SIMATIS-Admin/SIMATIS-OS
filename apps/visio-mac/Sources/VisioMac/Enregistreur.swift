@@ -6,24 +6,27 @@ import VisioCore
 
 // Capte le micro et le son du Mac (tout ce qui sort des haut-parleurs, quelle que soit
 // l'application) avec ScreenCaptureKit, les écrit en fichiers autonomes de 30 s par piste, et les
-// confie à l'expéditeur. L'image de l'écran n'est jamais lue ni gardée.
+// range dans la boîte d'envoi, qui les garde sur le Mac jusqu'à leur arrivée dans l'OS. L'image de
+// l'écran n'est jamais lue ni gardée.
 final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    private let os: OsClient
+    private let boite: BoiteEnvoi
     private let file = DispatchQueue(label: "os.simatis.visio.audio")
     private var flux: SCStream?
-    private var sessionId: String?
+    // L'enregistrement dans la boîte d'envoi (identifiant local, pas celui de l'OS).
+    private var localId: String?
     private var plan = PlanMorceaux(dureeMs: 30_000)
     private var fichiers: [Piste: FichierMorceau] = [:]
     private var minuteur: DispatchSourceTimer?
-    private var expediteur: ExpediteurOrdonne?
+    // Les remises à la boîte se suivent : la dernière doit être rangée avant que l'enregistrement soit terminé.
+    private var derniereRemise: Task<Void, Never>?
     private let eveil = ResteEveille()
     private let dossier = FileManager.default.temporaryDirectory.appendingPathComponent("visio-mac", isDirectory: true)
     var surErreur: (@Sendable (String) -> Void)?
     // Les buffers du micro, pour l'arrêt à la voix.
     var surMicro: (@Sendable (AVAudioPCMBuffer) -> Void)?
 
-    init(os: OsClient) {
-        self.os = os
+    init(boite: BoiteEnvoi) {
+        self.boite = boite
     }
 
     // Un fichier AAC en cours d'écriture pour une piste.
@@ -48,14 +51,9 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         guard let ecran = contenu.displays.first else {
             throw OsErreur(statut: 0, message: "Aucun écran trouvé pour capter le son.")
         }
-        let id = try await os.ouvrirSession(rendezVousId: rendezVousId)
-        sessionId = id
         plan = PlanMorceaux(dureeMs: 30_000)
         fichiers = [:]
-        let erreur = surErreur
-        expediteur = ExpediteurOrdonne(
-            pause: { try? await Task.sleep(nanoseconds: 2_000_000_000) },
-            surErreur: { erreur?("Un morceau n'a pas pu être envoyé : \($0.localizedDescription)") })
+        derniereRemise = nil
 
         let config = SCStreamConfiguration()
         config.capturesAudio = true
@@ -74,7 +72,20 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: file)
         try await s.startCapture()
         flux = s
+        // Aucun appel à l'OS avant de capter : l'enregistrement démarre même si l'OS est injoignable.
+        let id: String
+        do {
+            id = try await boite.commencer(rendezVousId: rendezVousId)
+        } catch {
+            try? await s.stopCapture()
+            flux = nil
+            throw error
+        }
+        file.sync { localId = id }
         eveil.activer()
+        // La session de l'OS est ouverte tout de suite si possible, pour dater l'enregistrement.
+        let boite = self.boite
+        Task { await boite.vider() }
 
         let t = DispatchSource.makeTimerSource(queue: file)
         t.schedule(deadline: .now() + 30, repeating: 30)
@@ -89,27 +100,30 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         try? await flux?.stopCapture()
         flux = nil
         // Le dernier morceau est coupé sur la file audio, après les derniers buffers reçus.
-        await withCheckedContinuation { (suite: CheckedContinuation<Void, Never>) in
+        let (id, remise) = await withCheckedContinuation { (suite: CheckedContinuation<(String?, Task<Void, Never>?), Never>) in
             file.async {
                 self.faireTourner()
-                suite.resume()
+                let fin = (self.localId, self.derniereRemise)
+                self.localId = nil
+                self.derniereRemise = nil
+                suite.resume(returning: fin)
             }
         }
-        await expediteur?.attendreFin()
-        if let id = sessionId {
-            do { try await os.clore(sessionId: id) } catch {
-                surErreur?("La session n'a pas pu être close : \(error.localizedDescription)")
+        await remise?.value
+        if let id {
+            do { try await boite.terminer(id) } catch {
+                surErreur?("Fin de l'enregistrement non notée : \(error.localizedDescription)")
             }
         }
-        sessionId = nil
-        expediteur = nil
-        // Relâché seulement ici : le Mac reste éveillé jusqu'à l'envoi du dernier morceau.
+        // Le Mac reste éveillé pendant ce passage d'envoi ; si l'OS ne répond pas, le son attend sur le Mac.
+        await boite.vider()
         eveil.relacher()
     }
 
-    // Ferme les fichiers en cours et les envoie ; de nouveaux s'ouvrent au prochain son reçu.
+    // Ferme les fichiers en cours et les range dans la boîte ; de nouveaux s'ouvrent au prochain son reçu.
     private func faireTourner() {
-        guard let id = sessionId, let exp = expediteur else { return }
+        guard let id = localId else { return }
+        var prets: [(Piste, Int, Int, URL)] = []
         for (piste, morceau) in fichiers {
             morceau.fichier = nil
             fichiers[piste] = nil
@@ -118,17 +132,21 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
                 continue
             }
             let rang = plan.prochainRang(piste)
-            let debutMs = plan.debutMs(rang: rang)
-            let os = self.os
-            let url = morceau.url
-            Task {
-                await exp.envoyer {
-                    let audio = try Data(contentsOf: url)
-                    try await os.envoyerMorceau(sessionId: id, piste: piste, rang: rang, debutMs: debutMs,
-                                                mime: "audio/mp4", audio: audio)
-                    try? FileManager.default.removeItem(at: url)
+            prets.append((piste, rang, plan.debutMs(rang: rang), morceau.url))
+        }
+        guard !prets.isEmpty else { return }
+        let boite = self.boite, erreur = surErreur, precedente = derniereRemise
+        derniereRemise = Task {
+            await precedente?.value
+            for (piste, rang, debutMs, url) in prets {
+                do {
+                    try await boite.ajouter(id, piste: piste, rang: rang, debutMs: debutMs, fichier: url)
+                } catch {
+                    erreur?("Un morceau n'a pas pu être gardé sur le Mac : \(error.localizedDescription)")
                 }
             }
+            // Sans attendre : l'envoi ne doit pas retenir les remises suivantes.
+            Task { await boite.vider() }
         }
     }
 
