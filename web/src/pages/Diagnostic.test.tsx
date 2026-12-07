@@ -756,6 +756,15 @@ describe('Rapport à l étape 4', () => {
     for (const nom of ['Produire le rapport', 'Cadrer le rapport avec Claude']) {
       expect(screen.getByRole('button', { name: nom }).closest('details.diag-plus')).not.toBeNull();
     }
+    // Les libellés restent écrits à côté des icônes : une icône seule ne dit pas quoi cliquer.
+    for (const nom of [
+      'Préparer le dossier pour Claude Chat',
+      'Importer ma version (.docx)',
+      'Produire le rapport',
+      'Cadrer le rapport avec Claude',
+    ]) {
+      expect(screen.getByText(nom).className).not.toContain('sr-only');
+    }
   });
 
   it('active le bouton dès le résultat saisi, sans revue validée, puis demande le rapport', async () => {

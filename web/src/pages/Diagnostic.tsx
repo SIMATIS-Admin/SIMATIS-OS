@@ -1538,18 +1538,18 @@ function Rapport({
         <div className="diag-actions">
           {!dossierEnCours && projet.dossierExportLien && (
             <a
-              className="btn go carre"
+              className="btn go"
               href={projet.dossierExportLien}
               target="_blank"
               rel="noreferrer"
               title="Ouvrir le dossier pour Claude Chat"
             >
               <Icon name="external" />
-              <span className="sr-only">Ouvrir le dossier pour Claude Chat</span>
+              <span>Ouvrir le dossier pour Claude Chat</span>
             </a>
           )}
           <button
-            className={`btn carre ${projet.dossierExportLien ? '' : 'go'}`}
+            className={`btn ${projet.dossierExportLien ? '' : 'go'}`}
             disabled={enCours || dossierEnCours || raison !== null || projet.statutChat !== 'repos'}
             onClick={() => void preparerDossier()}
 
@@ -1560,18 +1560,15 @@ function Rapport({
             }
           >
             <Icon name="file" />
-            <span className="sr-only">
+            <span>
               {projet.dossierExportLien
                 ? 'Mettre à jour le dossier'
                 : 'Préparer le dossier pour Claude Chat'}
             </span>
           </button>
-          <label
-            className={`btn carre ${enCours ? 'off' : ''}`}
-            title="Importer ma version (.docx)"
-          >
+          <label className={`btn ${enCours ? 'off' : ''}`} title="Importer ma version (.docx)">
             <Icon name="upload" />
-            <span className="sr-only">Importer ma version (.docx)</span>
+            <span>Importer ma version (.docx)</span>
             <input
               type="file"
               hidden
@@ -1586,59 +1583,57 @@ function Rapport({
           </label>
           {!enCours && projet.rapportLien && (
             <a
-              className="btn carre"
+              className="btn"
               href={projet.rapportLien}
               target="_blank"
               rel="noreferrer"
               title={docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}
             >
               <Icon name="file" />
-              <span className="sr-only">
-                {docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}
-              </span>
+              <span>{docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}</span>
             </a>
           )}
           {!enCours && docGoogle && (
             <a
-              className="btn carre"
+              className="btn"
               href={urlExportRapportDiag(slug, projet.id)}
               title="Exporter en .docx"
             >
               <Icon name="download" />
-              <span className="sr-only">Exporter en .docx</span>
+              <span>Exporter en .docx</span>
             </a>
           )}
           {!enCours && projet.aRapport && !docGoogle && (
             <button
-              className="btn carre"
+              className="btn"
               onClick={() => void envoyerSurDrive()}
               title="Envoyer sur Drive"
             >
               <Icon name="send" />
-              <span className="sr-only">Envoyer sur Drive</span>
+              <span>Envoyer sur Drive</span>
             </button>
           )}
           <details className="diag-plus">
             <summary className="btn">Plus d’actions</summary>
             <div className="diag-plus-liste">
               <button
-                className="btn carre"
+                className="btn"
                 disabled={enCours || raison !== null || projet.statutChat !== 'repos'}
                 onClick={() => void cadrer()}
 
                 title="Cadrer le rapport avec Claude"
               >
                 <Icon name="list" />
-                <span className="sr-only">Cadrer le rapport avec Claude</span>
+                <span>Cadrer le rapport avec Claude</span>
               </button>
               <button
-                className="btn carre"
+                className="btn"
                 disabled={enCours || raison !== null}
                 onClick={() => void demander()}
                 title={`${projet.aRapport || projet.rapportLien ? `Produire la version ${prochaine}` : 'Produire le rapport'}`}
               >
                 <Icon name="file" />
-                <span className="sr-only">
+                <span>
                   {projet.aRapport || projet.rapportLien
                     ? `Produire la version ${prochaine}`
                     : 'Produire le rapport'}
@@ -1709,14 +1704,14 @@ function Rapport({
         {versionsDrive.some((r) => r.finale) && (
           <div className="diag-actions">
             <button
-              className="btn carre"
+              className="btn"
               disabled={enCours || projet.statutChat !== 'repos'}
               onClick={() => void capitaliser()}
 
               title="Capitaliser cette version"
             >
               <Icon name="brain" />
-              <span className="sr-only">Capitaliser cette version</span>
+              <span>Capitaliser cette version</span>
             </button>
           </div>
         )}
@@ -1737,7 +1732,7 @@ function Rapport({
                   )}{' '}
                   {e.statut === 'actif' && ['ajoutée', 'durcie', 'modifiée'].includes(e.action) && (
                     <button
-                      className="btn carre"
+                      className="btn"
                       disabled={projet.statutChat !== 'repos'}
                       aria-label={`Annuler la règle : ${e.libelle}`}
                       onClick={() => void annulerRegle(e.id)}
@@ -1745,7 +1740,7 @@ function Rapport({
                       title="Annuler"
                     >
                       <Icon name="x" />
-                      <span className="sr-only">Annuler</span>
+                      <span>Annuler</span>
                     </button>
                   )}
                 </li>
@@ -2105,58 +2100,58 @@ function RestitutionDeck({
         <div className="diag-actions">
           {!enCours && projet.restitutionLien ? (
             <a
-              className="btn go carre"
+              className="btn go"
               href={projet.restitutionLien}
               target="_blank"
               rel="noreferrer"
               title="Ouvrir le deck de restitution"
             >
               <Icon name="external" />
-              <span className="sr-only">Ouvrir le deck de restitution</span>
+              <span>Ouvrir le deck de restitution</span>
             </a>
           ) : (
             !projet.restitutionLien && (
               <button
-                className="btn go carre"
+                className="btn go"
                 disabled={enCours || raison !== null}
                 onClick={() => void demander()}
 
                 title="Produire le deck de restitution"
               >
                 <Icon name="file" />
-                <span className="sr-only">Produire le deck de restitution</span>
+                <span>Produire le deck de restitution</span>
               </button>
             )
           )}
           {!exportEnCours && projet.aPptx && projet.restitutionExportLe && (
             <a
-              className="btn carre"
+              className="btn"
               href={urlPptxRestitutionDiag(slug, projet.id)}
               download
               title="Télécharger le PowerPoint"
             >
               <Icon name="download" />
-              <span className="sr-only">Télécharger le PowerPoint</span>
+              <span>Télécharger le PowerPoint</span>
             </a>
           )}
           {!exportEnCours && projet.aPptx && (
             <a
-              className="btn carre"
+              className="btn"
               href={`#/${slug}/diaporama/restitution/${projet.id}`}
               title="Présenter dans l’OS"
             >
               <Icon name="panel" />
-              <span className="sr-only">Présenter dans l’OS</span>
+              <span>Présenter dans l’OS</span>
             </a>
           )}
           {!exportEnCours && (projet.aPptx || projet.aPdfDeck) && (
             <button
-              className="btn carre"
+              className="btn"
               onClick={() => void purger()}
               title="Supprimer la présentation de l’OS"
             >
               <Icon name="trash" />
-              <span className="sr-only">Supprimer la présentation de l’OS</span>
+              <span>Supprimer la présentation de l’OS</span>
             </button>
           )}
           {projet.restitutionLien && (
@@ -2164,22 +2159,22 @@ function RestitutionDeck({
               <summary className="btn">Plus d’actions</summary>
               <div className="diag-plus-liste">
                 <button
-                  className="btn carre"
+                  className="btn"
                   disabled={enCours || raison !== null}
                   onClick={() => void demander()}
                   title="Produire un nouveau deck"
                 >
                   <Icon name="refresh" />
-                  <span className="sr-only">Produire un nouveau deck</span>
+                  <span>Produire un nouveau deck</span>
                 </button>
                 <button
-                  className="btn carre"
+                  className="btn"
                   disabled={enCours || exportEnCours}
                   onClick={() => void exporter()}
                   title="Exporter en PowerPoint"
                 >
                   <Icon name="download" />
-                  <span className="sr-only">Exporter en PowerPoint</span>
+                  <span>Exporter en PowerPoint</span>
                 </button>
               </div>
             </details>
@@ -2199,23 +2194,23 @@ function RestitutionDeck({
               onChange={(e) => setLienImport(e.target.value)}
             />
             <button
-              className="btn go carre"
+              className="btn go"
               disabled={enCours || exportEnCours || lienImport.trim() === ''}
               onClick={() => void envoyerAuLecteur()}
 
               title="Envoyer au lecteur de l’OS"
             >
               <Icon name="send" />
-              <span className="sr-only">Envoyer au lecteur de l’OS</span>
+              <span>Envoyer au lecteur de l’OS</span>
             </button>
             {dansLeLecteur && (
               <a
-                className="btn go carre"
+                className="btn go"
                 href={`#/${slug}/cours/deck/${projet.supportId}`}
                 title="Présenter dans le lecteur"
               >
                 <Icon name="screen" />
-                <span className="sr-only">Présenter dans le lecteur</span>
+                <span>Présenter dans le lecteur</span>
               </a>
             )}
             <p className="small muted" style={{ margin: 0 }}>
@@ -2233,12 +2228,12 @@ function RestitutionDeck({
             />
             {projet.aPdfDeck && (
               <a
-                className="btn carre"
+                className="btn"
                 href={`#/${slug}/diaporama/deck/${projet.id}`}
                 title="Présenter le deck"
               >
                 <Icon name="screen" />
-                <span className="sr-only">Présenter le deck</span>
+                <span>Présenter le deck</span>
               </a>
             )}
             <button
@@ -2270,13 +2265,13 @@ function RestitutionDeck({
             {caseFinale(projet.restitutionLiens[0], 'deck affiché')}
             {aDeckFinal && (
               <button
-                className="btn carre"
+                className="btn"
                 disabled={occupe}
                 onClick={() => void capitaliser()}
                 title="Capitaliser ce deck"
               >
                 <Icon name="brain" />
-                <span className="sr-only">Capitaliser ce deck</span>
+                <span>Capitaliser ce deck</span>
               </button>
             )}
           </div>

@@ -1835,6 +1835,7 @@ export async function tourDiagnostic(opts: RunnerOptions): Promise<number> {
         a.demande &&
         !support &&
         !rapport &&
+        !cadrage &&
         !restitution &&
         !exportRestitution &&
         !envoiSupport &&

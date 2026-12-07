@@ -1785,6 +1785,32 @@ describe('Cadrage du rapport par le runner', () => {
     expect(promptCadrageRapport(cadrer, null)).toContain('Second cerveau non accessible');
   });
 
+  it('le bouton « Cadrer le rapport » lance Claude, sans réclamer la skill du support', async () => {
+    const appels: { url: string; body: unknown }[] = [];
+    let outils = '';
+    await tourDiagnostic({
+      base: 'http://os.test',
+      token: 'r',
+      claude: 'claude',
+      fetch: ((url: string, init?: RequestInit) => {
+        appels.push({ url, body: typeof init?.body === 'string' ? JSON.parse(init.body) : null });
+        const reponse = url.endsWith('/attentes')
+          ? [cadrer]
+          : url.endsWith('/demarrer')
+            ? { tokenId: 't1', token: 'jeton-fictif' }
+            : { ok: true };
+        return Promise.resolve(new Response(JSON.stringify(reponse), { status: 200 }));
+      }) as typeof fetch,
+      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [SKILL_RAPPORT] }),
+      lancer: (_c, args) => {
+        outils = args[args.indexOf('--allowedTools') + 1]!;
+        return Promise.resolve(0);
+      },
+    });
+    expect(outils).toContain('mcp__simatis__repondre_diagnostic');
+    expect(appels.at(-1)?.body).not.toHaveProperty('erreur');
+  });
+
   it('ne permet que de lire : jamais d enregistrer_rapport, d écriture ni de Bash', () => {
     const outils = outilsCadrageRapport('/cerveau', ['/travail']);
     expect(outils).toContain('mcp__simatis__repondre_diagnostic');
