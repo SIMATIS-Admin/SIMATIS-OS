@@ -47,6 +47,7 @@ const app = buildApp({
   vma: config.site && config.vmaOsToken ? { url: config.site.url, token: config.vmaOsToken } : null,
   enrichissement: config.enrichissement,
   partageKdriveUrl: config.partageKdriveUrl,
+  hotesAutorises: config.hotesAutorises,
   relais: config.relaisUrl
     ? {
         url: config.relaisUrl,

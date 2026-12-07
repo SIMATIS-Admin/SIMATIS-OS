@@ -64,6 +64,26 @@ const schema = z.object({
     vide,
     z.coerce.number().int().min(1000).default(400000),
   ),
+  // Noms privés de l'OS sur le réseau Tailscale (ex. serveur.xxx.ts.net), séparés par des virgules.
+  HOTES_AUTORISES: z.preprocess(
+    vide,
+    z
+      .string()
+      .transform((value) =>
+        value
+          .split(',')
+          .map((h) => h.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .refine(
+        (hotes) =>
+          hotes.every((h) =>
+            /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(h),
+          ),
+        'noms d’hôte seuls, sans http:// ni port',
+      )
+      .default([]),
+  ),
 });
 
 export type Config = {
@@ -90,6 +110,8 @@ export type Config = {
   partageKdriveUrl: string | null;
   // Enrichissement de listes par IA ; null sans clé OpenAI.
   enrichissement: { cle: string; modele: string; lotMax: number; budgetJetons: number } | null;
+  // Noms privés (Tailscale) acceptés en plus de localhost par le garde-fou d'origine.
+  hotesAutorises: string[];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -133,5 +155,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
           budgetJetons: e.ENRICHISSEMENT_BUDGET_JETONS,
         }
       : null,
+    hotesAutorises: e.HOTES_AUTORISES,
   };
 }

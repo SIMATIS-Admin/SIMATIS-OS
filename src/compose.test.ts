@@ -22,4 +22,11 @@ describe('compose.yaml', () => {
     expect(variables).toHaveLength(4);
     for (const v of variables) expect(compose, v).toContain(`${v}: \${${v}:-}`);
   });
+
+  it('transmet au conteneur les adresses privées autorisées', async () => {
+    expect(await readFile('.env.example', 'utf8')).toMatch(/^HOTES_AUTORISES=$/m);
+    expect(await readFile('compose.yaml', 'utf8')).toContain(
+      'HOTES_AUTORISES: ${HOTES_AUTORISES:-}',
+    );
+  });
 });
