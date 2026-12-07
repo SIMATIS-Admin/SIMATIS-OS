@@ -82,9 +82,11 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       # « oui » : sauvegarde sans le dossier secrets (temporaire, voir .env.example).
       BACKUP_SANS_SECRETS: ${BACKUP_SANS_SECRETS:-}
+      SAUVEGARDE_HOTE: ${SAUVEGARDE_HOTE:-}
     volumes:
       - backup-status:/status
-      - backup-local:/backups
+      # Dossier du NAS sur l'hôte si SAUVEGARDE_HOTE est défini, volume local sinon.
+      - ${SAUVEGARDE_HOTE:-backup-local}:/backups
       - ./secrets:/secrets:ro
 
 volumes:
