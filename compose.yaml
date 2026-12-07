@@ -30,6 +30,8 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-simatis}:${POSTGRES_PASSWORD:?À définir dans .env}@db:5432/${POSTGRES_DB:-simatis}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?À définir dans .env}
       HOST: 0.0.0.0
+      # Noms privés Tailscale de l'OS (voir .env.example) ; vide = localhost seulement.
+      HOTES_AUTORISES: ${HOTES_AUTORISES:-}
       PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SECRETS_DIR: /app/secrets/instances

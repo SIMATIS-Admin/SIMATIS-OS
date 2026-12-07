@@ -63,6 +63,8 @@ export type AppDeps = {
   clientIA?: ClientIA;
   logger?: FastifyServerOptions['logger'];
   limitesIAFile?: string;
+  // Noms privés (Tailscale) acceptés en plus de localhost.
+  hotesAutorises?: string[];
 };
 
 export function buildApp({
@@ -84,9 +86,10 @@ export function buildApp({
   clientIA,
   logger = false,
   limitesIAFile = './secrets/ia-limites.json',
+  hotesAutorises = [],
 }: AppDeps): FastifyInstance {
   const app = Fastify({ logger });
-  registerOriginGuard(app);
+  registerOriginGuard(app, hotesAutorises);
   registerHealth(app, { pool, version, backupStatusFile });
   registerLimitesIARoutes(app, limitesIAFile);
   registerApi(app, { db, secretsDir, realWrites, googleFetch, imapServeur });
