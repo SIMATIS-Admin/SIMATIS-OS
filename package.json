@@ -22,6 +22,7 @@
     "admin": "tsx --env-file=.env src/admin/main.ts",
     "ai:limits": "node scripts/collect-ai-limits.cjs",
     "runner": "tsx --env-file=.env src/runner/runner.ts",
+    "alerte": "tsx --env-file=.env src/alerte/veille.ts",
     "visio-mac:test": "sh apps/visio-mac/test.sh",
     "visio-mac:installer": "sh apps/visio-mac/build.sh --installer"
   },
