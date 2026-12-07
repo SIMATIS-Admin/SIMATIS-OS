@@ -74,7 +74,7 @@ La configuration locale (chemins, URL, jetons) passe par des variables d'environ
 - **Règle permanente : une session parallèle = un worktree dédié, sans exception.** Dès qu'une autre session travaille dans le dossier principal (modifications non commitées qui ne sont pas les miennes, branche autre que celle attendue, session « busy » sur ce dépôt), ou que Marc demande un travail en parallèle d'une autre session, l'agent crée son propre worktree et n'y touche jamais au dossier principal.
 - Création : `git fetch` puis `git worktree add -b feature/nom-court "$HOME/Simatis-OS-worktrees/nom-court" origin/main`. Les worktrees vivent dans `~/Simatis-OS-worktrees/`, jamais dans `/tmp` (nettoyé au redémarrage) ni dans le dépôt.
 - Dans un worktree : `.env`, `node_modules` et `secrets/` n'y sont pas (ignorés par git). Les lier ou les installer (`npm ci`) avant `npm run verify` ; ne jamais copier un secret dans un fichier suivi par git.
-- Ressources partagées entre worktrees, donc à ne pas se disputer : la base locale, les ports (serveurs de dev) et le conteneur Docker. Un seul worktree à la fois reconstruit ou relance le conteneur, et seulement après merge, depuis `origin/main` à jour (voir « Livraison »). Les migrations Drizzle (`drizzle/NNNN_*.sql`) : avant de merger, rebaser sur `origin/main` et renuméroter si un autre merge a pris le même numéro.
+- Ressources partagées entre worktrees, donc à ne pas se disputer : la base locale, les ports (serveurs de dev) et le conteneur Docker du serveur. Un seul worktree à la fois reconstruit ou relance le conteneur, et seulement après merge, depuis `origin/main` à jour (voir « Livraison »). Les migrations Drizzle (`drizzle/NNNN_*.sql`) : avant de merger, rebaser sur `origin/main` et renuméroter si un autre merge a pris le même numéro.
 - Chaque branche part de `main` à jour et n'est ouverte que dans un seul worktree (git l'impose). Jamais de travail ni de commit direct sur `main`.
 - Dossier principal : si des modifications non commitées que l'agent n'a pas faites y sont présentes, ne pas y travailler ni y changer de branche ; passer en worktree et prévenir Marc.
 - Fin de feature (après merge) : supprimer le worktree (`git worktree remove <chemin>`) et la branche locale, puis `git worktree prune`. Ne jamais supprimer un worktree qui contient des modifications non commitées.
@@ -113,5 +113,8 @@ Documentation et interface en français. Code et identifiants techniques en angl
 ## Livraison
 
 - Toutes les fonctionnalités terminées doivent être intégrées à `main` après vérification et CI verte. Un déploiement local seul ne clôt pas une livraison.
-- Après un merge : reconstruire l'application et relancer le conteneur depuis `origin/main` à jour.
+- L'OS en service tourne sur le serveur `simatis-mini` (Mac mini sous Linux, joint par Tailscale : `ssh simatis-mini`, dépôt dans `~/simatis-os`), plus sur le poste. Voir `docs/EXPLOITATION.md`, « OS sur un serveur joint par Tailscale ».
+- Après un merge : reconstruire et relancer sur le serveur, depuis `origin/main` à jour : `ssh simatis-mini 'cd ~/simatis-os && git pull --ff-only && docker compose up -d --build'`.
 - Avant de remplacer le conteneur actif, vérifier que les sources et l'image active n'ont pas changé pendant la construction.
+- L'exécuteur des routines reste sur le poste, dans le dossier principal : après un merge qui le touche, `git pull` dans ce dossier puis relancer `fr.simatis.runner`.
+- Ne jamais redémarrer l'OS du poste (conteneurs `simatis-os` du Mac, gardés en secours) sans demande de Marc : deux OS actifs traiteraient deux fois les mêmes tâches.
