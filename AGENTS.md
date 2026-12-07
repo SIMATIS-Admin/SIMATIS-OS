@@ -113,7 +113,7 @@ Documentation et interface en français. Code et identifiants techniques en angl
 ## Livraison
 
 - Toutes les fonctionnalités terminées doivent être intégrées à `main` après vérification et CI verte. Un déploiement local seul ne clôt pas une livraison.
-- L'OS en service tourne sur le serveur `simatis-mini` (Mac mini sous Linux, joint par Tailscale : `ssh simatis-mini`, dépôt dans `~/simatis-os`), plus sur le poste. Voir `docs/EXPLOITATION.md`, « OS sur un serveur joint par Tailscale ».
+- L'OS en service tourne sur le serveur `simatis-mini` (Mac mini sous Linux, joint par Tailscale : `ssh simatis-mini`, dépôt dans `~/simatis-os`), et non plus sur le poste. Voir `docs/EXPLOITATION.md`, « OS sur un serveur joint par Tailscale ».
 - Après un merge : reconstruire et relancer sur le serveur, depuis `origin/main` à jour : `ssh simatis-mini 'cd ~/simatis-os && git pull --ff-only && docker compose up -d --build'`.
 - Avant de remplacer le conteneur actif, vérifier que les sources et l'image active n'ont pas changé pendant la construction.
 - L'exécuteur des routines reste sur le poste, dans le dossier principal : après un merge qui le touche, `git pull` dans ce dossier puis relancer `fr.simatis.runner`.
