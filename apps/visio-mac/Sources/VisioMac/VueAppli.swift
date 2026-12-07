@@ -38,6 +38,17 @@ struct VueAppli: View {
                             .background(AutisIdentite.fondDanger, in: RoundedRectangle(cornerRadius: 10))
                             .accessibilityElement(children: .combine)
                         }
+                        if modele.enAttente > 0 {
+                            Label {
+                                Text(modele.enAttente == 1
+                                    ? "1 morceau d’enregistrement attend sur ce Mac : il partira vers l’OS dès qu’il répondra."
+                                    : "\(modele.enAttente) morceaux d’enregistrement attendent sur ce Mac : ils partiront vers l’OS dès qu’il répondra.")
+                            } icon: {
+                                Image(systemName: "icloud.and.arrow.up")
+                            }
+                            .font(.callout).foregroundStyle(.secondary)
+                            .accessibilityElement(children: .combine)
+                        }
                         enregistrer
                         liste
                     }
