@@ -14,6 +14,8 @@ final class Modele: ObservableObject {
     @Published var debut: Date?
     @Published var message: String?
     @Published var occupe = false
+    // Morceaux enregistrés sur ce Mac et pas encore reçus par l'OS.
+    @Published var enAttente = 0
 
     @Published var onglet = "visio"
     @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
@@ -26,17 +28,29 @@ final class Modele: ObservableObject {
     let dictee: Dictaphone
     let os: OsClient
     private let enregistreur: Enregistreur
+    private let envois: FileEnvoi
     private let voix = ArretVocal()
     private var detecteur = Detecteur()
     private var minuteur: Timer?
     private var surveillance: Timer?
+    private var relance: Timer?
 
     init() {
         let defauts = UserDefaults.standard
         let base = URL(string: defauts.string(forKey: "osURL") ?? "http://127.0.0.1:4300")!
         os = OsClient(base: base, instance: defauts.string(forKey: "instance") ?? "simatis")
         dictee = Dictaphone(os: os)
-        enregistreur = Enregistreur(os: os)
+        // L'enregistrement va d'abord sur ce Mac, puis part vers l'OS dès qu'il répond : une coupure
+        // réseau pendant une visio ne fait plus rien perdre.
+        let dossier = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Autis/envois", isDirectory: true)
+        if let file = try? FileEnvoi(dossier: dossier, serveur: os) {
+            envois = file
+        } else {
+            let secours = FileManager.default.temporaryDirectory.appendingPathComponent("Autis-envois", isDirectory: true)
+            envois = try! FileEnvoi(dossier: secours, serveur: os)
+        }
+        enregistreur = Enregistreur(envois: envois)
         enregistreur.surErreur = { [weak self] texte in
             DispatchQueue.main.async { self?.message = texte }
         }
@@ -59,7 +73,24 @@ final class Modele: ObservableObject {
         minuteur = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.actualiser() }
         }
+        relance = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.envoyerLeReste() }
+        }
         Task { await actualiser() }
+        Task { await envoyerLeReste() }
+    }
+
+    // Renvoie ce qui attend sur ce Mac (OS injoignable pendant la visio, Autis relancé…).
+    func envoyerLeReste() async {
+        await envois.vider()
+        let reste = await envois.enAttente()
+        if reste != enAttente {
+            enAttente = reste
+            if reste == 0 {
+                if message?.hasPrefix("L'enregistrement est gardé") == true { message = nil }
+                await actualiser()
+            }
+        }
     }
 
     var enregistre: Bool { enCours != nil }
@@ -105,6 +136,7 @@ final class Modele: ObservableObject {
         Task {
             voix.arreter()
             await enregistreur.arreter()
+            await envoyerLeReste()
             enCours = nil
             debut = nil
             occupe = false

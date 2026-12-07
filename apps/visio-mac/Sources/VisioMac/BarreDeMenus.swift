@@ -106,7 +106,9 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
 
     private func rafraichirTitre() {
         let bouton = item.button
-        bouton?.toolTip = "Autis · Enregistrer et transcrire une visio"
+        bouton?.toolTip = modele.enAttente > 0
+            ? "Autis · \(modele.enAttente) morceau(x) en attente d’envoi à l’OS"
+            : "Autis · Enregistrer et transcrire une visio"
         if modele.dictee.actif {
             bouton?.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Dictée en cours")
             bouton?.contentTintColor = modele.dictee.etat == .ecoute ? .systemRed : nil
