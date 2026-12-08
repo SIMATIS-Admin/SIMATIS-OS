@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 import VisioCore
@@ -13,6 +14,8 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     private var fenetre: NSWindow?
     private var minuteur: Timer?
     private var raccourci: RaccourciDictee?
+    private var barreDictee: BarreDictee?
+    private var observationDictee: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Notifications : « Réunion détectée » avec les boutons Enregistrer et Ignorer.
@@ -36,6 +39,10 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
         modele.dictee.montrerResultat = { [weak self] in
             self?.modele.onglet = "dictee"
             self?.montrerFenetre()
+        }
+        barreDictee = BarreDictee(dictee: modele.dictee)
+        observationDictee = modele.dictee.$etat.receive(on: DispatchQueue.main).sink { [weak self] etat in
+            self?.barreDictee?.afficher(etat != .repos)
         }
         configurerRaccourci()
         menu.delegate = self
@@ -84,10 +91,11 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     private func montrerFenetre() {
         if fenetre == nil {
             let vue = NSHostingView(rootView: VueAppli(modele: modele))
-            let f = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 760),
+            let f = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 740),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
             f.title = AutisIdentite.nom
+            f.contentMinSize = NSSize(width: 740, height: 560)
             f.contentView = vue
             f.isReleasedWhenClosed = false
             f.center()
@@ -99,7 +107,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
 
     private func configurerRaccourci() {
         if raccourci?.configurer(modele.raccourciDictee) == false {
-            modele.dictee.message = "Raccourci déjà utilisé. Choisissez-en un autre dans Dictaphone."
+            modele.dictee.message = "Raccourci déjà utilisé. Choisissez-en un autre dans Réglages."
             modele.dictee.echec = true
         }
     }

@@ -47,3 +47,9 @@ public func decoderEnregistrements(_ data: Data) throws -> [EnregistrementResume
                                     finAt: lireDateISO(e.finAt), statut: e.statut, aResume: e.aResume)
     }
 }
+
+public func rechercherEnregistrements(_ liste: [EnregistrementResume], texte: String) -> [EnregistrementResume] {
+    let recherche = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !recherche.isEmpty else { return liste }
+    return liste.filter { $0.titre.localizedStandardContains(recherche) }
+}
