@@ -87,7 +87,7 @@ try {
   await prepareDatabase();
   await interrompreRecherches(db);
   await reprendreRecherchesInterrompues(db);
-  await registerAutis(app, process.env);
+  await registerAutis(app, process.env, db);
   await app.listen({ host: config.host, port: config.port });
   // Un enrichissement laissé en cours par l'arrêt précédent repart des fiches non traitées.
   if (config.enrichissement)

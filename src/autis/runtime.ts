@@ -1,3 +1,5 @@
+import type { Database } from '../db.js';
+import { importerVisios } from './visios.js';
 import { access } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { transcrireMorceau } from '../runner/transcription.js';
@@ -7,7 +9,7 @@ import { ExportCerveauAutis } from './cerveau.js';
 import { registerAutisRoutes } from './routes.js';
 import { TravailleurAutis } from './worker.js';
 
-export async function registerAutis(app: FastifyInstance, env: NodeJS.ProcessEnv) {
+export async function registerAutis(app: FastifyInstance, env: NodeJS.ProcessEnv, db?: Database) {
   if (!env.AUTIS_DATA_DIR) return;
   const notes = new NotesAutis(env.AUTIS_DATA_DIR);
   const outils =
@@ -51,7 +53,20 @@ export async function registerAutis(app: FastifyInstance, env: NodeJS.ProcessEnv
   await travailleur.reprendre();
   let minuteur: ReturnType<typeof setInterval> | undefined;
   app.addHook('onListen', () => {
+    let prochainImport = 0;
+    let importActif = false;
     const passer = () => {
+      if (db && env.AUTIS_VISIOS_INSTANCE && Date.now() >= prochainImport && !importActif) {
+        prochainImport = Date.now() + 30_000;
+        importActif = true;
+        void importerVisios(db, notes, env.AUTIS_VISIOS_INSTANCE)
+          .catch(() =>
+            app.log.warn('Autis : copie des visios différée ; les originaux sont conservés.'),
+          )
+          .finally(() => {
+            importActif = false;
+          });
+      }
       void travailleur
         .passer()
         .catch(() => app.log.error('Autis : traitement différé, les notes sont conservées.'));

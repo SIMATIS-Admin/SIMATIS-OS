@@ -32,7 +32,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
         self.raccourci = raccourci
         raccourci.action = { [weak self] in
             guard let self else { return }
-            guard !self.modele.occupe || self.modele.dictee.actif else { return }
+            guard !self.modele.captureCarnet, !self.modele.occupe || self.modele.dictee.actif else { return }
             self.modele.dictee.basculer(microVisio: self.modele.enregistre, cible: CibleInsertion.capturer())
         }
         modele.surRaccourci = { [weak self] in self?.configurerRaccourci() }
@@ -166,6 +166,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             ajouter("Enregistrer maintenant", #selector(demarrerLibre))
         }
         menu.addItem(.separator())
+        ajouter("Mes notes", #selector(ouvrirNotes))
         ajouter("Dictaphone", #selector(ouvrirDictee))
         ajouter("Ouvrir la fenêtre", #selector(ouvrirFenetre))
         ajouter("Voir les enregistrements dans l'OS", #selector(voirOS))
@@ -174,7 +175,8 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
 
     @objc private func demarrerLibre() { modele.demarrer(rendezVousId: nil, titre: "Enregistrement libre") }
     @objc private func arreter() { modele.arreter() }
-    @objc private func ouvrirDictee() { modele.onglet = "dictee"; montrerFenetre() }
+    @objc private func ouvrirDictee() { if !modele.captureCarnet { modele.onglet = "dictee" }; montrerFenetre() }
+    @objc private func ouvrirNotes() { if !modele.dictee.actif { modele.ouvrirNote() }; montrerFenetre() }
     @objc private func ouvrirFenetre() { montrerFenetre() }
     @objc private func voirOS() { NSWorkspace.shared.open(modele.adresseCockpit) }
 

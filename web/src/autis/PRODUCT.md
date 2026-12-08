@@ -16,7 +16,7 @@ Dicter, relire et conserver des notes, puis les envoyer volontairement dans l’
 
 ## Operating Context
 
-Hébergement sur le serveur Mac mini. Fonctionnement indépendant du MacBook. Application web installable depuis Safari ; dictée au premier plan.
+Bibliothèque commune à l’application Mac et au téléphone, avec les mêmes commandes de relecture et d’envoi au second cerveau. Hébergement sur le serveur Mac mini. Fonctionnement indépendant du MacBook. Application web installable depuis Safari ; dictée au premier plan.
 
 ## Capabilities and Constraints
 

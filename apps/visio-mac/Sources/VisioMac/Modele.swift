@@ -17,7 +17,10 @@ final class Modele: ObservableObject {
     // Morceaux enregistrés sur ce Mac et pas encore reçus par l'OS.
     @Published var enAttente = 0
 
-    @Published var onglet = "dictee"
+    @Published var onglet = "notes"
+    @Published var noteChoisie: String?
+    @Published var notesEnAttente = 0
+    @Published var captureCarnet = false
     @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
         didSet {
             UserDefaults.standard.set(raccourciDictee, forKey: "raccourciDictee")
@@ -29,6 +32,7 @@ final class Modele: ObservableObject {
     let os: OsClient
     private let enregistreur: Enregistreur
     private let envois: FileEnvoi
+    private let notes: FileNotesAutis?
     private let voix = ArretVocal()
     private var detecteur = Detecteur()
     private var minuteur: Timer?
@@ -39,7 +43,12 @@ final class Modele: ObservableObject {
         let defauts = UserDefaults.standard
         let base = URL(string: defauts.string(forKey: "osURL") ?? "http://127.0.0.1:4300")!
         os = OsClient(base: base, instance: defauts.string(forKey: "instance") ?? "simatis")
-        dictee = Dictaphone(os: os)
+        let carnet = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Autis/notes-en-attente", isDirectory: true)
+        // Aucun repli dans /tmp : un échec du stockage doit être expliqué avant toute capture.
+        let fileNotes = try? FileNotesAutis(dossier: carnet, serveur: os)
+        notes = fileNotes
+        dictee = Dictaphone(os: os, notes: fileNotes)
         // L'enregistrement va d'abord sur ce Mac, puis part vers l'OS dès qu'il répond : une coupure
         // réseau pendant une visio ne fait plus rien perdre.
         let dossier = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -82,7 +91,10 @@ final class Modele: ObservableObject {
 
     // Renvoie ce qui attend sur ce Mac (OS injoignable pendant la visio, Autis relancé…).
     func envoyerLeReste() async {
+        async let notesVidage: Void? = notes?.vider()
         await envois.vider()
+        _ = await notesVidage
+        notesEnAttente = await notes?.enAttente() ?? 0
         let reste = await envois.enAttente()
         if reste != enAttente {
             enAttente = reste
@@ -93,6 +105,12 @@ final class Modele: ObservableObject {
         }
     }
 
+    func ouvrirNote(_ id: String? = nil) {
+        noteChoisie = id
+        onglet = "notes"
+    }
+
+    var adresseNotes: URL { noteChoisie.map(os.adresseNoteAutis) ?? os.adresseAutis }
     var enregistre: Bool { enCours != nil }
     var adresseCockpit: URL { os.adresseCockpit }
 
@@ -108,7 +126,7 @@ final class Modele: ObservableObject {
 
     // `rendezVousId` nil : enregistrement libre, l'OS crée le rendez-vous.
     func demarrer(rendezVousId: String?, titre: String) {
-        guard !occupe, !enregistre else { return }
+        guard !occupe, !enregistre, !captureCarnet else { return }
         guard !dictee.actif else {
             message = "Terminez la dictée avant de démarrer une visio."
             return

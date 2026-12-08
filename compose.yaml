@@ -37,6 +37,7 @@ services:
       AUTIS_WHISPER_BIN: /usr/local/bin/whisper-cli
       AUTIS_WHISPER_MODEL: /autis-modeles/ggml-small-q5_1.bin
       AUTIS_CERVEAU_DIR: /autis-cerveau
+      AUTIS_VISIOS_INSTANCE: ${AUTIS_VISIOS_INSTANCE:-simatis}
       AUTIS_CERVEAU_WRITES: ${AUTIS_CERVEAU_WRITES:-off}
       GIT_SSH_COMMAND: ssh -i /app/secrets/autis-ssh/id_ed25519 -o UserKnownHostsFile=/app/secrets/autis-ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes
       LOG_LEVEL: ${LOG_LEVEL:-info}

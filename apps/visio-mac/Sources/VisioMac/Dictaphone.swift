@@ -22,16 +22,18 @@ final class Dictaphone: ObservableObject {
     @Published var message: String?
     @Published var echec = false
     @Published private(set) var debut: Date?
+    @Published private(set) var noteID: String?
     let relais = RelaisDictee()
     var montrerResultat: (() -> Void)?
     private let os: OsClient
+    private let notes: FileNotesAutis?
     private var capture: CaptureDictee?
     private var tache: Task<Void, Never>?
     private var limite: Task<Void, Never>?
     private var session: UUID?
     private var cible: CibleInsertion?
 
-    init(os: OsClient) { self.os = os }
+    init(os: OsClient, notes: FileNotesAutis?) { self.os = os; self.notes = notes }
     var actif: Bool { etat != .repos }
 
     func basculer(microVisio: Bool, cible: CibleInsertion? = nil) {
@@ -39,14 +41,16 @@ final class Dictaphone: ObservableObject {
         guard etat == .repos else { return }
         let id = UUID()
         session = id
+        noteID = nil
+        texte = ""
         self.cible = cible
         etat = .preparation
         message = nil
         echec = false
         tache = Task {
             do {
-                guard try await os.dicteeDisponible() else {
-                    throw OsErreur(statut: 0, message: "Démarrez le transcripteur local dans l’OS pour dicter.")
+                guard notes != nil else {
+                    throw OsErreur(statut: 0, message: "Le dossier de sauvegarde ne peut pas être ouvert. Vérifiez l’espace disponible puis relancez Autis.")
                 }
                 guard await AVCaptureDevice.requestAccess(for: .audio) else {
                     throw OsErreur(statut: 0, message: "Autorisez Autis à utiliser le micro dans Réglages Système > Confidentialité et sécurité > Microphone.")
@@ -83,19 +87,25 @@ final class Dictaphone: ObservableObject {
         tache = Task {
             do {
                 let son = try capture.terminer()
-                let resultat = try await os.transcrireDictee(audio: son)
+                guard let notes else { throw OsErreur(statut: 0, message: "La sauvegarde locale est indisponible.") }
+                let note = try await notes.conserver(audio: son)
+                noteID = note
+                try await notes.envoyer(note)
+                let resultat = try await os.attendreNoteAutis(note)
                 try Task.checkCancellation()
                 guard session == id else { return }
                 texte = resultat
                 if let cible, cible.inserer(resultat) {
-                    message = "Texte inséré dans le champ choisi."
+                    message = "Texte inséré. La note est aussi conservée dans Mes notes."
                 } else {
-                    message = "Dictée prête. Copiez le texte pour le coller dans votre champ."
+                    message = "Dictée sauvegardée dans Mes notes. Relisez-la avant de l’envoyer au second cerveau."
                     montrerResultat?()
                 }
             } catch {
                 guard session == id else { return }
-                message = (error as? OsErreur)?.message ?? "La transcription est indisponible. Vérifiez que l’OS est démarré."
+                message = (error as? OsErreur)?.message ?? (noteID == nil
+                    ? "La dictée n’a pas pu être sauvegardée. Vérifiez l’espace disponible avant de recommencer."
+                    : "La dictée est conservée. Vérifiez Tailscale ; la synchronisation reprendra avec le Mac mini.")
                 echec = true
                 montrerResultat?()
             }
@@ -109,7 +119,7 @@ final class Dictaphone: ObservableObject {
         tache?.cancel()
         nettoyer()
         echec = false
-        message = "Dictée annulée."
+        message = noteID == nil ? "Dictée annulée." : "La note est conservée. Retrouvez-la dans Mes notes dès sa synchronisation."
     }
 
     private func nettoyer() {

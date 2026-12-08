@@ -16,6 +16,19 @@ struct VueAppli: View {
     @StateObject private var etat = EtatVue()
 
     var body: some View {
+        ZStack {
+            // Garder le carnet vivant protège la saisie et le contexte quand on passe
+            // à la dictée globale ou aux réglages ; aucun rechargement implicite.
+            VueBibliotheque(modele: modele)
+                .opacity(modele.onglet == "notes" ? 1 : 0)
+                .allowsHitTesting(modele.onglet == "notes")
+                .accessibilityHidden(modele.onglet != "notes")
+            if modele.onglet != "notes" { contenuNatif }
+        }
+        .frame(minWidth: 800, minHeight: 560)
+    }
+
+    private var contenuNatif: some View {
         HStack(spacing: 0) {
             navigation
             Divider()
@@ -81,6 +94,7 @@ struct VueAppli: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 30)
+            destination("Mes notes", icone: "doc.text", onglet: "notes")
             destination("Dictée", icone: "waveform", onglet: "dictee")
             destination("Visios", icone: "video", onglet: "visio")
             Spacer(minLength: 24)
@@ -105,6 +119,7 @@ struct VueAppli: View {
                             in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .disabled(onglet == "notes" && modele.dictee.actif)
         .accessibilityAddTraits(modele.onglet == onglet ? .isSelected : [])
     }
 
