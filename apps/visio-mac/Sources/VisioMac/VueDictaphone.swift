@@ -8,68 +8,69 @@ struct VueDictaphone: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Dictez là où vous écrivez.").font(.title2.weight(.semibold))
-                        Text("Placez le curseur dans votre champ, puis utilisez le raccourci. Appuyez à nouveau pour terminer.")
-                            .foregroundStyle(AutisIdentite.secondaire)
-                    }
-                    Spacer(minLength: 0)
-                    AutisPapyrus().stroke(AutisIdentite.succes, lineWidth: 1.7)
-                        .frame(width: 32, height: 32).accessibilityHidden(true)
-                }
-                Picker("Raccourci global", selection: $modele.raccourciDictee) {
-                    Text("⌃⌥ Espace").tag("espace")
-                    Text("⌃⌥ D").tag("d")
-                    Text("Désactivé").tag("aucun")
-                }
-                .disabled(dictee.actif)
+            VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        if dictee.etat == .preparation || dictee.etat == .transcription { ProgressView().controlSize(.small) }
-                        Text(statut).font(.headline).accessibilityAddTraits(.updatesFrequently)
+                    Text("Vos idées, simplement dictées.").font(.system(size: 28, weight: .semibold))
+                    Text("Placez le curseur dans une application, puis utilisez le raccourci pour dicter et terminer.")
+                        .font(.body).foregroundStyle(AutisIdentite.secondaire)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        RaccourciAutis(valeur: modele.raccourciDictee)
+                        Text(modele.raccourciDictee == "aucun" ? "Activez un raccourci dans Réglages." : "pour commencer et terminer")
+                            .font(.callout).foregroundStyle(AutisIdentite.secondaire)
+                    }
+                    .padding(.top, 8)
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 10) {
+                        if dictee.etat == .preparation || dictee.etat == .transcription {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: dictee.etat == .ecoute ? "mic.fill" : "mic")
+                                .foregroundStyle(dictee.etat == .ecoute ? AutisIdentite.danger : AutisIdentite.action)
+                        }
+                        Text(dictee.statut).font(.headline).accessibilityAddTraits(.updatesFrequently)
                         Spacer()
                         if let debut = dictee.debut {
                             TimelineView(.periodic(from: .now, by: 1)) { contexte in
-                                Text("\(Int(contexte.date.timeIntervalSince(debut))) s / 120 s").monospacedDigit()
+                                Text(contexte.date.timeIntervalSince(debut).dureeAutis)
+                                    .font(.callout.monospacedDigit())
                             }
                         }
                     }
-                    HStack {
-                        Button {
-                            dictee.basculer(microVisio: modele.enregistre)
-                        } label: {
-                            Label(dictee.etat == .ecoute ? "Arrêter et transcrire" : "Dicter dans Autis",
+                    HStack(spacing: 12) {
+                        Button { dictee.basculer(microVisio: modele.enregistre) } label: {
+                            Label(dictee.etat == .ecoute ? "Terminer la dictée" : "Essayer une dictée ici",
                                   systemImage: dictee.etat == .ecoute ? "stop.fill" : "mic.fill")
-                                .frame(maxWidth: .infinity, minHeight: 24)
                         }
                         .buttonStyle(.borderedProminent).controlSize(.large)
                         .tint(dictee.etat == .ecoute ? AutisIdentite.danger : AutisIdentite.action)
                         .disabled(dictee.etat == .preparation || dictee.etat == .transcription || modele.occupe)
-                        if dictee.actif { Button("Annuler") { dictee.annuler() }.controlSize(.large) }
+                        if dictee.actif { Button("Annuler") { dictee.annuler() } }
                     }
-                    Text("Transcription locale sur votre Mac · 2 minutes maximum par dictée.")
+                    Text("Transcription locale sur votre Mac · 2 minutes par dictée")
                         .font(.caption).foregroundStyle(AutisIdentite.secondaire)
                 }
-                .padding(18).background(AutisIdentite.surface, in: RoundedRectangle(cornerRadius: 12))
+                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                .background(AutisIdentite.fond, in: RoundedRectangle(cornerRadius: 14))
                 if let message = dictee.message {
-                    Text(message).font(.callout).textSelection(.enabled)
-                        .foregroundStyle(dictee.echec ? AutisIdentite.danger : AutisIdentite.texte)
-                        .padding(dictee.echec ? 14 : 0)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(dictee.echec ? AutisIdentite.fondDanger : .clear, in: RoundedRectangle(cornerRadius: 10))
+                    Label(message, systemImage: dictee.echec ? "exclamationmark.triangle" : "checkmark.circle")
+                        .font(.callout).textSelection(.enabled)
+                        .foregroundStyle(dictee.echec ? AutisIdentite.danger : AutisIdentite.secondaire)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
                 if !AXIsProcessTrusted() {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Pour insérer le texte dans vos autres applications, autorisez Autis dans Accessibilité. Vous pouvez aussi dicter ici et copier le résultat.")
-                            .font(.callout).foregroundStyle(AutisIdentite.secondaire)
-                        Button("Ouvrir les réglages d’accessibilité") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "keyboard")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Autorisez l’insertion dans vos applications.").font(.callout.weight(.medium))
+                            Text("Activez Autis dans Accessibilité. Vous pouvez déjà dicter ici et copier le texte.")
+                                .font(.callout).foregroundStyle(AutisIdentite.secondaire)
+                            Button("Voir les autorisations") { modele.onglet = "reglages" }
                         }
                     }
                 }
+                Divider()
                 HStack {
                     Text("Dernière dictée").font(.headline)
                     Spacer()
@@ -81,26 +82,93 @@ struct VueDictaphone: View {
                     .disabled(dictee.texte.isEmpty)
                 }
                 if dictee.texte.isEmpty {
-                    Text("Votre texte apparaîtra ici après la transcription.")
-                        .foregroundStyle(AutisIdentite.secondaire).frame(maxWidth: .infinity, minHeight: 130)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Tout commence par votre voix.").font(.body.weight(.medium))
+                        Text("Essayez une dictée : son texte apparaîtra ici, prêt à être corrigé ou copié.")
+                            .font(.callout).foregroundStyle(AutisIdentite.secondaire)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
                 } else {
                     TextEditor(text: $dictee.texte).font(.body).frame(minHeight: 180)
-                        .padding(8).background(AutisIdentite.surface, in: RoundedRectangle(cornerRadius: 10))
+                        .padding(8)
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(AutisIdentite.bordure) }
                         .accessibilityLabel("Texte de la dernière dictée")
                 }
-                Text("Si le champ ou la sélection change pendant la dictée, Autis conserve le texte ici pour éviter de remplacer votre saisie.")
+                Text("Si le champ ou la sélection change, le texte reste disponible ici pour préserver votre saisie.")
                     .font(.caption).foregroundStyle(AutisIdentite.secondaire)
             }
-            .padding(24).frame(maxWidth: 760).frame(maxWidth: .infinity)
+            .frame(maxWidth: 680).padding(28).frame(maxWidth: .infinity)
+        }
+    }
+}
+
+struct RaccourciAutis: View {
+    let valeur: String
+    var body: some View {
+        Text(valeur == "d" ? "⌃ ⌥ D" : valeur == "aucun" ? "Désactivé" : "⌃ ⌥ Espace")
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(AutisIdentite.surface, in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(AutisIdentite.bordure) }
+            .accessibilityLabel(valeur == "aucun" ? "Raccourci désactivé" : "Contrôle, Option, \(valeur == "d" ? "D" : "Espace")")
+    }
+}
+
+struct VueReglages: View {
+    @ObservedObject var modele: Modele
+    @ObservedObject var dictee: Dictaphone
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("À votre façon.").font(.title2.weight(.semibold))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Raccourci de dictée").font(.headline)
+                    Picker("Raccourci global", selection: $modele.raccourciDictee) {
+                        Text("⌃⌥ Espace").tag("espace")
+                        Text("⌃⌥ D").tag("d")
+                        Text("Désactivé").tag("aucun")
+                    }
+                    .disabled(dictee.actif)
+                    Text("Appuyez une fois pour dicter, puis à nouveau pour terminer. Le raccourci fonctionne aussi quand la fenêtre est fermée.")
+                        .font(.callout).foregroundStyle(AutisIdentite.secondaire)
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Autorisations du Mac").font(.headline)
+                    Text("L’accessibilité permet d’insérer le texte à l’emplacement du curseur. Le microphone est nécessaire pour enregistrer votre voix.")
+                        .font(.callout).foregroundStyle(AutisIdentite.secondaire)
+                    Button("Ouvrir Accessibilité") { ouvrir("Privacy_Accessibility") }
+                    Button("Ouvrir Microphone") { ouvrir("Privacy_Microphone") }
+                }
+                Divider()
+                Label("La dictée est transcrite localement sur votre Mac.", systemImage: "desktopcomputer")
+                    .font(.callout).foregroundStyle(AutisIdentite.secondaire)
+            }
+            .frame(maxWidth: 680, alignment: .leading).padding(28).frame(maxWidth: .infinity)
         }
     }
 
-    private var statut: String {
-        switch dictee.etat {
-        case .repos: return dictee.echec ? "Dictée indisponible" : "Prêt à dicter"
-        case .preparation: return "Préparation du microphone…"
-        case .ecoute: return "Dictée en cours…"
+    private func ouvrir(_ panneau: String) {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(panneau)") else { return }
+        NSWorkspace.shared.open(url)
+    }
+}
+
+extension Dictaphone {
+    var statut: String {
+        switch etat {
+        case .repos: return echec ? "Dictée indisponible" : "Prêt à dicter"
+        case .preparation: return "Préparation du micro…"
+        case .ecoute: return "À votre écoute"
         case .transcription: return "Transcription en cours…"
         }
+    }
+}
+
+extension TimeInterval {
+    var dureeAutis: String {
+        let secondes = max(0, Int(self))
+        return String(format: "%02d:%02d", secondes / 60, secondes % 60)
     }
 }

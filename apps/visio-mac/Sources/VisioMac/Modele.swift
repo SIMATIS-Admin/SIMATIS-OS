@@ -17,7 +17,7 @@ final class Modele: ObservableObject {
     // Morceaux enregistrés sur ce Mac et pas encore reçus par l'OS.
     @Published var enAttente = 0
 
-    @Published var onglet = "visio"
+    @Published var onglet = "dictee"
     @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
         didSet {
             UserDefaults.standard.set(raccourciDictee, forKey: "raccourciDictee")

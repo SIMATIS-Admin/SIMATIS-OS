@@ -7,6 +7,7 @@ final class EtatVue: ObservableObject {
     @Published var rendezVousChoisi = ""
     @Published var ouverts: Set<String> = []
     @Published var aSupprimer: EnregistrementResume?
+    @Published var recherche = ""
 }
 
 struct VueAppli: View {
@@ -15,53 +16,46 @@ struct VueAppli: View {
     @StateObject private var etat = EtatVue()
 
     var body: some View {
-        VStack(spacing: 0) {
-            entete
-            Picker("Mode d’Autis", selection: $modele.onglet) {
-                Text("Visios").tag("visio")
-                Text("Dictaphone").tag("dictee")
-            }
-            .pickerStyle(.segmented).padding(.horizontal, 24).padding(.top, 16)
-            if modele.onglet == "dictee" {
-                VueDictaphone(dictee: modele.dictee, modele: modele)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        if let message = modele.message {
-                            Label {
-                                Text(message).textSelection(.enabled)
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle")
+        HStack(spacing: 0) {
+            navigation
+            Divider()
+            VStack(spacing: 0) {
+                entete
+                Divider()
+                if modele.onglet == "dictee" {
+                    VueDictaphone(dictee: modele.dictee, modele: modele)
+                } else if modele.onglet == "reglages" {
+                    VueReglages(modele: modele, dictee: modele.dictee)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 28) {
+                            if let message = modele.message {
+                                Label(message, systemImage: "exclamationmark.triangle")
+                                    .font(.callout).foregroundStyle(AutisIdentite.danger)
+                                    .textSelection(.enabled)
+                                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(AutisIdentite.fondDanger, in: RoundedRectangle(cornerRadius: 10))
                             }
-                            .font(.callout).foregroundStyle(AutisIdentite.danger)
-                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(AutisIdentite.fondDanger, in: RoundedRectangle(cornerRadius: 10))
-                            .accessibilityElement(children: .combine)
-                        }
-                        if modele.enAttente > 0 {
-                            Label {
-                                Text(modele.enAttente == 1
-                                    ? "1 morceau d’enregistrement attend sur ce Mac : il partira vers l’OS dès qu’il répondra."
-                                    : "\(modele.enAttente) morceaux d’enregistrement attendent sur ce Mac : ils partiront vers l’OS dès qu’il répondra.")
-                            } icon: {
-                                Image(systemName: "icloud.and.arrow.up")
+                            if modele.enAttente > 0 {
+                                Label(modele.enAttente == 1
+                                    ? "1 morceau en attente d’envoi à l’OS, conservé sur ce Mac."
+                                    : "\(modele.enAttente) morceaux en attente d’envoi à l’OS, conservés sur ce Mac.",
+                                      systemImage: "icloud.and.arrow.up")
+                                    .font(.callout).foregroundStyle(AutisIdentite.secondaire)
                             }
-                            .font(.callout).foregroundStyle(.secondary)
-                            .accessibilityElement(children: .combine)
+                            enregistrer
+                            liste
                         }
-                        enregistrer
-                        liste
+                        .frame(maxWidth: 720).padding(28).frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: 760)
-                    .padding(24)
-                    .frame(maxWidth: .infinity)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .foregroundStyle(AutisIdentite.texte)
-        .background(AutisIdentite.fond)
+        .background(AutisIdentite.surface)
         .tint(AutisIdentite.action)
-        .frame(minWidth: 480, minHeight: 560)
+        .frame(minWidth: 740, minHeight: 560)
         .confirmationDialog(
             "Supprimer « \(etat.aSupprimer?.titre ?? "") » ?",
             isPresented: Binding(get: { etat.aSupprimer != nil }, set: { if !$0 { etat.aSupprimer = nil } }),
@@ -77,44 +71,57 @@ struct VueAppli: View {
         }
     }
 
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 9) {
+                AutisPapyrus().stroke(AutisIdentite.action, lineWidth: 1.7)
+                    .frame(width: 27, height: 27).accessibilityHidden(true)
+                Text("autis").font(.title2.weight(.bold))
+                Circle().fill(AutisIdentite.succes).frame(width: 5, height: 5)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 30)
+            destination("Dictée", icone: "waveform", onglet: "dictee")
+            destination("Visios", icone: "video", onglet: "visio")
+            Spacer(minLength: 24)
+            destination("Réglages", icone: "slider.horizontal.3", onglet: "reglages")
+            Button { NSWorkspace.shared.open(modele.adresseCockpit) } label: {
+                Label("Ouvrir SIMATIS OS", systemImage: "arrow.up.right.square")
+                    .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
+            .buttonStyle(.plain).foregroundStyle(AutisIdentite.secondaire)
+            .help("Ouvrir SIMATIS OS dans le navigateur")
+        }
+        .padding(12).frame(width: 186).frame(maxHeight: .infinity)
+        .background(AutisIdentite.fond)
+    }
+
+    private func destination(_ titre: String, icone: String, onglet: String) -> some View {
+        Button { modele.onglet = onglet } label: {
+            Label(titre, systemImage: icone)
+                .font(.body.weight(modele.onglet == onglet ? .semibold : .regular))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .background(modele.onglet == onglet ? AutisIdentite.action.opacity(0.09) : .clear,
+                            in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(modele.onglet == onglet ? .isSelected : [])
+    }
+
     private var entete: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 16) {
-                AutisLogo().frame(width: 166, height: 44)
-                Spacer(minLength: 8)
-                Button { NSWorkspace.shared.open(modele.adresseCockpit) } label: {
-                    Label("Ouvrir l’OS", systemImage: "arrow.up.right")
-                        .font(.callout.weight(.medium))
-                }
-                .buttonStyle(.bordered).tint(.white).foregroundStyle(.white)
-                .help("Ouvrir SIMATIS OS")
-            }
-            HStack(alignment: .center, spacing: 12) {
-                Text("La mémoire de vos échanges.")
-                    .font(.callout).foregroundStyle(.white.opacity(0.82))
-                Spacer(minLength: 0)
-                if modele.enregistre, let debut = modele.debut {
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        let s = max(0, Int(ctx.date.timeIntervalSince(debut)))
-                        HStack(spacing: 7) {
-                            Circle().fill(AutisIdentite.menthe).frame(width: 7, height: 7)
-                            Text(String(format: "%02d:%02d", s / 60, s % 60))
-                                .font(.callout.monospacedDigit().weight(.semibold))
-                        }
-                        .foregroundStyle(.white)
-                        .accessibilityLabel("Durée de l’enregistrement : \(s / 60) minutes et \(s % 60) secondes")
-                    }
+        HStack(spacing: 12) {
+            Text(modele.onglet == "dictee" ? "Dictée" : modele.onglet == "reglages" ? "Réglages" : "Visios")
+                .font(.headline)
+            Spacer()
+            if modele.enregistre, let debut = modele.debut {
+                TimelineView(.periodic(from: .now, by: 1)) { contexte in
+                    Label(contexte.date.timeIntervalSince(debut).dureeAutis, systemImage: "record.circle.fill")
+                        .font(.callout.monospacedDigit()).foregroundStyle(AutisIdentite.danger)
+                        .accessibilityLabel("Enregistrement de visio en cours")
                 }
             }
         }
-        .padding(24)
-        .padding(.bottom, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AutisIdentite.marine)
-        .overlay(alignment: .bottom) {
-            AutisNil().stroke(AutisIdentite.menthe.opacity(0.23), lineWidth: 1)
-                .frame(height: 10).clipped().allowsHitTesting(false).accessibilityHidden(true)
-        }
+        .padding(.horizontal, 28).frame(height: 60)
     }
 
     private var enregistrer: some View {
@@ -128,8 +135,6 @@ struct VueAppli: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                AutisPapyrus().stroke(AutisIdentite.succes, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                    .frame(width: 32, height: 32).accessibilityHidden(true)
             }
             if modele.enregistre {
                 Button { modele.arreter() } label: {
@@ -182,6 +187,13 @@ struct VueAppli: View {
                     .foregroundStyle(AutisIdentite.secondaire)
                     .accessibilityLabel("\(modele.enregistrements.count) enregistrements")
             }
+            TextField("Rechercher un enregistrement", text: $etat.recherche)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Rechercher un enregistrement")
+            if !modele.enregistrements.isEmpty && enregistrementsFiltres.isEmpty {
+                Text("Aucun enregistrement ne correspond à cette recherche.")
+                    .foregroundStyle(AutisIdentite.secondaire).padding(.vertical, 24)
+            }
             if modele.enregistrements.isEmpty {
                 VStack(spacing: 12) {
                     AutisLotus().stroke(AutisIdentite.succes, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
@@ -193,7 +205,7 @@ struct VueAppli: View {
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 30)
             }
-            ForEach(modele.enregistrements) { e in
+            ForEach(enregistrementsFiltres) { e in
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 7) {
@@ -241,6 +253,10 @@ struct VueAppli: View {
         } else {
             ProgressView().controlSize(.small).accessibilityLabel("Chargement du texte")
         }
+    }
+
+    private var enregistrementsFiltres: [EnregistrementResume] {
+        rechercherEnregistrements(modele.enregistrements, texte: etat.recherche)
     }
 
     private func basculer(_ e: EnregistrementResume) {
