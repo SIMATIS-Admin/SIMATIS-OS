@@ -48,7 +48,7 @@ struct VueDictaphone: View {
                         .disabled(dictee.etat == .preparation || dictee.etat == .transcription || modele.occupe)
                         if dictee.actif { Button("Annuler") { dictee.annuler() } }
                     }
-                    Text("Transcription locale sur votre Mac · 2 minutes par dictée")
+                    Text("Sauvegarde dans Mes notes · Transcription sur le Mac mini · 2 minutes par dictée")
                         .font(.caption).foregroundStyle(AutisIdentite.secondaire)
                 }
                 .padding(20).frame(maxWidth: .infinity, alignment: .leading)
@@ -84,15 +84,19 @@ struct VueDictaphone: View {
                 if dictee.texte.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Tout commence par votre voix.").font(.body.weight(.medium))
-                        Text("Essayez une dictée : son texte apparaîtra ici, prêt à être corrigé ou copié.")
+                        Text("Essayez une dictée : son texte apparaîtra ici et dans Mes notes, prêt à être relu ou copié.")
                             .font(.callout).foregroundStyle(AutisIdentite.secondaire)
                     }
                     .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
                 } else {
-                    TextEditor(text: $dictee.texte).font(.body).frame(minHeight: 180)
-                        .padding(8)
-                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(AutisIdentite.bordure) }
-                        .accessibilityLabel("Texte de la dernière dictée")
+                    Text(dictee.texte).font(.body).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+                }
+                if let note = dictee.noteID {
+                    Button { modele.ouvrirNote(note) } label: {
+                        Label("Relire et envoyer au second cerveau", systemImage: "doc.text")
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(dictee.actif)
                 }
                 Text("Si le champ ou la sélection change, le texte reste disponible ici pour préserver votre saisie.")
                     .font(.caption).foregroundStyle(AutisIdentite.secondaire)
@@ -142,7 +146,7 @@ struct VueReglages: View {
                     Button("Ouvrir Microphone") { ouvrir("Privacy_Microphone") }
                 }
                 Divider()
-                Label("La dictée est transcrite localement sur votre Mac.", systemImage: "desktopcomputer")
+                Label("Vos notes sont communes au Mac et au téléphone. La transcription et l’envoi au second cerveau passent par le Mac mini.", systemImage: "desktopcomputer")
                     .font(.callout).foregroundStyle(AutisIdentite.secondaire)
             }
             .frame(maxWidth: 680, alignment: .leading).padding(28).frame(maxWidth: .infinity)

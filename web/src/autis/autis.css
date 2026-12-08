@@ -779,3 +779,16 @@ button:disabled {
     width: 100%;
   }
 }
+
+@media (min-width: 641px) {
+  .autis-texte-label textarea {
+    padding-bottom: 96px;
+  }
+  .autis-actions {
+    position: sticky;
+    bottom: 120px;
+    z-index: 2;
+    background: var(--fond);
+    padding-bottom: 12px;
+  }
+}

@@ -30,6 +30,7 @@ export type NoteAutis = {
   archive: boolean;
   termine: boolean;
   morceaux: Morceau[];
+  sourceVisio?: { empreinte: string };
   envoi?: Envoi;
 };
 export const empreinte = (texte: string | Buffer) =>
@@ -112,7 +113,7 @@ export class NotesAutis {
           else throw e;
         }
         const resultat = await action(note);
-        await ecrireAtomique(this.chemin(id), JSON.stringify(resultat));
+        if (resultat !== note) await ecrireAtomique(this.chemin(id), JSON.stringify(resultat));
         return resultat;
       });
     this.files.set(id, courant);

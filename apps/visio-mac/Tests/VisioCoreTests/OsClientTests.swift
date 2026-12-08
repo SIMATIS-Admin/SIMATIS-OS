@@ -1,3 +1,4 @@
+import CryptoKit
 import Testing
 import Foundation
 @testable import VisioCore
@@ -41,6 +42,35 @@ final class FauxServeur: URLProtocol {
         FauxServeur.corps = []
         FauxServeur.reponses = []
         return OsClient(base: URL(string: "http://127.0.0.1:4300")!, instance: "simatis", session: URLSession(configuration: config))
+    }
+
+    @Test func dicteeMacDansLeCarnetCommunSansEnvoiAuCerveau() async throws {
+        let c = client()
+        let id = "b7216363-b54c-48af-a312-144c96586684"
+        let audio = Data("Son fictif".utf8)
+        let note = #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Idée fictive.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}]}"#
+        FauxServeur.reponses = [(404, "{}"), (200, "{}"), (200, "{}"), (200, "{}"), (200, note)]
+        try await c.deposerDicteeAutis(id: id, audio: audio)
+        #expect(try await c.attendreNoteAutis(id, pause: {}) == "Idée fictive.")
+        #expect(FauxServeur.requetes.map(\.httpMethod) == ["GET", "PUT", "POST", "POST", "GET"])
+        #expect(FauxServeur.requetes[2].url?.path == "/api/autis/notes/\(id)/morceaux/0")
+        #expect(FauxServeur.corps[2] == audio)
+        #expect(!FauxServeur.requetes.contains { $0.url!.path.hasSuffix("/envoi") })
+        #expect(c.adresseNoteAutis(id).absoluteString == "http://127.0.0.1:4300/autis/?note=\(id)")
+    }
+
+    @Test func repriseApresAccusePerduPreserveLaRelectureEtNeRenvoiePasLeSon() async throws {
+        let c = client()
+        let audio = Data("Son fictif".utf8)
+        let hash = SHA256.hash(data: audio).map { String(format: "%02x", $0) }.joined()
+        let note = """
+        {"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Correction relue.","termine":true,
+        "morceaux":[{"rang":0,"etat":"pret","empreinte":"\(hash)"}]}
+        """
+        FauxServeur.reponses = [(200, note)]
+        try await c.deposerDicteeAutis(id: "b7216363-b54c-48af-a312-144c96586684", audio: audio)
+        #expect(FauxServeur.requetes.count == 1)
+        #expect(FauxServeur.requetes[0].httpMethod == "GET")
     }
 
     @Test func dicteeLocaleEphemere() async throws {

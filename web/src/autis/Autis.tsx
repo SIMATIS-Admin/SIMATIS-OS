@@ -106,10 +106,15 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       bibliotheque ?? new BibliothequeAutis(new StockageLocal(), () => actualiser((v) => v + 1)),
   );
   const [charge, setCharge] = useState(false);
-  const [id, setId] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(() => {
+    const note = new URLSearchParams(window.location.search).get('note');
+    return note && /^[0-9a-f-]{36}$/i.test(note) ? note : null;
+  });
   const [recherche, setRecherche] = useState('');
   const [archives, setArchives] = useState(false);
-  const [mobileEdition, setMobileEdition] = useState(false);
+  const [mobileEdition, setMobileEdition] = useState(() =>
+    new URLSearchParams(window.location.search).has('note'),
+  );
   const [aide, setAide] = useState(false);
   const [message, setMessage] = useState('');
   const [ecoute, setEcoute] = useState<string | null>(null);
@@ -118,6 +123,15 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const [secondes, setSecondes] = useState(0);
   const micro = useRef<MicrophoneAutis | null>(null);
   const fin = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    const capture = (
+      window as Window & {
+        webkit?: { messageHandlers?: { autisCapture?: { postMessage: (actif: boolean) => void } } };
+      }
+    ).webkit?.messageHandlers?.autisCapture;
+    capture?.postMessage(!!ecoute || preparation);
+    return () => capture?.postMessage(false);
+  }, [ecoute, preparation]);
   useEffect(() => {
     void b
       .charger()
