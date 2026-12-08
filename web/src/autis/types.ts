@@ -1,0 +1,55 @@
+export type Note = {
+  id: string;
+  titre: string;
+  texte: string;
+  revision: number;
+  creeLe: string;
+  modifieLe: string;
+  archive: boolean;
+  termine: boolean;
+  morceaux: {
+    rang: number;
+    etat: 'attente' | 'en_cours' | 'pret' | 'echec';
+    texte: string;
+    erreur?: string;
+  }[];
+  envoi: {
+    revision?: number;
+    etat: 'attente' | 'en_cours' | 'envoye' | 'echec';
+    empreinte: string;
+    chemin?: string;
+    erreur?: string;
+  } | null;
+};
+export type Brouillon = Note & {
+  local?: boolean;
+  conflit?: boolean;
+  capture?: { nombre: number; terminee: boolean };
+};
+export type Audio = { cle: string; note: string; rang: number; son: Blob };
+export type EtatServeur = { transcription: boolean; cerveau: boolean };
+export class ErreurAPI extends Error {
+  constructor(
+    message: string,
+    readonly statut: number,
+  ) {
+    super(message);
+  }
+}
+export async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const reponse = await fetch('/api/autis' + url, {
+    ...options,
+    signal: options.signal ?? AbortSignal.timeout(30_000),
+    cache: 'no-store',
+  });
+  if (!reponse.ok) {
+    const corps = (await reponse.json().catch(() => ({}))) as { error?: string };
+    throw new ErreurAPI(corps.error || 'Le serveur n’a pas pu traiter la demande.', reponse.status);
+  }
+  return reponse.json() as Promise<T>;
+}
+export const json = (corps: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(corps),
+});

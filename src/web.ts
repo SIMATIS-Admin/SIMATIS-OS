@@ -14,6 +14,10 @@ export const cacheControlFor = (filePath: string) =>
 
 export function registerWeb(app: FastifyInstance): void {
   if (!existsSync(webRoot)) return;
+  app.get('/autis', (_r, reply) => reply.redirect('/autis/'));
+  app.get('/autis/', (_r, reply) =>
+    reply.header('Cache-Control', 'no-cache').sendFile('autis.html'),
+  );
   void app.register(fastifyStatic, {
     root: webRoot,
     cacheControl: false,

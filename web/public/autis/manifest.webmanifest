@@ -1,0 +1,15 @@
+{
+  "id": "/autis/",
+  "name": "Autis — vos notes dictées",
+  "short_name": "Autis",
+  "lang": "fr",
+  "start_url": "/autis/",
+  "scope": "/autis/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0c376b",
+  "icons": [
+    { "src": "/autis/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/autis/icone-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

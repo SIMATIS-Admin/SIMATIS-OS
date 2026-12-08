@@ -1,6 +1,7 @@
 #!/bin/sh
 # Restores the latest snapshot into a throwaway database and checks it holds data.
 . /usr/local/bin/common.sh
+. /usr/local/bin/autis.sh
 
 backup_at=$(status_field lastBackupAt)
 target=/tmp/simatis-restore
@@ -15,8 +16,11 @@ fail() {
 }
 
 rm -rf "$target"
-restic restore latest --host simatis-os --tag simatis --target "$target" --include "$DUMP_DIR/simatis.dump" \
+restic restore latest --host simatis-os --tag simatis --target "$target" --include "$DUMP_DIR" --include "$AUTIS_COPY" \
   || fail "restic restore"
+if [ -f "$target$DUMP_DIR/autis-present" ]; then
+  verifier_autis "$target$AUTIS_COPY" || fail "notes ou sons Autis incomplets"
+fi
 createdb "$scratch" || fail "createdb"
 pg_restore --no-owner --no-privileges --dbname="$scratch" "$target$DUMP_DIR/simatis.dump" \
   || fail "pg_restore"

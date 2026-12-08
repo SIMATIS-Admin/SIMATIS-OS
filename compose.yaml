@@ -33,6 +33,12 @@ services:
       # Noms privés Tailscale de l'OS (voir .env.example) ; vide = localhost seulement.
       HOTES_AUTORISES: ${HOTES_AUTORISES:-}
       PORT: 3000
+      AUTIS_DATA_DIR: /autis-data
+      AUTIS_WHISPER_BIN: /usr/local/bin/whisper-cli
+      AUTIS_WHISPER_MODEL: /autis-modeles/ggml-small-q5_1.bin
+      AUTIS_CERVEAU_DIR: /autis-cerveau
+      AUTIS_CERVEAU_WRITES: ${AUTIS_CERVEAU_WRITES:-off}
+      GIT_SSH_COMMAND: ssh -i /app/secrets/autis-ssh/id_ed25519 -o UserKnownHostsFile=/app/secrets/autis-ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SECRETS_DIR: /app/secrets/instances
       REAL_WRITES: ${REAL_WRITES:-off}
@@ -58,6 +64,9 @@ services:
       - ./secrets:/app/secrets
       - ${SUPPORTS_HOTE:-./private/supports}:/supports
       - backup-status:/app/backup-status:ro
+      - ./private/autis:/autis-data
+      - ./private/autis-modeles:/autis-modeles:ro
+      - ./private/autis-cerveau:/autis-cerveau
     ports:
       - '127.0.0.1:${APP_PORT:-4300}:3000'
     healthcheck:
@@ -90,6 +99,7 @@ services:
       # Dossier du NAS sur l'hôte si SAUVEGARDE_HOTE est défini, volume local sinon.
       - ${SAUVEGARDE_HOTE:-backup-local}:/backups
       - ./secrets:/secrets:ro
+      - ./private/autis:/autis:ro
 
 volumes:
   db-data:

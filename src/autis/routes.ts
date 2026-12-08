@@ -1,0 +1,129 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { ErreurAutis, type NoteAutis, type NotesAutis } from './store.js';
+
+const contenu = z.object({
+  titre: z.string().max(200),
+  texte: z.string().max(200_000),
+  revision: z.number().int().min(0),
+});
+const idParams = z.object({ id: z.string().uuid() });
+const audioParams = idParams.extend({ rang: z.coerce.number().int().min(0).max(239) });
+const mimes = /^audio\/(mp4|webm|ogg|wav|x-wav|mpeg)(?:;.*)?$/i;
+const voir = (n: NoteAutis) => ({
+  ...n,
+  envoi: n.envoi
+    ? {
+        etat: n.envoi.etat,
+        revision: n.envoi.revision,
+        empreinte: n.envoi.empreinte,
+        chemin: n.envoi.chemin,
+        erreur: n.envoi.erreur,
+      }
+    : null,
+});
+export function registerAutisRoutes(
+  app: FastifyInstance,
+  notes: NotesAutis,
+  etat: () => { transcription: boolean; cerveau: boolean },
+  cerveauDir?: string,
+) {
+  void app.register(
+    (a) => {
+      a.addHook('onSend', (_r, reply, payload) => {
+        reply.header('Cache-Control', 'no-store');
+        return Promise.resolve(payload);
+      });
+      a.setErrorHandler((e, _r, reply) => {
+        if (e instanceof ErreurAutis) return reply.code(e.statut).send({ error: e.message });
+        if (e instanceof z.ZodError)
+          return reply.code(400).send({ error: 'Le contenu de la note est invalide.' });
+        const statut = typeof e === 'object' && e && 'statusCode' in e ? Number(e.statusCode) : 500;
+        return reply.code(statut >= 400 && statut < 500 ? statut : 500).send({
+          error: 'La note n’a pas pu être enregistrée. Elle reste sur cet appareil ; réessayez.',
+        });
+      });
+      a.addContentTypeParser(
+        mimes,
+        { parseAs: 'buffer', bodyLimit: 12_000_000 },
+        (_r, body, done) => done(null, body),
+      );
+      a.get('/etat', () => etat());
+      a.get('/notes', async () => (await notes.liste()).map(voir));
+      a.get<{ Params: { id: string } }>('/notes/:id', async (r) =>
+        voir(await notes.lire(idParams.parse(r.params).id)),
+      );
+      a.get<{ Params: { id: string } }>('/notes/:id/second-cerveau', async (r, reply) => {
+        const n = await notes.lire(idParams.parse(r.params).id);
+        if (
+          !cerveauDir ||
+          n.envoi?.etat !== 'envoye' ||
+          !n.envoi.chemin ||
+          !/^brain\/inbox\/[a-z0-9_-]+\.md$/.test(n.envoi.chemin)
+        )
+          throw new ErreurAutis('La note n’a pas encore été envoyée.', 404);
+        const contenu = await readFile(path.join(cerveauDir, n.envoi.chemin), 'utf8');
+        return reply
+          .type('text/plain; charset=utf-8')
+          .header('X-Content-Type-Options', 'nosniff')
+          .send(contenu);
+      });
+      a.put<{ Params: { id: string } }>('/notes/:id', async (r) => {
+        const { id } = idParams.parse(r.params);
+        const corps = contenu.parse(r.body);
+        return voir(await notes.sauver(id, corps.titre, corps.texte, corps.revision));
+      });
+      a.post<{ Params: { id: string; rang: string } }>(
+        '/notes/:id/morceaux/:rang',
+        { bodyLimit: 12_000_000 },
+        async (r) => {
+          const { id, rang } = audioParams.parse(r.params);
+          if (!Buffer.isBuffer(r.body) || !r.body.length)
+            throw new ErreurAutis('Le morceau audio est vide.');
+          return voir(await notes.ajouterAudio(id, rang, r.headers['content-type']!, r.body));
+        },
+      );
+      a.post<{ Params: { id: string } }>('/notes/:id/terminer', async (r) => {
+        const { nombre } = z.object({ nombre: z.number().int().min(0).max(240) }).parse(r.body);
+        return voir(await notes.terminer(idParams.parse(r.params).id, nombre));
+      });
+      a.post<{ Params: { id: string } }>('/notes/:id/envoi', async (r) => {
+        if (!etat().cerveau)
+          throw new ErreurAutis('L’envoi au second cerveau n’est pas activé sur ce serveur.', 503);
+        const { revision } = z
+          .object({ confirmer: z.literal(true), revision: z.number().int().min(0) })
+          .parse(r.body);
+        return voir(await notes.envoyer(idParams.parse(r.params).id, revision));
+      });
+      a.post<{ Params: { id: string } }>('/notes/:id/reprendre', async (r) =>
+        voir(
+          await notes.modifier(idParams.parse(r.params).id, (n) => {
+            if (!n) throw new ErreurAutis('Note introuvable.', 404);
+            return {
+              ...n,
+              morceaux: n.morceaux.map((m) =>
+                m.etat === 'echec' ? { ...m, etat: 'attente', erreur: undefined } : m,
+              ),
+              ...(n.envoi?.etat === 'echec'
+                ? { envoi: { ...n.envoi, etat: 'attente', erreur: undefined } }
+                : {}),
+            };
+          }),
+        ),
+      );
+      a.post<{ Params: { id: string } }>('/notes/:id/archive', async (r) => {
+        const { archive } = z.object({ archive: z.boolean() }).parse(r.body);
+        return voir(
+          await notes.modifier(idParams.parse(r.params).id, (n) => {
+            if (!n) throw new ErreurAutis('Note introuvable.', 404);
+            return { ...n, archive, modifieLe: new Date().toISOString() };
+          }),
+        );
+      });
+      return Promise.resolve();
+    },
+    { prefix: '/api/autis' },
+  );
+}
