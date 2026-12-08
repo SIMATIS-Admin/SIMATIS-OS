@@ -561,7 +561,7 @@ function Detail({
             enReponseA={s.partage.chemin}
             sujetInitial={
               s.reponsePreparee?.objet ??
-              `Re : ${s.titre.replace(/^(Répondre à|Lire le message de) Christophe : /, '')}`
+              `Re : ${s.titre.replace(/^((Répondre à|Lire le message de) Christophe|.+ demande) : /, '')}`
             }
             corpsInitial={s.reponsePreparee?.texte ?? ''}
             deposer={onRepondre}

@@ -665,7 +665,8 @@ async function recevoirMessageLibre(
   });
   const nom = nomCourt(p.nom);
   const sujet = {
-    type: 'autre' as const,
+    // « mail_a_repondre » : c'est ce que l'agent cherche pour répondre.
+    type: lu.type === 'question' ? ('mail_a_repondre' as const) : ('autre' as const),
     titre:
       lu.type === 'question'
         ? `${nom} demande : ${lu.sujet}`
@@ -679,8 +680,11 @@ async function recevoirMessageLibre(
   // Un message qui a aussi son fichier dans echanges/ prend la clé de la routine Inbox et va dans
   // Mon activité (voir instanceDesEchanges) : qu'il arrive d'abord par le relais ou par le kDrive,
   // une seule entrée, et « Répondre » y marche.
+  // Une question sans fichier va aussi dans Mon activité : seul endroit d'où l'on peut répondre.
   if (estEchange(lu.id))
     echanges.push({ ...sujet, source: 'routine', sourceId: `partage:${lu.id}` });
+  else if (lu.type === 'question')
+    echanges.push({ ...sujet, source: 'routine', sourceId: `relais:${lu.id}` });
   else await deposerSujet(tx, { ...sujet, source: 'relais', sourceId: env.id });
 }
 

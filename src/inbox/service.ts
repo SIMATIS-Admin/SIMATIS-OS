@@ -10,7 +10,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
-import { estEchange, miroirVersRelais } from '../partenaires/echanges.js';
+import { estEchange, miroirVersRelais, repondreParRelais } from '../partenaires/echanges.js';
 import { enrichirPropositions } from '../pilotage/validations.js';
 import { propositions } from '../propositions/schema.js';
 import { deposerSujet } from './depot.js';
@@ -20,6 +20,7 @@ import {
   type DestinataireLivreBlanc,
   type NumeroLivreBlanc,
 } from './livre-blanc.js';
+import { PREFIXE_PARTAGE, PREFIXE_RELAIS } from './questions-partenaire.js';
 import { attribuerReunion } from './reunions.js';
 import {
   reunionsWispr,
@@ -108,12 +109,13 @@ export function trierInbox(a: SujetVue, b: SujetVue): number {
 const parTraitement = (a: SujetVue, b: SujetVue) =>
   (b.traiteAt ?? '').localeCompare(a.traiteAt ?? '');
 
-const PREFIXE_PARTAGE = 'partage:';
 // La routine Inbox identifie un message de l'espace partagé « partage:<chemin> ».
-const cheminPartage = (source: string, sourceId: string | null) =>
-  source === 'routine' && sourceId?.startsWith(PREFIXE_PARTAGE)
-    ? { chemin: sourceId.slice(PREFIXE_PARTAGE.length) }
+const cheminPartage = (source: string, sourceId: string | null) => {
+  const prefixe = [PREFIXE_PARTAGE, PREFIXE_RELAIS].find((p) => sourceId?.startsWith(p));
+  return source === 'routine' && prefixe && sourceId
+    ? { chemin: sourceId.slice(prefixe.length) }
     : null;
+};
 
 async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise<SujetVue[]> {
   const rows = await tx
@@ -516,9 +518,19 @@ async function deposerReponse(
   if (s.statut !== 'a_traiter') throw new SujetRefuse('Sujet déjà traité.');
   const source = cheminPartage(s.source, s.sourceId);
   if (!source) throw new SujetRefuse("Cette entrée ne vient pas de l'espace partagé.");
+  // Une question sans fichier dans l'espace partagé reçoit sa réponse par le relais.
+  const relais = s.sourceId?.startsWith(PREFIXE_RELAIS) === true;
+  const parRelais = async (): Promise<Resultat> => {
+    const envoi = await repondreParRelais(db, instance, realWrites, {
+      ...reponse,
+      enReponseA: source.chemin,
+      par,
+    });
+    return envoi.ok ? { ok: true, chemin: envoi.message } : envoi;
+  };
   let depot: Resultat;
   try {
-    depot = await demanderOperation({
+    depot = await (relais ? parRelais : demanderOperation)({
       espace: 'partage',
       type: 'message',
       genre: 'reponse',
@@ -533,7 +545,7 @@ async function deposerReponse(
   }
   if (!depot.ok) throw new DepotRefuse(depot.erreur);
   // Le même message part par le relais ; son échec ne défait pas le dépôt (déjà fait, irréversible).
-  if (depot.chemin && estEchange(depot.chemin))
+  if (!relais && depot.chemin && estEchange(depot.chemin))
     await miroirVersRelais(db, instance, realWrites, {
       genre: 'reponse',
       sujet: reponse.sujet,

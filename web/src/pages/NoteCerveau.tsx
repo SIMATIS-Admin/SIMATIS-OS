@@ -298,7 +298,10 @@ export function MessagePartage({
     <div className="panel">
       <div className="panel-b cerveau-idee">
         <b>{enReponseA ? 'Répondre' : 'Nouveau message'}</b>
-        {enReponseA && <span className="cerveau-note">En réponse à {enReponseA}</span>}
+        {/* Une question du relais n'a qu'un identifiant technique : rien à montrer. */}
+        {enReponseA?.includes('/') && (
+          <span className="cerveau-note">En réponse à {enReponseA}</span>
+        )}
         {!deposer && (
           <select
             aria-label="Type de message"

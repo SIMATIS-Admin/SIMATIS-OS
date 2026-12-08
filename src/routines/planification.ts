@@ -6,6 +6,7 @@ import { withInstance } from '../db/context.js';
 import { abandonnerEchanges } from '../inbox/echanges.js';
 import { listInstances } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
+import { questionsEnAttente } from '../inbox/questions-partenaire.js';
 import { concerne, JOURS_SEMAINE, paramsOf } from './params.js';
 import { executions, type CleRoutine } from './schema.js';
 import {
@@ -13,6 +14,7 @@ import {
   abandonnerNonPrises,
   DejaEnCours,
   demanderExecution,
+  getRoutine,
   listerRoutines,
 } from './service.js';
 
@@ -100,6 +102,34 @@ async function nettoyerApresRelance(tx: Tx, debutJour: Date): Promise<number> {
   }
 }
 
+const RELANCE_APRES_ECHEC_MS = 3_600_000;
+
+// Une question en attente appelle l'agent sans attendre une heure fixe : une fois par question
+// nouvelle, et de nouveau une heure après un passage en échec (poste éteint, connexion expirée).
+async function repondreAuxQuestions(tx: Tx, maintenant: Date): Promise<number> {
+  const attente = await questionsEnAttente(tx);
+  if (!attente.length) return 0;
+  const [dernier] = await tx
+    .select({ statut: executions.statut, createdAt: executions.createdAt })
+    .from(executions)
+    .where(and(eq(executions.instanceId, currentInstance), eq(executions.routine, 'question')))
+    .orderBy(desc(executions.createdAt))
+    .limit(1);
+  const nouvelle = !dernier || attente.some((q) => q.recueLe > dernier.createdAt);
+  const aReprendre =
+    dernier?.statut === 'echouee' &&
+    maintenant.getTime() - dernier.createdAt.getTime() >= RELANCE_APRES_ECHEC_MS;
+  if (!nouvelle && !aReprendre) return 0;
+  if (!(await getRoutine(tx, 'question')).actif) return 0;
+  try {
+    await demanderExecution(tx, 'question', PLANIFIE);
+    return 1;
+  } catch (error) {
+    if (error instanceof DejaEnCours) return 0;
+    throw error;
+  }
+}
+
 // Creates the requests whose time has come. A run missed while the computer was off is caught up
 // once, never more than one per routine and day.
 export async function planifier(db: Database, maintenant = new Date()): Promise<number> {
@@ -139,6 +169,7 @@ export async function planifier(db: Database, maintenant = new Date()): Promise<
         }
       }
       n += await nettoyerApresRelance(tx, debutJour);
+      if (concerne('question', instance)) n += await repondreAuxQuestions(tx, maintenant);
       return n;
     });
   }
