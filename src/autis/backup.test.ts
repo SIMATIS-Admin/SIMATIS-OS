@@ -1,0 +1,42 @@
+import { afterEach, expect, it } from 'vitest';
+import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+const exec = promisify(execFile);
+let dossier: string;
+afterEach(async () => {
+  if (dossier) await rm(dossier, { recursive: true, force: true });
+});
+it('sauvegarde et vérifie textes et sons sans modifier les originaux, puis détecte une restauration tronquée', async () => {
+  dossier = await mkdtemp(path.join(tmpdir(), 'autis-backup-'));
+  const source = path.join(dossier, 'source');
+  const copie = path.join(dossier, 'copie');
+  await mkdir(path.join(source, 'notes'), { recursive: true });
+  await mkdir(path.join(source, 'audio/demo'), { recursive: true });
+  await writeFile(
+    path.join(source, 'notes/demo.json'),
+    JSON.stringify({ titre: 'Démonstration', morceaux: [{ rang: 0 }] }),
+  );
+  await writeFile(path.join(source, 'audio/demo/0.audio'), 'Son fictif');
+  const run = (commande: string) =>
+    exec('sh', ['-c', `. backup/autis.sh; ${commande}`, 'sh', source, copie]);
+  // macOS fournit shasum ; la production Linux fournit sha256sum.
+  const outils = path.join(dossier, 'bin');
+  await mkdir(outils);
+  await writeFile(path.join(outils, 'sha256sum'), '#!/bin/sh\nexec shasum -a 256 "$@"\n', {
+    mode: 0o755,
+  });
+  const ancienPath = process.env.PATH;
+  process.env.PATH = `${outils}:${ancienPath}`;
+  try {
+    await run('copier_autis "$1" "$2" && verifier_autis "$2"');
+    expect(await readFile(path.join(copie, 'autis/audio/demo/0.audio'), 'utf8')).toBe('Son fictif');
+    await writeFile(path.join(copie, 'autis/audio/demo/0.audio'), 'Tronqué');
+    await expect(run('verifier_autis "$2"')).rejects.toBeDefined();
+    expect(await readFile(path.join(source, 'audio/demo/0.audio'), 'utf8')).toBe('Son fictif');
+  } finally {
+    process.env.PATH = ancienPath;
+  }
+});
