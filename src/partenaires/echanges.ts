@@ -147,3 +147,69 @@ export async function messagesRelayes(db: Executor, instance: Instance, moi: str
     };
   });
 }
+
+// La question reçue par le relais, et le partenaire qui l'a posée.
+export async function questionDuRelais(db: Executor, instance: Instance, messageId: string) {
+  const porteur = await instanceDuRelais(db, instance);
+  const partenaire = await withInstance(db, porteur.id, async (tx) => {
+    const [m] = await tx
+      .select({ partenaireId: messagesPartenaires.partenaireId })
+      .from(messagesPartenaires)
+      .where(
+        and(
+          eq(messagesPartenaires.instanceId, currentInstance),
+          eq(messagesPartenaires.id, messageId),
+          eq(messagesPartenaires.sens, 'recu'),
+        ),
+      );
+    return m && (await listerPartenaires(tx)).find((p) => p.id === m.partenaireId);
+  });
+  return partenaire ? { porteur, partenaire } : null;
+}
+
+// Répond à une question qui n'a pas de fichier dans l'espace partagé. Rien n'est écrit si le message
+// ne peut pas partir : la question doit rester ouverte.
+export async function repondreParRelais(
+  db: Executor,
+  instance: Instance,
+  realWrites: boolean,
+  m: { sujet: string; corps: string; enReponseA: string; par: 'pilote' | 'agent' },
+): Promise<{ ok: true; message: string } | { ok: false; erreur: string }> {
+  const q = await questionDuRelais(db, instance, m.enReponseA);
+  if (!q || q.partenaire.statut !== 'active')
+    return { ok: false, erreur: "Partenaire déconnecté : rien n'est parti." };
+  if (!canWriteReal(q.porteur, realWrites))
+    return { ok: false, erreur: "Écritures réelles fermées : rien n'est parti." };
+  const msg = messageLibre({
+    type: 'reponse',
+    sujet: m.sujet,
+    texte: m.corps,
+    en_reponse_a: m.enReponseA,
+  });
+  await withInstance(db, q.porteur.id, async (tx) => {
+    const sortie = await deposer({
+      stockage: stockageTx(tx),
+      connexion: q.partenaire.connexionId,
+      type: 'message',
+      corps: msg,
+    });
+    await tx.insert(messagesPartenaires).values({
+      id: msg.messageId,
+      instanceId: currentInstance,
+      partenaireId: q.partenaire.id,
+      sens: 'envoye',
+      type: 'reponse',
+      sujet: m.sujet,
+      texte: m.corps,
+      enReponseA: m.enReponseA,
+      simulation: false,
+      envoyePar: m.par,
+    });
+    await logEvent(tx, {
+      acteur: m.par,
+      action: `Message à ${nomCourt(q.partenaire.nom)} : ${m.sujet}`,
+      details: { message: msg.messageId, enveloppe: sortie.id },
+    });
+  });
+  return { ok: true, message: msg.messageId };
+}

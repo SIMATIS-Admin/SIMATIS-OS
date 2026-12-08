@@ -574,7 +574,10 @@ describe('Partenaires : relais d’agents (brique 1)', () => {
     });
     await envoyer(alpes, p.connexionId, 'message', question);
     await tourPartenaires(t.app.db, client, deps);
-    expect((await sujetsRelais()).at(-1)).toMatchObject({
+    const questions = await withInstance(t.app.db, autre.id, (tx) =>
+      tx.select().from(sujets).where(eq(sujets.instanceId, autre.id)),
+    );
+    expect(questions.at(-1)).toMatchObject({
       titre: 'Alpes OS demande : Atelier fictif de jeudi',
       resume: expect.stringContaining('**compte rendu**') as unknown,
       priorite: 4,
@@ -657,9 +660,11 @@ describe('Partenaires : relais d’agents (brique 1)', () => {
     await envoyer(alpes, p.connexionId, 'message', envoi);
     await tourPartenaires(t.app.db, client, deps);
     expect((await sujetsRelais()).slice(avant)).toEqual([]);
-    expect((await sujetsMonActivite()).map((e) => [e.source, e.sourceId, e.resume])).toEqual([
-      ['routine', cle, 'Bien reçu.'],
-    ]);
+    expect(
+      (await sujetsMonActivite())
+        .filter((e) => e.sourceId?.startsWith('partage:'))
+        .map((e) => [e.source, e.sourceId, e.resume]),
+    ).toEqual([['routine', cle, 'Bien reçu.']]);
     // The routine reading the same kDrive file later finds the key taken.
     const doublon = await withInstance(t.app.db, autre.id, (tx) =>
       deposerSujet(tx, {

@@ -4,8 +4,10 @@ import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { questionDuRelais } from '../partenaires/echanges.js';
 import { canWriteReal } from '../propositions/service.js';
 import { deposerSujet } from './depot.js';
+import { PREFIXE_PARTAGE, PREFIXE_RELAIS } from './questions-partenaire.js';
 import { preparerReponse } from './reponse-preparee.js';
 import { sujets } from './schema.js';
 import { DepotRefuse, repondreMessagePartage, SujetRefuse } from './service.js';
@@ -33,7 +35,8 @@ export async function repondrePartage(
   r: ReponsePartage,
   demanderOperation: (op: Operation) => Promise<Resultat> = demander,
 ): Promise<IssueReponsePartage> {
-  if (!r.cle.startsWith('partage:')) return { statut: 'introuvable' };
+  const relais = r.cle.startsWith(PREFIXE_RELAIS);
+  if (!relais && !r.cle.startsWith(PREFIXE_PARTAGE)) return { statut: 'introuvable' };
   const [sujet] = await withInstance(db, instance.id, (tx) =>
     tx
       .select({ id: sujets.id })
@@ -60,6 +63,13 @@ export async function repondrePartage(
   if (!r.informative) return preparer('question qui demande l’avis ou la décision du pilote');
   if (instance.type !== 'propre' || !canWriteReal(instance, realWrites))
     return preparer('écritures réelles fermées : rien ne part sans le pilote');
+
+  // L'autorisation du pilote vaut pour Christophe (Alpes IA), pas pour tout partenaire du relais.
+  if (relais) {
+    const q = await questionDuRelais(db, instance, r.cle.slice(PREFIXE_RELAIS.length));
+    if (!q || !/alpes|alpia/i.test(q.partenaire.nom))
+      return preparer('partenaire sans autorisation de réponse automatique');
+  }
 
   try {
     await repondreMessagePartage(
