@@ -1,3 +1,5 @@
+import { amorceDepuisGlossaire } from '../runner/transcription.js';
+import { lireVocabulaire, type Relire } from '../transcription/relecture.js';
 import type { Database } from '../db.js';
 import { importerVisios } from './visios.js';
 import { access } from 'node:fs/promises';
@@ -9,9 +11,14 @@ import { ExportCerveauAutis } from './cerveau.js';
 import { registerAutisRoutes } from './routes.js';
 import { TravailleurAutis } from './worker.js';
 
-export async function registerAutis(app: FastifyInstance, env: NodeJS.ProcessEnv, db?: Database) {
+export async function registerAutis(
+  app: FastifyInstance,
+  env: NodeJS.ProcessEnv,
+  db?: Database,
+  relire: Relire | null = null,
+) {
   if (!env.AUTIS_DATA_DIR) return;
-  const notes = new NotesAutis(env.AUTIS_DATA_DIR);
+  const notes = new NotesAutis(env.AUTIS_DATA_DIR, !!relire);
   const outils =
     env.AUTIS_WHISPER_BIN && env.AUTIS_WHISPER_MODEL
       ? {
@@ -39,16 +46,30 @@ export async function registerAutis(app: FastifyInstance, env: NodeJS.ProcessEnv
     }
   }
   const exporteur = cerveau ? new ExportCerveauAutis(env.AUTIS_CERVEAU_DIR!) : null;
-  registerAutisRoutes(app, notes, () => ({ transcription, cerveau }), env.AUTIS_CERVEAU_DIR);
+  registerAutisRoutes(
+    app,
+    notes,
+    () => ({ transcription, cerveau, relecture: !!relire }),
+    env.AUTIS_CERVEAU_DIR,
+  );
   const travailleur = new TravailleurAutis(
     notes,
     transcription && outils
-      ? (audio, mime) =>
-          transcrireMorceau({ audio, mime, dureeMaxSecondes: 120 }, outils, (commande, args) =>
-            lancerDictee(commande, commande === outils.whisper ? [...args, '-t', '2'] : args),
+      ? async (audio, mime) =>
+          transcrireMorceau(
+            { audio, mime, dureeMaxSecondes: 120 },
+            {
+              ...outils,
+              amorce: amorceDepuisGlossaire(await lireVocabulaire(env.AUTIS_CERVEAU_DIR)),
+            },
+            (commande, args) =>
+              lancerDictee(commande, commande === outils.whisper ? [...args, '-t', '2'] : args),
           )
       : null,
     exporteur ? (n) => exporteur.envoyer(n) : null,
+    relire
+      ? (texte, contexte) => relire(texte, { ...contexte, instance: env.AUTIS_VISIOS_INSTANCE })
+      : null,
   );
   await travailleur.reprendre();
   let minuteur: ReturnType<typeof setInterval> | undefined;

@@ -6,7 +6,13 @@ describe('Dictées temporaires', () => {
     const file = new FileDictees();
     const id = file.ajouter('alpha', 'audio/webm', Buffer.from('son-fictif'));
     expect(file.lire('beta', id)).toBeNull();
-    expect(file.lire('alpha', id)).toEqual({ id, statut: 'attente', texte: null, erreur: null });
+    expect(file.lire('alpha', id)).toEqual({
+      id,
+      statut: 'attente',
+      texte: null,
+      texteBrut: null,
+      erreur: null,
+    });
     expect(file.supprimer('beta', id)).toBe(false);
   });
 

@@ -73,6 +73,26 @@ final class FauxServeur: URLProtocol {
         #expect(FauxServeur.requetes[0].httpMethod == "GET")
     }
 
+    @Test func attendLeTexteCorrigeAvantInsertion() async throws {
+        let c = client()
+        let id = "b7216363-b54c-48af-a312-144c96586684"
+        let brut = #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Texte brut.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}],"relecture":{"etat":"en_cours"}}"#
+        let corrige = brut.replacingOccurrences(of: "Texte brut.", with: "Texte corrigé.").replacingOccurrences(of: "en_cours", with: "corrige")
+        FauxServeur.reponses = [(200, brut), (200, corrige)]
+        #expect(try await c.attendreNoteAutis(id, pause: {}) == "Texte corrigé.")
+        #expect(FauxServeur.requetes.count == 2)
+    }
+
+    @Test func relanceLaRelectureDUneVisio() async throws {
+        let c = client()
+        FauxServeur.reponses = [(200, #"{"id":"session-fictive","statut":"transcrit","transcript":"Texte brut.","transcriptBrut":"Texte brut.","relecture":{"etat":"attente"}}"#)]
+        let detail = try await c.relire(sessionId: "session-fictive")
+        #expect(detail.attendRelecture)
+        #expect(detail.transcriptBrut == "Texte brut.")
+        #expect(FauxServeur.requetes[0].httpMethod == "POST")
+        #expect(FauxServeur.requetes[0].url?.path.hasSuffix("/session-fictive/relecture") == true)
+    }
+
     @Test func dicteeLocaleEphemere() async throws {
         let c = client()
         FauxServeur.reponses = [(200, #"{"disponible":true}"#), (202, #"{"id":"dict-fictive"}"#),

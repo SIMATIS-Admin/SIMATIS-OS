@@ -103,3 +103,24 @@ it('évite de proposer à nouveau l’envoi de la même version et explique une 
     screen.getByRole('button', { name: 'Envoyer au second cerveau' }).hasAttribute('disabled'),
   ).toBe(true);
 });
+
+it('attend la relecture avant de copier ou envoyer et donne accès au texte brut', async () => {
+  const { b, note, envoyer } = carnet();
+  note.relecture = { etat: 'en_cours', brut: 'Texte avant correction.' };
+  b.serveur!.relecture = true;
+  window.history.replaceState(null, '', `/?note=${note.id}`);
+  const vue = render(<Autis bibliotheque={b} />);
+  await screen.findByText('Relecture IA avec votre vocabulaire…');
+  expect(screen.getByRole('button', { name: 'Copier' }).hasAttribute('disabled')).toBe(true);
+  expect(
+    screen.getByRole('button', { name: 'Envoyer au second cerveau' }).hasAttribute('disabled'),
+  ).toBe(true);
+  expect(screen.getByRole('textbox', { name: 'Texte de la note' }).hasAttribute('disabled')).toBe(
+    true,
+  );
+  note.relecture = { ...note.relecture, etat: 'corrige' };
+  vue.rerender(<Autis bibliotheque={b} />);
+  expect(screen.getByText('Voir le texte avant relecture')).toBeTruthy();
+  expect(screen.getByText('Texte relu par l’IA avec votre vocabulaire.')).toBeTruthy();
+  expect(envoyer).not.toHaveBeenCalled();
+});

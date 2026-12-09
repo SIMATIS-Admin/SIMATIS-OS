@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  relireEnregistrement,
   creerRdvOs,
   enregistrerCompteRenduRdv,
   fetchDerniereSessionVisio,
@@ -251,6 +252,8 @@ export function EnregistrementVisio({
     !edition &&
     (session.statut === 'en_cours' ||
       session.statut === 'clos' ||
+      session.relecture?.etat === 'attente' ||
+      session.relecture?.etat === 'en_cours' ||
       (session.statut === 'transcrit' && !!session.transcript && !session.resume));
   useEffect(() => {
     if (!avance || !id) return;
@@ -338,6 +341,24 @@ export function EnregistrementVisio({
           Transcription en cours ({session.transcrits} morceaux sur {session.morceaux})…
         </p>
       )}
+      {(session.relecture?.etat === 'attente' || session.relecture?.etat === 'en_cours') && (
+        <p role="status">Relecture IA avec le contexte de la réunion…</p>
+      )}
+      {session.relecture?.etat === 'corrige' && <p role="status">Transcription relue par l’IA.</p>}
+      {session.relecture?.etat === 'echec' && (
+        <div role="alert">
+          <p>La relecture IA n’a pas abouti. Le texte brut est conservé.</p>
+          <button
+            onClick={() => {
+              void relireEnregistrement(slug, session.id).then(setSession, (e: unknown) =>
+                setErreur(erreurDe(e)),
+              );
+            }}
+          >
+            Réessayer la relecture
+          </button>
+        </div>
+      )}
       {edition ? (
         <>
           <label>
@@ -381,7 +402,13 @@ export function EnregistrementVisio({
             <>
               {session.resume && <p className="fi-cr">{session.resume}</p>}
               {session.statut === 'transcrit' && !session.resume && session.transcript && (
-                <p className="small muted">Résumé en préparation…</p>
+                <p className="small muted">
+                  {session.relecture?.etat === 'attente' ||
+                  session.relecture?.etat === 'en_cours' ||
+                  session.relecture?.etat === 'echec'
+                    ? 'Le résumé attend la relecture du texte.'
+                    : 'Résumé en préparation…'}
+                </p>
               )}
               {!session.resume && !(session.statut === 'transcrit' && session.transcript) && (
                 <p className="muted">Pas encore de résumé.</p>
@@ -400,6 +427,12 @@ export function EnregistrementVisio({
           ) : (
             <>
               {session.transcript && <pre className="fi-cr">{session.transcript}</pre>}
+              {session.transcriptBrut && (
+                <details>
+                  <summary>Voir le texte avant relecture</summary>
+                  <pre className="fi-cr">{session.transcriptBrut}</pre>
+                </details>
+              )}
               {session.statut === 'transcrit' && !session.transcript && (
                 <p className="muted">Aucune parole transcrite.</p>
               )}
@@ -411,7 +444,15 @@ export function EnregistrementVisio({
                   <span role="status">Transcript enregistré dans le rendez-vous.</span>
                 ) : (
                   <div className="row">
-                    <button className="btn go" onClick={garderTranscript}>
+                    <button
+                      className="btn go"
+                      disabled={
+                        session.relecture?.etat === 'attente' ||
+                        session.relecture?.etat === 'en_cours' ||
+                        session.relecture?.etat === 'echec'
+                      }
+                      onClick={garderTranscript}
+                    >
                       Enregistrer le transcript dans le rendez-vous
                     </button>
                   </div>

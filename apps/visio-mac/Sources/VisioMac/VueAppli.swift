@@ -257,6 +257,18 @@ struct VueAppli: View {
     @ViewBuilder private func detail(_ e: EnregistrementResume) -> some View {
         if let d = modele.details[e.id] {
             VStack(alignment: .leading, spacing: 12) {
+                if d.attendRelecture {
+                    Label("Relecture IA avec le contexte de la réunion…", systemImage: "clock")
+                        .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
+                } else if d.relecture?.etat == "echec" {
+                    Text("La relecture IA n’a pas abouti. Le texte brut est conservé.")
+                        .font(AutisIdentite.detail)
+                    Button("Réessayer la relecture") { modele.relire(e.id) }
+                        .buttonStyle(BoutonAutis())
+                } else if d.relecture?.etat == "corrige" {
+                    Text("Transcription relue par l’IA.").font(AutisIdentite.detail)
+                        .foregroundStyle(AutisIdentite.secondaire)
+                }
                 if let r = d.resume, !r.isEmpty {
                     Text("Résumé").font(AutisIdentite.detail.weight(.semibold))
                     Text(r).textSelection(.enabled).font(AutisIdentite.corps).lineSpacing(4)
@@ -264,6 +276,11 @@ struct VueAppli: View {
                 if let t = d.transcript, !t.isEmpty {
                     Text("Texte").font(AutisIdentite.detail.weight(.semibold))
                     Text(t).textSelection(.enabled).font(AutisIdentite.corps).lineSpacing(4)
+                    if let brut = d.transcriptBrut, !brut.isEmpty {
+                        DisclosureGroup("Voir le texte avant relecture") {
+                            Text(brut).textSelection(.enabled).font(AutisIdentite.corps).lineSpacing(4)
+                        }.font(AutisIdentite.detail)
+                    }
                 } else {
                     Text("Pas encore de texte.").foregroundStyle(AutisIdentite.secondaire)
                 }

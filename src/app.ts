@@ -1,3 +1,4 @@
+import type { Relire } from './transcription/relecture.js';
 import { tournerBrouillons } from './prospection/quotidienne.js';
 import { tournerAlertes } from './base-vivante/alerte-signaux.js';
 import { creerClientBodacc } from './signaux/bodacc.js';
@@ -39,6 +40,7 @@ import { registerDicteeRoutes } from './dictee/routes.js';
 import { getInstanceBySlug } from './instances/service.js';
 
 export type AppDeps = {
+  relire?: Relire | null;
   pool: pg.Pool;
   db: Database;
   // Owner connection of the transfer routes (see registerTransfertRoutes); absent = no transfer.
@@ -84,6 +86,7 @@ export function buildApp({
   partageKdriveUrl = null,
   enrichissement = null,
   clientIA,
+  relire = null,
   logger = false,
   limitesIAFile = './secrets/ia-limites.json',
   hotesAutorises = [],
@@ -204,7 +207,7 @@ export function buildApp({
     ...(clientIA ? { client: clientIA } : {}),
   });
   registerGestionRoutes(app, { db });
-  registerEnregistrementRoutes(app, { db });
+  registerEnregistrementRoutes(app, { db, relecture: !!relire });
   const dictees = new FileDictees();
   registerDicteeRoutes(app, {
     file: dictees,
@@ -219,6 +222,7 @@ export function buildApp({
   registerRunnerApi(app, {
     db,
     dictees,
+    relire,
     codex,
     engagement,
     drive: { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },

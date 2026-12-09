@@ -1,0 +1,64 @@
+/* eslint-disable @typescript-eslint/require-await -- Doubles du transport réseau. */
+import { afterEach, expect, it, vi } from 'vitest';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { creerRelecture, relectureDepuisEnv } from './relecture.js';
+let dossier: string | undefined;
+afterEach(async () => {
+  if (dossier) await rm(dossier, { recursive: true, force: true });
+  dossier = undefined;
+});
+const reponse = (texte: string, status = 'completed') =>
+  Response.json({
+    status,
+    output: [{ content: [{ type: 'output_text', text: JSON.stringify({ texte }) }] }],
+  });
+it('utilise le vocabulaire privé explicite sans outils web et sans le transmettre à une autre instance', async () => {
+  dossier = await mkdtemp(path.join(tmpdir(), 'relecture-'));
+  await mkdir(path.join(dossier, 'brain/outils'), { recursive: true });
+  await writeFile(
+    path.join(dossier, 'brain/outils/glossaire-visio.txt'),
+    '# Commentaire ignoré\nAtelier Nacre — confusion : nacker\n',
+  );
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => reponse('Le plan de l’Atelier Nacre.'));
+  const relire = creerRelecture(
+    { cle: 'fictive', modele: 'modele-test', cerveau: dossier, instance: 'demo' },
+    fetcher,
+  );
+  await relire('Le plan de latelier nacker.', { instance: 'demo', titre: 'Une idée' });
+  const corps = JSON.parse(fetcher.mock.calls[0]![1]!.body as string) as Record<string, unknown>;
+  expect(corps.store).toBe(false);
+  expect(corps).not.toHaveProperty('tools');
+  expect(JSON.parse(corps.input as string)).toMatchObject({
+    vocabulaire: 'Atelier Nacre — confusion : nacker',
+    titre: 'Une idée',
+  });
+  expect(corps.instructions).toMatch(/négations, nombres, dates/);
+  await relire('Une idée.', { instance: 'autre' });
+  const autre = JSON.parse(fetcher.mock.calls[1]![1]!.body as string) as { input: string };
+  expect((JSON.parse(autre.input) as { vocabulaire: string }).vocabulaire).toBe('');
+});
+it('refuse une réponse incomplète, un résumé et une réattribution des interlocuteurs', async () => {
+  for (const [brut, sortie, etat] of [
+    ['Bonjour.', 'Bonjour.', 'incomplete'],
+    ['Une idée importante. '.repeat(30), 'Résumé.', 'completed'],
+    ['Moi : Bonjour.\nAutres : Bonsoir.', 'Autres : Bonjour.\nMoi : Bonsoir.', 'completed'],
+  ] as const) {
+    const relire = creerRelecture(
+      { cle: 'fictive', modele: 'test' },
+      vi.fn<typeof fetch>().mockResolvedValue(reponse(sortie, etat)),
+    );
+    await expect(relire(brut)).rejects.toBeDefined();
+  }
+});
+it('ne divulgue pas la réponse du fournisseur dans les erreurs et exige une activation explicite', async () => {
+  const relire = creerRelecture(
+    { cle: 'fictive', modele: 'test' },
+    vi.fn<typeof fetch>().mockResolvedValue(new Response('secret fournisseur', { status: 401 })),
+  );
+  await expect(relire('Bonjour.')).rejects.toThrow('momentanément indisponible');
+  expect(relectureDepuisEnv({ OPENAI_API_KEY: 'fictive' })).toBeNull();
+});

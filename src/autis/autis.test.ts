@@ -179,3 +179,86 @@ describe('API privée Autis', () => {
     await a.close();
   });
 });
+
+describe('relecture contextuelle de la note assemblée', () => {
+  async function dictee() {
+    notes = new NotesAutis(dossier, true);
+    await notes.sauver(ID, 'Une idée fictive', '', 0);
+    await notes.ajouterAudio(ID, 0, 'audio/mp4', Buffer.from('Une idée'));
+    await notes.ajouterAudio(ID, 1, 'audio/mp4', Buffer.from('à corriger.'));
+    await notes.terminer(ID, 2);
+  }
+  it('attend tous les morceaux, conserve le brut et n’envoie rien au second cerveau', async () => {
+    await dictee();
+    const appels: string[] = [];
+    const w = new TravailleurAutis(
+      notes,
+      async (son) => son.toString(),
+      null,
+      async (texte) => {
+        appels.push(texte);
+        return 'Une idée à corriger.';
+      },
+    );
+    await w.passer();
+    expect(appels).toEqual([]);
+    await expect(notes.envoyer(ID, (await notes.lire(ID)).revision)).rejects.toMatchObject({
+      statut: 409,
+    });
+    await w.passer();
+    expect(appels).toEqual(['Une idée\n\nà corriger.']);
+    const n = await notes.lire(ID);
+    expect(n.texte).toBe('Une idée à corriger.');
+    expect(n.relecture).toEqual({ etat: 'corrige', brut: appels[0] });
+    expect(n.morceaux.map((m) => m.texte)).toEqual(['Une idée', 'à corriger.']);
+    expect(n.envoi).toBeUndefined();
+    await notes.sauver(ID, n.titre, 'Mon texte personnel.', n.revision);
+    await w.passer();
+    expect((await notes.lire(ID)).texte).toBe('Mon texte personnel.');
+  });
+  it('reprend une relecture interrompue, garde le brut en cas de panne puis accepte une nouvelle tentative', async () => {
+    await dictee();
+    const w = new TravailleurAutis(
+      notes,
+      async (son) => son.toString(),
+      null,
+      async () => {
+        throw new Error('panne privée');
+      },
+    );
+    await w.passer();
+    await w.passer();
+    expect((await notes.lire(ID)).relecture?.etat).toBe('echec');
+    const a = Fastify();
+    registerAutisRoutes(a, notes, () => ({ transcription: true, cerveau: false, relecture: true }));
+    const r = await a.inject({ method: 'POST', url: `/api/autis/notes/${ID}/reprendre` });
+    expect(r.statusCode).toBe(200);
+    await notes.modifier(ID, (n) => ({ ...n!, relecture: { ...n!.relecture!, etat: 'en_cours' } }));
+    const reprise = new TravailleurAutis(notes, null, null, async () => 'Une idée corrigée.');
+    await reprise.reprendre();
+    await reprise.passer();
+    expect((await notes.lire(ID)).relecture?.etat).toBe('corrige');
+    expect((await notes.lire(ID)).relecture?.brut).toBe('Une idée\n\nà corriger.');
+    await a.close();
+  });
+  it('ne remplace pas une nouvelle version arrivée pendant la réponse IA', async () => {
+    await dictee();
+    const w = new TravailleurAutis(
+      notes,
+      async (son) => son.toString(),
+      null,
+      async () => {
+        await notes.modifier(ID, (n) => ({
+          ...n!,
+          revision: n!.revision + 1,
+          texte: 'Version prioritaire.',
+          relecture: { ...n!.relecture!, etat: 'manuelle' },
+        }));
+        return 'Réponse IA devenue ancienne.';
+      },
+    );
+    await w.passer();
+    await w.passer();
+    expect((await notes.lire(ID)).texte).toBe('Version prioritaire.');
+  });
+});

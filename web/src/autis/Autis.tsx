@@ -95,6 +95,8 @@ function Icone({ nom }: { nom: IconeNom }) {
 const dateNote = (s: string) =>
   new Date(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 const enTraitement = (n: Brouillon) =>
+  n.relecture?.etat === 'attente' ||
+  n.relecture?.etat === 'en_cours' ||
   !!n.capture ||
   !n.termine ||
   n.morceaux.some((m) => m.etat === 'attente' || m.etat === 'en_cours');
@@ -399,7 +401,12 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                       )}
                     </span>
                   ) : enTraitement(n) ? (
-                    <span>Transcription</span>
+                    <span>
+                      {n.termine &&
+                      (n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours')
+                        ? 'Relecture IA'
+                        : 'Transcription'}
+                    </span>
                   ) : n.local ? (
                     <span>Sur l’appareil</span>
                   ) : null}
@@ -497,11 +504,15 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               {enTraitement(note) && (
                 <div className="autis-traitement" role="status">
                   <span className="autis-spinner" />
-                  {ecoute === note.id
-                    ? 'La transcription suit votre dictée.'
-                    : !note.termine && !note.capture
-                      ? 'Dictée interrompue : les morceaux déjà reçus sont conservés.'
-                      : 'Votre texte arrive. Vous pouvez ouvrir une autre note.'}
+                  {note.termine &&
+                  note.morceaux.every((m) => m.etat === 'pret') &&
+                  (note.relecture?.etat === 'attente' || note.relecture?.etat === 'en_cours')
+                    ? 'Relecture IA avec votre vocabulaire…'
+                    : ecoute === note.id
+                      ? 'La transcription suit votre dictée.'
+                      : !note.termine && !note.capture
+                        ? 'Dictée interrompue : les morceaux déjà reçus sont conservés.'
+                        : 'Votre texte arrive. Vous pouvez ouvrir une autre note.'}
                   {!note.termine && !note.capture && (
                     <button
                       onClick={() =>
@@ -545,6 +556,28 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   </button>
                 </div>
               )}
+              {note.relecture?.etat === 'echec' && (
+                <div className="autis-erreur" role="alert">
+                  <p>
+                    {note.relecture.erreur} Vous pouvez réessayer ou corriger le texte vous-même.
+                  </p>
+                  <button
+                    disabled={attente}
+                    onClick={() => void garde(() => b.action(note.id, 'reprendre'))}
+                  >
+                    Réessayer la relecture
+                  </button>
+                </div>
+              )}
+              {note.relecture?.etat === 'corrige' && (
+                <p role="status">Texte relu par l’IA avec votre vocabulaire.</p>
+              )}
+              {note.relecture?.brut && (
+                <details>
+                  <summary>Voir le texte avant relecture</summary>
+                  <p style={{ whiteSpace: 'pre-wrap' }}>{note.relecture.brut}</p>
+                </details>
+              )}
               <label className="autis-texte-label">
                 <span className="sr-only">Texte de la note</span>
                 <textarea
@@ -562,7 +595,20 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               </label>
               <footer className="autis-actions">
                 <div className="autis-actions-texte">
-                  <button onClick={() => void garde(copier)} disabled={!note.texte || !!ecoute}>
+                  {b.serveur?.relecture && !note.archive && (
+                    <button
+                      disabled={bloquee || attente || !note.texte.trim()}
+                      onClick={() =>
+                        void garde(async () => {
+                          await b.sauver();
+                          await b.action(note.id, 'relecture');
+                        })
+                      }
+                    >
+                      Relire avec l’IA
+                    </button>
+                  )}
+                  <button onClick={() => void garde(copier)} disabled={!note.texte || bloquee}>
                     <Icone nom="copier" />
                     Copier
                   </button>
@@ -573,7 +619,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                           await navigator.share({ title: titre, text: note.texte });
                         })
                       }
-                      disabled={!note.texte || !!ecoute}
+                      disabled={!note.texte || bloquee}
                     >
                       <Icone nom="partager" />
                       Partager
@@ -609,6 +655,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                         bloquee ||
                         attente ||
                         !note.texte.trim() ||
+                        note.relecture?.etat === 'echec' ||
                         !!note.conflit ||
                         !b.serveur?.cerveau ||
                         modeEnvoi === 'attente' ||

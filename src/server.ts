@@ -1,3 +1,5 @@
+import { relectureDepuisEnv } from './transcription/relecture.js';
+import { registerRelectureVisios } from './transcription/visios.js';
 import { registerAutis } from './autis/runtime.js';
 import { reprendreRecherchesInterrompues } from './enrichissement/routine.js';
 import { interrompreRecherches } from './enrichissement/recherche-tache.js';
@@ -35,7 +37,9 @@ const { db, pool } = createDb(
 );
 // Transfers move rows between instances, which the restricted role cannot do under Row-Level Security.
 const transfert = createDb(config.databaseUrl);
+const relire = relectureDepuisEnv(process.env);
 const app = buildApp({
+  relire,
   pool,
   db,
   transfertDb: transfert.db,
@@ -87,7 +91,8 @@ try {
   await prepareDatabase();
   await interrompreRecherches(db);
   await reprendreRecherchesInterrompues(db);
-  await registerAutis(app, process.env, db);
+  await registerAutis(app, process.env, db, relire);
+  await registerRelectureVisios(app, db, relire);
   await app.listen({ host: config.host, port: config.port });
   // Un enrichissement laissé en cours par l'arrêt précédent repart des fiches non traitées.
   if (config.enrichissement)

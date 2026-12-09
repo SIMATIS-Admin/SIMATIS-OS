@@ -50,6 +50,14 @@ public struct OsClient: Sendable {
         try JSONDecoder().decode(DetailSession.self, from: try await envoyer(URLRequest(url: url("sessions/\(sessionId)"))))
     }
 
+    public func relire(sessionId: String) async throws -> DetailSession {
+        var r = URLRequest(url: url("sessions/\(sessionId)/relecture"))
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "content-type")
+        r.httpBody = Data("{}".utf8)
+        return try JSONDecoder().decode(DetailSession.self, from: await envoyer(r))
+    }
+
     public func supprimer(sessionId: String) async throws {
         var r = URLRequest(url: url("sessions/\(sessionId)"))
         r.httpMethod = "DELETE"

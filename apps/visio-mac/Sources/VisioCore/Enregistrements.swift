@@ -24,6 +24,10 @@ public struct EnregistrementResume: Equatable, Sendable, Identifiable {
 
 // Le texte d'un enregistrement : résumé et transcript, tels que l'OS les rend.
 public struct DetailSession: Decodable, Equatable, Sendable {
+    public struct Relecture: Decodable, Equatable, Sendable { public let etat: String }
+    public let relecture: Relecture?
+    public let transcriptBrut: String?
+    public var attendRelecture: Bool { relecture?.etat == "attente" || relecture?.etat == "en_cours" }
     public let id: String
     public let statut: String
     public let transcript: String?
