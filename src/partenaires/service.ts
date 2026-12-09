@@ -30,6 +30,7 @@ import { listInstances } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { canWriteReal, propose } from '../propositions/service.js';
 import { loadInstanceSecrets, writeInstanceSecret } from '../secrets.js';
+import { CheminRefuse, verifierChemin } from './mode-client.js';
 import { marquerVu, stockageTx } from './stockage.js';
 import { recevoirDonnees } from './synchro.js';
 import {
@@ -66,6 +67,13 @@ export type RelaisDeps = {
 export type ReceptionDeps = { secretsDir: string; realWrites: boolean; noeud?: string };
 
 export class PartenaireRefuse extends Error {}
+
+const convertirRefus = (e: unknown): never => {
+  throw e instanceof CheminRefuse ? new PartenaireRefuse(e.message) : e;
+};
+
+const verifierCheminInstance = (db: Database, instance: Instance, mode: ModeConnexion) =>
+  withInstance(db, instance.id, (tx) => verifierChemin(tx, mode)).catch(convertirRefus);
 
 export const estPorteuse = (instance: Instance) => PORTEURS_PARTENAIRES.includes(instance.type);
 
@@ -166,6 +174,7 @@ export async function rejoindre(
   par: string,
 ): Promise<Partenaire> {
   verifierEcriture(instance, deps);
+  await verifierCheminInstance(db, instance, 'partenaire');
   const client = await clientPour(instance, deps);
   let resultat;
   try {
@@ -199,6 +208,7 @@ export async function inviter(
   mode: ModeConnexion = 'partenaire',
 ): Promise<InvitationPartenaire> {
   verifierEcriture(instance, deps);
+  await verifierCheminInstance(db, instance, mode);
   const client = await clientPour(instance, deps);
   let invitation;
   try {
@@ -222,6 +232,8 @@ export async function inviter(
     throw error;
   }
   return withInstance(db, instance.id, async (tx) => {
+    // Checked again under the lock: another invitation may have been made while the relay answered.
+    await verifierChemin(tx, mode).catch(convertirRefus);
     const [row] = await tx
       .insert(invitationsPartenaires)
       .values({
