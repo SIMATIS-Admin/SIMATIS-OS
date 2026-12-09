@@ -295,8 +295,16 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         : b.connecte
           ? 'Sauvegardée sur le Mac mini'
           : 'Copie disponible sur cet appareil';
+  const cadreMac = new URLSearchParams(window.location.search).get('cadre') === 'mac';
+  const changerDossier = (archive: boolean) => {
+    setArchives(archive);
+    setId(null);
+    setRecherche('');
+    setMobileEdition(false);
+    setAide(false);
+  };
   return (
-    <div className={`autis ${mobileEdition ? 'autis-edition' : ''}`}>
+    <div className={`autis ${mobileEdition ? 'autis-edition' : ''} ${cadreMac ? 'autis-mac' : ''}`}>
       <aside className="autis-sidebar" aria-label="Notes Autis">
         <div className="autis-marque">
           <picture>
@@ -313,9 +321,25 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           <Icone nom="plus" />
           Nouvelle note
         </button>
+        <nav className="autis-dossiers" aria-label="Bibliothèque">
+          <button
+            aria-pressed={!archives}
+            onClick={() => changerDossier(false)}
+            disabled={!!ecoute || preparation}
+          >
+            <Icone nom="note" /> Mes notes
+          </button>
+          <button
+            aria-pressed={archives}
+            onClick={() => changerDossier(true)}
+            disabled={!!ecoute || preparation}
+          >
+            <Icone nom="archive" /> Archives
+          </button>
+        </nav>
         <div className="autis-liste-titre">
           <h1>{archives ? 'Archives' : 'Mes notes'}</h1>
-          <span>{notes.length}</span>
+          <span aria-label={`${visibles.length} note(s) affichée(s)`}>{visibles.length}</span>
         </div>
         <label className="autis-recherche">
           <Icone nom="chercher" />
@@ -353,7 +377,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   setAide(false);
                 }}
               >
-                <span className="autis-note-titre">{n.titre || 'Sans titre'}</span>
+                <span className="autis-note-titre" title={n.titre || 'Sans titre'}>
+                  {n.titre || 'Sans titre'}
+                </span>
                 <span className="autis-extrait">
                   {n.texte ||
                     (enTraitement(n)
@@ -363,7 +389,15 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 <span className="autis-note-bas">
                   <time dateTime={n.creeLe}>{dateNote(n.creeLe)}</time>
                   {n.envoi?.etat === 'envoye' ? (
-                    <Icone nom="check" />
+                    <span className="autis-note-envoi">
+                      {!n.local && n.envoi.revision === n.revision ? (
+                        <>
+                          <Icone nom="check" /> Envoyée
+                        </>
+                      ) : (
+                        'À renvoyer'
+                      )}
+                    </span>
                   ) : enTraitement(n) ? (
                     <span>Transcription</span>
                   ) : n.local ? (
@@ -375,18 +409,6 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           )}
         </nav>
         <div className="autis-nav-bas">
-          <button
-            onClick={() => {
-              setArchives((v) => !v);
-              setId(null);
-              setMobileEdition(false);
-              setAide(false);
-            }}
-            disabled={!!ecoute || preparation}
-          >
-            <Icone nom={archives ? 'note' : 'archive'} />
-            {archives ? 'Mes notes' : 'Archives'}
-          </button>
           <button
             onClick={() => {
               setAide((v) => !v);
@@ -410,7 +432,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
             Notes
           </button>
           <span>
-            {aide ? 'Mode d’emploi' : note ? dateNote(note.creeLe) : 'Votre carnet vocal'}
+            {aide ? 'Mode d’emploi' : archives ? 'Archives' : 'Mes notes'}
+            {note && <span className="autis-entete-date"> / {dateNote(note.creeLe)}</span>}
           </span>
           <span className={`autis-reseau ${b.connecte ? '' : 'hors-ligne'}`} role="status">
             {b.connecte ? 'Mac mini connecté' : 'Connexion au Mac mini…'}
@@ -463,8 +486,14 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 />
               </label>
               <p className="autis-sauvegarde" role="status">
+                <Icone nom={note.local || note.conflit ? 'reprise' : 'check'} />
                 {sauvegarde}
               </p>
+              {note.archive && (
+                <p className="autis-archive-info">
+                  Note archivée · Restaurez-la pour la modifier ou l’envoyer.
+                </p>
+              )}
               {enTraitement(note) && (
                 <div className="autis-traitement" role="status">
                   <span className="autis-spinner" />
@@ -568,28 +597,49 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   </button>
                 </div>
                 {!note.archive && (
-                  <button
-                    className="autis-envoyer"
-                    onClick={() => void garde(() => b.envoyer(note.id))}
-                    disabled={
-                      bloquee ||
-                      attente ||
-                      !note.texte.trim() ||
-                      !!note.conflit ||
-                      !b.serveur?.cerveau ||
-                      modeEnvoi === 'attente' ||
-                      modeEnvoi === 'en_cours'
-                    }
-                  >
-                    <Icone nom="inbox" />
-                    {modeEnvoi === 'echec'
-                      ? 'Réessayer l’envoi'
-                      : modifieeDepuisEnvoi
-                        ? 'Envoyer la mise à jour'
-                        : 'Envoyer au second cerveau'}
-                  </button>
+                  <div className="autis-destination">
+                    <div>
+                      <span className="autis-destination-titre">Second cerveau</span>
+                      <span className="autis-destination-detail">Inbox · Envoi sur demande</span>
+                    </div>
+                    <button
+                      className="autis-envoyer"
+                      onClick={() => void garde(() => b.envoyer(note.id))}
+                      disabled={
+                        bloquee ||
+                        attente ||
+                        !note.texte.trim() ||
+                        !!note.conflit ||
+                        !b.serveur?.cerveau ||
+                        modeEnvoi === 'attente' ||
+                        modeEnvoi === 'en_cours' ||
+                        (modeEnvoi === 'envoye' && !modifieeDepuisEnvoi)
+                      }
+                      aria-label={
+                        modeEnvoi === 'envoye' && !modifieeDepuisEnvoi
+                          ? 'Note déjà envoyée au second cerveau'
+                          : undefined
+                      }
+                    >
+                      <Icone nom="inbox" />
+                      {modeEnvoi === 'echec'
+                        ? 'Réessayer l’envoi'
+                        : modeEnvoi === 'attente' || modeEnvoi === 'en_cours'
+                          ? 'Envoi en cours…'
+                          : modifieeDepuisEnvoi
+                            ? 'Envoyer la mise à jour'
+                            : modeEnvoi === 'envoye'
+                              ? 'Déjà envoyée'
+                              : 'Envoyer au second cerveau'}
+                    </button>
+                  </div>
                 )}
               </footer>
+              {!note.archive && b.serveur && !b.serveur.cerveau && (
+                <p className="autis-disponibilite">
+                  L’envoi au second cerveau attend sa configuration. Votre note reste dans Autis.
+                </p>
+              )}
               {motEnvoi && (
                 <div
                   className={`autis-envoi ${modeEnvoi === 'echec' ? 'echec' : ''}`}
@@ -621,7 +671,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               <div className="autis-symbole">
                 <img src="/autis/symbole.svg" width="52" height="52" alt="" />
               </div>
-              <h2>Une idée en tête&nbsp;?</h2>
+              <span className="autis-surtitre">Votre carnet vocal</span>
+              <h2>Une idée en tête ?</h2>
               <p>
                 Dictez-la. Relisez-la.
                 <br />
@@ -666,7 +717,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   ? 'Ouverture du micro…'
                   : ecoute
                     ? 'À votre écoute'
-                    : 'Une note, à voix haute'}
+                    : 'Dictez, puis relisez.'}
               </span>
               <span className="autis-capture-detail">
                 {ecoute
@@ -676,7 +727,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                         2,
                         '0',
                       )}:${(secondes % 60).toString().padStart(2, '0')} · Gardez Autis ouvert`
-                  : 'Transcription sur votre Mac mini'}
+                  : note?.texte
+                    ? 'La dictée crée une nouvelle note'
+                    : 'Transcription sur le Mac mini'}
               </span>
             </div>
             <button

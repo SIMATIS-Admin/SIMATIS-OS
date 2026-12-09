@@ -73,6 +73,18 @@ const alpes = {
   statut: 'active',
   coupeeAt: null,
   synchroAt: null,
+  mode: 'partenaire',
+  envoiConfirme: true,
+  fichesLocales: {},
+};
+
+const clientEnAttente = {
+  ...alpes,
+  id: '00000000-0000-4000-8000-000000000002',
+  nom: 'Intranet client · Essai',
+  mode: 'client',
+  envoiConfirme: false,
+  fichesLocales: { entreprise: 2, affaire: 1 },
 };
 
 function fakeFetch(url: string, init?: { method?: string; body?: string }) {
@@ -98,6 +110,10 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
       return json({ partenaire: alpes });
     }
     return json({ error: 'invitation inconnue' }, 400);
+  }
+  if (url.endsWith('/confirmer-envoi')) {
+    partenaires = [{ ...clientEnAttente, envoiConfirme: true, fichesLocales: {} }];
+    return json({ ok: true });
   }
   if (method === 'PATCH') return json({ partenaire: alpes });
   if (method === 'DELETE') return json({ partenaire: { ...alpes, statut: 'coupee' } });
@@ -252,5 +268,52 @@ describe('Paramètres > Partenaires', () => {
     porteuse = false;
     render(<Partenaires slug="mon-activite" />);
     expect(await screen.findByText(/depuis l'instance de son client/)).toBeTruthy();
+  });
+
+  it('offers the client type when inviting, and sends it', async () => {
+    render(<Partenaires slug="client-fictif" />);
+    fireEvent.click(await screen.findByLabelText('Client (son CRM)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Inviter un client' }));
+    await screen.findByLabelText("Lien d'invitation à transmettre");
+    expect(calls.find((c) => c.url.endsWith('/partenaires/invitations'))).toMatchObject({
+      method: 'POST',
+      body: { mode: 'client' },
+    });
+  });
+
+  it('invites a partner by default', async () => {
+    render(<Partenaires slug="client-fictif" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Inviter un partenaire' }));
+    await screen.findByLabelText("Lien d'invitation à transmettre");
+    expect(calls.find((c) => c.url.endsWith('/partenaires/invitations'))).toMatchObject({
+      body: { mode: 'partenaire' },
+    });
+  });
+
+  it('marks a client connection and asks for the pilot’s agreement before the first send', async () => {
+    partenaires = [clientEnAttente];
+    render(<Partenaires slug="client-fictif" />);
+    expect(await screen.findByText('Client')).toBeTruthy();
+    expect(screen.getByText(/2 entreprises, 1 affaire/)).toBeTruthy();
+    expect(screen.getByText(/partiront chez le client/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: "Confirmer l'envoi" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.url.endsWith('/confirmer-envoi'))).toMatchObject({
+        method: 'POST',
+        url: `/api/i/client-fictif/partenaires/${clientEnAttente.id}/confirmer-envoi`,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: "Confirmer l'envoi" })).toBeNull(),
+    );
+  });
+
+  it('shows no agreement block for a partner, nor for a client once confirmed', async () => {
+    partenaires = [alpes, { ...clientEnAttente, envoiConfirme: true, fichesLocales: {} }];
+    render(<Partenaires slug="client-fictif" />);
+    await screen.findByText('Alpes OS · Essai');
+    expect(screen.queryByRole('button', { name: "Confirmer l'envoi" })).toBeNull();
+    expect(screen.queryByText(/partiront chez le client/)).toBeNull();
+    expect(screen.getAllByText('Client')).toHaveLength(1);
   });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE "partenaires" ADD COLUMN "envoi_confirme_at" timestamp with time zone;

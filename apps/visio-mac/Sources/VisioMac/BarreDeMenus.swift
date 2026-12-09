@@ -95,7 +95,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
             f.title = AutisIdentite.nom
-            f.contentMinSize = NSSize(width: 740, height: 560)
+            f.contentMinSize = AutisIdentite.tailleMin
             f.contentView = vue
             f.isReleasedWhenClosed = false
             f.center()

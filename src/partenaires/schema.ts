@@ -49,6 +49,11 @@ export const VOIT_DEFAUT: Voit = {
   qualification: false,
 };
 
+// How a connection is used: an ordinary partner, or the CRM of a client the pilot works for
+// (its pipeline applies here, nothing leaves before the pilot agrees; see mode-client.ts).
+export const MODES_CONNEXION = ['partenaire', 'client'] as const;
+export type ModeConnexion = (typeof MODES_CONNEXION)[number];
+
 export const ETATS_MISSION = [
   'simulation',
   'submitted',
@@ -83,11 +88,14 @@ export const partenaires = pgTable(
       .notNull()
       .default('L0'),
     voit: jsonb('voit').$type<Voit>().notNull().default(VOIT_DEFAUT),
+    mode: text('mode', { enum: MODES_CONNEXION }).notNull().default('partenaire'),
     statut: text('statut', { enum: ['active', 'coupee'] })
       .notNull()
       .default('active'),
     coupeeAt: timestamp('coupee_at', { withTimezone: true }),
     // CRM sync (synchro.ts): snapshot sent, last pass, last full pass.
+    // Client connection: the pilot agreed that the records already here may leave (mode-client.ts).
+    envoiConfirmeAt: timestamp('envoi_confirme_at', { withTimezone: true }),
     instantaneAt: timestamp('instantane_at', { withTimezone: true }),
     synchroAt: timestamp('synchro_at', { withTimezone: true }),
     passeCompleteAt: timestamp('passe_complete_at', { withTimezone: true }),
@@ -111,6 +119,8 @@ export const invitationsPartenaires = pgTable(
     lien: text('lien').notNull(),
     // Label only: the OS sends no mail.
     email: text('email'),
+    // Becomes the mode of the connection created when the invitation is accepted.
+    mode: text('mode', { enum: MODES_CONNEXION }).notNull().default('partenaire'),
     expireAt: timestamp('expire_at', { withTimezone: true }).notNull(),
     accepteeAt: timestamp('acceptee_at', { withTimezone: true }),
     connexionId: text('connexion_id'),

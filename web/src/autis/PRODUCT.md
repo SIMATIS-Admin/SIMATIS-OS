@@ -30,6 +30,10 @@ Nom Autis, identité existante et ergonomie épurée inspirée de Wispr Flow, d�
 
 Identité dans `apps/visio-mac/Resources/Autis/`. Toutes les notes de démonstration sont fictives. Les résultats d’essais réels sur iPhone restent à recueillir.
 
+## Interface commune
+
+Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste du carnet reste contextuelle. L’éditeur partage ses commandes avec le téléphone. Le dock de dictée réserve sa place dans la fenêtre. La destination Inbox et l’état de la version envoyée sont visibles près de l’action d’envoi.
+
 ## Product Principles
 
 - Conserver les notes avant traitement.
