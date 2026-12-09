@@ -20,6 +20,7 @@ vi.mock('../SalesnavMessages.js', () => ({
   SalesnavMessages: () => <div>Éditeur de messages fictif</div>,
 }));
 
+import { EssentielContext } from '../../shell/essentiel.js';
 import { SalesnavRadar } from './SalesnavRadar.js';
 
 const reglages = (quotaJour = 8, pause = false): ReglagesSalesnav => ({
@@ -90,6 +91,20 @@ describe('SalesnavRadar', () => {
     await waitFor(() => expect(api.fetchPipeSalesnav).toHaveBeenCalled());
     return { onRetour };
   };
+
+  it('essentiel : la page s’appelle « Prospection »', async () => {
+    api.fetchPipeSalesnav.mockResolvedValue(pipe());
+    api.fetchReglagesSalesnav.mockResolvedValue(reglages());
+    render(
+      <EssentielContext.Provider value>
+        <SalesnavRadar slug="demo" onRetour={vi.fn()} />
+      </EssentielContext.Provider>,
+    );
+    expect(await screen.findByLabelText('Statistiques Prospection')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Prospection' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /^Prospection/ })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('SalesNav');
+  });
 
   it('affiche les statistiques classiques d’une campagne', async () => {
     await monter();

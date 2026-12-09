@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ajouterAuRadar, fetchContacts, type Contact, type EntreeRadarInput } from '../../api.js';
+import { useLibelles } from '../../shell/essentiel.js';
 
 const CANAUX = ['LinkedIn', 'SalesNav', 'E-mail', 'Téléphone', 'À préciser'] as const;
 const ETAPES = ['À contacter', 'Contactées', 'À relancer', 'Ont répondu'] as const;
@@ -16,6 +17,7 @@ export function AjoutRadar({
   onFerme: () => void;
   onAjoute: () => void;
 }) {
+  const { prospection } = useLibelles();
   const [prenom, setPrenom] = useState('');
   const [nom, setNom] = useState('');
   const [entreprise, setEntreprise] = useState('');
@@ -180,7 +182,9 @@ export function AjoutRadar({
             onChange={(e) => setCanal(e.target.value as (typeof CANAUX)[number])}
           >
             {CANAUX.map((c) => (
-              <option key={c}>{c}</option>
+              <option key={c} value={c}>
+                {c === 'SalesNav' ? prospection : c}
+              </option>
             ))}
           </select>
         </label>

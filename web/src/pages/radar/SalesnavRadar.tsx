@@ -20,6 +20,7 @@ import {
 import { LIMITE_NOTE_SALESNAV, grouperCibles, optionsCibles } from './salesnav-constantes.js';
 import { Fenetre } from '../Fenetre.js';
 import { SalesnavMessages } from '../SalesnavMessages.js';
+import { useLibelles } from '../../shell/essentiel.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Une erreur est survenue.');
 
@@ -48,6 +49,7 @@ const AVERTISSEMENTS: Record<ReglagesSalesnav['niveau'], string> = {
 // Chaque jour l'OS propose une dizaine de profils ; on valide chacun, puis on suit la demande, la
 // connexion, les messages et la réponse. Les chiffres sont ceux d'une campagne LinkedIn classique.
 export function SalesnavRadar({ slug, onRetour }: { slug: string; onRetour: () => void }) {
+  const { prospection } = useLibelles();
   const [pipe, setPipe] = useState<PipeSalesnav | null>(null);
   const [reglages, setReglages] = useState<ReglagesSalesnav | null>(null);
   const [quota, setQuota] = useState(8);
@@ -373,14 +375,14 @@ export function SalesnavRadar({ slug, onRetour }: { slug: string; onRetour: () =
   };
 
   return (
-    <section className="salesnav-radar" aria-label="SalesNav">
+    <section className="salesnav-radar" aria-label={prospection}>
       <header className="sr-entete">
         <button type="button" className="btn" onClick={onRetour}>
           ← Retour au Radar
         </button>
         <div className="sr-titre">
           <h2>
-            SalesNav{' '}
+            {prospection}{' '}
             {pipe && (
               <span
                 className={`chip fixe small ${pipe.essaiABlanc ? '' : 'on'}`}
@@ -444,7 +446,7 @@ export function SalesnavRadar({ slug, onRetour }: { slug: string; onRetour: () =
         </p>
       )}
 
-      <div className="sr-stats" aria-label="Statistiques SalesNav">
+      <div className="sr-stats" aria-label={`Statistiques ${prospection}`}>
         <div className="sr-etape">
           <strong>{stats?.demandesEnvoyees ?? '–'}</strong>
           <span>Demandes envoyées</span>
@@ -605,7 +607,7 @@ export function SalesnavRadar({ slug, onRetour }: { slug: string; onRetour: () =
         </div>
       )}
 
-      <div className="sr-colonnes" aria-label="Pipe SalesNav">
+      <div className="sr-colonnes" aria-label={`Pipe ${prospection}`}>
         {COLONNES.map((c) => {
           const lignes = prospects.filter((p) => p.statut === c.statut);
           return (
@@ -685,7 +687,7 @@ export function SalesnavRadar({ slug, onRetour }: { slug: string; onRetour: () =
       )}
 
       {messages && (
-        <Fenetre titre="Messages SalesNav" large onFermer={() => setMessages(false)}>
+        <Fenetre titre={`Messages ${prospection}`} large onFermer={() => setMessages(false)}>
           <SalesnavMessages slug={slug} />
         </Fenetre>
       )}
