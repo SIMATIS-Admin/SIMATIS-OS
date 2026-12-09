@@ -817,6 +817,7 @@ export const saveReglages = (
 // Paramètres > Partenaires : OS partenaires reliés par le relais d'agents (src/partenaires).
 export type ObjetCrm = 'entreprise' | 'contact' | 'affaire' | 'tache' | 'rendez_vous' | 'activite';
 export type Voit = { objets: ObjetCrm[]; champsExclus: string[]; qualification: boolean };
+export type ModeConnexion = 'partenaire' | 'client';
 export type PartenaireVue = {
   id: string;
   nom: string;
@@ -826,6 +827,11 @@ export type PartenaireVue = {
   statut: 'active' | 'coupee';
   coupeeAt: string | null;
   synchroAt: string | null;
+  mode: ModeConnexion;
+  // Client connection: the pilot agreed that the records already here may leave.
+  envoiConfirme: boolean;
+  // Records of the instance that would leave once the pilot agrees, by object.
+  fichesLocales: Partial<Record<ObjetCrm, number>>;
 };
 export type MissionVue = {
   id: string;
@@ -841,6 +847,7 @@ export type InvitationVue = {
   id: string;
   lien: string;
   email: string | null;
+  mode: ModeConnexion;
   creeeLe: string;
   expireLe: string;
 };
@@ -860,10 +867,13 @@ export type PartenairesReponse = {
 };
 export const fetchPartenaires = (slug: string) =>
   getJson<PartenairesReponse>(inst(slug, 'partenaires'));
-export const inviterPartenaire = (slug: string, email: string) =>
+export const inviterPartenaire = (slug: string, email: string, mode: ModeConnexion) =>
   sendJson<{ invitation: InvitationVue }>('POST', inst(slug, 'partenaires/invitations'), {
     email,
+    mode,
   });
+export const confirmerEnvoiPartenaire = (slug: string, id: string) =>
+  sendJson<{ ok: true }>('POST', inst(slug, `partenaires/${id}/confirmer-envoi`), {});
 export const rejoindrePartenaire = (slug: string, lien: string) =>
   sendJson<{ partenaire: PartenaireVue }>('POST', inst(slug, 'partenaires/rejoindre'), { lien });
 export const reglerPartenaire = (

@@ -19,12 +19,20 @@ import { canWriteReal } from '../propositions/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import {
   CHAMPS_EXCLUABLES,
+  MODES_CONNEXION,
   OBJETS_CRM,
   partenaires,
   type ChampExcluable,
   type InvitationPartenaire,
+  type ObjetCrm,
   type Partenaire,
 } from './schema.js';
+import {
+  attendLAccord,
+  ConfirmationRefusee,
+  confirmerEnvoi,
+  fichesLocales,
+} from './mode-client.js';
 import {
   couper,
   estPorteuse,
@@ -48,21 +56,25 @@ export type PartenairesRoutesDeps = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Never the node secret: only what the screen shows.
-const vue = (p: Partenaire) => ({
+const vue = (p: Partenaire, attente?: Partial<Record<ObjetCrm, number>>) => ({
   id: p.id,
   nom: p.nom,
   connecteDepuis: p.createdAt,
   niveau: p.niveau,
+  mode: p.mode,
   voit: p.voit,
   statut: p.statut,
   coupeeAt: p.coupeeAt,
   synchroAt: p.synchroAt,
+  envoiConfirme: Boolean(p.envoiConfirmeAt || p.instantaneAt),
+  fichesLocales: attente ?? {},
 });
 
 const vueInvitation = (i: InvitationPartenaire) => ({
   id: i.id,
   lien: i.lien,
   email: i.email,
+  mode: i.mode,
   creeeLe: i.createdAt,
   expireLe: i.expireAt,
 });
@@ -73,6 +85,7 @@ const inviterSchema = z.object({
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.string().trim().max(254).optional(),
   ),
+  mode: z.enum(MODES_CONNEXION).default('partenaire'),
 });
 const CLES_EXCLUABLES = CHAMPS_EXCLUABLES.map((c) => c.cle) as [
   ChampExcluable,
@@ -131,7 +144,11 @@ export function registerPartenairesRoutes(
         champsExcluables: CHAMPS_EXCLUABLES,
         niveaux: NIVEAUX_KIT.map((n) => ({ id: REPERES[n], libelle: LIBELLES[n] })),
         gardeFous: GARDE_FOUS,
-        partenaires: (await listerPartenaires(tx)).map(vue),
+        partenaires: await Promise.all(
+          (await listerPartenaires(tx)).map(async (p) =>
+            vue(p, attendLAccord(p) ? await fichesLocales(tx, p) : undefined),
+          ),
+        ),
         invitations: (await invitationsEnAttente(tx)).map(vueInvitation),
         missions: await missionsRecentes(tx, { limite: 10 }),
       }));
@@ -152,9 +169,31 @@ export function registerPartenairesRoutes(
     '/api/i/:slug/partenaires/invitations',
     surInstance(async (i, request, reply) => {
       const parsed = inviterSchema.safeParse(request.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: 'E-mail invalide' });
-      const inv = await inviter(db, i, parsed.data.email ?? null, relaisDeps(), 'pilote');
+      if (!parsed.success) return reply.code(400).send({ error: 'Invitation invalide' });
+      const inv = await inviter(
+        db,
+        i,
+        parsed.data.email ?? null,
+        relaisDeps(),
+        'pilote',
+        parsed.data.mode,
+      );
       return { invitation: vueInvitation(inv) };
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/partenaires/:id/confirmer-envoi',
+    surInstance(async (i, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return reply.code(400).send({ error: 'Partenaire inconnu' });
+      try {
+        await withInstance(db, i.id, (tx) => confirmerEnvoi(tx, request.params.id, 'pilote'));
+      } catch (e) {
+        if (e instanceof ConfirmationRefusee) return reply.code(409).send({ error: e.message });
+        throw e;
+      }
+      return { ok: true };
     }),
   );
 
