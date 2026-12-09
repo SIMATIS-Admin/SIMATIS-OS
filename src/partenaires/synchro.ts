@@ -47,6 +47,7 @@ import {
   type ObjetSynchro,
   type Partenaire,
 } from './schema.js';
+import { appliquerEtapesClient, type EtapeRecue } from './mode-client.js';
 import { nomCourt, type ReceptionDeps } from './service.js';
 import { stockageTx } from './stockage.js';
 
@@ -186,15 +187,18 @@ export async function synchroniser(
   };
 
   // The pipeline travels first: the other side shows and offers the same stages.
-  const [pipeline] = await partagesDe(tx, p, 'pipeline');
-  await envoyer(
-    'pipeline',
-    null,
-    pipeline?.ref ?? reference(noeud, 'pipeline'),
-    pipeline?.etat ?? null,
-    { champs: { etapes: await etapesPipeline(tx) } },
-    maintenant,
-  );
+  // A client's CRM keeps its own stages: ours do not go to it.
+  if (p.mode !== 'client') {
+    const [pipeline] = await partagesDe(tx, p, 'pipeline');
+    await envoyer(
+      'pipeline',
+      null,
+      pipeline?.ref ?? reference(noeud, 'pipeline'),
+      pipeline?.etat ?? null,
+      { champs: { etapes: await etapesPipeline(tx) } },
+      maintenant,
+    );
+  }
 
   for (const objet of OBJETS_CRM) {
     if (!p.voit.objets.includes(objet)) continue;
@@ -406,8 +410,18 @@ export async function recevoirDonnees(
   const bilan = { crees: 0, modifies: 0, ignores: 0, conflits: 0, suppressions: 0, erreurs: 0 };
   const refs = await references(tx, p, deps.noeud ?? '');
   const appliquerUn = async (tx: Tx, brut: ChangementLu): Promise<void> => {
+    if (brut.objet === 'pipeline' && p.mode === 'client') {
+      // The client's CRM is the reference: its stages become the instance's.
+      const etapes = brut.champs.etapes;
+      const appliquees =
+        brut.action === 'maj' && Array.isArray(etapes)
+          ? await appliquerEtapesClient(tx, etapes as EtapeRecue[])
+          : false;
+      bilan[appliquees ? 'modifies' : 'ignores']++;
+      return;
+    }
     if (brut.objet === 'pipeline' || !p.voit.objets.includes(brut.objet)) {
-      // SIMATIS OS's pipeline is the reference; an object Marc does not share stays out.
+      // SIMATIS OS's pipeline is the reference for a partner; an object Marc does not share stays out.
       bilan.ignores++;
       return;
     }

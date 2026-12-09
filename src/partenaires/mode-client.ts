@@ -2,6 +2,8 @@ import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { connexions } from '../connexions/schema.js';
+import { instances } from '../instances/schema.js';
+import { logEvent } from '../journal/service.js';
 import { invitationsPartenaires, partenaires, type ModeConnexion } from './schema.js';
 
 // Rules of the « client » connection: the CRM of a client the pilot works for, reached only
@@ -57,4 +59,48 @@ export async function verifierChemin(tx: Tx, mode: ModeConnexion): Promise<void>
       'Cette instance est reliée au CRM de son client : aucun autre partenaire ne peut s’y connecter.',
     );
   }
+}
+
+export type EtapeRecue = {
+  id: string;
+  libelle: string;
+  ordre: number;
+  clos: boolean;
+  gagne: boolean;
+  probabilite?: number | null;
+};
+
+// The client's stages replace those of the instance (same place as the stages kept after a
+// HubSpot detachment). An empty list is ignored: it would drop the instance back on the defaults.
+export async function appliquerEtapesClient(tx: Tx, etapes: EtapeRecue[]): Promise<boolean> {
+  if (!etapes.length) return false;
+  const [instance] = await tx
+    .select({ config: instances.config })
+    .from(instances)
+    .where(eq(instances.id, currentInstance));
+  if (!instance) return false;
+  await tx
+    .update(instances)
+    .set({
+      config: {
+        ...instance.config,
+        pipeline: {
+          etapes: etapes.map((e) => ({
+            id: e.id,
+            label: e.libelle,
+            ordre: e.ordre,
+            clos: e.clos,
+            gagne: e.gagne,
+            probabilite: e.probabilite ?? null,
+          })),
+        },
+      },
+      updatedAt: new Date(),
+    })
+    .where(eq(instances.id, currentInstance));
+  await logEvent(tx, {
+    acteur: 'relais',
+    action: `Étapes du pipeline reprises du CRM du client (${etapes.length})`,
+  });
+  return true;
 }

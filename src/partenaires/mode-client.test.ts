@@ -2,12 +2,22 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { creerClient, relaisSimule, type Client } from 'os-agents-relay';
+import {
+  changement,
+  creerClient,
+  lireLot,
+  lot,
+  reference,
+  relaisSimule,
+  type Client,
+} from 'os-agents-relay';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
 import { withInstance } from '../db/context.js';
 import { configureConnexion } from '../connexions/service.js';
+import { opportunites } from '../crm/schema.js';
+import { ETAPES_NATIVES, getPipeline, pipelineSource } from '../crm/pipeline.js';
 import { createInstance, getInstanceBySlug } from '../instances/service.js';
 import { tourPartenaires } from './releve.js';
 import { invitationsPartenaires, partenaires } from './schema.js';
@@ -45,7 +55,7 @@ describe('Partenaires : connexion de type client', () => {
   beforeAll(async () => {
     t = await setupTestApp();
     secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-mode-client-'));
-    for (const slug of ['client-a', 'client-b', 'chemin-crm', 'chemin-attente']) {
+    for (const slug of ['client-a', 'client-b', 'chemin-crm', 'chemin-attente', 'etapes-client']) {
       await createInstance(t.owner.db, {
         slug,
         nom: `Client ${slug.slice(-1).toUpperCase()}`,
@@ -190,6 +200,103 @@ describe('Partenaires : connexion de type client', () => {
     it('refuses the client type on an instance that is not a mandate', async () => {
       const res = await inviter('activite-propre', { mode: 'client' });
       expect(res.statusCode).toBe(400);
+    });
+  });
+
+  describe('les étapes du client', () => {
+    let pair: Client;
+    let connexionId: string;
+    let noeudClient: string;
+
+    const etapesClient = [
+      { id: 'nouveau', libelle: 'Nouveau', ordre: 1, clos: false, gagne: false },
+      { id: 'qualifie', libelle: 'Qualifié', ordre: 2, clos: false, gagne: false, probabilite: 30 },
+      { id: 'devis', libelle: 'Devis remis', ordre: 3, clos: false, gagne: false, probabilite: 60 },
+      { id: 'gagne', libelle: 'Gagné', ordre: 4, clos: true, gagne: true, probabilite: 100 },
+      { id: 'perdu', libelle: 'Perdu', ordre: 5, clos: true, gagne: false, probabilite: 0 },
+    ];
+    const envoyerPipeline = (client: Client, connexion: string, noeud: string, etapes: unknown[]) =>
+      client.envoyer({
+        connexion,
+        type: 'donnee',
+        corps: lot({
+          changements: [
+            changement({
+              objet: 'pipeline',
+              ref: reference(noeud, 'pipeline'),
+              champs: { etapes },
+            }),
+          ],
+        }),
+      });
+    const etapesDe = async (slug: string) => {
+      const instance = await getInstanceBySlug(t.app.db, slug);
+      return withInstance(t.app.db, instance?.id ?? '', async (tx) =>
+        (await pipelineSource(tx)).etapes.map((e) => `${e.id}:${e.label}`),
+      );
+    };
+
+    beforeAll(async () => {
+      expect((await inviter('etapes-client', { mode: 'client' })).statusCode).toBe(200);
+      const { lien } = (await ecran('etapes-client')).invitations[0] ?? { lien: '' };
+      pair = creerClient({ url: relais.url, fetch: relais.fetch });
+      const rejoint = await pair.rejoindre({ lien, nom: 'Intranet fictif E' });
+      connexionId = rejoint.connexion.id;
+      noeudClient = rejoint.inscription?.id ?? '';
+      await tour('etapes-client');
+    });
+
+    it('applies the stages received as the stages of the instance', async () => {
+      await envoyerPipeline(pair, connexionId, noeudClient, etapesClient);
+      await tour('etapes-client');
+      expect(await etapesDe('etapes-client')).toEqual([
+        'nouveau:Nouveau',
+        'qualifie:Qualifié',
+        'devis:Devis remis',
+      ]);
+    });
+
+    it('replaces the previous list when a new one comes', async () => {
+      await envoyerPipeline(pair, connexionId, noeudClient, [
+        { id: 'a', libelle: 'Première', ordre: 1, clos: false, gagne: false },
+        { id: 'b', libelle: 'Seconde', ordre: 2, clos: false, gagne: false },
+      ]);
+      await tour('etapes-client');
+      expect(await etapesDe('etapes-client')).toEqual(['a:Première', 'b:Seconde']);
+    });
+
+    it('keeps a deal listed when its stage no longer exists', async () => {
+      const instance = await getInstanceBySlug(t.app.db, 'etapes-client');
+      await withInstance(t.app.db, instance?.id ?? '', (tx) =>
+        tx.insert(opportunites).values({
+          instanceId: instance?.id ?? '',
+          titre: 'Affaire fictive',
+          etape: 'disparue',
+        }),
+      );
+      const pipeline = await getPipeline(t.app.db, instance as NonNullable<typeof instance>);
+      expect(pipeline.opportunites.map((o) => o.titre)).toContain('Affaire fictive');
+    });
+
+    it('does not send the stages of SIMATIS OS to a client', async () => {
+      const recus = (await pair.boite()).enveloppes
+        .filter((e) => e.type === 'donnee')
+        .flatMap((e) => lireLot(e.corps).changements);
+      expect(recus.filter((c) => c.objet === 'pipeline')).toEqual([]);
+    });
+
+    it('still ignores the stages of an ordinary partner', async () => {
+      const [lienConnexion] = await intranet.connexions();
+      const instance = await getInstanceBySlug(t.app.db, 'client-a');
+      expect(lienConnexion).toBeTruthy();
+      await envoyerPipeline(intranet, lienConnexion?.id ?? '', intranet.noeud ?? '', [
+        { id: 'x', libelle: 'Étape étrangère', ordre: 1, clos: false, gagne: false },
+      ]);
+      await tour('client-a');
+      const etapes = await withInstance(t.app.db, instance?.id ?? '', async (tx) =>
+        (await pipelineSource(tx)).etapes.map((e) => e.id),
+      );
+      expect(etapes).toEqual(ETAPES_NATIVES.map((e) => e.id));
     });
   });
 });
