@@ -1,5 +1,6 @@
 import { Plan } from './Plan.js';
 import { Publications } from './Publications.js';
+import { Retombees } from './Retombees.js';
 
 export function Marketing({
   slug,
@@ -10,26 +11,34 @@ export function Marketing({
   marque: string;
   onglet?: string | undefined;
 }) {
-  const plan = onglet === 'plan';
+  const actif = onglet === 'plan' || onglet === 'retombees' ? onglet : '';
   return (
     <div className="mkt">
       <nav className="mkt-choix" aria-label="Marketing">
-        <a
-          href={`#/${slug}/publications`}
-          className={plan ? '' : 'actif'}
-          aria-current={plan ? undefined : 'page'}
-        >
-          Semaine
-        </a>
-        <a
-          href={`#/${slug}/publications/onglet/plan`}
-          className={plan ? 'actif' : ''}
-          aria-current={plan ? 'page' : undefined}
-        >
-          Plan
-        </a>
+        {(
+          [
+            ['', 'Semaine'],
+            ['plan', 'Plan'],
+            ['retombees', 'Retombées'],
+          ] as const
+        ).map(([cle, libelle]) => (
+          <a
+            key={libelle}
+            href={`#/${slug}/publications${cle ? `/onglet/${cle}` : ''}`}
+            className={actif === cle ? 'actif' : ''}
+            aria-current={actif === cle ? 'page' : undefined}
+          >
+            {libelle}
+          </a>
+        ))}
       </nav>
-      {plan ? <Plan slug={slug} /> : <Publications slug={slug} marque={marque} />}
+      {actif === 'plan' ? (
+        <Plan slug={slug} />
+      ) : actif === 'retombees' ? (
+        <Retombees slug={slug} />
+      ) : (
+        <Publications slug={slug} marque={marque} />
+      )}
     </div>
   );
 }

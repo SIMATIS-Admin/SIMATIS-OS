@@ -359,7 +359,7 @@ export function registerApi(
       return handler(instance, request, reply);
     };
 
-  registerMarketingRoutes(app, { db });
+  registerMarketingRoutes(app, { db, connexionDeps });
 
   type Search = SlugParams & { Querystring: { q?: string } };
   app.get<Search>(

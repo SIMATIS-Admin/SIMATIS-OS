@@ -862,6 +862,13 @@
       "when": 1796240730207,
       "tag": "0122_illegal_jasper_sitwell",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1796802328675,
+      "tag": "0123_wise_magdalene",
+      "breakpoints": true
     }
   ]
 }
