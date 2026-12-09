@@ -5,6 +5,7 @@ import SwiftUI
 // gardent leurs identifiants historiques, notamment pour conserver les autorisations macOS.
 enum AutisIdentite {
     static let nom = "Autis"
+    static let tailleMin = NSSize(width: 980, height: 600)
     static let corps = Font.system(size: 16)
     static let detail = Font.system(size: 14)
     static let legende = Font.system(size: 12)

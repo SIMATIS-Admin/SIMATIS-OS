@@ -33,7 +33,7 @@ struct VueAppli: View {
         .background(AutisIdentite.surface)
         .tint(AutisIdentite.action)
         .buttonStyle(BoutonAutis())
-        .frame(minWidth: 980, minHeight: 600)
+        .frame(minWidth: AutisIdentite.tailleMin.width, minHeight: AutisIdentite.tailleMin.height)
     }
 
     private var contenuNatif: some View {
