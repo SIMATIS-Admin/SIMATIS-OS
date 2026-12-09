@@ -62,3 +62,22 @@ describe('Dictées temporaires', () => {
     expect(file.finir(id, travail.jeton, 'Trop tard')).toBe(false);
   });
 });
+
+it('réserve une seule relecture et lui laisse son délai après une transcription longue', () => {
+  let maintenant = 0;
+  const file = new FileDictees(() => maintenant);
+  const id = file.ajouter('demo', 'audio/mp4', Buffer.from('son fictif'));
+  const travail = file.prendre()!;
+  maintenant = 120_000;
+  expect(file.prendreResultat(id, 'autre-jeton')).toBeNull();
+  expect(file.prendreResultat(id, travail.jeton)).toBe('demo');
+  expect(file.prendreResultat(id, travail.jeton)).toBeNull();
+  maintenant = 210_000;
+  expect(file.finir(id, travail.jeton, 'Texte relu.', undefined, 'Texte avant relecture.')).toBe(
+    true,
+  );
+  expect(file.lire('demo', id)).toMatchObject({
+    texte: 'Texte relu.',
+    texteBrut: 'Texte avant relecture.',
+  });
+});

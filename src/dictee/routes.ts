@@ -106,7 +106,7 @@ export function registerDicteeRunnerRoutes(
     if (!data.success) return reply.code(400).send({ error: 'Résultat de dictée invalide' });
     let texte = data.data.texte;
     let erreur = data.data.erreur;
-    const instance = file.cible(r.params.id, data.data.jeton);
+    const instance = file.prendreResultat(r.params.id, data.data.jeton);
     if (!instance) return reply.code(409).send({ error: 'Dictée terminée, annulée ou expirée' });
     if (relire && !erreur) {
       try {

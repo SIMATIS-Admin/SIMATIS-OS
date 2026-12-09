@@ -40,7 +40,7 @@ export function creerRelecture(
     if (texte.length > 200_000) throw new Error('Transcription trop longue pour la relecture.');
     const vocabulaire =
       contexte.instance === cfg.instance ? await lireVocabulaire(cfg.cerveau) : '';
-    // Aucun outil ni recherche web ; les réponses ne sont pas conservées côté API.
+    // Aucun outil ni recherche web ; aucun historique de réponse n’est demandé.
     const res = await fetchFn('https://api.openai.com/v1/responses', {
       method: 'POST',
       signal: AbortSignal.timeout(90_000),

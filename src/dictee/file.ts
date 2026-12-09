@@ -16,6 +16,7 @@ type Dictee = {
   expire: number;
   bail?: number;
   jeton?: string;
+  resultatEnCours?: boolean;
 };
 
 // La dictée ne crée ni rendez-vous ni session de visio. Son et texte sont éphémères.
@@ -96,10 +97,14 @@ export class FileDictees {
     return null;
   }
 
-  cible(id: string, jeton: string): string | null {
+  prendreResultat(id: string, jeton: string): string | null {
     this.purger();
     const d = this.dictees.get(id);
-    return d?.statut === 'transcription' && d.jeton === jeton ? d.instance : null;
+    if (!d || d.statut !== 'transcription' || d.jeton !== jeton || d.resultatEnCours) return null;
+    // La relecture a son propre délai, après celui déjà consommé par Whisper.
+    d.resultatEnCours = true;
+    d.bail = this.maintenant() + BAIL_MS;
+    return d.instance;
   }
 
   finir(id: string, jeton: string, texte: string, erreur?: string, brut = texte): boolean {
