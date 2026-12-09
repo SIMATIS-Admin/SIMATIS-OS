@@ -88,7 +88,9 @@ export function buildApp({
   limitesIAFile = './secrets/ia-limites.json',
   hotesAutorises = [],
 }: AppDeps): FastifyInstance {
-  const app = Fastify({ logger });
+  // Les identifiants d'événements d'agenda issus d'une invitation (Teams, Outlook) dépassent 250
+  // caractères : au-delà de la limite par défaut (100), la route répondait « introuvable ».
+  const app = Fastify({ logger, routerOptions: { maxParamLength: 600 } });
   registerOriginGuard(app, hotesAutorises);
   registerHealth(app, { pool, version, backupStatusFile });
   registerLimitesIARoutes(app, limitesIAFile);
