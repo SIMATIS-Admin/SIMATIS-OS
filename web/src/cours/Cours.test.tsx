@@ -208,7 +208,6 @@ describe('Lecteur de supports', () => {
         </ModePresentationContext.Provider>,
       );
       await screen.findByRole('heading', { name: /Bonjour/ });
-      await act(async () => {});
       fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }));
       fireEvent.keyDown(document, { key: 'f' });
       expect(basculer).toHaveBeenCalledTimes(2);
@@ -219,26 +218,55 @@ describe('Lecteur de supports', () => {
     }
   });
 
-  it('masque la barre du bas en plein écran, au bouton ou à la touche B', async () => {
-    render(
-      <ModePresentationContext.Provider value={{ actif: true, basculer: vi.fn() }}>
-        <Cours slug="simatis" deck="exemple-fictif" />
-      </ModePresentationContext.Provider>,
-    );
-    await screen.findByRole('heading', { name: /Bonjour/ });
-    await act(async () => {});
-    const racine = screen.getByRole('region');
-    expect(racine.className).not.toContain('barre-masquee');
-    fireEvent.click(screen.getByRole('button', { name: 'Masquer la barre' }));
-    expect(racine.className).toContain('barre-masquee');
-    fireEvent.keyDown(document, { key: 'b' });
-    expect(racine.className).not.toContain('barre-masquee');
+  it('masque la barre du bas, en plein écran ou non : un bouton à bascule ou la touche B', async () => {
+    for (const actif of [true, false]) {
+      render(
+        <ModePresentationContext.Provider value={{ actif, basculer: vi.fn() }}>
+          <Cours slug="simatis" deck="exemple-fictif" />
+        </ModePresentationContext.Provider>,
+      );
+      await screen.findByRole('heading', { name: /Bonjour/ });
+      await act(async () => {});
+      const racine = screen.getByRole('region');
+      const bouton = screen.getByRole('button', { name: 'Masquer la barre' });
+      expect(racine.className).not.toContain('barre-masquee');
+      expect(bouton.getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(bouton);
+      expect(racine.className).toContain('barre-masquee');
+      // Allumé tant que la barre est masquée.
+      expect(bouton.getAttribute('aria-pressed')).toBe('true');
+      fireEvent.keyDown(document, { key: 'b' });
+      expect(racine.className).not.toContain('barre-masquee');
+      expect(bouton.getAttribute('aria-pressed')).toBe('false');
+      cleanup();
+    }
+  });
+
+  it('affiche en plein écran le chrono de la durée prévue du support, et seulement là', async () => {
+    for (const actif of [false, true]) {
+      render(
+        <ModePresentationContext.Provider value={{ actif, basculer: vi.fn() }}>
+          <Cours slug="simatis" deck="exemple-fictif" />
+        </ModePresentationContext.Provider>,
+      );
+      await screen.findByRole('heading', { name: /Bonjour/ });
+      await act(async () => {});
+      // Un seul module a une durée (20 minutes) : c'est la durée du support.
+      const chrono = screen.queryByRole('button', { name: /Temps restant 20:00/ });
+      expect(Boolean(chrono)).toBe(actif);
+      cleanup();
+    }
   });
 
   it('affiche l’aide des raccourcis à la touche ?', async () => {
     await ouvrir();
     fireEvent.keyDown(document, { key: '?' });
     expect(screen.getByRole('dialog', { name: 'Raccourcis' })).toBeTruthy();
+  });
+
+  it('laisse une slide en markdown occuper toute la zone', async () => {
+    await ouvrir();
+    expect(screen.getByRole('region').className).not.toContain('ajuste');
   });
 
   it('découpe une slide en colonnes', async () => {
@@ -406,7 +434,12 @@ describe('Lecteur, support en HTML libre', () => {
     location.hash = '#/simatis/cours/deck/html-fictif';
   });
 
-  const cadre = () => document.querySelector('iframe');
+  // Le cadre de la slide en cours (les voisines sont chargées d'avance, cachées).
+  const cadre = () => document.querySelector('.cours-couche[data-courante] iframe');
+  const couche = (id: string) =>
+    [...document.querySelectorAll('.cours-couche')].find((c) =>
+      c.querySelector('iframe')?.getAttribute('srcdoc')?.includes(`id="${id}"`),
+    );
 
   it('affiche chaque slide dans un cadre isolé, sans droits', async () => {
     render(<Cours slug="simatis" deck="html-fictif" />);
@@ -415,6 +448,15 @@ describe('Lecteur, support en HTML libre', () => {
     expect(cadre()!.getAttribute('srcdoc')).toContain('<h2>Première</h2>');
     expect(cadre()!.getAttribute('srcdoc')).toContain('section { color: #0b2038; }');
     expect(cadre()!.getAttribute('srcdoc')).not.toContain('Note une.');
+  });
+
+  it('ajuste le cadre à la slide 16:9, sans bandes autour, sauf quand un volet s’ouvre à côté', async () => {
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    const racine = screen.getByRole('region');
+    expect(racine.className).toContain('ajuste');
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    expect(racine.className).not.toContain('ajuste');
   });
 
   it('navigue entre les slides et les parties, et affiche les notes', async () => {
@@ -427,6 +469,40 @@ describe('Lecteur, support en HTML libre', () => {
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(cadre()!.getAttribute('srcdoc')).toContain('<h2>Troisième</h2>');
     expect(screen.getByText('1 / 1', { exact: false })).toBeTruthy();
+  });
+
+  it('charge d’avance les slides voisines, cachées, même d’une partie à l’autre', async () => {
+    location.hash = '#/simatis/cours/deck/html-fictif?m=0&s=1';
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    expect(cadre()!.getAttribute('srcdoc')).toContain('id="deux"');
+    expect(couche('une')?.getAttribute('aria-hidden')).toBe('true');
+    expect(couche('trois')?.getAttribute('aria-hidden')).toBe('true');
+    expect(couche('trois')?.querySelector('iframe')?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('n’affiche une nouvelle slide qu’une fois chargée, en fondu par-dessus l’ancienne', async () => {
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    fireEvent.load(couche('une')!.querySelector('iframe')!);
+    await waitFor(() => expect(couche('une')!.classList.contains('on')).toBe(true));
+    // Saut à la partie 2 : sa slide n'était pas chargée d'avance.
+    expect(couche('trois')).toBeUndefined();
+    fireEvent.keyDown(document, { key: '2' });
+    // Pas encore chargée : l'ancienne reste affichée, aucune page blanche entre les deux.
+    expect(couche('trois')!.classList.contains('on')).toBe(false);
+    expect(couche('une')!.classList.contains('on')).toBe(true);
+    fireEvent.load(couche('trois')!.querySelector('iframe')!);
+    await waitFor(() => expect(couche('trois')!.classList.contains('on')).toBe(true));
+    expect(couche('une')!.classList.contains('on')).toBe(false);
+  });
+
+  it('pose la barre de commande sous l’écran, jamais dedans', async () => {
+    render(<Cours slug="simatis" deck="html-fictif" />);
+    await waitFor(() => expect(cadre()).not.toBeNull());
+    const barre = screen.getByRole('navigation', { name: 'Navigation du support' });
+    expect(barre.closest('.cours-cadre')).toBeNull();
+    expect(barre.parentElement).toBe(screen.getByRole('region'));
   });
 });
 

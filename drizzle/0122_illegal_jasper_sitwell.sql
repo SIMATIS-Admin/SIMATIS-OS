@@ -1,0 +1,1 @@
+ALTER TABLE "enregistrements_visio" ADD COLUMN "vu_at" timestamp with time zone;

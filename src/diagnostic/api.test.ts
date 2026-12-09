@@ -395,6 +395,72 @@ describe('Entretien : API', () => {
     expect(mauvais.statusCode).toBe(400);
   });
 
+  it('baguette magique des questions : lance la demande, 409 sans étape 1, 400 sur identifiant invalide', async () => {
+    const projet = await creerProjet('Questions adapter API');
+    const url = `/api/i/simatis/diagnostic/projets/${projet.id}/questions/adapter`;
+    expect((await app.inject({ method: 'POST', url })).statusCode).toBe(409);
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/i/simatis/diagnostic/projets/${projet.id}`,
+      payload: { contexte: 'Contexte fictif' },
+    });
+    const ok = await app.inject({ method: 'POST', url });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ demande: string }>().demande).toBe('questions_adapter');
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/i/simatis/diagnostic/projets/pas-un-uuid/questions/adapter',
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it('questions adaptées : enregistrées, bornées, retirées avec null', async () => {
+    const projet = await creerProjet('Questions adaptées API');
+    const url = `/api/i/simatis/diagnostic/projets/${projet.id}`;
+    const adaptation = {
+      'Force de vente#4': { texte: 'Votre argumentaire est-il documenté ?', options: { A: 'Oui' } },
+    };
+    const ok = await app.inject({
+      method: 'PATCH',
+      url,
+      payload: { questionsAdaptees: adaptation },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ questionsAdaptees: unknown }>().questionsAdaptees).toEqual(adaptation);
+    for (const invalide of [
+      { 'sans-numero': { texte: 'x' } },
+      { 'A#1': { texte: 'x'.repeat(601) } },
+      { 'A#1': { options: { Z: 'x' } } },
+      { 'A#1': { texte: '' } },
+    ])
+      expect(
+        (await app.inject({ method: 'PATCH', url, payload: { questionsAdaptees: invalide } }))
+          .statusCode,
+      ).toBe(400);
+    const retire = await app.inject({ method: 'PATCH', url, payload: { questionsAdaptees: null } });
+    expect(retire.json<{ questionsAdaptees: unknown }>().questionsAdaptees).toBeNull();
+  });
+
+  it('baguette magique : lance le pré-remplissage, 409 si Claude répond déjà, 400 sur identifiant invalide', async () => {
+    const projet = await creerProjet('Baguette API');
+    const url = `/api/i/simatis/diagnostic/projets/${projet.id}/preparation/pre-remplir`;
+    const ok = await app.inject({ method: 'POST', url });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ demande: string; statutChat: string }>()).toMatchObject({
+      demande: 'etape1_preparer',
+      statutChat: 'attente_claude',
+    });
+    expect((await app.inject({ method: 'POST', url })).statusCode).toBe(409);
+    const mauvais = await app.inject({
+      method: 'POST',
+      url: '/api/i/simatis/diagnostic/projets/pas-un-uuid/preparation/pre-remplir',
+    });
+    expect(mauvais.statusCode).toBe(400);
+  });
+
   it('valider la revue lance la capitalisation, une seule fois par validation', async () => {
     const projet = await creerProjet('Revue capitalisation API');
     const url = `/api/i/simatis/diagnostic/projets/${projet.id}`;

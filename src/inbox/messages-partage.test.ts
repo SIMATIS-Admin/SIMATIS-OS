@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import type { Noeud } from '../cerveau/carte.js';
+import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
+import { deposerSujet } from './depot.js';
 import { deposerMessagesPartage, titreMessage } from './messages-partage.js';
 
 const maintenant = new Date('2026-11-13T17:00:00Z');
@@ -68,5 +70,26 @@ describe('Inbox : messages de l’espace partagé', () => {
     expect(titreMessage({ ...q, genre: 'reponse' })).toBe(
       'Christophe répond : Un lecteur de présentation',
     );
+  });
+
+  it('deposits nothing for a message the relay already put in another space', async () => {
+    const mandat = await createInstance(t.owner.db, {
+      slug: 'partage-mandat',
+      nom: 'M',
+      type: 'mandat',
+    });
+    const id = 'echanges/2026-11-13-1610-partenaire-deja-relaye.md';
+    await withInstance(t.owner.db, mandat.id, (tx) =>
+      deposerSujet(tx, {
+        type: 'autre',
+        titre: 'Partenaire demande : déjà relayé',
+        origine: 'partenaire',
+        source: 'routine',
+        sourceId: `partage:${id}`,
+      }),
+    );
+    const carte = { moi: 'marc', noeuds: [message(id, { genre: 'question' })] };
+    expect(await deposerMessagesPartage(t.owner.db, a, carte, maintenant)).toBe(0);
+    expect((await cles()).map((c) => c.source_id)).not.toContain(`partage:${id}`);
   });
 });

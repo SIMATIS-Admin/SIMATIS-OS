@@ -1,3 +1,4 @@
+import { registerAutis } from './autis/runtime.js';
 import { reprendreRecherchesInterrompues } from './enrichissement/routine.js';
 import { interrompreRecherches } from './enrichissement/recherche-tache.js';
 import { buildApp } from './app.js';
@@ -47,6 +48,7 @@ const app = buildApp({
   vma: config.site && config.vmaOsToken ? { url: config.site.url, token: config.vmaOsToken } : null,
   enrichissement: config.enrichissement,
   partageKdriveUrl: config.partageKdriveUrl,
+  hotesAutorises: config.hotesAutorises,
   relais: config.relaisUrl
     ? {
         url: config.relaisUrl,
@@ -85,6 +87,7 @@ try {
   await prepareDatabase();
   await interrompreRecherches(db);
   await reprendreRecherchesInterrompues(db);
+  await registerAutis(app, process.env, db);
   await app.listen({ host: config.host, port: config.port });
   // Un enrichissement laissé en cours par l'arrêt précédent repart des fiches non traitées.
   if (config.enrichissement)

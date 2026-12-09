@@ -1,0 +1,83 @@
+import type { Database } from '../db.js';
+import { importerVisios } from './visios.js';
+import { access } from 'node:fs/promises';
+import type { FastifyInstance } from 'fastify';
+import { transcrireMorceau } from '../runner/transcription.js';
+import { lancerDictee } from '../runner/dictee.js';
+import { NotesAutis } from './store.js';
+import { ExportCerveauAutis } from './cerveau.js';
+import { registerAutisRoutes } from './routes.js';
+import { TravailleurAutis } from './worker.js';
+
+export async function registerAutis(app: FastifyInstance, env: NodeJS.ProcessEnv, db?: Database) {
+  if (!env.AUTIS_DATA_DIR) return;
+  const notes = new NotesAutis(env.AUTIS_DATA_DIR);
+  const outils =
+    env.AUTIS_WHISPER_BIN && env.AUTIS_WHISPER_MODEL
+      ? {
+          ffmpeg: env.AUTIS_FFMPEG_BIN || 'ffmpeg',
+          whisper: env.AUTIS_WHISPER_BIN,
+          modele: env.AUTIS_WHISPER_MODEL,
+        }
+      : null;
+  let transcription = false;
+  if (outils) {
+    try {
+      await Promise.all([access(outils.whisper), access(outils.modele)]);
+      transcription = true;
+    } catch {
+      /* L’interface explique que le moteur attend sa configuration. */
+    }
+  }
+  let cerveau = false;
+  if (env.AUTIS_CERVEAU_WRITES === 'on' && env.AUTIS_CERVEAU_DIR) {
+    try {
+      await access(`${env.AUTIS_CERVEAU_DIR}/.git`);
+      cerveau = true;
+    } catch {
+      /* L’envoi attend le clone privé dédié. */
+    }
+  }
+  const exporteur = cerveau ? new ExportCerveauAutis(env.AUTIS_CERVEAU_DIR!) : null;
+  registerAutisRoutes(app, notes, () => ({ transcription, cerveau }), env.AUTIS_CERVEAU_DIR);
+  const travailleur = new TravailleurAutis(
+    notes,
+    transcription && outils
+      ? (audio, mime) =>
+          transcrireMorceau({ audio, mime, dureeMaxSecondes: 120 }, outils, (commande, args) =>
+            lancerDictee(commande, commande === outils.whisper ? [...args, '-t', '2'] : args),
+          )
+      : null,
+    exporteur ? (n) => exporteur.envoyer(n) : null,
+  );
+  await travailleur.reprendre();
+  let minuteur: ReturnType<typeof setInterval> | undefined;
+  app.addHook('onListen', () => {
+    let prochainImport = 0;
+    let importActif = false;
+    const passer = () => {
+      if (db && env.AUTIS_VISIOS_INSTANCE && Date.now() >= prochainImport && !importActif) {
+        prochainImport = Date.now() + 30_000;
+        importActif = true;
+        void importerVisios(db, notes, env.AUTIS_VISIOS_INSTANCE)
+          .catch(() =>
+            app.log.warn('Autis : copie des visios différée ; les originaux sont conservés.'),
+          )
+          .finally(() => {
+            importActif = false;
+          });
+      }
+      void travailleur
+        .passer()
+        .catch(() => app.log.error('Autis : traitement différé, les notes sont conservées.'));
+    };
+    minuteur = setInterval(passer, 2000);
+    minuteur.unref();
+    passer();
+    return Promise.resolve();
+  });
+  app.addHook('onClose', () => {
+    clearInterval(minuteur);
+    return Promise.resolve();
+  });
+}

@@ -65,3 +65,54 @@ describe('origin guard', () => {
     expect(response.statusCode).toBe(200);
   });
 });
+
+describe('origin guard with an allowed private host (Tailscale)', () => {
+  let app: FastifyInstance;
+  const hote = 'serveur.exemple.ts.net';
+
+  beforeAll(async () => {
+    app = Fastify();
+    registerOriginGuard(app, [hote]);
+    app.get('/lire', () => ({ ok: true }));
+    app.post('/ecrire', () => ({ ok: true }));
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it.each([hote, `${hote}:443`, 'SERVEUR.exemple.ts.net', 'localhost:4300'])(
+    'serves %s',
+    async (host) => {
+      const response = await app.inject({ method: 'GET', url: '/lire', headers: { host } });
+      expect(response.statusCode).toBe(200);
+    },
+  );
+
+  it.each(['evil.example', `${hote}.evil.example`, 'autre.exemple.ts.net'])(
+    'still refuses the foreign host %s',
+    async (host) => {
+      const response = await app.inject({ method: 'GET', url: '/lire', headers: { host } });
+      expect(response.statusCode).toBe(403);
+    },
+  );
+
+  it('accepts a write from the OS opened at its private address', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/ecrire',
+      headers: { host: hote, origin: `https://${hote}`, 'sec-fetch-site': 'same-origin' },
+    });
+    expect(response.statusCode).toBe(200);
+  });
+
+  it('refuses a write from another site, even at the private address', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/ecrire',
+      headers: { host: hote, origin: 'https://evil.example' },
+    });
+    expect(response.statusCode).toBe(403);
+  });
+});

@@ -823,6 +823,17 @@ a {
   font-weight: 700;
   text-align: center;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .btn[disabled] {
   opacity: 0.45;
   cursor: not-allowed;
@@ -2817,6 +2828,26 @@ textarea.input {
   text-overflow: ellipsis;
   pointer-events: none;
 }
+/* L'étiquette du créneau reste cliquable alors que le créneau laisse passer la souris. */
+.gr-plage-titre {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.gr-plage-titre:hover,
+.gr-plage-titre:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+}
 .gr-plage small {
   font-family: var(--f-num);
 }
@@ -2972,6 +3003,8 @@ textarea.input {
   color: var(--red);
 }
 .ag-plage {
+  font: inherit;
+  cursor: pointer;
   font-size: 11px;
   color: var(--ink-2);
   border: 1px dashed color-mix(in srgb, var(--c) 55%, var(--white));
@@ -3936,6 +3969,17 @@ label.btn.off {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted, #6b7a90);
+}
+.diag-titre-baguette {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.diag-titre-baguette .btn svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
 }
 .diag-groupe-boutons {
   display: flex;
@@ -5883,6 +5927,9 @@ label.btn.off {
 .diag-plus-liste button {
   all: unset;
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
   padding: 8px 10px;
   border-radius: var(--r-s);
@@ -8072,6 +8119,17 @@ div.pb-ligne {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.enregistrements-archive {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.enregistrements-archive > .btn {
+  color: var(--ink-3);
+}
+.enregistrements-archive > .enregistrements-liste {
+  width: 100%;
 }
 .enregistrement-detail {
   padding: 16px;

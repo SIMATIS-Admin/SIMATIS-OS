@@ -28,6 +28,21 @@ const demande = (skill: string, cerveau = true): Demande => ({
 });
 
 describe('argumentsClaude', () => {
+  it('question d’un partenaire : lecture seule, et seuls les outils de réponse', async () => {
+    const { args } = await argumentsClaude(
+      demande('repondre-partenaire'),
+      'config.json',
+      process.cwd(),
+    );
+    const outils = (args[args.indexOf('--allowedTools') + 1] ?? '').split(',');
+    expect(outils).toContain('mcp__simatis__repondre_partage');
+    expect(outils).not.toContain('mcp__simatis__*');
+    expect(outils.some((o) => /^(Edit|Write)\(/.test(o))).toBe(false);
+    expect(args[args.indexOf('--disallowedTools') + 1]).toContain('Bash');
+    expect(args[1]).toContain('Lecture seule');
+    expect(args[1]).not.toContain("N'envoie jamais rien");
+  });
+
   it('inbox : pas de mode strict, outils = simatis + les outils Wispr et espace partagé en lecture', async () => {
     const { args } = await argumentsClaude(demande('alimenter-inbox'), 'config.json', undefined);
     expect(args).not.toContain('--strict-mcp-config');

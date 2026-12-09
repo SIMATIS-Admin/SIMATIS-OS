@@ -1,5 +1,5 @@
 {
-  "id": "ed49c83b-8d3f-4248-a1f3-df78cf54a68a",
+  "id": "1a292d1f-7a3a-466a-8fae-10500e5b8732",
   "prevId": "0cf9879c-ca96-42cf-b67e-5f30197acb0e",
   "version": "7",
   "dialect": "postgresql",
@@ -5913,6 +5913,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "questions_adaptees": {
+          "name": "questions_adaptees",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "historique_reponses": {
           "name": "historique_reponses",
           "type": "jsonb",
@@ -10920,210 +10926,6 @@
       "policies": {
         "marketing_publications_instance_isolation": {
           "name": "marketing_publications_instance_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "public"
-          ],
-          "using": "instance_id = nullif(current_setting('app.instance_id', true), '')::uuid",
-          "withCheck": "instance_id = nullif(current_setting('app.instance_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.marketing_reactions": {
-      "name": "marketing_reactions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "instance_id": {
-          "name": "instance_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'natif'"
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "publication_id": {
-          "name": "publication_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reagi_le": {
-          "name": "reagi_le",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prenom": {
-          "name": "prenom",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "nom": {
-          "name": "nom",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fonction": {
-          "name": "fonction",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "entreprise": {
-          "name": "entreprise",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "lien_linkedin": {
-          "name": "lien_linkedin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "opportunite_id": {
-          "name": "opportunite_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "marketing_reactions_instance_idx": {
-          "name": "marketing_reactions_instance_idx",
-          "columns": [
-            {
-              "expression": "instance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "marketing_reactions_instance_id_instances_id_fk": {
-          "name": "marketing_reactions_instance_id_instances_id_fk",
-          "tableFrom": "marketing_reactions",
-          "tableTo": "instances",
-          "columnsFrom": [
-            "instance_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "marketing_reactions_publication_id_marketing_publications_id_fk": {
-          "name": "marketing_reactions_publication_id_marketing_publications_id_fk",
-          "tableFrom": "marketing_reactions",
-          "tableTo": "marketing_publications",
-          "columnsFrom": [
-            "publication_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "marketing_reactions_contact_id_contacts_id_fk": {
-          "name": "marketing_reactions_contact_id_contacts_id_fk",
-          "tableFrom": "marketing_reactions",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "marketing_reactions_opportunite_id_opportunites_id_fk": {
-          "name": "marketing_reactions_opportunite_id_opportunites_id_fk",
-          "tableFrom": "marketing_reactions",
-          "tableTo": "opportunites",
-          "columnsFrom": [
-            "opportunite_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "marketing_reactions_instance_isolation": {
-          "name": "marketing_reactions_instance_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [

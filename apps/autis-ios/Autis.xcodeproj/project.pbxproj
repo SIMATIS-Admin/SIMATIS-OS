@@ -1,0 +1,32 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+483E1672237F17CD73AE738D = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutisApp.swift"; sourceTree = "<group>"; };
+2F650ABC70DC82BBB9F0FBAA = { isa = PBXBuildFile; fileRef = 483E1672237F17CD73AE738D; };
+802D7877E67E597B81ABB6FF = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModeleMobile.swift"; sourceTree = "<group>"; };
+D45BDBA0B2F3954EB284D391 = { isa = PBXBuildFile; fileRef = 802D7877E67E597B81ABB6FF; };
+B21DA597EC3AA22902CBD739 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VueMobile.swift"; sourceTree = "<group>"; };
+B16B8F11C071E42DD0B236B6 = { isa = PBXBuildFile; fileRef = B21DA597EC3AA22902CBD739; };
+3A83664075874985DB9B58D1 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
+54262AFF3D6EC43A43811ABB = { isa = PBXBuildFile; fileRef = 3A83664075874985DB9B58D1; };
+0A1BED82762F5F3D3DBDACE0 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
+4CECC736D3700A2E267D248A = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
+8633149B98A3722B99BF7160 = { isa = PBXBuildFile; fileRef = 4CECC736D3700A2E267D248A; };
+190CD04FA96AD71EE858F252 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Autis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+6CC01D8CEDD50D5DBCE374D6 = { isa = PBXGroup; children = (483E1672237F17CD73AE738D,802D7877E67E597B81ABB6FF,B21DA597EC3AA22902CBD739,3A83664075874985DB9B58D1,0A1BED82762F5F3D3DBDACE0,4CECC736D3700A2E267D248A,); path = Autis; sourceTree = "<group>"; };
+7520E637B99EFF94ACA1519C = { isa = PBXGroup; children = (190CD04FA96AD71EE858F252,); name = Products; sourceTree = "<group>"; };
+836A232EA749F5AAF28A280A = { isa = PBXGroup; children = (6CC01D8CEDD50D5DBCE374D6,7520E637B99EFF94ACA1519C,); sourceTree = "<group>"; };
+4C1C38BFA91F207415E0DD31 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (2F650ABC70DC82BBB9F0FBAA,D45BDBA0B2F3954EB284D391,B16B8F11C071E42DD0B236B6,); runOnlyForDeploymentPostprocessing = 0; };
+97AD063844B65DA5C78A6731 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (54262AFF3D6EC43A43811ABB,8633149B98A3722B99BF7160,); runOnlyForDeploymentPostprocessing = 0; };
+ED6CCFBC90E41496957B2E29 = { isa = XCLocalSwiftPackageReference; relativePath = .; };
+8FEB71C7E9A0B1B39FF9ECC9 = { isa = XCSwiftPackageProductDependency; package = ED6CCFBC90E41496957B2E29; productName = AutisMobileCore; };
+7363E0F3E0BAD0BE1048EE3C = { isa = PBXBuildFile; productRef = 8FEB71C7E9A0B1B39FF9ECC9; };
+F802BD41581A51488EF025DD = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (7363E0F3E0BAD0BE1048EE3C,); runOnlyForDeploymentPostprocessing = 0; };
+A155F13FC8957EB3E12D6E84 = { isa = PBXNativeTarget; buildConfigurationList = B4E39EE008326E255E826C03; buildPhases = (4C1C38BFA91F207415E0DD31,F802BD41581A51488EF025DD,97AD063844B65DA5C78A6731,); buildRules = (); dependencies = (); name = Autis; packageProductDependencies = (8FEB71C7E9A0B1B39FF9ECC9,); productName = Autis; productReference = 190CD04FA96AD71EE858F252; productType = "com.apple.product-type.application"; };
+8D084FA6EC348F08B1C67DDE = { isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES;}; name = Debug; };
+917CC288971F032AE59A681F = { isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";}; name = Release; };
+C626AD048A737FEFCA459CB3 = { isa = XCConfigurationList; buildConfigurations = (8D084FA6EC348F08B1C67DDE,917CC288971F032AE59A681F,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+3D06B1EF2A7B8DEE365302EC = { isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Autis/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = fr.simatis.autis.ios; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES;}; name = Debug; };
+F162D5E664BE3D274E9FDCAE = { isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Autis/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = fr.simatis.autis.ios; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";}; name = Release; };
+B4E39EE008326E255E826C03 = { isa = XCConfigurationList; buildConfigurations = (3D06B1EF2A7B8DEE365302EC,F162D5E664BE3D274E9FDCAE,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+99365B99EFF815C3AAB010AF = { isa = PBXProject; attributes = { LastUpgradeCheck = 1600; BuildIndependentTargetsInParallel = YES; TargetAttributes = { A155F13FC8957EB3E12D6E84 = {CreatedOnToolsVersion = 16.0;}; }; }; buildConfigurationList = C626AD048A737FEFCA459CB3; compatibilityVersion = "Xcode 14.0"; developmentRegion = fr; hasScannedForEncodings = 0; knownRegions = (fr, en, Base); mainGroup = 836A232EA749F5AAF28A280A; packageReferences = (ED6CCFBC90E41496957B2E29,); productRefGroup = 7520E637B99EFF94ACA1519C; projectDirPath = ""; projectRoot = ""; targets = (A155F13FC8957EB3E12D6E84,); };
+}; rootObject = 99365B99EFF815C3AAB010AF; }

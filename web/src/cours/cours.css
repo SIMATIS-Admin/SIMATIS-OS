@@ -1,28 +1,59 @@
-/* Lecteur de supports : une slide par écran, bandeau et couleur selon son type. */
+/* Lecteur de supports : une slide par écran, bandeau et couleur selon son type.
+   La zone (.cours) est transparente : le fond de l'OS reste visible autour du cadre (.cours-cadre),
+   dessiné comme un écran à bord fin. La barre de commande est une console à part, posée en bas de
+   la zone : elle a sa propre place et ne recouvre jamais l'écran. */
 .cours {
   --marque: var(--navy);
   --accent: #9ff7e8;
   --c: var(--marque);
+  --ecran: color-mix(in srgb, var(--navy) 38%, #070c14);
+  --bord: 6px;
+  --barre: 54px;
+  --ecart: 14px;
+  /* Hauteur réservée sous l'écran à la barre, masquée ou non : l'écran ne bouge jamais. */
+  --barre-place: calc(var(--barre) + var(--ecart));
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: 1fr auto;
-  grid-template-columns: minmax(0, 1fr);
-  background: var(--white);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  overflow: hidden;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  row-gap: var(--ecart);
+  place-items: center;
+  container: cours-zone / size;
 }
-.cours:fullscreen {
-  border-radius: 0;
-  border: 0;
+.cours-cadre {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--bord);
+  background: var(--ecran);
+  border-radius: 16px;
+  /* Liseré clair et ombre : l'écran se repère sur n'importe quel fond d'ambiance. */
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.22),
+    0 0 0 2px rgb(7 12 20 / 0.12),
+    0 22px 56px rgb(7 12 20 / 0.32);
+}
+/* Slide en HTML libre : le cadre épouse la slide 16:9, sans bande autour. */
+.cours.ajuste .cours-cadre {
+  width: min(100cqw, (100cqh - var(--barre-place) - 2 * var(--bord)) * 16 / 9 + 2 * var(--bord));
+  height: auto;
+  grid-template-rows: auto;
+}
+.cours.ajuste .cours-scene {
+  aspect-ratio: 16 / 9;
+  min-height: 0;
 }
 .cours-scene {
   position: relative;
   display: flex;
   min-height: 420px;
   overflow: hidden;
+  border-radius: 10px;
+  background: var(--white);
 }
 .cours-lancer {
   position: absolute;
@@ -232,30 +263,165 @@
 .cours-commande {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
+  gap: 4px;
+  max-width: 100%;
+  height: var(--barre);
+  padding: 0 var(--bord);
+  border-radius: 14px;
+  background: var(--ecran);
+  /* Même liseré que l'écran : deux objets distincts, de la même famille. */
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.22),
+    0 0 0 2px rgb(7 12 20 / 0.12),
+    0 14px 36px rgb(7 12 20 / 0.28);
+  color: rgb(255 255 255 / 0.74);
+  transition: opacity 0.18s ease-out;
+}
+.cours-sep {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 6px;
+  background: rgb(255 255 255 / 0.14);
+}
+.cours-outil {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background 120ms ease-out,
+    color 120ms ease-out,
+    box-shadow 160ms ease-out;
+}
+.cours-outil svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cours-outil:hover {
+  background: rgb(255 255 255 / 0.09);
+  color: #fff;
+}
+.cours-outil:focus-visible,
+.cours-modules button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cours-outil[disabled] {
+  opacity: 0.3;
+  cursor: default;
+  background: none;
+}
+/* Interrupteur allumé (notes, édition, plein écran, barre masquée) : surbrillance menthe. */
+.cours-outil[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 0 14px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.cours-outil.texte {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 12px;
+  font: 600 14px var(--f-body);
+  white-space: nowrap;
+}
+.cours-retour {
+  padding-left: 6px;
 }
 .cours-modules {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
-  gap: 6px;
+  gap: 4px;
   overflow-x: auto;
+  scrollbar-width: none;
 }
 .cours-modules button {
-  border: 1px solid var(--line);
-  background: var(--white);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px 0 7px;
+  border: 0;
   border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 13px;
+  background: none;
+  color: inherit;
+  font: 600 13px var(--f-body);
   white-space: nowrap;
   cursor: pointer;
+  transition: background 120ms ease-out;
+}
+.cours-modules button:hover {
+  background: rgb(255 255 255 / 0.09);
+  color: #fff;
+}
+.cours-module-num {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.12);
+  font: 700 12px/1 var(--f-num);
+  font-feature-settings: 'tnum';
 }
 .cours-modules button.on {
+  background: #fff;
+  color: var(--ink);
+}
+.cours-modules button.on .cours-module-num {
   background: var(--marque);
-  color: var(--white);
-  border-color: var(--marque);
+  color: #fff;
+}
+.cours-pas,
+.cours-outils {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cours-compteur {
+  min-width: 52px;
+  text-align: center;
+  color: #fff;
+  font: 600 14px var(--f-num);
+  font-feature-settings: 'tnum';
+}
+/* Écran moyen : seul le module en cours garde son nom ; écran étroit : les numéros suffisent. */
+@container cours-zone (max-width: 1100px) {
+  .cours-modules button:not(.on) .cours-module-nom,
+  .cours-retour span {
+    display: none;
+  }
+  .cours-modules button:not(.on) {
+    padding: 0 7px;
+  }
+}
+@container cours-zone (max-width: 700px) {
+  .cours-modules button.on .cours-module-nom {
+    display: none;
+  }
+  .cours-modules button.on {
+    padding: 0 7px;
+  }
 }
 .cours-liste {
   display: grid;
@@ -439,25 +605,13 @@
     align-self: center;
   }
 }
-.main.presentation .cours {
-  border: 0;
-  border-radius: 0;
-}
-/* Plein écran : « Masquer la barre » (ou B) donne toute la place à la slide ; la barre ne réapparaît
-   qu'au survol du bas de l'écran. */
-.main.presentation .cours.barre-masquee {
-  grid-template-rows: minmax(0, 1fr);
-  position: relative;
-}
-.main.presentation .cours.barre-masquee .cours-commande {
-  position: absolute;
-  inset: auto 0 0 0;
-  background: var(--white);
+/* « Masquer la barre » (ou B) : la barre s'efface mais garde sa place sous l'écran ; elle
+   réapparaît au survol de cette place, sans jamais recouvrir la slide. */
+.cours.barre-masquee .cours-commande {
   opacity: 0;
-  transition: opacity 0.15s;
 }
-.main.presentation .cours.barre-masquee .cours-commande:hover,
-.main.presentation .cours.barre-masquee .cours-commande:focus-within {
+.cours.barre-masquee .cours-commande:hover,
+.cours.barre-masquee .cours-commande:has(:focus-visible) {
   opacity: 1;
 }
 
@@ -465,7 +619,7 @@
 .cours-slide.cours-slide-html {
   padding: 0;
   border-top: 0;
-  background: #111;
+  background: var(--bg);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -478,6 +632,8 @@
 .cours-html {
   position: absolute;
   inset: 0;
+  /* Les couches des slides restent sous l'aide, le chrono et les volets. */
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -491,6 +647,39 @@
   transform-origin: top left;
   display: block;
   background: #fff;
+}
+/* Une couche par slide chargée : seule la slide affichée est visible. Elle apparaît en fondu
+   par-dessus la précédente, qui ne s'efface qu'une fois recouverte (pas de creux entre les deux). */
+.cours-couche {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  /* Un peu après la fin du fondu : jamais d'image où les deux slides sont à moitié visibles. */
+  transition: opacity 0s linear 320ms;
+}
+.cours-couche.on {
+  z-index: 1;
+  opacity: 1;
+  transition: opacity 280ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+/* Slide en markdown : un fondu d'entrée, de la même durée. */
+.cours-slide:not(.cours-slide-html) {
+  animation: cours-fondu 280ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+@keyframes cours-fondu {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cours-couche,
+  .cours-couche.on {
+    transition: none;
+  }
+  .cours-slide:not(.cours-slide-html) {
+    animation: none;
+  }
 }
 
 /* Le lecteur remplit la zone de contenu, comme les présentations. */

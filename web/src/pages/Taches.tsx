@@ -540,6 +540,7 @@ export function Taches({ slug, commercial = false }: { slug: string; commercial?
             aujourdhui={aujourdhui}
             onOpen={setEdition}
             onFait={cocher}
+            onRdvDefini={load}
           />
         ) : (
           <div className="ag">
@@ -565,6 +566,7 @@ export function Taches({ slug, commercial = false }: { slug: string; commercial?
                 onPatch={(t, patch) => void modifier(t, patch)}
                 onJour={mode === 'semaine' ? voirJour : undefined}
                 onRdv={commercial ? setApercuRdv : undefined}
+                onRdvDefini={load}
               />
             )}
             <Panneau

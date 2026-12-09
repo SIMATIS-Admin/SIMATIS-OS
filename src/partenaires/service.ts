@@ -24,8 +24,9 @@ import {
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
-import { deposerSujet } from '../inbox/depot.js';
+import { deposerSujet, type DepotSujet } from '../inbox/depot.js';
 import type { Instance, InstanceType } from '../instances/schema.js';
+import { listInstances } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { canWriteReal, propose } from '../propositions/service.js';
 import { loadInstanceSecrets, writeInstanceSecret } from '../secrets.js';
@@ -93,6 +94,15 @@ function verifierEcriture(instance: Instance, deps: RelaisDeps): void {
 
 // Identifiant d'un message qui a aussi son fichier dans echanges/ de l'espace partagé (voir echanges.ts).
 export const estEchange = (id: string) => /^echanges\/[^/]+\.md$/.test(id);
+
+// L'espace partagé appartient à Mon activité : ses messages y ont leur seule entrée d'Inbox (c'est
+// là que « Répondre » marche et que la routine du matin les cherche), même quand le partenaire qui
+// les relaie est porté par un mandat. Sans Mon activité unique, l'instance reçue garde l'entrée.
+export async function instanceDesEchanges(db: Database, instance: Instance): Promise<Instance> {
+  if (instance.type === 'propre') return instance;
+  const propres = (await listInstances(db)).filter((i) => i.type === 'propre');
+  return propres.length === 1 && propres[0] ? propres[0] : instance;
+}
 
 export const nomCourt = (nom: string) => nom.split(' · ')[0]?.trim() || nom;
 
@@ -619,7 +629,12 @@ async function recevoirMission(
 }
 
 // A free message (no mission): kept, and a subject of the Inbox. A question comes first.
-async function recevoirMessageLibre(tx: Tx, env: Enveloppe, p: Partenaire): Promise<void> {
+async function recevoirMessageLibre(
+  tx: Tx,
+  env: Enveloppe,
+  p: Partenaire,
+  echanges: DepotSujet[],
+): Promise<void> {
   const n = env.corps as Message;
   // A plain note from an OS without free messages still reads as an info.
   const texte = lireNote(n).texte;
@@ -649,8 +664,9 @@ async function recevoirMessageLibre(tx: Tx, env: Enveloppe, p: Partenaire): Prom
     details: { enveloppe: env.id, message: lu.id },
   });
   const nom = nomCourt(p.nom);
-  await deposerSujet(tx, {
-    type: 'autre',
+  const sujet = {
+    // « mail_a_repondre » : c'est ce que l'agent cherche pour répondre.
+    type: lu.type === 'question' ? ('mail_a_repondre' as const) : ('autre' as const),
     titre:
       lu.type === 'question'
         ? `${nom} demande : ${lu.sujet}`
@@ -658,21 +674,25 @@ async function recevoirMessageLibre(tx: Tx, env: Enveloppe, p: Partenaire): Prom
           ? `${nom} répond : ${lu.sujet}`
           : `${nom} : ${lu.sujet}`,
     resume: lu.texte || null,
-    origine: 'partenaire',
-    // Un message qui a aussi son fichier dans echanges/ prend la clé de la routine Inbox : qu'il
-    // arrive d'abord par le relais ou par le kDrive, une seule entrée, et « Répondre » y reste.
-    ...(estEchange(lu.id)
-      ? { source: 'routine' as const, sourceId: `partage:${lu.id}` }
-      : { source: 'relais' as const, sourceId: env.id }),
+    origine: 'partenaire' as const,
     priorite: lu.type === 'question' ? 4 : 3,
-  });
+  };
+  // Un message qui a aussi son fichier dans echanges/ prend la clé de la routine Inbox et va dans
+  // Mon activité (voir instanceDesEchanges) : qu'il arrive d'abord par le relais ou par le kDrive,
+  // une seule entrée, et « Répondre » y marche.
+  // Une question sans fichier va aussi dans Mon activité : seul endroit d'où l'on peut répondre.
+  if (estEchange(lu.id))
+    echanges.push({ ...sujet, source: 'routine', sourceId: `partage:${lu.id}` });
+  else if (lu.type === 'question')
+    echanges.push({ ...sujet, source: 'routine', sourceId: `relais:${lu.id}` });
+  else await deposerSujet(tx, { ...sujet, source: 'relais', sourceId: env.id });
 }
 
-async function recevoirNote(tx: Tx, env: Enveloppe): Promise<void> {
+async function recevoirNote(tx: Tx, env: Enveloppe, echanges: DepotSujet[]): Promise<void> {
   const n = lireNote(env.corps as Message);
   const trouve = await missionDe(tx, env.connexion, n.mission);
   const p = trouve?.p ?? (await partenaireDe(tx, env.connexion));
-  if (p && !n.mission) return recevoirMessageLibre(tx, env, p);
+  if (p && !n.mission) return recevoirMessageLibre(tx, env, p, echanges);
   if (!p) {
     await logEvent(tx, {
       acteur: 'relais',
@@ -779,13 +799,14 @@ export async function traiterEnveloppe(
   env: Enveloppe,
   deps: ReceptionDeps,
 ): Promise<void> {
+  const echanges: DepotSujet[] = [];
   await withInstance(db, instance.id, async (tx) => {
     switch (env.type) {
       case 'etat':
         await recevoirEtat(tx, env);
         break;
       case 'message':
-        await recevoirNote(tx, env);
+        await recevoirNote(tx, env, echanges);
         break;
       case 'connexion':
         await recevoirConnexion(tx, env);
@@ -812,6 +833,13 @@ export async function traiterEnveloppe(
         });
     }
     await marquerVu(tx, env.id);
+  });
+  if (!echanges.length) return;
+  // Après le commit, dans une autre instance. Un arrêt entre les deux ne perd rien : le runner
+  // redépose la carte du kDrive toutes les dix minutes, et le même message y prend la même clé.
+  const cible = await instanceDesEchanges(db, instance);
+  await withInstance(db, cible.id, async (tx) => {
+    for (const d of echanges) await deposerSujet(tx, d);
   });
 }
 

@@ -1473,11 +1473,27 @@ export type EnregistrementListe = {
   finAt: string | null;
   statut: SessionVisio['statut'];
   aResume: boolean;
+  // Lancé hors agenda : à relier à la visio qui a eu lieu.
+  libre?: boolean;
+  // À revoir dans le cockpit ; sinon rangé dans l'archive (relié à l'agenda, ou déjà vu).
+  aRevoir?: boolean;
   // Enregistrement libre tombé pendant un seul rendez-vous de l'agenda : la fusion est suggérée.
   suggestion?: { rdvId: string; titre: string; debut: string | null } | null;
 };
 export const fetchEnregistrements = (slug: string) =>
   getJson<EnregistrementListe[]>(inst(slug, 'visio/enregistrements'));
+// Marc a vu l'enregistrement : il passe dans l'archive.
+export const marquerEnregistrementVu = (slug: string, sessionId: string) =>
+  request<unknown>(inst(slug, `visio/sessions/${sessionId}/vu`), { method: 'POST' });
+export type VisioCandidate = {
+  rdvId: string;
+  titre: string;
+  debut: string | null;
+  aCompteRendu: boolean;
+};
+// Les visios de l'agenda autour de l'enregistrement, de la plus proche à la plus lointaine.
+export const fetchVisiosCandidates = (slug: string, sessionId: string) =>
+  getJson<VisioCandidate[]>(inst(slug, `visio/sessions/${sessionId}/candidates`));
 export const fetchPreparation = (slug: string, opportuniteId: string) =>
   getJson<Preparation>(inst(slug, `opportunites/${encodeURIComponent(opportuniteId)}/preparation`));
 export const lierRendezVous = (
@@ -1975,6 +1991,8 @@ export type ProjetDiag = {
   statutChat: 'repos' | 'attente_claude' | 'en_cours';
   demande:
     | 'preparer_support'
+    | 'etape1_preparer'
+    | 'questions_adapter'
     | 'support_final'
     | 'rapport'
     | 'restitution'
@@ -2005,6 +2023,11 @@ export type ProjetDiag = {
   } | null;
   historiqueReponses: { question: string; ancienne: string; nouvelle: string; le: string }[];
   ditParDirigeant: string;
+  // Questions adaptées à ce client (null : questionnaire de base).
+  questionsAdaptees?: Record<
+    string,
+    { texte?: string; options?: Partial<Record<'A' | 'B' | 'C' | 'D' | 'E', string>> }
+  > | null;
   hypotheses: string;
   aLogo: boolean;
   logoNom: string | null;
@@ -2057,6 +2080,7 @@ export type ProjetDiagPatch = Partial<
     | 'revue'
     | 'ditParDirigeant'
     | 'hypotheses'
+    | 'questionsAdaptees'
     | 'restitutionAvecProposition'
     | 'proposition'
   >
@@ -2086,6 +2110,20 @@ export const envoyerMessageDiag = (slug: string, id: string, texte: string) =>
     'POST',
     inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/messages`),
     { texte },
+  );
+// Baguette magique de l'étape 1 : Claude remplit le formulaire à partir de l'OS et du site du client.
+export const preRemplirPreparationDiag = (slug: string, id: string) =>
+  sendJson<ProjetDiag>(
+    'POST',
+    inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/preparation/pre-remplir`),
+    {},
+  );
+// Baguette magique de l'étape 2 : Claude remodèle les questions du diagnostic pour ce client.
+export const adapterQuestionsDiag = (slug: string, id: string) =>
+  sendJson<ProjetDiag>(
+    'POST',
+    inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/questions/adapter`),
+    {},
   );
 export const demandeSupportDiag = (
   slug: string,

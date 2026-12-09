@@ -574,7 +574,10 @@ describe('Partenaires : relais d’agents (brique 1)', () => {
     });
     await envoyer(alpes, p.connexionId, 'message', question);
     await tourPartenaires(t.app.db, client, deps);
-    expect((await sujetsRelais()).at(-1)).toMatchObject({
+    const questions = await withInstance(t.app.db, autre.id, (tx) =>
+      tx.select().from(sujets).where(eq(sujets.instanceId, autre.id)),
+    );
+    expect(questions.at(-1)).toMatchObject({
       titre: 'Alpes OS demande : Atelier fictif de jeudi',
       resume: expect.stringContaining('**compte rendu**') as unknown,
       priorite: 4,
@@ -637,8 +640,12 @@ describe('Partenaires : relais d’agents (brique 1)', () => {
       sujet: 'Miroir fictif',
     });
 
-    // Alpes answers by the relay with the id of its own echanges/ file: one Inbox entry, whichever
-    // channel (relay, or the Inbox routine reading the kDrive) comes first.
+    // The partner answers by the relay with the id of its own echanges/ file: one Inbox entry, in Mon
+    // activité (where « Répondre » works), whichever channel (relay, or the kDrive) comes first.
+    const sujetsMonActivite = () =>
+      withInstance(t.app.db, autre.id, (tx) =>
+        tx.select().from(sujets).where(eq(sujets.instanceId, autre.id)),
+      );
     const p = await partenaireAlpes();
     const reponse = 'echanges/2026-11-10-1005-christophe-re-miroir.md';
     const cle = `partage:${reponse}`;
@@ -652,10 +659,14 @@ describe('Partenaires : relais d’agents (brique 1)', () => {
     envoi.messageId = reponse;
     await envoyer(alpes, p.connexionId, 'message', envoi);
     await tourPartenaires(t.app.db, client, deps);
-    const entrees = (await sujetsRelais()).slice(avant);
-    expect(entrees.map((e) => [e.source, e.sourceId])).toEqual([['routine', cle]]);
+    expect((await sujetsRelais()).slice(avant)).toEqual([]);
+    expect(
+      (await sujetsMonActivite())
+        .filter((e) => e.sourceId?.startsWith('partage:'))
+        .map((e) => [e.source, e.sourceId, e.resume]),
+    ).toEqual([['routine', cle, 'Bien reçu.']]);
     // The routine reading the same kDrive file later finds the key taken.
-    const doublon = await withInstance(t.app.db, client.id, (tx) =>
+    const doublon = await withInstance(t.app.db, autre.id, (tx) =>
       deposerSujet(tx, {
         type: 'autre',
         titre: 'Alpes OS répond : Re : miroir fictif',

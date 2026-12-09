@@ -70,6 +70,8 @@ export const paramsSchemas = {
     jour: z.enum(JOURS_SEMAINE),
     heure: z.enum(HEURES),
   }),
+  // Aucun réglage : l'arrivée d'une question la déclenche.
+  question: z.object({}),
 } satisfies Record<CleRoutine, z.ZodObject>;
 
 export type ParamsQuotidienne = z.infer<typeof paramsSchemas.quotidienne>;
@@ -93,6 +95,7 @@ export const PARAMS_DEFAUT: { [K in CleRoutine]: z.infer<(typeof paramsSchemas)[
   base: { declenchement: 'Après chaque rapprochement de boîte mail' },
   linkedin: { declenchement: 'Une fois par jour, si de nouveaux messages sont arrivés' },
   salesnav: {},
+  question: {},
   marketing: { jour: 'Vendredi', heure: '8h00' },
 };
 
@@ -211,13 +214,29 @@ export const ROUTINES: {
       e("Les déposer dans l'OS"),
     ],
   },
+  {
+    cle: 'question',
+    nom: 'Question d’un partenaire',
+    skill: 'repondre-partenaire',
+    cerveau: true,
+    etapes: [
+      e('Lire les questions en attente'),
+      e('Chercher les faits dans le second cerveau'),
+      e('Répondre aux questions informatives, préparer les autres'),
+    ],
+  },
 ];
 
 export const CLES = ROUTINES.map((r) => r.cle);
 
 // La routine Publications n'existe que dans les espaces où la rubrique Marketing est activée.
-export const concerne = (cle: CleRoutine, instance: Instance) =>
-  cle !== 'marketing' || marketingActif(instance);
+export const concerne = (cle: CleRoutine, instance: Instance) => {
+  if (cle === 'marketing') return marketingActif(instance);
+  // Les questions des partenaires arrivent toutes dans Mon activité.
+  if (cle === 'question')
+    return instance.type === 'propre' && (instance.config.modules ?? []).includes('cerveau');
+  return true;
+};
 
 // Stored settings may predate a field or carry an old value: fall back on the defaults.
 export function paramsOf<K extends CleRoutine>(cle: K, stored: unknown) {
@@ -237,6 +256,7 @@ export function rythme(cle: CleRoutine, params: Record<string, unknown>): string
   if (cle === 'base') return paramsOf('base', params).declenchement;
   if (cle === 'linkedin') return paramsOf('linkedin', params).declenchement;
   if (cle === 'salesnav') return 'Au clic du pilote, une demande à la fois';
+  if (cle === 'question') return 'Dès qu’une question arrive';
   if (cle === 'hebdo') {
     const p = paramsOf('hebdo', params);
     return `${p.jour} à ${p.heure}`;
@@ -284,6 +304,9 @@ export function resume(cle: CleRoutine, params: Record<string, unknown>): string
   }
   if (cle === 'salesnav') {
     return `${rythme(cle, params)} : ouvre le profil dans votre Chrome, vérifie que c'est la bonne personne et envoie la demande de connexion avec la note que vous avez validée. Une seule demande à la fois, dans le quota et les horaires de la page SalesNav ; rien d'autre n'est lu ni cliqué.`;
+  }
+  if (cle === 'question') {
+    return `${rythme(cle, params)} : répond seule à la question purement informative d’Alpes IA et vous en prévient dans l’Inbox ; prépare la réponse, que vous validez, dès qu’elle vous engage.`;
   }
   if (cle === 'marketing') {
     const p = paramsOf('marketing', params);

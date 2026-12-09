@@ -33,6 +33,19 @@ describe('Diaporama', () => {
     expect(screen.getByRole('heading', { name: 'Deuxième' })).toBeTruthy();
   });
 
+  it('affiche le chrono en mode présentation seulement, 30 minutes par défaut', () => {
+    localStorage.clear();
+    for (const actif of [false, true]) {
+      render(
+        <ModePresentationContext.Provider value={{ actif, basculer: vi.fn() }}>
+          <Diaporama nom="Essai" slides={slides} />
+        </ModePresentationContext.Provider>,
+      );
+      expect(Boolean(screen.queryByRole('button', { name: /Temps restant 30:00/ }))).toBe(actif);
+      cleanup();
+    }
+  });
+
   it('saute à une slide avec les petits ronds et repère la slide courante', () => {
     render(<Diaporama nom="Essai" slides={slides} />);
     fireEvent.click(screen.getByRole('button', { name: 'Slide 3' }));

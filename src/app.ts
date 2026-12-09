@@ -34,6 +34,9 @@ import { lireLimitesIA } from './ia/limites.js';
 import { noterJauges } from './ia/conso/jauges.js';
 import { archiverEtPurger } from './ia/conso/archive.js';
 import { registerLimitesIARoutes } from './ia/routes.js';
+import { FileDictees } from './dictee/file.js';
+import { registerDicteeRoutes } from './dictee/routes.js';
+import { getInstanceBySlug } from './instances/service.js';
 
 export type AppDeps = {
   pool: pg.Pool;
@@ -60,6 +63,8 @@ export type AppDeps = {
   clientIA?: ClientIA;
   logger?: FastifyServerOptions['logger'];
   limitesIAFile?: string;
+  // Noms privés (Tailscale) acceptés en plus de localhost.
+  hotesAutorises?: string[];
 };
 
 export function buildApp({
@@ -81,9 +86,10 @@ export function buildApp({
   clientIA,
   logger = false,
   limitesIAFile = './secrets/ia-limites.json',
+  hotesAutorises = [],
 }: AppDeps): FastifyInstance {
   const app = Fastify({ logger });
-  registerOriginGuard(app);
+  registerOriginGuard(app, hotesAutorises);
   registerHealth(app, { pool, version, backupStatusFile });
   registerLimitesIARoutes(app, limitesIAFile);
   registerApi(app, { db, secretsDir, realWrites, googleFetch, imapServeur });
@@ -197,6 +203,11 @@ export function buildApp({
   });
   registerGestionRoutes(app, { db });
   registerEnregistrementRoutes(app, { db });
+  const dictees = new FileDictees();
+  registerDicteeRoutes(app, {
+    file: dictees,
+    existe: async (slug) => !!(await getInstanceBySlug(db, slug)),
+  });
   registerVisioRoutes(app, { db, secretsDir, realWrites, googleFetch, hote: visioNomHote });
   registerProspectionRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerSalesnavRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
@@ -205,6 +216,7 @@ export function buildApp({
   registerMcp(app, { db, pool, lectureRole, realWrites, secretsDir });
   registerRunnerApi(app, {
     db,
+    dictees,
     codex,
     engagement,
     drive: { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },

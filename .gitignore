@@ -38,3 +38,9 @@ maquettes/js/
 
 # Appli Mac de la visio (Swift)
 apps/visio-mac/.build/
+
+# Projet iPhone : compilations et réglages personnels Xcode
+apps/autis-ios/.build/
+apps/autis-ios/DerivedData/
+apps/autis-ios/**/xcuserdata/
+apps/autis-ios/Local.xcconfig

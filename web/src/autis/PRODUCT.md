@@ -1,0 +1,38 @@
+# Autis web
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Utilisateur individuel sur iPhone et Mac, connecté à son réseau privé Tailscale.
+
+## Product Purpose
+
+Dicter, relire et conserver des notes, puis les envoyer volontairement dans l’Inbox du second cerveau.
+
+## Operating Context
+
+Bibliothèque commune à l’application Mac et au téléphone, avec les mêmes commandes de relecture et d’envoi au second cerveau. Hébergement sur le serveur Mac mini. Fonctionnement indépendant du MacBook. Application web installable depuis Safari ; dictée au premier plan.
+
+## Capabilities and Constraints
+
+Sauvegarde progressive sur l’appareil et le serveur, transcription locale sur le serveur, file persistante, reprise après interruption, export Markdown versionné et protection contre les doublons. L’utilisateur confirme la destination Inbox. Aucun envoi spontané. Le web ne fournit pas de clavier système iOS ni de garantie d’enregistrement écran verrouillé.
+
+## Brand Commitments
+
+Nom Autis, identité existante et ergonomie épurée inspirée de Wispr Flow, déjà choisies par l’utilisateur. Reprendre le système de `apps/visio-mac/DESIGN.md` ; adapter la composition au téléphone sans changer la marque.
+
+## Evidence on Hand
+
+Identité dans `apps/visio-mac/Resources/Autis/`. Toutes les notes de démonstration sont fictives. Les résultats d’essais réels sur iPhone restent à recueillir.
+
+## Product Principles
+
+- Conserver les notes avant traitement.
+- Rendre visible l’état réel de la sauvegarde et de l’envoi.
+- Préserver les corrections de l’utilisateur.
+- Envoyer au second cerveau uniquement sur action explicite.

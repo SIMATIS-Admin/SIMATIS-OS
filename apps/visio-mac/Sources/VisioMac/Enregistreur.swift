@@ -6,23 +6,26 @@ import VisioCore
 
 // Capte le micro et le son du Mac (tout ce qui sort des haut-parleurs, quelle que soit
 // l'application) avec ScreenCaptureKit, les écrit en fichiers autonomes de 30 s par piste, et les
-// confie à l'expéditeur. L'image de l'écran n'est jamais lue ni gardée.
+// range dans la file d'envoi, qui les transmet à l'OS dès qu'il répond. L'image de l'écran n'est
+// jamais lue ni gardée.
 final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    private let os: OsClient
+    private let envois: FileEnvoi
     private let file = DispatchQueue(label: "os.simatis.visio.audio")
     private var flux: SCStream?
     private var sessionId: String?
     private var plan = PlanMorceaux(dureeMs: 30_000)
     private var fichiers: [Piste: FichierMorceau] = [:]
     private var minuteur: DispatchSourceTimer?
-    private var expediteur: ExpediteurOrdonne?
+    // Rangements dans la file, enchaînés pour garder l'ordre ; lu et écrit sur `file` seulement.
+    private var rangement: Task<Void, Never>?
+    private let eveil = ResteEveille()
     private let dossier = FileManager.default.temporaryDirectory.appendingPathComponent("visio-mac", isDirectory: true)
     var surErreur: (@Sendable (String) -> Void)?
     // Les buffers du micro, pour l'arrêt à la voix.
     var surMicro: (@Sendable (AVAudioPCMBuffer) -> Void)?
 
-    init(os: OsClient) {
-        self.os = os
+    init(envois: FileEnvoi) {
+        self.envois = envois
     }
 
     // Un fichier AAC en cours d'écriture pour une piste.
@@ -47,14 +50,11 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         guard let ecran = contenu.displays.first else {
             throw OsErreur(statut: 0, message: "Aucun écran trouvé pour capter le son.")
         }
-        let id = try await os.ouvrirSession(rendezVousId: rendezVousId)
+        // Aucun appel à l'OS ici : l'enregistrement démarre même s'il ne répond pas.
+        let id = try await envois.nouvelEnregistrement(rendezVousId: rendezVousId)
         sessionId = id
         plan = PlanMorceaux(dureeMs: 30_000)
         fichiers = [:]
-        let erreur = surErreur
-        expediteur = ExpediteurOrdonne(
-            pause: { try? await Task.sleep(nanoseconds: 2_000_000_000) },
-            surErreur: { erreur?("Un morceau n'a pas pu être envoyé : \($0.localizedDescription)") })
 
         let config = SCStreamConfiguration()
         config.capturesAudio = true
@@ -73,6 +73,7 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: file)
         try await s.startCapture()
         flux = s
+        eveil.activer()
 
         let t = DispatchSource.makeTimerSource(queue: file)
         t.schedule(deadline: .now() + 30, repeating: 30)
@@ -86,26 +87,44 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         minuteur = nil
         try? await flux?.stopCapture()
         flux = nil
-        // Le dernier morceau est coupé sur la file audio, après les derniers buffers reçus.
-        await withCheckedContinuation { (suite: CheckedContinuation<Void, Never>) in
+        // Le dernier morceau est coupé sur la file audio, après les derniers buffers reçus, et
+        // rangé avant que l'enregistrement soit noté terminé.
+        let dernierRangement = await withCheckedContinuation { (suite: CheckedContinuation<Task<Void, Never>?, Never>) in
             file.async {
                 self.faireTourner()
-                suite.resume()
+                suite.resume(returning: self.rangement)
             }
         }
-        await expediteur?.attendreFin()
+        await dernierRangement?.value
         if let id = sessionId {
-            do { try await os.clore(sessionId: id) } catch {
-                surErreur?("La session n'a pas pu être close : \(error.localizedDescription)")
+            do { try await envois.terminer(id) } catch {
+                surErreur?("Fin de l'enregistrement non notée : \(error.localizedDescription)")
             }
         }
         sessionId = nil
-        expediteur = nil
+        // Le Mac reste éveillé le temps d'un dernier envoi ; ce qui n'est pas parti reste sur ce Mac
+        // et partira plus tard, sans perte.
+        let envoye = await envoyerAvant(secondes: 60)
+        if !envoye {
+            surErreur?("L'enregistrement est gardé sur ce Mac : il partira vers l'OS dès qu'il répondra.")
+        }
+        eveil.relacher()
     }
 
-    // Ferme les fichiers en cours et les envoie ; de nouveaux s'ouvrent au prochain son reçu.
+    // Essaie de vider la file pendant au plus `secondes`.
+    private func envoyerAvant(secondes: Int) async -> Bool {
+        let limite = Date().addingTimeInterval(TimeInterval(secondes))
+        while Date() < limite {
+            if await envois.vider() { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+        }
+        return false
+    }
+
+    // Ferme les fichiers en cours et les range dans la file ; de nouveaux s'ouvrent au prochain son reçu.
     private func faireTourner() {
-        guard let id = sessionId, let exp = expediteur else { return }
+        guard let id = sessionId else { return }
+        var lots: [(URL, Piste, Int, Int)] = []
         for (piste, morceau) in fichiers {
             morceau.fichier = nil
             fichiers[piste] = nil
@@ -115,16 +134,20 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
             }
             let rang = plan.prochainRang(piste)
             let debutMs = plan.debutMs(rang: rang)
-            let os = self.os
-            let url = morceau.url
-            Task {
-                await exp.envoyer {
-                    let audio = try Data(contentsOf: url)
-                    try await os.envoyerMorceau(sessionId: id, piste: piste, rang: rang, debutMs: debutMs,
-                                                mime: "audio/mp4", audio: audio)
-                    try? FileManager.default.removeItem(at: url)
+            lots.append((morceau.url, piste, rang, debutMs))
+        }
+        guard !lots.isEmpty else { return }
+        let precedent = rangement, envois = self.envois, erreur = surErreur
+        rangement = Task {
+            await precedent?.value
+            for (url, piste, rang, debutMs) in lots {
+                do {
+                    try await envois.ajouter(id, fichier: url, piste: piste, rang: rang, debutMs: debutMs)
+                } catch {
+                    erreur?("Un morceau n'a pas pu être rangé : \(error.localizedDescription)")
                 }
             }
+            Task { await envois.vider() }
         }
     }
 

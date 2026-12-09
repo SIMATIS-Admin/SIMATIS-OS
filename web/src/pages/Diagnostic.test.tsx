@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   majProjetDiag: vi.fn(),
   envoyerMessageDiag: vi.fn(),
   demandeSupportDiag: vi.fn(),
+  preRemplirPreparationDiag: vi.fn(),
+  adapterQuestionsDiag: vi.fn(),
   cadrerRapportDiag: vi.fn(),
   demandeRapportDiag: vi.fn(),
   demandeRestitutionDiag: vi.fn(),
@@ -322,6 +324,135 @@ describe('Diagnostic : liste et réglages', () => {
   });
 });
 
+describe('Baguette magique de l’étape 1', () => {
+  beforeEach(() => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1 })]);
+  });
+  const ouvrir = async () => {
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    return screen.findByRole('button', { name: /Baguette magique/ });
+  };
+
+  it('lance le pré-remplissage à côté du titre, sans confirmation quand le formulaire est vide', async () => {
+    const confirmer = vi.spyOn(window, 'confirm');
+    api.preRemplirPreparationDiag.mockResolvedValue(
+      projet({ etape: 1, statutChat: 'attente_claude', demande: 'etape1_preparer' }),
+    );
+    fireEvent.click(await ouvrir());
+    await waitFor(() =>
+      expect(api.preRemplirPreparationDiag).toHaveBeenCalledWith('simatis', 'p1'),
+    );
+    expect(confirmer).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Claude lit l’OS et le site de l’entreprise/)).toBeTruthy();
+    confirmer.mockRestore();
+  });
+
+  it('demande confirmation avant de remplacer un formulaire déjà rempli', async () => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1, hypotheses: 'Mes hypothèses' })]);
+    api.preRemplirPreparationDiag.mockResolvedValue(projet({ etape: 1 }));
+    const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(await ouvrir());
+    expect(confirmer).toHaveBeenCalledTimes(1);
+    expect(api.preRemplirPreparationDiag).not.toHaveBeenCalled();
+    confirmer.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: /Baguette magique/ }));
+    await waitFor(() => expect(api.preRemplirPreparationDiag).toHaveBeenCalledTimes(1));
+    confirmer.mockRestore();
+  });
+
+  it('est désactivée pendant que Claude répond et quand le support est final', async () => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1, statutChat: 'en_cours' })]);
+    expect((await ouvrir()).hasAttribute('disabled')).toBe(true);
+    cleanup();
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 1, supportStatut: 'final' })]);
+    expect((await ouvrir()).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('affiche l’erreur et laisse la page en place', async () => {
+    api.preRemplirPreparationDiag.mockRejectedValue(new Error('Claude répond déjà à ce projet'));
+    fireEvent.click(await ouvrir());
+    expect(await screen.findByText('Claude répond déjà à ce projet')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Atelier Fictif Nord' })).toBeTruthy();
+  });
+});
+
+describe('Questions adaptées à l’étape 2', () => {
+  const ouvrir = async (maj: Partial<ProjetDiag>) => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 2, etapeMax: 2, ...maj })]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+  };
+
+  it('dit que ce sont les questions de base quand rien n’est adapté', async () => {
+    await ouvrir({});
+    expect(await screen.findByText(/Questions de base/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Revenir aux questions de base/ })).toBeNull();
+  });
+
+  it('compte les questions adaptées et permet de revenir à la base après confirmation', async () => {
+    await ouvrir({ questionsAdaptees: { 'R1#1': { texte: 'A ?' }, 'R1#2': { texte: 'B ?' } } });
+    expect(await screen.findByText(/2 questions adaptées/)).toBeTruthy();
+    const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: /Revenir aux questions de base/ }));
+    expect(api.majProjetDiag).not.toHaveBeenCalled();
+    confirmer.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: /Revenir aux questions de base/ }));
+    await waitFor(() =>
+      expect(api.majProjetDiag).toHaveBeenCalledWith('simatis', 'p1', { questionsAdaptees: null }),
+    );
+    confirmer.mockRestore();
+  });
+});
+
+describe('Baguette magique de l’étape 2', () => {
+  const ouvrir = async (maj: Partial<ProjetDiag>) => {
+    api.fetchProjetsDiag.mockResolvedValue([projet({ etape: 2, etapeMax: 2, ...maj })]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    return screen.findByRole('button', { name: /Baguette magique/ });
+  };
+
+  it('lance l’adaptation sans confirmation tant qu’aucune question n’est adaptée', async () => {
+    const confirmer = vi.spyOn(window, 'confirm');
+    api.adapterQuestionsDiag.mockResolvedValue(
+      projet({ etape: 2, statutChat: 'attente_claude', demande: 'questions_adapter' }),
+    );
+    fireEvent.click(await ouvrir({}));
+    await waitFor(() => expect(api.adapterQuestionsDiag).toHaveBeenCalledWith('simatis', 'p1'));
+    expect(confirmer).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Claude remodèle les questions/)).toBeTruthy();
+    confirmer.mockRestore();
+  });
+
+  it('demande confirmation avant de refaire des questions déjà adaptées', async () => {
+    api.adapterQuestionsDiag.mockResolvedValue(projet({ etape: 2 }));
+    const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(await ouvrir({ questionsAdaptees: { 'R1#1': { texte: 'A ?' } } }));
+    expect(confirmer).toHaveBeenCalledTimes(1);
+    expect(api.adapterQuestionsDiag).not.toHaveBeenCalled();
+    confirmer.mockRestore();
+  });
+
+  it('est désactivée pendant que Claude répond et quand la passation est terminée', async () => {
+    expect((await ouvrir({ statutChat: 'en_cours' })).hasAttribute('disabled')).toBe(true);
+    cleanup();
+    const passation = {
+      recueLe: '2026-12-02T15:00:00.000Z',
+      tempsMs: 1000,
+      reponses: {},
+      commentaires: {},
+    };
+    expect((await ouvrir({ passation })).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('affiche l’erreur du serveur', async () => {
+    api.adapterQuestionsDiag.mockRejectedValue(new Error("Remplissez d'abord l'étape 1"));
+    fireEvent.click(await ouvrir({}));
+    expect(await screen.findByText("Remplissez d'abord l'étape 1")).toBeTruthy();
+  });
+});
+
 describe('Diagnostic en cinq étapes', () => {
   it('propose les cinq étapes du processus', async () => {
     render(<Diagnostic slug="simatis" />);
@@ -403,6 +534,28 @@ describe('Formulaire de revue saisi dans l OS', () => {
 });
 
 describe('Validation de la revue à l étape 3', () => {
+  it('propose un micro pour chaque champ texte, y compris les actions et les commentaires libres', async () => {
+    api.fetchProjetsDiag.mockResolvedValue([
+      projet({
+        etape: 3,
+        etapeMax: 3,
+        dims: { outils: 2, strategie: 4, polyvalence: 6 },
+        profil: 'Joggeur',
+        revue: {
+          statut: 'brouillon',
+          preconisations: { a: { titre: 'Préconisation fictive', detail: 'Texte fictif.' } },
+          planAction: { court: { blocs: { a: { bloc: 'Action fictive', detail: '' } } } },
+        },
+      }),
+    ]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    await screen.findByRole('button', { name: 'Valider la revue' });
+    expect(screen.getAllByRole('button', { name: /^Dicter ·/ }).length).toBe(
+      screen.getAllByRole('textbox').length,
+    );
+    expect(screen.getAllByRole('button', { name: /^Dicter ·/ }).length).toBe(9);
+  });
   it('ne propose pas d assistant Claude à la revue', async () => {
     api.fetchProjetsDiag.mockResolvedValue([
       projet({
@@ -602,6 +755,15 @@ describe('Rapport à l étape 4', () => {
     expect(screen.getByLabelText('Importer ma version du rapport').closest('details')).toBeNull();
     for (const nom of ['Produire le rapport', 'Cadrer le rapport avec Claude']) {
       expect(screen.getByRole('button', { name: nom }).closest('details.diag-plus')).not.toBeNull();
+    }
+    // Les libellés restent écrits à côté des icônes : une icône seule ne dit pas quoi cliquer.
+    for (const nom of [
+      'Préparer le dossier pour Claude Chat',
+      'Importer ma version (.docx)',
+      'Produire le rapport',
+      'Cadrer le rapport avec Claude',
+    ]) {
+      expect(screen.getByText(nom).className).not.toContain('sr-only');
     }
   });
 

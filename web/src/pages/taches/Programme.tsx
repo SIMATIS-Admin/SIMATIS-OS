@@ -1,8 +1,10 @@
-import type { SemaineTaches, TacheVue } from '../../api.js';
+import { useState } from 'react';
+import type { RdvAgenda, SemaineTaches, TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { COULEUR_TYPE, couleurRdv, estCreneau, estRendezVous, joursCouverts } from './agenda.js';
 import { ACTIVITES, plusJours } from './commun.js';
 import { anciennete, heureParis, jourParis } from './creneaux.js';
+import { DefinirRdv } from './DefinirRdv.js';
 import { LigneTache, heureReelle, nomJour, tachesDuJour } from './Panneau.js';
 
 type Rendezvous = {
@@ -25,6 +27,7 @@ export function Programme({
   aujourdhui,
   onOpen,
   onFait,
+  onRdvDefini,
 }: {
   lundi: string;
   data: SemaineTaches;
@@ -32,7 +35,10 @@ export function Programme({
   aujourdhui: string;
   onOpen: (t: TacheVue) => void;
   onFait: (t: TacheVue) => void;
+  // Un créneau vient d'être défini comme rendez-vous : l'agenda se recharge.
+  onRdvDefini?: () => void;
 }) {
+  const [creneau, setCreneau] = useState<RdvAgenda | null>(null);
   const heure = heureReelle(data);
   const jours = Array.from({ length: 7 }, (_, k) => plusJours(lundi, k));
 
@@ -113,14 +119,16 @@ export function Programme({
                 </span>
               ))}
               {creneaux.map((r) => (
-                <span
+                <button
+                  type="button"
                   key={`${r.agenda}:${r.id}`}
                   className="ag-plage"
                   style={{ ['--c' as string]: couleurRdv(r) }}
-                  title="Créneau réservé (plus de 2 h)"
+                  title="Créneau réservé (plus de 2 h) : cliquer pour en faire un rendez-vous"
+                  onClick={() => setCreneau(r)}
                 >
                   {`${heureParis(r.debut)}–${heureParis(r.fin)} ${r.titre}`}
-                </span>
+                </button>
               ))}
             </header>
             <div className="ag-jour-corps">
@@ -181,6 +189,14 @@ export function Programme({
           </section>
         );
       })}
+      {creneau && (
+        <DefinirRdv
+          slug={slug}
+          creneau={creneau}
+          onFermer={() => setCreneau(null)}
+          onDefini={() => onRdvDefini?.()}
+        />
+      )}
     </div>
   );
 }

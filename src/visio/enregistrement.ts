@@ -291,6 +291,15 @@ async function rdvProbable(tx: Tx, debutAt: Date, rdvLibreId: string) {
     : null;
 }
 
+// Ce qui mérite d'être revu dans le cockpit : un enregistrement en cours, et tant que Marc ne l'a
+// pas vu, un enregistrement libre (à relier à sa visio) ou en échec. Un enregistrement relié à un
+// rendez-vous de l'agenda est rangé d'office : son résumé passe déjà par l'Inbox.
+export const estARevoir = (e: {
+  statut: EnregistrementVisio['statut'];
+  libre: boolean;
+  vu: boolean;
+}) => e.statut === 'en_cours' || (!e.vu && (e.libre || e.statut === 'erreur'));
+
 // Les enregistrements récents de l'instance, avec le rendez-vous auquel ils sont rattachés.
 export async function listerEnregistrements(tx: Tx, limite = 20) {
   const lignes = await tx
@@ -304,6 +313,7 @@ export async function listerEnregistrements(tx: Tx, limite = 20) {
       finAt: enregistrementsVisio.finAt,
       statut: enregistrementsVisio.statut,
       resume: enregistrementsVisio.resume,
+      vuAt: enregistrementsVisio.vuAt,
     })
     .from(enregistrementsVisio)
     .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
@@ -311,13 +321,70 @@ export async function listerEnregistrements(tx: Tx, limite = 20) {
     .orderBy(desc(enregistrementsVisio.debutAt))
     .limit(limite);
   return Promise.all(
-    lignes.map(async ({ resume, rdvInterne, rdvSource, ...l }) => ({
-      ...l,
-      aResume: resume !== null,
-      suggestion:
-        rdvSource === SOURCE_RDV_LIBRE ? await rdvProbable(tx, l.debutAt, rdvInterne) : null,
-    })),
+    lignes.map(async ({ resume, rdvInterne, rdvSource, vuAt, ...l }) => {
+      const libre = rdvSource === SOURCE_RDV_LIBRE;
+      return {
+        ...l,
+        aResume: resume !== null,
+        libre,
+        aRevoir: estARevoir({ statut: l.statut, libre, vu: vuAt !== null }),
+        suggestion: libre ? await rdvProbable(tx, l.debutAt, rdvInterne) : null,
+      };
+    }),
   );
+}
+
+// Marc a vu l'enregistrement : il passe dans l'archive. Faux si la session est inconnue.
+export async function marquerVu(tx: Tx, id: string, maintenant = new Date()): Promise<boolean> {
+  const lignes = await tx
+    .update(enregistrementsVisio)
+    .set({ vuAt: maintenant })
+    .where(
+      and(eq(enregistrementsVisio.instanceId, currentInstance), eq(enregistrementsVisio.id, id)),
+    )
+    .returning({ id: enregistrementsVisio.id });
+  return lignes.length > 0;
+}
+
+// Fenêtre où chercher la visio d'un enregistrement libre : lancé en retard le jour même, ou
+// rangé quelques jours après.
+const AVANT_VISIO_MS = 3 * 24 * 3_600_000;
+const APRES_VISIO_MS = 24 * 3_600_000;
+
+// Les rendez-vous de l'agenda auxquels relier un enregistrement libre, du plus proche de son
+// début au plus lointain. Null si la session est inconnue.
+export async function visiosCandidates(tx: Tx, id: string, limite = 15) {
+  const [s] = await tx
+    .select({ debutAt: enregistrementsVisio.debutAt, rdv: enregistrementsVisio.rendezVousId })
+    .from(enregistrementsVisio)
+    .where(
+      and(eq(enregistrementsVisio.instanceId, currentInstance), eq(enregistrementsVisio.id, id)),
+    );
+  if (!s) return null;
+  const lignes = await tx
+    .select({
+      rdvId: rendezVous.eventId,
+      titre: rendezVous.titre,
+      debut: rendezVous.debut,
+      compteRendu: rendezVous.compteRendu,
+    })
+    .from(rendezVous)
+    .where(
+      and(
+        eq(rendezVous.instanceId, currentInstance),
+        ne(rendezVous.id, s.rdv),
+        ne(rendezVous.statut, 'ignore'),
+        ne(rendezVous.source, SOURCE_RDV_LIBRE),
+        gte(rendezVous.debut, new Date(s.debutAt.getTime() - AVANT_VISIO_MS)),
+        lte(rendezVous.debut, new Date(s.debutAt.getTime() + APRES_VISIO_MS)),
+      ),
+    )
+    .orderBy(sql`abs(extract(epoch from (${rendezVous.debut} - ${s.debutAt})))`)
+    .limit(limite);
+  return lignes.map(({ compteRendu, ...l }) => ({
+    ...l,
+    aCompteRendu: (compteRendu ?? '').trim() !== '',
+  }));
 }
 
 // Supprime l'enregistrement (et ses morceaux) et l'entrée d'Inbox de son résumé. Le rendez-vous

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Chrono } from './Chrono.js';
 import { useModePresentation } from './modePresentation.js';
 import './diaporama.css';
 
@@ -8,6 +9,9 @@ export type Slide = {
   classe?: string;
   contenu: ReactNode | ((affichee: boolean) => ReactNode);
 };
+
+// Un diaporama n'annonce pas sa durée : le chrono part de 30 minutes, réglable d'un double-clic.
+const DUREE_PAR_DEFAUT = 30;
 
 // Une idée par slide, des petits ronds pour se repérer, les flèches du clavier pour avancer.
 // Les slides masquées restent dans la page mais sortent de l'arbre d'accessibilité.
@@ -47,6 +51,7 @@ export function Diaporama({
   return (
     <div className="diaporama" role="region" aria-roledescription="diaporama" aria-label={nom}>
       <div className="dia-scene">
+        <Chrono cle={`diaporama:${nom}`} dureeMin={DUREE_PAR_DEFAUT} actif={actif} />
         {slides.map((s, i) => (
           <section
             key={s.cle}

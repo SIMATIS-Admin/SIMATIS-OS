@@ -162,6 +162,53 @@ describe('Interface d’enregistrement des visios', () => {
     await app.inject({ method: 'POST', url: `${base}/sessions/${libre}/fin` });
   });
 
+  it('range d’office l’enregistrement relié à l’agenda, garde le libre à revoir jusqu’à ce qu’il soit vu', async () => {
+    const relie = await ouvrir();
+    await app.inject({ method: 'POST', url: `${base}/sessions/${relie}/fin` });
+    const libre = (
+      await app.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })
+    ).json<{ id: string }>().id;
+    const etat = async (id: string) =>
+      (await app.inject({ method: 'GET', url: `${base}/enregistrements` }))
+        .json<{ id: string; libre: boolean; aRevoir: boolean }[]>()
+        .find((e) => e.id === id);
+    expect(await etat(relie)).toMatchObject({ libre: false, aRevoir: false });
+    // En cours : toujours à revoir, même vu.
+    expect(await etat(libre)).toMatchObject({ libre: true, aRevoir: true });
+    await app.inject({ method: 'POST', url: `${base}/sessions/${libre}/fin` });
+    expect(await etat(libre)).toMatchObject({ aRevoir: true });
+
+    const autre = await app.inject({
+      method: 'POST',
+      url: `/api/i/rte-b/visio/sessions/${libre}/vu`,
+    });
+    expect(autre.statusCode).toBe(404);
+    expect(await etat(libre)).toMatchObject({ aRevoir: true });
+    const vu = await app.inject({ method: 'POST', url: `${base}/sessions/${libre}/vu` });
+    expect(vu.statusCode).toBe(204);
+    expect(await etat(libre)).toMatchObject({ aRevoir: false });
+    const inconnu = await app.inject({
+      method: 'POST',
+      url: `${base}/sessions/00000000-0000-0000-0000-000000000000/vu`,
+    });
+    expect(inconnu.statusCode).toBe(404);
+  });
+
+  it('garde à revoir un enregistrement en échec, même relié à l’agenda, tant qu’il n’est pas vu', async () => {
+    const id = await ouvrir();
+    await app.inject({ method: 'POST', url: `${base}/sessions/${id}/fin` });
+    await t.owner.pool.query("update enregistrements_visio set statut = 'erreur' where id = $1", [
+      id,
+    ]);
+    const etat = async () =>
+      (await app.inject({ method: 'GET', url: `${base}/enregistrements` }))
+        .json<{ id: string; aRevoir: boolean }[]>()
+        .find((e) => e.id === id)?.aRevoir;
+    expect(await etat()).toBe(true);
+    await app.inject({ method: 'POST', url: `${base}/sessions/${id}/vu` });
+    expect(await etat()).toBe(false);
+  });
+
   describe('suggestion de fusion', () => {
     // Le rendez-vous du jeu d'essai tombe lui aussi à cette heure : on l'écarte le temps de ces cas.
     beforeEach(() =>
@@ -204,6 +251,32 @@ describe('Interface d’enregistrement des visios', () => {
       });
       expect(await suggestionDe(id)).toBeUndefined();
       await t.owner.pool.query("delete from rendez_vous where event_id like 'sug-%'");
+    });
+
+    it('propose les visios de l’agenda autour de l’enregistrement, de la plus proche à la plus lointaine', async () => {
+      await reunion('cand-1', 'Visio fictive du jour', -120, -60);
+      await reunion('cand-2', 'Visio fictive à l’heure', -5, 55);
+      await reunion('cand-3', 'Visio fictive trop ancienne', -5 * 24 * 60, -5 * 24 * 60 + 60);
+      await reunion('cand-4', 'Visio fictive écartée', 0, 60);
+      await t.owner.pool.query(
+        "update rendez_vous set statut = 'ignore' where event_id = 'cand-4'",
+      );
+      const id = await libre();
+      const autreLibre = await libre();
+      const r = await app.inject({ method: 'GET', url: `${base}/sessions/${id}/candidates` });
+      expect(r.statusCode).toBe(200);
+      const ids = r.json<{ rdvId: string; aCompteRendu: boolean }[]>().map((c) => c.rdvId);
+      expect(ids).toEqual(['cand-2', 'cand-1']);
+      expect(r.json<{ aCompteRendu: boolean }[]>()[0]?.aCompteRendu).toBe(false);
+      const autre = await app.inject({
+        method: 'GET',
+        url: `/api/i/rte-b/visio/sessions/${id}/candidates`,
+      });
+      expect(autre.statusCode).toBe(404);
+      await t.owner.pool.query("delete from rendez_vous where event_id like 'cand-%'");
+      for (const s of [id, autreLibre]) {
+        await app.inject({ method: 'POST', url: `${base}/sessions/${s}/fin` });
+      }
     });
 
     it('ne devine pas avec deux rendez-vous en même temps, ni avec un rendez-vous lointain', async () => {

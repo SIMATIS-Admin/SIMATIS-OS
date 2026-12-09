@@ -207,7 +207,7 @@ function Rattacher({
 // Le dernier enregistrement d'un rendez-vous : texte en direct, résumé, transcript. Marc peut les
 // corriger, les supprimer, faire du résumé le compte rendu, garder le transcript dans le rendez-vous
 // ou rattacher l'enregistrement à un autre rendez-vous. L'enregistrement lui-même se lance depuis
-// l'appli Mac « Visio SIMATIS ».
+// l'appli Mac « Autis ».
 export function EnregistrementVisio({
   slug,
   rdvId,
@@ -324,7 +324,7 @@ export function EnregistrementVisio({
     return (
       <>
         <p className="muted">
-          Aucun enregistrement pour ce rendez-vous. Lancez-le depuis l’appli Visio SIMATIS.
+          Aucun enregistrement pour ce rendez-vous. Lancez-le depuis l’appli Autis.
         </p>
         {erreur && <p style={{ color: 'var(--red)' }}>{erreur}</p>}
       </>

@@ -16,9 +16,12 @@ function hostnameOf(url: string): string | null {
   }
 }
 
-const isLocal = (hostname: string | null) => hostname !== null && LOCAL_HOSTNAMES.has(hostname);
-
-export function registerOriginGuard(app: FastifyInstance): void {
+// hotesAutorises: private names of the OS on the owner's Tailscale network (HOTES_AUTORISES),
+// reachable only from the owner's devices. Anything else is still refused.
+export function registerOriginGuard(app: FastifyInstance, hotesAutorises: string[] = []): void {
+  const autorises = new Set([...LOCAL_HOSTNAMES, ...hotesAutorises.map((h) => h.toLowerCase())]);
+  const isLocal = (hostname: string | null) =>
+    hostname !== null && autorises.has(hostname.toLowerCase());
   app.addHook('onRequest', async (request, reply) => {
     const host = request.headers.host;
     if (!host || !isLocal(hostnameOf(`http://${host}`))) {

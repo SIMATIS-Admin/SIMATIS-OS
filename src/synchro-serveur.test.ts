@@ -1,0 +1,86 @@
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const run = promisify(execFile);
+const SCRIPT = path.resolve('scripts/synchro-serveur.sh');
+const ANCIEN = new Date(Date.now() - 10 * 60 * 1000);
+
+describe('synchro-serveur.sh', () => {
+  let poste: string;
+  let serveur: string;
+
+  const synchro = () =>
+    run('sh', [SCRIPT], {
+      cwd: poste,
+      env: {
+        PATH: process.env.PATH,
+        SYNCHRO_DESTINATION: serveur,
+        SUPPORTS_HOTE: path.join(poste, 'supports'),
+      },
+    });
+
+  async function support(nom: string, contenu: string, date = ANCIEN) {
+    const dossier = path.join(poste, 'supports', nom);
+    await mkdir(dossier, { recursive: true });
+    await writeFile(path.join(dossier, 'index.html'), contenu);
+    await utimes(path.join(dossier, 'index.html'), date, date);
+  }
+
+  const surServeur = (nom: string) =>
+    readFile(path.join(serveur, 'private/supports', nom, 'index.html'), 'utf8');
+
+  beforeEach(async () => {
+    poste = await mkdtemp(path.join(tmpdir(), 'synchro-poste-'));
+    serveur = await mkdtemp(path.join(tmpdir(), 'synchro-serveur-'));
+    await mkdir(path.join(serveur, 'private/supports'), { recursive: true });
+    await mkdir(path.join(serveur, 'secrets'), { recursive: true });
+  });
+  afterEach(async () => {
+    await rm(poste, { recursive: true, force: true });
+    await rm(serveur, { recursive: true, force: true });
+  });
+
+  it('envoie un support fini et garde la copie du poste', async () => {
+    await support('restitution-exemple', 'v1');
+    await synchro();
+    expect(await surServeur('restitution-exemple')).toBe('v1');
+    expect(
+      await readFile(path.join(poste, 'supports/restitution-exemple/index.html'), 'utf8'),
+    ).toBe('v1');
+  });
+
+  it('attend qu’un support en cours d’écriture soit fini', async () => {
+    await support('en-cours', 'brouillon', new Date());
+    await synchro();
+    await expect(stat(path.join(serveur, 'private/supports/en-cours'))).rejects.toThrow();
+  });
+
+  it('ne renvoie pas un support que l’OS a supprimé, mais renvoie un support régénéré', async () => {
+    await support('restitution-exemple', 'v1');
+    await synchro();
+    await rm(path.join(serveur, 'private/supports/restitution-exemple'), { recursive: true });
+    await synchro();
+    await expect(
+      stat(path.join(serveur, 'private/supports/restitution-exemple')),
+    ).rejects.toThrow();
+
+    const plusTard = new Date(Date.now() - 5 * 60 * 1000);
+    await support('restitution-exemple', 'v2', plusTard);
+    await utimes(path.join(poste, 'supports/restitution-exemple/.envoye-serveur'), ANCIEN, ANCIEN);
+    await synchro();
+    expect(await surServeur('restitution-exemple')).toBe('v2');
+  });
+
+  it('recopie les limites IA à chaque passage', async () => {
+    await mkdir(path.join(poste, 'secrets'));
+    await writeFile(path.join(poste, 'secrets/ia-limites.json'), '{"claude":1}');
+    await synchro();
+    expect(await readFile(path.join(serveur, 'secrets/ia-limites.json'), 'utf8')).toBe(
+      '{"claude":1}',
+    );
+  });
+});

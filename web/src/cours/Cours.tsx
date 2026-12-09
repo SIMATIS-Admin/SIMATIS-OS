@@ -10,6 +10,7 @@ import {
   urlFichierCours,
   type DeckCours,
 } from '../api.js';
+import { Chrono } from '../shell/Chrono.js';
 import { useModePresentation } from '../shell/modePresentation.js';
 import { documentImpression, documentSlide, incorporerImages, lireSlideHtml } from './html.js';
 import { Editeur } from './Editeur.js';
@@ -43,6 +44,7 @@ type Charge = {
   impression: string | null;
 };
 type Position = { m: number; s: number };
+const DUREE_PAR_DEFAUT = 30;
 
 const AIDE: [string, string][] = [
   ['← → espace', 'Slide précédente ou suivante'],
@@ -52,7 +54,7 @@ const AIDE: [string, string][] = [
   ['N', 'Notes du formateur et aperçu de la suivante'],
   ['E', 'Modifier la slide (Ctrl ou ⌘ + S pour enregistrer)'],
   ['F', 'Plein écran'],
-  ['B', 'Masquer ou afficher la barre du bas (plein écran)'],
+  ['B', 'Masquer ou afficher la barre du bas'],
   ['?', 'Cette aide'],
 ];
 
@@ -85,7 +87,7 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
   const [pos, setPos] = useState<Position>(lirePosition);
   const [notes, setNotes] = useState(false);
   const [aide, setAide] = useState(false);
-  // En plein écran, la barre du bas peut se masquer (elle revient au survol du bas de l'écran).
+  // La barre du bas peut se masquer : sa place reste sous l'écran, elle y revient au survol.
   const [barreMasquee, setBarreMasquee] = useState(false);
   const [edition, setEdition] = useState(false);
   // Relire le support après un enregistrement, sans quitter la slide.
@@ -322,8 +324,15 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
   const prochaine = slides[s + 1] ?? modules[m + 1]?.slides[0];
 
   const documents = etat.documents;
+  // Toutes les slides du support, parties comprises : les voisines se chargent d'avance.
+  const ordre = modules.flatMap((mod) => mod.slides.map((sl) => sl.html ?? ''));
   const fichierEdite = enHtmlFichier(etat.manifest, slide.html, m);
   const enHtml = etat.manifest.format === 'html';
+  // Durée prévue du support : la somme des durées de ses parties, 30 minutes faute de mieux
+  // (réglable sur le chrono).
+  const dureeTotale = modules.reduce((t, mod) => t + (mod.duree ?? 0), 0) || DUREE_PAR_DEFAUT;
+  // Slide HTML sans volet ouvert : le cadre épouse la slide 16:9, le fond de l'OS se voit autour.
+  const ajuste = enHtml && Boolean(slide.html) && !notes && !(edition && fichierEdite);
   const lancer =
     etat.manifest.diagnosticProjet && m === modules.length - 1 && s === slides.length - 1 ? (
       <button
@@ -338,7 +347,7 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
     ) : null;
   return (
     <div
-      className={`cours${actif && barreMasquee ? ' barre-masquee' : ''}`}
+      className={`cours${ajuste ? ' ajuste' : ''}${barreMasquee ? ' barre-masquee' : ''}`}
       ref={racine}
       role="region"
       aria-label={etat.manifest.titre}
@@ -349,91 +358,103 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
         } as React.CSSProperties
       }
     >
-      <div className="cours-scene">
-        {!(enHtml && slide.html) && lancer}
-        {enHtml && slide.html ? (
-          <article
-            className="cours-slide cours-slide-html"
-            aria-label={`Slide ${s + 1} sur ${slides.length}`}
-          >
-            <SlideHtml
-              document={documents.get(slide.html) ?? ''}
-              titre={slide.titre}
-              superposition={lancer}
-            />
-          </article>
-        ) : (
-          <article
-            className={`cours-slide type-${slide.type}`}
-            aria-label={`Slide ${s + 1} sur ${slides.length}`}
-          >
-            <header className="cours-bandeau">
-              {etat.manifest.logo && (
-                <img
-                  className="cours-logo"
-                  src={resoudre(etat.manifest.logo)}
-                  alt={etat.manifest.titre}
-                />
+      <div className="cours-cadre">
+        <div className="cours-scene">
+          <Chrono cle={`cours:${slug}:${deck}`} dureeMin={dureeTotale} actif={actif} />
+          {!(enHtml && slide.html) && lancer}
+          {enHtml && slide.html ? (
+            <article
+              className="cours-slide cours-slide-html"
+              aria-label={`Slide ${s + 1} sur ${slides.length}`}
+            >
+              <SlideHtml
+                cle={slide.html}
+                ordre={ordre}
+                documentDe={(f) => documents.get(f) ?? ''}
+                titre={slide.titre}
+                superposition={lancer}
+              />
+            </article>
+          ) : (
+            <article
+              key={`${m}-${s}`}
+              className={`cours-slide type-${slide.type}`}
+              aria-label={`Slide ${s + 1} sur ${slides.length}`}
+            >
+              <header className="cours-bandeau">
+                {etat.manifest.logo && (
+                  <img
+                    className="cours-logo"
+                    src={resoudre(etat.manifest.logo)}
+                    alt={etat.manifest.titre}
+                  />
+                )}
+                <span className="cours-type">{LIBELLES[slide.type]}</span>
+                <span className="cours-module">
+                  {module.titre || `Module ${m + 1}`}
+                  {module.duree ? ` · ${module.duree} min` : ''}
+                </span>
+              </header>
+              <h2>{slide.titre}</h2>
+              <div className={`cours-colonnes n${slide.colonnes.length}`}>
+                {slide.colonnes.map((c, k) => (
+                  <div key={k} className="cours-colonne">
+                    <Markdown source={c} resoudre={resoudre} />
+                  </div>
+                ))}
+              </div>
+              {slide.livrable && (
+                <p className="cours-livrable">
+                  <b>Livrable</b> {slide.livrable}
+                </p>
               )}
-              <span className="cours-type">{LIBELLES[slide.type]}</span>
-              <span className="cours-module">
-                {module.titre || `Module ${m + 1}`}
-                {module.duree ? ` · ${module.duree} min` : ''}
-              </span>
-            </header>
-            <h2>{slide.titre}</h2>
-            <div className={`cours-colonnes n${slide.colonnes.length}`}>
-              {slide.colonnes.map((c, k) => (
-                <div key={k} className="cours-colonne">
-                  <Markdown source={c} resoudre={resoudre} />
-                </div>
-              ))}
+            </article>
+          )}
+          {notes && (
+            <aside className="cours-notes" aria-label="Notes du formateur">
+              <b>Notes du formateur</b>
+              <p>{slide.notes || 'Pas de note pour cette slide.'}</p>
+              {prochaine && (
+                <p className="cours-suivante">
+                  <b>Suivante</b> {prochaine.titre}
+                </p>
+              )}
+            </aside>
+          )}
+          {edition && fichierEdite && (
+            <Editeur
+              slug={slug}
+              deck={deck}
+              fichier={fichierEdite}
+              onEnregistre={() => setRechargement((n) => n + 1)}
+              onFermer={() => setEdition(false)}
+            />
+          )}
+          {aide && (
+            <div className="cours-aide" role="dialog" aria-label="Raccourcis">
+              <b>Raccourcis</b>
+              <dl>
+                {AIDE.map(([touche, texte]) => (
+                  <div key={touche}>
+                    <dt>{touche}</dt>
+                    <dd>{texte}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-            {slide.livrable && (
-              <p className="cours-livrable">
-                <b>Livrable</b> {slide.livrable}
-              </p>
-            )}
-          </article>
-        )}
-        {notes && (
-          <aside className="cours-notes" aria-label="Notes du formateur">
-            <b>Notes du formateur</b>
-            <p>{slide.notes || 'Pas de note pour cette slide.'}</p>
-            {prochaine && (
-              <p className="cours-suivante">
-                <b>Suivante</b> {prochaine.titre}
-              </p>
-            )}
-          </aside>
-        )}
-        {edition && fichierEdite && (
-          <Editeur
-            slug={slug}
-            deck={deck}
-            fichier={fichierEdite}
-            onEnregistre={() => setRechargement((n) => n + 1)}
-            onFermer={() => setEdition(false)}
-          />
-        )}
-        {aide && (
-          <div className="cours-aide" role="dialog" aria-label="Raccourcis">
-            <b>Raccourcis</b>
-            <dl>
-              {AIDE.map(([touche, texte]) => (
-                <div key={touche}>
-                  <dt>{touche}</dt>
-                  <dd>{texte}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       <nav className="cours-commande" aria-label="Navigation du support">
-        <a className="btn sm" href={`#/${slug}/cours`}>
-          ← Supports
+        <a
+          className="cours-outil texte cours-retour"
+          href={`#/${slug}/cours`}
+          title="Tous les supports"
+        >
+          <Icone nom="retour" />
+          <span>Supports</span>
         </a>
+        <span className="cours-sep" aria-hidden="true" />
         <div className="cours-modules" role="group" aria-label="Modules">
           {modules.map((mod, k) => (
             <button
@@ -441,80 +462,147 @@ export function Cours({ slug, deck }: { slug: string; deck: string }) {
               type="button"
               className={k === m ? 'on' : ''}
               aria-current={k === m ? 'step' : undefined}
+              title={mod.titre || `Module ${k + 1}`}
               onClick={() => aller({ m: k, s: 0 })}
             >
-              {k + 1}
-              <span className="cours-module-nom"> {mod.titre}</span>
+              <span className="cours-module-num">{k + 1}</span>
+              {mod.titre && <span className="cours-module-nom">{mod.titre}</span>}
             </button>
           ))}
         </div>
-        <button
-          className="btn sm"
-          type="button"
-          aria-label="Slide précédente"
-          disabled={m === 0 && s === 0}
-          onClick={precedente}
-        >
-          ←
-        </button>
-        <span className="dia-compteur">
-          {s + 1} / {slides.length}
-        </span>
-        <button
-          className="btn sm"
-          type="button"
-          aria-label="Slide suivante"
-          disabled={m === modules.length - 1 && s === slides.length - 1}
-          onClick={suivante}
-        >
-          →
-        </button>
-        <button className="btn sm" type="button" aria-pressed={actif} onClick={basculer}>
-          Plein écran
-        </button>
-        {actif && (
-          <button className="btn sm" type="button" onClick={() => setBarreMasquee(true)}>
-            Masquer la barre
+        <div className="cours-pas" role="group" aria-label="Slides">
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Slide précédente"
+            title="Slide précédente (←)"
+            disabled={m === 0 && s === 0}
+            onClick={precedente}
+          >
+            <Icone nom="precedente" />
           </button>
-        )}
-        <button
-          className="btn sm"
-          type="button"
-          aria-pressed={edition}
-          onClick={() => setEdition((v) => !v)}
-        >
-          Modifier
-        </button>
-        <button
-          className="btn sm"
-          type="button"
-          aria-pressed={notes}
-          onClick={() => setNotes((v) => !v)}
-        >
-          Notes
-        </button>
-        {etat.impression && (
-          <button className="btn sm" type="button" onClick={() => imprimer(etat.impression!)}>
-            Imprimer en PDF
+          <span className="cours-compteur">
+            {s + 1} / {slides.length}
+          </span>
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Slide suivante"
+            title="Slide suivante (→)"
+            disabled={m === modules.length - 1 && s === slides.length - 1}
+            onClick={suivante}
+          >
+            <Icone nom="suivante" />
           </button>
-        )}
-        {etat.manifest.action === 'testeur-vma' && (
-          <button className="btn sm" type="button" onClick={() => void ouvrirTesteur()}>
-            Module d’essai
+        </div>
+        <span className="cours-sep" aria-hidden="true" />
+        <div className="cours-outils" role="group" aria-label="Outils">
+          {etat.manifest.action === 'testeur-vma' && (
+            <button
+              className="cours-outil texte"
+              type="button"
+              onClick={() => void ouvrirTesteur()}
+            >
+              Module d’essai
+            </button>
+          )}
+          {etat.manifest.action === 'console-diagnostic' && (
+            <button
+              className="cours-outil texte"
+              type="button"
+              onClick={() => void ouvrirConsole()}
+            >
+              Console du diagnostic
+            </button>
+          )}
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Notes"
+            title="Notes du formateur (N)"
+            aria-pressed={notes}
+            onClick={() => setNotes((v) => !v)}
+          >
+            <Icone nom="notes" />
           </button>
-        )}
-        {etat.manifest.action === 'console-diagnostic' && (
-          <button className="btn sm" type="button" onClick={() => void ouvrirConsole()}>
-            Console du diagnostic
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Modifier"
+            title="Modifier la slide (E)"
+            aria-pressed={edition}
+            onClick={() => setEdition((v) => !v)}
+          >
+            <Icone nom="modifier" />
           </button>
-        )}
-        {!etat.manifest.permanent && (
-          <button className="btn sm" type="button" onClick={() => void terminer()}>
-            Terminer et supprimer
+          {etat.impression && (
+            <button
+              className="cours-outil"
+              type="button"
+              aria-label="Imprimer en PDF"
+              title="Imprimer en PDF"
+              onClick={() => imprimer(etat.impression!)}
+            >
+              <Icone nom="imprimer" />
+            </button>
+          )}
+          {!etat.manifest.permanent && (
+            <button
+              className="cours-outil"
+              type="button"
+              aria-label="Terminer et supprimer"
+              title="Terminer et supprimer le support"
+              onClick={() => void terminer()}
+            >
+              <Icone nom="supprimer" />
+            </button>
+          )}
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Plein écran"
+            title="Plein écran (F)"
+            aria-pressed={actif}
+            onClick={basculer}
+          >
+            <Icone nom={actif ? 'reduire' : 'plein-ecran'} />
           </button>
-        )}
+          <button
+            className="cours-outil"
+            type="button"
+            aria-label="Masquer la barre"
+            title="Masquer la barre (B) : elle revient au survol"
+            aria-pressed={barreMasquee}
+            onClick={() => setBarreMasquee((v) => !v)}
+          >
+            <Icone nom="barre" />
+          </button>
+        </div>
       </nav>
     </div>
+  );
+}
+
+// Icônes de la barre du bas (trait, 24 × 24).
+const TRACES = {
+  retour: 'M15 6l-6 6 6 6',
+  precedente: 'M15 6l-6 6 6 6',
+  suivante: 'M9 6l6 6-6 6',
+  notes: 'M6 3.5h12v17H6zM9 8.5h6M9 12h6M9 15.5h3.5',
+  modifier: 'M4.5 19.5h4l10-10-4-4-10 10zM13 7l4 4',
+  imprimer:
+    'M7 9V4h10v5M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-5A1.5 1.5 0 0 1 5.5 9h13a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H17M7 14h10v6H7z',
+  supprimer: 'M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5',
+  'plein-ecran': 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  reduire: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  barre: 'M3.5 5h17v14h-17zM3.5 15h17M7 17h2M11 17h2',
+} as const;
+
+function Icone({ nom }: { nom: keyof typeof TRACES }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={TRACES[nom]} />
+    </svg>
   );
 }
 

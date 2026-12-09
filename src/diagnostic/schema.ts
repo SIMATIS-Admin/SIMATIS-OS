@@ -25,6 +25,14 @@ export type Passation = {
   commentaires: Record<string, string>;
 };
 
+// Questions du diagnostic remodelées pour un client : le texte (et, au besoin, les libellés de réponse)
+// remplacent ceux du questionnaire de base sur le site ; les clés « rubrique#numéro » restent celles de
+// la grille, donc le calcul ne change pas.
+export type QuestionsAdaptees = Record<
+  string,
+  { texte?: string; options?: Partial<Record<'A' | 'B' | 'C' | 'D' | 'E', string>> }
+>;
+
 export const STATUTS_CHAT = ['repos', 'attente_claude', 'en_cours'] as const;
 export type MessageDiag = {
   etape: number;
@@ -43,6 +51,10 @@ export type StatutSupport = (typeof STATUTS_SUPPORT)[number];
 // Travail demandé au runner avec le message du pilote (sans : une simple réponse dans le chat).
 export const DEMANDES = [
   'preparer_support',
+  // Baguette magique de l'étape 1 : Claude remplit le formulaire à partir de l'OS et du site du client.
+  'etape1_preparer',
+  // Baguette magique de l'étape 2 : Claude remodèle les questions du diagnostic pour ce client.
+  'questions_adapter',
   'support_final',
   'rapport',
   'restitution',
@@ -171,6 +183,8 @@ export const diagnosticProjets = pgTable(
     // Passation sur le site : les 57 réponses (rubrique#numéro → lettre A à E), les commentaires et le temps
     // passé. `reponsesEntretien` n'en garde que les questions de la grille, seules acceptées par le calcul.
     passation: jsonb('passation').$type<Passation>(),
+    // Questions adaptées à ce client (null : questionnaire de base), envoyées au site à la préparation.
+    questionsAdaptees: jsonb('questions_adaptees').$type<QuestionsAdaptees>(),
     // Corrections des réponses, avec l'ancienne et la nouvelle valeur (question = rubrique#numéro).
     historiqueReponses: jsonb('historique_reponses')
       .$type<{ question: string; ancienne: string; nouvelle: string; le: string }[]>()

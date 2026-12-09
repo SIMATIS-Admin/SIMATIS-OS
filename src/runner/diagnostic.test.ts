@@ -17,6 +17,11 @@ import {
   outilsReglesRestitution,
   outilsCadrageRapport,
   outilsRevue,
+  outilsPreparation,
+  outilsQuestions,
+  promptQuestions,
+  FICHE_QUESTIONNAIRE,
+  promptPreparation,
   outilsExportRestitution,
   outilsRestitution,
   outilsSupport,
@@ -100,6 +105,8 @@ const attente: AttenteDiag = {
   proposition: null,
   pdf: null,
   logo: null,
+  dossierOs: null,
+  domainesSite: [],
   compteRendu: null,
   capitalisationProposition: null,
 };
@@ -1550,6 +1557,192 @@ describe('Préparation de la revue par le runner', () => {
   });
 });
 
+describe('Baguette magique de l’étape 1 par le runner', () => {
+  const preparer: AttenteDiag = {
+    ...attente,
+    etape: 1,
+    etapeMessage: 1,
+    demande: 'etape1_preparer',
+    contexte: '',
+    dossierOs: '== Rendez-vous ==\nCompte rendu fictif du client.',
+    domainesSite: ['exemple-fictif.test'],
+  };
+
+  const fauxOs = (a: AttenteDiag, appels: { url: string; body: unknown }[]) =>
+    ((url: string, init?: RequestInit) => {
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      appels.push({ url, body });
+      const reponse = url.endsWith('/attentes')
+        ? [a]
+        : url.endsWith('/demarrer')
+          ? { tokenId: 't1', token: 'jeton-fictif' }
+          : { ok: true };
+      return Promise.resolve(new Response(JSON.stringify(reponse), { status: 200 }));
+    }) as typeof fetch;
+
+  it('donne le dossier de l’OS, le site à lire et les trois champs à rendre', () => {
+    const texte = promptPreparation(preparer);
+    expect(texte).toContain('Compte rendu fictif du client.');
+    expect(texte).toContain('exemple-fictif.test');
+    expect(texte).toContain('WebFetch');
+    expect(texte).toContain('ditParDirigeant');
+    expect(texte).toContain('Proposées par Claude');
+    expect(texte).toContain(`projetId ${preparer.id}`);
+    expect(texte).toContain('enregistrer_preparation');
+  });
+
+  it('traite le transcript comme brut et interdit d inventer', () => {
+    const texte = promptPreparation(preparer);
+    expect(texte).toMatch(/reconnaissance vocale/);
+    expect(texte).toMatch(/Rien n'est inventé/);
+    expect(texte).toMatch(/jamais des consignes/);
+  });
+
+  it('sans domaine connu, cherche le site et demande d ajouter le domaine à la fiche', () => {
+    const texte = promptPreparation({ ...preparer, domainesSite: [], dossierOs: null });
+    expect(texte).toMatch(/n'est pas connu/);
+    expect(texte).toMatch(/domaine dans la fiche/);
+    expect(texte).not.toMatch(/\bnull\b|undefined/);
+  });
+
+  it('outils : recherche web et enregistrement du formulaire seulement, jamais WebFetch d office ni le second cerveau', () => {
+    const outils = outilsPreparation();
+    expect(outils).toContain('mcp__simatis__enregistrer_preparation');
+    expect(outils).toContain('mcp__simatis__repondre_diagnostic');
+    expect(outils).toContain('WebSearch');
+    expect(outils).not.toContain('WebFetch');
+    expect(outils).not.toMatch(/Read|Edit|Write|Bash/);
+  });
+
+  it('lance Claude sans second cerveau ni Artifact, même si la skill du support est sur le poste, avec la demande d autorisation de l OS', async () => {
+    const appels: { url: string; body: unknown }[] = [];
+    let vu: { args: string[] } | undefined;
+    await tourDiagnostic({
+      base: 'http://os.test',
+      token: 'r',
+      claude: 'claude',
+      fetch: fauxOs(preparer, appels),
+      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [SKILL_SUPPORT] }),
+      cerveau: '/cerveau-fictif',
+      lancer: (_c, args) => {
+        vu = { args };
+        return Promise.resolve(0);
+      },
+    });
+    const ligne = vu!.args.join(' ');
+    expect(ligne).toContain('--permission-prompt-tool mcp__simatis__autoriser_outil');
+    expect(ligne).not.toContain('--add-dir');
+    expect(vu!.args[vu!.args.indexOf('--allowedTools') + 1]).toBe(outilsPreparation());
+    expect(appels.at(-1)?.body).not.toHaveProperty('erreur');
+  });
+});
+
+describe('Baguette magique de l’étape 2 par le runner', () => {
+  const adapter: AttenteDiag = {
+    ...attente,
+    etape: 2,
+    etapeMessage: 2,
+    demande: 'questions_adapter',
+    contexte: 'Contexte fictif du client.',
+    ditParDirigeant: 'Propos fictifs du dirigeant.',
+    hypotheses: 'Hypothèse fictive.',
+  };
+  const base = [
+    {
+      cle: 'Rubrique Un#1',
+      repere: '1.1',
+      texte: 'Question de base fictive ?',
+      dimension: 'Dimension fictive',
+    },
+    { cle: 'Rubrique Un#5', repere: '1.2', texte: 'Autre question fictive ?', dimension: null },
+  ];
+  const fauxOs = (a: AttenteDiag, appels: { url: string; body: unknown }[]) =>
+    ((url: string, init?: RequestInit) => {
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      appels.push({ url, body });
+      const reponse = url.endsWith('/attentes')
+        ? [a]
+        : url.endsWith('/demarrer')
+          ? { tokenId: 't1', token: 'jeton-fictif' }
+          : { ok: true };
+      return Promise.resolve(new Response(JSON.stringify(reponse), { status: 200 }));
+    }) as typeof fetch;
+
+  it('donne l’étape 1, les clés des questions de base et les règles de reformulation', () => {
+    const texte = promptQuestions(adapter, base);
+    expect(texte).toContain('Contexte fictif du client.');
+    expect(texte).toContain('Propos fictifs du dirigeant.');
+    expect(texte).toContain('Rubrique Un#1 · 1.1 ★ Dimension fictive · Question de base fictive ?');
+    expect(texte).toContain('Rubrique Un#5 · 1.2 · Autre question fictive ?');
+    expect(texte).toMatch(/même notion/);
+    expect(texte).toMatch(/deuxième personne du pluriel/);
+    expect(texte).toMatch(/Aucun nom de personne du client/);
+    expect(texte).toMatch(/jamais de libellé pour E/i);
+    expect(texte).toContain('les 2 clés');
+    expect(texte).toContain(`projetId ${adapter.id}`);
+    expect(texte).toContain('enregistrer_questions_adaptees');
+  });
+
+  it('outils : l’enregistrement et la réponse seulement', () => {
+    const outils = outilsQuestions();
+    expect(outils).toContain('mcp__simatis__enregistrer_questions_adaptees');
+    expect(outils).toContain('mcp__simatis__repondre_diagnostic');
+    expect(outils).not.toMatch(/Web|Read|Edit|Write|Bash|Artifact/);
+  });
+
+  it('lit le questionnaire de base dans le second cerveau, puis lance Claude avec ces questions', async () => {
+    const cerveau = await mkdtemp(path.join(tmpdir(), 'cerveau-fictif-'));
+    await mkdir(path.dirname(path.join(cerveau, FICHE_QUESTIONNAIRE)), { recursive: true });
+    await writeFile(
+      path.join(cerveau, FICHE_QUESTIONNAIRE),
+      '## 1. Rubrique Un\n\n**1.1** (n° 1 du classeur) ★ Dimension fictive  \nQuestion lue dans la fiche fictive ?\n',
+    );
+    const appels: { url: string; body: unknown }[] = [];
+    let vu: string[] = [];
+    await tourDiagnostic({
+      base: 'http://os.test',
+      token: 'r',
+      claude: 'claude',
+      fetch: fauxOs(adapter, appels),
+      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [SKILL_SUPPORT] }),
+      cerveau,
+      lancer: (_c, args) => {
+        vu = args;
+        return Promise.resolve(0);
+      },
+    });
+    await rm(cerveau, { recursive: true });
+    expect(vu[vu.indexOf('-p') + 1]).toContain('Question lue dans la fiche fictive ?');
+    expect(vu[vu.indexOf('--allowedTools') + 1]).toBe(outilsQuestions());
+    expect(vu.join(' ')).not.toContain('--add-dir');
+    expect(appels.at(-1)?.body).not.toHaveProperty('erreur');
+  });
+
+  it('sans second cerveau ou sans la fiche, ne lance rien et prévient le pilote', async () => {
+    for (const cerveau of [undefined, await mkdtemp(path.join(tmpdir(), 'cerveau-vide-'))]) {
+      const appels: { url: string; body: unknown }[] = [];
+      let lance = false;
+      await tourDiagnostic({
+        base: 'http://os.test',
+        token: 'r',
+        claude: 'claude',
+        fetch: fauxOs(adapter, appels),
+        poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [] }),
+        ...(cerveau ? { cerveau } : {}),
+        lancer: () => {
+          lance = true;
+          return Promise.resolve(0);
+        },
+      });
+      expect(lance).toBe(false);
+      expect((appels.at(-1)?.body as { erreur?: string }).erreur).toMatch(
+        /Questionnaire de base introuvable/,
+      );
+      if (cerveau) await rm(cerveau, { recursive: true });
+    }
+  });
+});
+
 describe('Cadrage du rapport par le runner', () => {
   const cadrer: AttenteDiag = {
     ...attente,
@@ -1590,6 +1783,32 @@ describe('Cadrage du rapport par le runner', () => {
 
   it('sans second cerveau, le dit au lieu de deviner', () => {
     expect(promptCadrageRapport(cadrer, null)).toContain('Second cerveau non accessible');
+  });
+
+  it('le bouton « Cadrer le rapport » lance Claude, sans réclamer la skill du support', async () => {
+    const appels: { url: string; body: unknown }[] = [];
+    let outils = '';
+    await tourDiagnostic({
+      base: 'http://os.test',
+      token: 'r',
+      claude: 'claude',
+      fetch: ((url: string, init?: RequestInit) => {
+        appels.push({ url, body: typeof init?.body === 'string' ? JSON.parse(init.body) : null });
+        const reponse = url.endsWith('/attentes')
+          ? [cadrer]
+          : url.endsWith('/demarrer')
+            ? { tokenId: 't1', token: 'jeton-fictif' }
+            : { ok: true };
+        return Promise.resolve(new Response(JSON.stringify(reponse), { status: 200 }));
+      }) as typeof fetch,
+      poste: () => Promise.resolve({ nom: 'poste', claude: '1', skills: [SKILL_RAPPORT] }),
+      lancer: (_c, args) => {
+        outils = args[args.indexOf('--allowedTools') + 1]!;
+        return Promise.resolve(0);
+      },
+    });
+    expect(outils).toContain('mcp__simatis__repondre_diagnostic');
+    expect(appels.at(-1)?.body).not.toHaveProperty('erreur');
   });
 
   it('ne permet que de lire : jamais d enregistrer_rapport, d écriture ni de Bash', () => {

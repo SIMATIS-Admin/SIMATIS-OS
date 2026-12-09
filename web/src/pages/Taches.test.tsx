@@ -515,6 +515,35 @@ describe('Tâches screen', () => {
       expect(within(panneau).queryByText('Point mensuel')).toBeNull();
     });
 
+    it('defines a slot of more than two hours as a rendez-vous, from the grid or the list', async () => {
+      const definir = async () => {
+        const avant = calls.filter((c) => c.url.includes('/taches?')).length;
+        const fenetre = await screen.findByRole('dialog', { name: 'Bureau réservé' });
+        fireEvent.click(within(fenetre).getByRole('button', { name: 'Définir comme RDV' }));
+        await waitFor(() =>
+          expect(calls.filter((c) => c.url.includes('/taches?')).length).toBe(avant + 1),
+        );
+        expect(screen.queryByRole('dialog')).toBeNull();
+      };
+      await semaineAffichee();
+      fireEvent.click(within(grille()).getByRole('button', { name: /Bureau réservé/ }));
+      await definir();
+      const tri = calls.filter(
+        (c) => c.method === 'PATCH' && c.url === '/api/i/simatis/rendez-vous/g3',
+      );
+      expect(tri.map((c) => c.body)).toEqual([{ statut: 'rdv' }]);
+      // The meetings are read right after, which saves the new one's title and times.
+      const ordre = calls.map((c) => `${c.method} ${c.url}`);
+      expect(ordre.indexOf('GET /api/i/simatis/rendez-vous')).toBeGreaterThan(
+        ordre.indexOf('PATCH /api/i/simatis/rendez-vous/g3'),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Liste' }));
+      const vendredi = await screen.findByRole('region', { name: 'Vendredi 16 octobre' });
+      fireEvent.click(within(vendredi).getByRole('button', { name: /Bureau réservé/ }));
+      await definir();
+    });
+
     it('changes week with the buttons and the keyboard arrows', async () => {
       await semaineAffichee();
       fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }));
@@ -629,9 +658,9 @@ describe('Tâches screen', () => {
       expect(within(jeudi).getByText('Aucune tâche')).toBeTruthy();
       const vendredi = screen.getByRole('region', { name: 'Vendredi 16 octobre' });
       expect(within(vendredi).getByTitle('Journée entière').textContent).toBe('Salon fictif');
-      expect(within(vendredi).getByTitle('Créneau réservé (plus de 2 h)').textContent).toBe(
-        '09:00–17:00 Bureau réservé',
-      );
+      expect(
+        within(vendredi).getByRole('button', { name: '09:00–17:00 Bureau réservé' }),
+      ).toBeTruthy();
       expect(within(vendredi).getByText('Aucun rendez-vous')).toBeTruthy();
       const mardi = screen.getByRole('region', { name: 'Mardi 13 octobre' });
       expect(within(mardi).getByText('Appeler Romain Arpin')).toBeTruthy();

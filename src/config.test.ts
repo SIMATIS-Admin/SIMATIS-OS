@@ -24,7 +24,22 @@ describe('loadConfig', () => {
       relaisCleInscription: null,
       partageKdriveUrl: null,
       enrichissement: null,
+      hotesAutorises: [],
     });
+  });
+
+  it('reads the allowed private hosts, lower-cased, and refuses a URL or a port', () => {
+    expect(
+      loadConfig({ ...BASE, HOTES_AUTORISES: 'serveur.exemple.ts.net, Autre.Exemple.ts.net' })
+        .hotesAutorises,
+    ).toEqual(['serveur.exemple.ts.net', 'autre.exemple.ts.net']);
+    expect(loadConfig({ ...BASE, HOTES_AUTORISES: '' }).hotesAutorises).toEqual([]);
+    expect(() =>
+      loadConfig({ ...BASE, HOTES_AUTORISES: 'https://serveur.exemple.ts.net' }),
+    ).toThrow(/HOTES_AUTORISES/);
+    expect(() => loadConfig({ ...BASE, HOTES_AUTORISES: 'serveur.exemple.ts.net:443' })).toThrow(
+      /HOTES_AUTORISES/,
+    );
   });
 
   it('reads the agents relay URL, empty meaning unset, and refuses another scheme', () => {

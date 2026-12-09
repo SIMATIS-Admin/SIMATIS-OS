@@ -37,7 +37,14 @@ write_status() {
 }
 
 ensure_repository() {
-  restic cat config > /dev/null 2>&1 || restic init
+  restic cat config > /dev/null 2>&1 && return 0
+  # A host folder (the NAS) without a repository means the NAS is not mounted, not a repository
+  # to create: initialising one there would back up onto the machine itself while /health says ok.
+  if [ -n "${SAUVEGARDE_HOTE:-}" ]; then
+    echo "dépôt introuvable dans $SAUVEGARDE_HOTE (NAS non monté ?)" >&2
+    return 1
+  fi
+  restic init
 }
 
 # Age in seconds of an ISO timestamp (huge when empty, so the action is due).
