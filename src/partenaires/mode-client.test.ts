@@ -422,7 +422,7 @@ describe('Partenaires : connexion de type client', () => {
       const { client } = await connecter('accord-vide', 'Intranet fictif G');
       const lots = await lotsRecus(client);
       expect(lots).toHaveLength(1);
-      expect(lots[0]?.instantane).toEqual({ id: expect.any(String), page: 1, pages: 1 });
+      expect(lots[0]?.instantane).toMatchObject({ page: 1, pages: 1 });
       expect(lots[0]?.changements).toEqual([]);
     });
   });

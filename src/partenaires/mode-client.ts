@@ -22,7 +22,9 @@ export class CheminRefuse extends Error {}
 // One path per instance: a client connection excludes any other CRM and any partner, and the
 // other way round. The lock serialises two invitations made at the same time on one instance.
 export async function verifierChemin(tx: Tx, mode: ModeConnexion): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'chemin:' + currentInstance}))`);
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext('chemin:' || (${currentInstance})::text))`,
+  );
   const actifs = await tx
     .select({ mode: partenaires.mode })
     .from(partenaires)
@@ -137,7 +139,9 @@ export async function fichesLocales(
 export class ConfirmationRefusee extends Error {}
 
 export async function confirmerEnvoi(tx: Tx, partenaireId: string, par: string): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'chemin:' + currentInstance}))`);
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext('chemin:' || (${currentInstance})::text))`,
+  );
   const [p] = await tx
     .select()
     .from(partenaires)
