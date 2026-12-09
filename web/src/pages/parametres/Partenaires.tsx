@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  confirmerEnvoiPartenaire,
   couperPartenaire,
   fetchPartenaires,
   inviterPartenaire,
   reglerPartenaire,
   rejoindrePartenaire,
   type InvitationVue,
+  type ModeConnexion,
   type ObjetCrm,
   type PartenaireVue,
   type PartenairesReponse,
@@ -21,6 +23,16 @@ const OBJETS: Record<ObjetCrm, string> = {
   tache: 'Tâches',
   rendez_vous: 'Rendez-vous',
   activite: 'Activités',
+};
+
+// Singular of the object names, for the count of records waiting for the pilot's agreement.
+const UN: Record<ObjetCrm, string> = {
+  entreprise: 'entreprise',
+  contact: 'contact',
+  affaire: 'affaire',
+  tache: 'tâche',
+  rendez_vous: 'rendez-vous',
+  activite: 'activité',
 };
 
 // Same wording as the partner's OS (kit, autonomie.js LIBELLES).
@@ -89,12 +101,13 @@ function Inviter({
   onDone: () => void;
 }) {
   const [email, setEmail] = useState('');
+  const [mode, setMode] = useState<ModeConnexion>('partenaire');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = () => {
     setBusy(true);
     setError(null);
-    inviterPartenaire(slug, email.trim())
+    inviterPartenaire(slug, email.trim(), mode)
       .then(
         () => {
           setEmail('');
@@ -110,6 +123,30 @@ function Inviter({
         <h2>Inviter un partenaire</h2>
       </div>
       <div className="panel-b stack" style={{ gap: 8 }}>
+        <fieldset className="field" style={{ border: 0, padding: 0 }}>
+          <legend>
+            Type de connexion{' '}
+            <Tip text="Partenaire : un autre OS qui travaille avec vous. Client : le CRM de votre client. Ses étapes remplacent celles de cette instance, et rien ne part chez lui sans votre accord." />
+          </legend>
+          <label style={{ marginRight: 16 }}>
+            <input
+              type="radio"
+              name="mode-connexion"
+              checked={mode === 'partenaire'}
+              onChange={() => setMode('partenaire')}
+            />{' '}
+            Partenaire (un autre OS)
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="mode-connexion"
+              checked={mode === 'client'}
+              onChange={() => setMode('client')}
+            />{' '}
+            Client (son CRM)
+          </label>
+        </fieldset>
         <label className="field">
           <span>
             Pour qui ? (facultatif){' '}
@@ -130,7 +167,7 @@ function Inviter({
             disabled={busy || !data.ecrituresReelles || !data.peutInviter}
             onClick={submit}
           >
-            {busy ? 'Création…' : 'Inviter un partenaire'}
+            {busy ? 'Création…' : mode === 'client' ? 'Inviter un client' : 'Inviter un partenaire'}
           </button>
         </div>
         {!data.peutInviter && (
@@ -255,6 +292,9 @@ function Partenaire({
   const regler = (voit: Partial<Voit>) =>
     run(() => reglerPartenaire(slug, p.id, { voit: { ...p.voit, ...voit } }));
   const coupee = p.statut === 'coupee';
+  const attente = (Object.entries(p.fichesLocales) as [ObjetCrm, number][])
+    .filter(([, n]) => n > 0)
+    .map(([objet, n]) => `${n} ${n > 1 ? OBJETS[objet].toLowerCase() : UN[objet]}`);
   return (
     <div className="panel">
       <div className="panel-h">
@@ -270,10 +310,30 @@ function Partenaire({
                 }`}
           </div>
         </div>
-        <span className={`badge ${coupee ? 'red' : 'green'}`}>
-          {coupee ? 'Coupée' : 'Connecté'}
+        <span style={{ display: 'flex', gap: 6 }}>
+          {p.mode === 'client' && <span className="badge">Client</span>}
+          <span className={`badge ${coupee ? 'red' : 'green'}`}>
+            {coupee ? 'Coupée' : 'Connecté'}
+          </span>
         </span>
       </div>
+      {!coupee && attente.length > 0 && !p.envoiConfirme && (
+        <div className="panel-b stack" style={{ gap: 8 }}>
+          <p>
+            Ces fiches de cette instance partiront chez le client : {attente.join(', ')}. Rien ne
+            part tant que vous n'avez pas confirmé.
+          </p>
+          <div>
+            <button
+              className="btn primary"
+              disabled={!ouvert}
+              onClick={() => run(() => confirmerEnvoiPartenaire(slug, p.id))}
+            >
+              Confirmer l'envoi
+            </button>
+          </div>
+        </div>
+      )}
       {!coupee && (
         <div className="panel-b stack">
           <h3>Paramètres</h3>
