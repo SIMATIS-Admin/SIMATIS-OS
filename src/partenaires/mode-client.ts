@@ -4,7 +4,16 @@ import { currentInstance } from '../db/columns.js';
 import { connexions } from '../connexions/schema.js';
 import { instances } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
-import { invitationsPartenaires, partenaires, type ModeConnexion } from './schema.js';
+import { lireFiches } from './crm-profil.js';
+import {
+  invitationsPartenaires,
+  OBJETS_CRM,
+  partenaires,
+  VOIT_DEFAUT,
+  type ModeConnexion,
+  type ObjetCrm,
+  type Partenaire,
+} from './schema.js';
 
 // Rules of the « client » connection: the CRM of a client the pilot works for, reached only
 // through the relay. The refusals say why, in words the pilot can act on.
@@ -103,4 +112,49 @@ export async function appliquerEtapesClient(tx: Tx, etapes: EtapeRecue[]): Promi
     action: `Étapes du pipeline reprises du CRM du client (${etapes.length})`,
   });
   return true;
+}
+
+// A client connection holds back what the instance already contains until the pilot agrees:
+// the records the client sent do not count, only those that were here first.
+export const attendLAccord = (p: Partenaire) =>
+  p.mode === 'client' && !p.instantaneAt && !p.envoiConfirmeAt;
+
+export async function fichesLocales(
+  tx: Tx,
+  p: Pick<Partenaire, 'voit'>,
+): Promise<Partial<Record<ObjetCrm, number>>> {
+  const nombres: Partial<Record<ObjetCrm, number>> = {};
+  for (const objet of OBJETS_CRM) {
+    if (!p.voit.objets.includes(objet)) continue;
+    const propres = (await lireFiches(tx, objet, VOIT_DEFAUT)).filter(
+      (f) => !f.source.startsWith('partenaire:'),
+    );
+    if (propres.length) nombres[objet] = propres.length;
+  }
+  return nombres;
+}
+
+export class ConfirmationRefusee extends Error {}
+
+export async function confirmerEnvoi(tx: Tx, partenaireId: string, par: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'chemin:' + currentInstance}))`);
+  const [p] = await tx
+    .select()
+    .from(partenaires)
+    .where(and(eq(partenaires.instanceId, currentInstance), eq(partenaires.id, partenaireId)));
+  if (!p || p.mode !== 'client') {
+    throw new ConfirmationRefusee('Seule une connexion client demande cet accord.');
+  }
+  if (p.envoiConfirmeAt || p.instantaneAt) {
+    throw new ConfirmationRefusee('L’envoi est déjà confirmé.');
+  }
+  await tx
+    .update(partenaires)
+    .set({ envoiConfirmeAt: new Date(), passeCompleteAt: null, updatedAt: new Date() })
+    .where(and(eq(partenaires.instanceId, currentInstance), eq(partenaires.id, p.id)));
+  await logEvent(tx, {
+    acteur: par,
+    action: `Envoi des fiches de l’instance au CRM du client confirmé (${p.nom})`,
+    niveau: 'L2',
+  });
 }

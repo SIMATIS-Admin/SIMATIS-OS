@@ -94,6 +94,8 @@ export const partenaires = pgTable(
       .default('active'),
     coupeeAt: timestamp('coupee_at', { withTimezone: true }),
     // CRM sync (synchro.ts): snapshot sent, last pass, last full pass.
+    // Client connection: the pilot agreed that the records already here may leave (mode-client.ts).
+    envoiConfirmeAt: timestamp('envoi_confirme_at', { withTimezone: true }),
     instantaneAt: timestamp('instantane_at', { withTimezone: true }),
     synchroAt: timestamp('synchro_at', { withTimezone: true }),
     passeCompleteAt: timestamp('passe_complete_at', { withTimezone: true }),

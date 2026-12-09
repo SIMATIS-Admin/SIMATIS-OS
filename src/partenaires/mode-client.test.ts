@@ -16,7 +16,7 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
 import { withInstance } from '../db/context.js';
 import { configureConnexion } from '../connexions/service.js';
-import { opportunites } from '../crm/schema.js';
+import { entreprises, opportunites } from '../crm/schema.js';
 import { ETAPES_NATIVES, getPipeline, pipelineSource } from '../crm/pipeline.js';
 import { createInstance, getInstanceBySlug } from '../instances/service.js';
 import { tourPartenaires } from './releve.js';
@@ -25,7 +25,13 @@ import './types-propositions.js';
 
 type Ecran = {
   invitations: { lien: string; mode: string }[];
-  partenaires: { nom: string; mode: string }[];
+  partenaires: {
+    id: string;
+    nom: string;
+    mode: string;
+    envoiConfirme: boolean;
+    fichesLocales: Record<string, number>;
+  }[];
 };
 
 // Every name and value below is fictitious.
@@ -55,7 +61,15 @@ describe('Partenaires : connexion de type client', () => {
   beforeAll(async () => {
     t = await setupTestApp();
     secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-mode-client-'));
-    for (const slug of ['client-a', 'client-b', 'chemin-crm', 'chemin-attente', 'etapes-client']) {
+    for (const slug of [
+      'client-a',
+      'client-b',
+      'chemin-crm',
+      'chemin-attente',
+      'etapes-client',
+      'accord-client',
+      'accord-vide',
+    ]) {
       await createInstance(t.owner.db, {
         slug,
         nom: `Client ${slug.slice(-1).toUpperCase()}`,
@@ -297,6 +311,119 @@ describe('Partenaires : connexion de type client', () => {
         (await pipelineSource(tx)).etapes.map((e) => e.id),
       );
       expect(etapes).toEqual(ETAPES_NATIVES.map((e) => e.id));
+    });
+  });
+
+  describe('l’accord de Marc avant le premier envoi', () => {
+    let pair: Client;
+    let connexionId: string;
+    let noeudClient: string;
+
+    const lotsRecus = async (client: Client) => {
+      const { enveloppes } = await client.boite();
+      if (enveloppes.length) await client.acquitter(enveloppes.map((e) => e.id));
+      return enveloppes.filter((e) => e.type === 'donnee').map((e) => lireLot(e.corps));
+    };
+    const connecter = async (slug: string, nom: string) => {
+      expect((await inviter(slug, { mode: 'client' })).statusCode).toBe(200);
+      const { lien } = (await ecran(slug)).invitations[0] ?? { lien: '' };
+      const client = creerClient({ url: relais.url, fetch: relais.fetch });
+      const r = await client.rejoindre({ lien, nom });
+      await tour(slug);
+      return { client, connexionId: r.connexion.id, noeud: r.inscription?.id ?? '' };
+    };
+    const partenaireDe = async (slug: string) => (await ecran(slug)).partenaires[0];
+    const confirmer = (slug: string, id: string) =>
+      app.inject({ method: 'POST', url: `/api/i/${slug}/partenaires/${id}/confirmer-envoi` });
+
+    beforeAll(async () => {
+      const instance = await getInstanceBySlug(t.app.db, 'accord-client');
+      await withInstance(t.app.db, instance?.id ?? '', async (tx) => {
+        await tx
+          .insert(entreprises)
+          .values({ instanceId: instance?.id ?? '', nom: 'Société locale fictive' });
+        await tx.insert(opportunites).values({
+          instanceId: instance?.id ?? '',
+          titre: 'Affaire locale fictive',
+          etape: 'detection',
+          potentiel: 'fort',
+        });
+      });
+      ({
+        client: pair,
+        connexionId,
+        noeud: noeudClient,
+      } = await connecter('accord-client', 'Intranet fictif F'));
+    });
+
+    it('sends nothing while the pilot has not confirmed, and counts the local records', async () => {
+      expect(await lotsRecus(pair)).toEqual([]);
+      expect(await partenaireDe('accord-client')).toEqual(
+        expect.objectContaining({
+          mode: 'client',
+          envoiConfirme: false,
+          fichesLocales: { entreprise: 1, affaire: 1 },
+        }),
+      );
+    });
+
+    it('keeps receiving while it waits, and does not count what the client sent', async () => {
+      await pair.envoyer({
+        connexion: connexionId,
+        type: 'donnee',
+        corps: lot({
+          changements: [
+            changement({
+              objet: 'entreprise',
+              ref: reference(noeudClient, '1'),
+              champs: { nom: 'Société du client fictive' },
+            }),
+          ],
+        }),
+      });
+      await tour('accord-client');
+      const instance = await getInstanceBySlug(t.app.db, 'accord-client');
+      const noms = await withInstance(t.app.db, instance?.id ?? '', async (tx) =>
+        (await tx.select({ nom: entreprises.nom }).from(entreprises)).map((e) => e.nom).sort(),
+      );
+      expect(noms).toEqual(['Société du client fictive', 'Société locale fictive']);
+      expect((await partenaireDe('accord-client'))?.fichesLocales).toEqual({
+        entreprise: 1,
+        affaire: 1,
+      });
+      expect(await lotsRecus(pair)).toEqual([]);
+    });
+
+    it('sends the snapshot after the confirmation, without the qualification nor the client’s own records', async () => {
+      const p = await partenaireDe('accord-client');
+      const res = await confirmer('accord-client', p?.id ?? '');
+      expect(res.statusCode).toBe(200);
+      await tour('accord-client');
+      const changements = (await lotsRecus(pair)).flatMap((l) => l.changements);
+      const titres = changements.map((c) => c.champs.nom ?? c.champs.titre);
+      expect(titres).toContain('Société locale fictive');
+      expect(titres).toContain('Affaire locale fictive');
+      expect(titres).not.toContain('Société du client fictive');
+      const affaire = changements.find((c) => c.objet === 'affaire');
+      expect(affaire?.champs).not.toHaveProperty('potentiel');
+      expect(await partenaireDe('accord-client')).toEqual(
+        expect.objectContaining({ envoiConfirme: true, fichesLocales: {} }),
+      );
+    });
+
+    it('refuses a second confirmation, and a confirmation on a partner connection', async () => {
+      const p = await partenaireDe('accord-client');
+      expect((await confirmer('accord-client', p?.id ?? '')).statusCode).toBe(409);
+      const ordinaire = (await ecran('client-a')).partenaires[0];
+      expect((await confirmer('client-a', ordinaire?.id ?? '')).statusCode).toBe(409);
+    });
+
+    it('needs no confirmation when the instance holds nothing of its own', async () => {
+      const { client } = await connecter('accord-vide', 'Intranet fictif G');
+      const lots = await lotsRecus(client);
+      expect(lots).toHaveLength(1);
+      expect(lots[0]?.instantane).toEqual({ id: expect.any(String), page: 1, pages: 1 });
+      expect(lots[0]?.changements).toEqual([]);
     });
   });
 });

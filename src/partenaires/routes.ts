@@ -24,8 +24,15 @@ import {
   partenaires,
   type ChampExcluable,
   type InvitationPartenaire,
+  type ObjetCrm,
   type Partenaire,
 } from './schema.js';
+import {
+  attendLAccord,
+  ConfirmationRefusee,
+  confirmerEnvoi,
+  fichesLocales,
+} from './mode-client.js';
 import {
   couper,
   estPorteuse,
@@ -49,7 +56,7 @@ export type PartenairesRoutesDeps = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Never the node secret: only what the screen shows.
-const vue = (p: Partenaire) => ({
+const vue = (p: Partenaire, attente?: Partial<Record<ObjetCrm, number>>) => ({
   id: p.id,
   nom: p.nom,
   connecteDepuis: p.createdAt,
@@ -59,6 +66,8 @@ const vue = (p: Partenaire) => ({
   statut: p.statut,
   coupeeAt: p.coupeeAt,
   synchroAt: p.synchroAt,
+  envoiConfirme: Boolean(p.envoiConfirmeAt || p.instantaneAt),
+  fichesLocales: attente ?? {},
 });
 
 const vueInvitation = (i: InvitationPartenaire) => ({
@@ -135,7 +144,11 @@ export function registerPartenairesRoutes(
         champsExcluables: CHAMPS_EXCLUABLES,
         niveaux: NIVEAUX_KIT.map((n) => ({ id: REPERES[n], libelle: LIBELLES[n] })),
         gardeFous: GARDE_FOUS,
-        partenaires: (await listerPartenaires(tx)).map(vue),
+        partenaires: await Promise.all(
+          (await listerPartenaires(tx)).map(async (p) =>
+            vue(p, attendLAccord(p) ? await fichesLocales(tx, p) : undefined),
+          ),
+        ),
         invitations: (await invitationsEnAttente(tx)).map(vueInvitation),
         missions: await missionsRecentes(tx, { limite: 10 }),
       }));
@@ -166,6 +179,21 @@ export function registerPartenairesRoutes(
         parsed.data.mode,
       );
       return { invitation: vueInvitation(inv) };
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/partenaires/:id/confirmer-envoi',
+    surInstance(async (i, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return reply.code(400).send({ error: 'Partenaire inconnu' });
+      try {
+        await withInstance(db, i.id, (tx) => confirmerEnvoi(tx, request.params.id, 'pilote'));
+      } catch (e) {
+        if (e instanceof ConfirmationRefusee) return reply.code(409).send({ error: e.message });
+        throw e;
+      }
+      return { ok: true };
     }),
   );
 

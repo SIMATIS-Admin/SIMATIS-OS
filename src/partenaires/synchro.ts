@@ -47,7 +47,12 @@ import {
   type ObjetSynchro,
   type Partenaire,
 } from './schema.js';
-import { appliquerEtapesClient, type EtapeRecue } from './mode-client.js';
+import {
+  appliquerEtapesClient,
+  attendLAccord,
+  fichesLocales,
+  type EtapeRecue,
+} from './mode-client.js';
 import { nomCourt, type ReceptionDeps } from './service.js';
 import { stockageTx } from './stockage.js';
 
@@ -149,6 +154,8 @@ export async function synchroniser(
   maintenant = new Date(),
 ): Promise<BilanSynchro | null> {
   if (p.statut !== 'active' || !canWriteReal(instance, realWrites)) return null;
+  // A client's CRM gets nothing of what the instance already holds before the pilot agrees.
+  if (attendLAccord(p) && Object.keys(await fichesLocales(tx, p)).length) return null;
   const complete =
     !p.instantaneAt ||
     !p.passeCompleteAt ||
