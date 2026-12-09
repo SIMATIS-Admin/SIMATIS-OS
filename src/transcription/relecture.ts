@@ -103,7 +103,7 @@ export function relectureDepuisEnv(env: NodeJS.ProcessEnv): Relire | null {
   if (env.AUTIS_RELECTURE !== 'on' || !env.OPENAI_API_KEY) return null;
   return creerRelecture({
     cle: env.OPENAI_API_KEY,
-    modele: env.AUTIS_RELECTURE_MODEL || 'gpt-4.1-mini',
+    modele: env.AUTIS_RELECTURE_MODEL || 'gpt-6-luna',
     cerveau: env.AUTIS_CERVEAU_DIR,
     instance: env.AUTIS_VISIOS_INSTANCE,
   });
