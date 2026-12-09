@@ -7,23 +7,17 @@ import WebKit
 struct VueBibliotheque: View {
     @ObservedObject var modele: Modele
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                Button { modele.onglet = "dictee" } label: { Label("Dictée dans les apps", systemImage: "waveform") }
-                Button { modele.onglet = "visio" } label: { Label("Visios", systemImage: "video") }
-                Spacer()
-                if modele.notesEnAttente > 0 {
-                    Label("\(modele.notesEnAttente) note(s) sur ce Mac, en attente de connexion", systemImage: "icloud.and.arrow.up")
-                        .font(.caption).foregroundStyle(AutisIdentite.secondaire)
-                }
-                Button { modele.onglet = "reglages" } label: { Label("Réglages", systemImage: "slider.horizontal.3") }
-            }
-            .disabled(modele.captureCarnet)
-            .buttonStyle(.borderless).padding(.horizontal, 20).frame(minHeight: 44)
-            Divider()
-            CarnetWebAutis(url: modele.adresseNotes, surCapture: { modele.captureCarnet = $0 })
-        }
-        .background(AutisIdentite.surface)
+        CarnetWebAutis(url: adresseAvecCadre, surCapture: { modele.captureCarnet = $0 })
+            .background(AutisIdentite.surface)
+    }
+
+    private var adresseAvecCadre: URL {
+        var adresse = URLComponents(url: modele.adresseNotes, resolvingAgainstBaseURL: false)!
+        var parametres = adresse.queryItems ?? []
+        parametres.removeAll { $0.name == "cadre" }
+        parametres.append(URLQueryItem(name: "cadre", value: "mac"))
+        adresse.queryItems = parametres
+        return adresse.url ?? modele.adresseNotes
     }
 }
 
