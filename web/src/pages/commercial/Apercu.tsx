@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   fetchFiche,
   fetchRdv,
+  trierRdv,
   type FicheDetail,
   type KindFiche,
   type RdvFiche,
@@ -199,6 +200,19 @@ function Contenu({
           )}
           {rdv && (
             <>
+              {rdv.statut === 'a_trier' && (
+                <button
+                  className="btn go"
+                  onClick={() =>
+                    void trierRdv(slug, reference.id, 'rdv').then(
+                      () => fetchRdv(slug, reference.id).then(setRdv),
+                      (e: unknown) => setErreur(e instanceof Error ? e.message : String(e)),
+                    )
+                  }
+                >
+                  C’est un RDV
+                </button>
+              )}
               <p className="com-prochain-rdv">
                 {date(rdv.debut)}
                 {rdv.lieu ? ` · ${rdv.lieu}` : ''}
