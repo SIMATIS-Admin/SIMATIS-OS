@@ -24,7 +24,7 @@ Choix de Marc : A.
 
     SIMATIS OS (une instance par client)  ──▶  relais SIMATIS  ◀──  CRM du client A
                                           ──▶                  ◀──  CRM du client B
-    instance du partenaire existant       ──▶  relais existant (inchangé)
+    instance du partenaire existant       ──▶                  ◀──  Alpes OS (après la bascule)
 
 - L'OS et les CRM clients appellent le relais, jamais l'inverse.
 - Chaque instance a sa propre identité sur le relais (un « nœud ») et **une seule** connexion
@@ -37,7 +37,7 @@ Choix de Marc : A.
 1. **Les données vivent chez le client.** L'instance SIMATIS OS en garde une copie de travail ; les
    modifications faites dans l'OS repartent chez le client.
 2. **Cloisonnement** : aucun client ne voit les données d'un autre. C'est une contrainte de départ.
-3. **Le partenaire existant garde son relais** : l'adresse du relais se règle par instance.
+3. **SIMATIS OS n'a qu'un seul relais : le sien.** Le partenaire existant bascule dessus (décision de Marc du 9 décembre 2026, conforme au conseil de son auteur). L'adresse du relais reste donc un réglage du serveur, sans réglage par instance.
 
 ## Mes choix (à corriger si besoin)
 
@@ -71,7 +71,8 @@ Chaque lot a ensuite son plan, ses tests et sa livraison.
 | Lot | Contenu | Fini quand |
 | --- | --- | --- |
 | 1. Le relais | dépôt, droit d'inviter restreint, déploiement, test de cloisonnement | deux nœuds de test clients ne peuvent ni se lire, ni s'écrire, ni inviter |
-| 2. L'OS | adresse et clé du relais par instance, type de connexion « client », étapes du client, contrôle du premier branchement | une instance fictive se relie au nouveau relais, et la liaison existante fonctionne comme avant |
+| 2. L'OS | type de connexion « client », étapes du client, contrôle du premier branchement | une instance fictive se relie au nouveau relais en connexion « client » |
+| 2 bis. La bascule du partenaire existant | adresse et clé du serveur changées, nouvelle connexion avec Alpes OS, reprise de l'historique des échanges | les deux OS s'échangent un message et une fiche par le nouveau relais, l'ancienne liaison est coupée ensuite |
 | 3. La brique client | module recopiable dans un CRM client : connexion par lien, envoi et relève, synchro CRM | avec des données fictives, une affaire modifiée d'un côté apparaît de l'autre, et inversement |
 | 4. Tâches et messages | côté client : écran des demandes reçues (accepter, préciser, terminer, refuser) et fil de messages ; côté OS : réutilisation de l'existant | une demande envoyée depuis l'OS revient « faite » |
 | 5. Documents | un espace de fichiers partagé par client (le relais ne transporte que de petits messages) | cadrage à part |
@@ -85,7 +86,6 @@ recopiée. Elle lit et écrit les fiches dans les champs `crm/1`.
 - Synchroniser ce que `crm/1` ne contient pas (devis, factures, champs propres à un métier).
 - Construire le CRM d'un client.
 - Chiffrer les messages de bout en bout.
-- Déplacer la liaison du partenaire existant.
 
 À éviter absolument : une donnée d'un client visible ailleurs ; un envoi réel sans le double
 verrou ; une fiche effacée sans confirmation ; la liaison existante interrompue.
@@ -115,4 +115,10 @@ verrou ; une fiche effacée sans confirmation ; la liaison existante interrompue
 
 ## Laissé à la réalisation
 
-Forme des réglages par instance, migrations, écrans, découpage des plans de chaque lot.
+Forme des réglages, migrations, écrans, découpage des plans de chaque lot.
+
+## Bascule du partenaire existant
+
+Elle demande le concours de son auteur : son OS doit se reconnecter par une invitation du nouveau relais et changer l'adresse du relais dans sa configuration. Marc héberge alors aussi ces échanges : cela se dit à l'auteur avant, avec la date et la marche arrière.
+
+Ordre : le nouveau relais est vérifié ; les deux OS se connectent dessus ; un message et une fiche d'essai passent dans les deux sens ; l'ancienne connexion n'est coupée qu'après. Tant que ce n'est pas fait, SIMATIS OS reste sur l'ancien relais et rien ne change pour le partenaire. Les enveloppes encore en attente sur l'ancien relais sont relevées avant de le quitter. La marche arrière consiste à remettre l'ancienne adresse.
