@@ -1,4 +1,5 @@
 import { passerPreparations } from './devis-preparation.js';
+import { claudeEstConnecte, lireStatutClaude, messageArret } from './arret.js';
 import { lancerDictee, passerDictees } from './dictee.js';
 import { passerRetouches } from './marketing-retouches.js';
 import { consigneMatiere, OUTILS_PUBLICATIONS, SKILL_PUBLICATIONS } from './marketing-sources.js';
@@ -56,6 +57,8 @@ export type RunnerOptions = {
     cwd?: string,
     env?: Record<string, string>,
   ) => Promise<number>;
+  // Tells whether Claude is still signed in on this workstation (default: `claude auth status`).
+  connecte?: () => Promise<boolean>;
   // Second brain folder of this workstation (SECOND_CERVEAU_DIR); never in the repository.
   cerveau?: string;
   methodesCampagne?: () => Promise<string>;
@@ -173,6 +176,9 @@ const NON_ENGAGE = (moteur: MoteurIA, suite: string) =>
   `${moteur === 'codex' ? 'ChatGPT' : 'Claude'} n'est pas engagé : ${suite}`;
 
 const NOM_MOTEUR: Record<MoteurIA, string> = { claude: 'Claude', codex: 'Codex' };
+
+const claudeConnecte = (opts: RunnerOptions) => () =>
+  opts.connecte ? opts.connecte() : claudeEstConnecte(lireStatutClaude(opts.claude));
 
 // Texte d'une skill du poste (dossier du pilote, ou skills synchronisées de son compte claude.ai).
 async function lireSkill(nom: string): Promise<string> {
@@ -524,7 +530,8 @@ export async function tour(opts: RunnerOptions): Promise<number> {
       }
       if (code === CODE_DELAI)
         erreur = `${NOM_MOTEUR[moteur]} a été arrêté : la routine dépassait ${DELAI_LANCEMENT_MS / 3_600_000} heures.`;
-      else if (code !== 0) erreur = `${NOM_MOTEUR[moteur]} s'est arrêté avec le code ${code}.`;
+      else if (code !== 0)
+        erreur = await messageArret(NOM_MOTEUR[moteur], code, '', claudeConnecte(opts));
     } finally {
       await rm(dossier, { recursive: true, force: true });
       // Revokes the token; a run left open without a report is marked failed.
@@ -681,7 +688,12 @@ export async function tourEchanges(opts: RunnerOptions): Promise<number> {
         ? await lancer(opts.codex ?? CODEX_PAR_DEFAUT, l.args, l.cwd, l.env)
         : await lancerClaudeDeclare(api, lancer, opts.claude, args, sujet);
       if (code !== 0)
-        erreur = `${NOM_MOTEUR[moteur]} s'est arrêté avec le code ${code}. Réécrivez votre message.`;
+        erreur = await messageArret(
+          NOM_MOTEUR[moteur],
+          code,
+          ' Réécrivez votre message.',
+          claudeConnecte(opts),
+        );
     } finally {
       await rm(dossier, { recursive: true, force: true });
       await api(`/api/runner/echanges/${e.id}/fin`, {
@@ -805,7 +817,12 @@ export async function tourCampagnes(opts: RunnerOptions): Promise<number> {
             sujet,
           );
       if (code !== 0)
-        erreur = `${NOM_MOTEUR[moteur]} s'est arrêté avec le code ${code}. Relancez la rédaction.`;
+        erreur = await messageArret(
+          NOM_MOTEUR[moteur],
+          code,
+          ' Relancez la rédaction.',
+          claudeConnecte(opts),
+        );
     } catch (e) {
       erreur = e instanceof Error ? e.message : 'Rédaction impossible.';
     } finally {
@@ -2188,7 +2205,13 @@ export async function tourDiagnostic(opts: RunnerOptions): Promise<number> {
         cwd,
         env,
       );
-      if (code !== 0) erreur = `Claude s'est arrêté avec le code ${code}. Réécrivez votre message.`;
+      if (code !== 0)
+        erreur = await messageArret(
+          'Claude',
+          code,
+          ' Réécrivez votre message.',
+          claudeConnecte(opts),
+        );
       else if (envoiSupport) {
         // Les fichiers récupérés par Claude deviennent un support du lecteur, rangé par l'OS.
         try {
