@@ -39,6 +39,8 @@ const schema = z.object({
   VMA_OS_TOKEN: z.preprocess(vide, z.string().min(32, '32 caractères au moins').optional()),
   // Test de VMA : relance automatique des invitations restées sans réponse après 7 jours.
   VMA_RELANCE_AUTO: z.preprocess(vide, z.enum(['off', 'on']).default('on')),
+  // Démos fictives chargées dans une base vide ; off pour un poste qui démarre sans elles.
+  DEMO: z.preprocess(vide, z.enum(['off', 'on']).default('on')),
   // Relais d'agents (os-agents-relay) : absent, le module Partenaires est éteint.
   RELAIS_URL: z.preprocess(
     vide,
@@ -112,6 +114,8 @@ export type Config = {
   enrichissement: { cle: string; modele: string; lotMax: number; budgetJetons: number } | null;
   // Noms privés (Tailscale) acceptés en plus de localhost par le garde-fou d'origine.
   hotesAutorises: string[];
+  // Chargement des démos dans une base vide.
+  demo: boolean;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -144,6 +148,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     site: siteUrl && siteToken ? { url: siteUrl, token: siteToken } : null,
     vmaOsToken: e.VMA_OS_TOKEN ?? null,
     vmaRelanceAuto: e.VMA_RELANCE_AUTO === 'on',
+    demo: e.DEMO === 'on',
     relaisUrl: e.RELAIS_URL ?? null,
     relaisCleInscription: e.RELAIS_CLE_INSCRIPTION ?? null,
     partageKdriveUrl: e.PARTAGE_KDRIVE_URL ?? null,

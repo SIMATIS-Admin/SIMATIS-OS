@@ -13,6 +13,7 @@ import { AjoutRadar } from './radar/AjoutRadar.js';
 import { SalesnavRadar } from './radar/SalesnavRadar.js';
 import { PassageQualification } from './radar/PassageQualification.js';
 import './radar/affaires.css';
+import { useLibelles } from '../shell/essentiel.js';
 
 const canaux = ['Téléphone', 'LinkedIn', 'E-mail', 'À préciser', 'SalesNav'] as const;
 const etapes = ['À contacter', 'Contactées', 'À relancer', 'Ont répondu'];
@@ -109,6 +110,9 @@ const jours = (n: number) =>
   new Intl.NumberFormat('fr-FR', { maximumFractionDigits: n < 10 ? 1 : 0 }).format(n);
 
 export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string }) {
+  const { prospection } = useLibelles();
+  // Seul le libellé change : le canal enregistré reste « SalesNav ».
+  const nomCanal = (c: string) => (c === 'SalesNav' ? prospection : c);
   const [data, setData] = useState<Pipeline | null>(null);
   const [rendezVous, setRendezVous] = useState<RendezVous[]>([]);
   const [erreur, setErreur] = useState('');
@@ -324,7 +328,9 @@ export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string 
             onChange={(event) => modifierCanal(o.id, event.target.value as Canal)}
           >
             {canaux.map((nom) => (
-              <option key={nom}>{nom}</option>
+              <option key={nom} value={nom}>
+                {nomCanal(nom)}
+              </option>
             ))}
           </select>
         </label>
@@ -410,7 +416,7 @@ export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string 
               setSelection(null);
             }}
           >
-            {c || 'Tous'}
+            {c ? nomCanal(c) : 'Tous'}
             <span>{c ? toutes.filter((o) => canal(o) === c).length : toutes.length}</span>
           </button>
         ))}
@@ -513,7 +519,9 @@ export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string 
               onChange={(event) => setCanalMasse(event.target.value as Canal)}
             >
               {canaux.map((nom) => (
-                <option key={nom}>{nom}</option>
+                <option key={nom} value={nom}>
+                  {nomCanal(nom)}
+                </option>
               ))}
             </select>
             <button
@@ -587,7 +595,9 @@ export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string 
                         onChange={(event) => modifierCanal(o.id, event.target.value as Canal)}
                       >
                         {canaux.map((nom) => (
-                          <option key={nom}>{nom}</option>
+                          <option key={nom} value={nom}>
+                            {nomCanal(nom)}
+                          </option>
                         ))}
                       </select>
                     </td>
@@ -626,7 +636,7 @@ export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string 
                     setSelection(null);
                   }}
                 >
-                  SalesNav · {toutes.filter((o) => canal(o) === 'SalesNav').length}
+                  {prospection} · {toutes.filter((o) => canal(o) === 'SalesNav').length}
                 </button>
               </header>
               <div className="ra-plot" onMouseLeave={() => setSurvol(null)}>
@@ -686,7 +696,7 @@ export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string 
                         textAnchor="middle"
                         onClick={lien ? () => setVue('salesnav') : undefined}
                       >
-                        {c}
+                        {nomCanal(c)}
                       </text>
                     );
                   })}
@@ -809,7 +819,9 @@ export function RadarAffaires({ slug, ouvrir }: { slug: string; ouvrir?: string 
                       }
                     >
                       {canaux.map((nom) => (
-                        <option key={nom}>{nom}</option>
+                        <option key={nom} value={nom}>
+                          {nomCanal(nom)}
+                        </option>
                       ))}
                     </select>
                   </label>

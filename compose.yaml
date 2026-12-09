@@ -43,6 +43,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SECRETS_DIR: /app/secrets/instances
       REAL_WRITES: ${REAL_WRITES:-off}
+      DEMO: ${DEMO:-}
       BACKUP_STATUS_FILE: /app/backup-status/last.json
       SITE_CONTACT_URL: ${SITE_CONTACT_URL:-}
       SITE_CONTACT_TOKEN: ${SITE_CONTACT_TOKEN:-}
