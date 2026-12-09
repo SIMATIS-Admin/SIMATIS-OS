@@ -62,3 +62,39 @@ it('ne divulgue pas la réponse du fournisseur dans les erreurs et exige une act
   await expect(relire('Bonjour.')).rejects.toThrow('momentanément indisponible');
   expect(relectureDepuisEnv({ OPENAI_API_KEY: 'fictive' })).toBeNull();
 });
+it('utilise le contrat Anthropic, conserve le contexte et refuse une réponse tronquée', async () => {
+  const transport = vi.fn<typeof fetch>().mockImplementation(async () =>
+    Response.json({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify({ texte: 'Un plan d’étapes fictif.' }) }],
+    }),
+  );
+  const relire = creerRelecture(
+    { fournisseur: 'anthropic', cle: 'cle-fictive', modele: 'modele-test' },
+    transport,
+  );
+  expect(await relire('Un plandétapes fictif.', { titre: 'Une idée' })).toBe(
+    'Un plan d’étapes fictif.',
+  );
+  const appel = transport.mock.calls[0]!;
+  expect(appel[0]).toBe('https://api.anthropic.com/v1/messages');
+  expect(appel[1]?.headers).toMatchObject({
+    'x-api-key': 'cle-fictive',
+    'anthropic-version': '2023-06-01',
+  });
+  const body = JSON.parse(appel[1]!.body as string) as {
+    messages: { content: string }[];
+    output_config: unknown;
+    tools?: unknown;
+  };
+  expect(JSON.parse(body.messages[0]!.content)).toMatchObject({ titre: 'Une idée' });
+  expect(body.output_config).toBeDefined();
+  expect(body.tools).toBeUndefined();
+  transport.mockResolvedValue(
+    Response.json({
+      stop_reason: 'max_tokens',
+      content: [{ type: 'text', text: '{"texte":"Tronqué"}' }],
+    }),
+  );
+  await expect(relire('Un texte complet.')).rejects.toThrow('incomplète');
+});

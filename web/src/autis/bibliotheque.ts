@@ -32,11 +32,14 @@ export class BibliothequeAutis {
     this.notifier();
     await this.synchroniser();
   }
-  async nouvelle() {
+  async nouvelle(nature?: 'idee' | 'reunion') {
     const maintenant = new Date().toISOString();
     const n: Brouillon = {
       id: crypto.randomUUID(),
-      titre: '',
+      nature,
+      titre: nature
+        ? `${nature === 'reunion' ? 'Réunion' : 'Idée'} du ${new Date().toLocaleDateString('fr-FR')}`
+        : '',
       texte: '',
       revision: 0,
       creeLe: maintenant,
@@ -105,7 +108,7 @@ export class BibliothequeAutis {
         if (!n.local || n.conflit) continue;
         try {
           const retour = await this.appeler<Note>(`/notes/${n.id}`, {
-            ...json({ titre: n.titre, texte: n.texte, revision: n.revision }),
+            ...json({ titre: n.titre, texte: n.texte, revision: n.revision, nature: n.nature }),
             method: 'PUT',
           });
           const actuel = this.notes.get(n.id)!;

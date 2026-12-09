@@ -39,6 +39,9 @@ services:
       AUTIS_CERVEAU_DIR: /autis-cerveau
       AUTIS_VISIOS_INSTANCE: ${AUTIS_VISIOS_INSTANCE:-simatis}
       AUTIS_RELECTURE: ${AUTIS_RELECTURE:-off}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AUTIS_RELECTURE_FOURNISSEUR: ${AUTIS_RELECTURE_FOURNISSEUR:-openai}
+      AUTIS_RELECTURE_ANTHROPIC_MODEL: ${AUTIS_RELECTURE_ANTHROPIC_MODEL:-}
       AUTIS_RELECTURE_MODEL: ${AUTIS_RELECTURE_MODEL:-}
       AUTIS_CERVEAU_WRITES: ${AUTIS_CERVEAU_WRITES:-off}
       GIT_SSH_COMMAND: ssh -i /app/secrets/autis-ssh/id_ed25519 -o UserKnownHostsFile=/app/secrets/autis-ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes

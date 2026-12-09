@@ -8,6 +8,7 @@ copier_autis() {
   mkdir -p "$copie_autis/autis/notes"
   if [ -d "$source_autis/notes" ]; then cp -R "$source_autis/notes/." "$copie_autis/autis/notes/" || return 1; fi
   if [ -d "$source_autis/audio" ]; then cp -R "$source_autis/audio" "$copie_autis/autis/" || return 1; fi
+  if [ -f "$source_autis/reglages-relecture.json" ]; then cp -p "$source_autis/reglages-relecture.json" "$copie_autis/autis/" || return 1; fi
   (cd "$copie_autis" && find autis -type f -exec sha256sum {} + > autis.sha256)
 }
 verifier_autis() {
