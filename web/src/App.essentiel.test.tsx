@@ -43,10 +43,9 @@ describe('module essentiel', () => {
     expect(screen.queryByText('Console')).toBeNull();
     expect(screen.queryByText('IA')).toBeNull();
     expect(screen.queryByLabelText(/^Ambiance/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Pas à pas' })).toBeNull();
   };
 
-  it('masque console, IA, thème et pas à pas', async () => {
+  it('masque console, IA et thème', async () => {
     render(<App />);
     expect(await screen.findByText('Cockpit démo')).toBeTruthy();
     absents();
@@ -61,7 +60,6 @@ describe('module essentiel', () => {
     expect(await screen.findByText('Console')).toBeTruthy();
     expect(screen.getByText('IA')).toBeTruthy();
     expect(screen.getByLabelText(/^Ambiance/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Pas à pas' })).toBeTruthy();
     expect(screen.getByRole('button', { name: "Ajouter une entrée à l'Inbox" })).toBeTruthy();
   });
 
