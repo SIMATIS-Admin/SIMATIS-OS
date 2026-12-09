@@ -2,6 +2,7 @@ import {
   customType,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -37,6 +38,10 @@ export const enregistrementsVisio = pgTable(
       .notNull()
       .defaultNow(),
     transcript: text('transcript'),
+    transcriptBrut: text('transcript_brut'),
+    relecture: jsonb('relecture').$type<{
+      etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle';
+    }>(),
     // Résumé rédigé par Claude à partir du transcript, à relire par Marc.
     resume: text('resume'),
     resumeAt: timestamp('resume_at', { withTimezone: true }),

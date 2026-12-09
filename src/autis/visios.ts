@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Database } from '../db.js';
 import { withInstance } from '../db/context.js';
 import { currentInstance } from '../db/columns.js';
@@ -64,6 +64,7 @@ export async function importerVisios(db: Database, notes: NotesAutis, slug: stri
           eq(enregistrementsVisio.instanceId, currentInstance),
           eq(enregistrementsVisio.statut, 'transcrit'),
           isNotNull(enregistrementsVisio.transcript),
+          sql`(${enregistrementsVisio.relecture} IS NULL OR ${enregistrementsVisio.relecture}->>'etat' IN ('corrige', 'manuelle'))`,
         ),
       ),
   );

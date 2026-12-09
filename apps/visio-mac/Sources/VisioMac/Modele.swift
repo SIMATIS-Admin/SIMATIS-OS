@@ -118,6 +118,9 @@ final class Modele: ObservableObject {
         do {
             proches = ordonnerPourEnregistrer(try await os.rendezVousProches(), maintenant: Date())
             enregistrements = try await os.enregistrements()
+            for id in details.keys.filter({ details[$0]?.attendRelecture == true }) {
+                if let d = try? await os.detail(sessionId: id) { details[id] = d }
+            }
             if message?.hasPrefix("L'OS") == true { message = nil }
         } catch {
             message = "L'OS ne répond pas (\(error.localizedDescription))."
@@ -195,6 +198,13 @@ final class Modele: ObservableObject {
     func chargerDetail(_ id: String) {
         Task {
             if let d = try? await os.detail(sessionId: id) { details[id] = d }
+        }
+    }
+
+    func relire(_ id: String) {
+        Task {
+            do { details[id] = try await os.relire(sessionId: id) }
+            catch { message = (error as? OsErreur)?.message ?? "La relecture n’a pas pu démarrer." }
         }
     }
 

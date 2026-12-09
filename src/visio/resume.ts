@@ -38,6 +38,7 @@ export async function sessionsAResumer(tx: Tx) {
         isNull(enregistrementsVisio.resume),
         isNotNull(enregistrementsVisio.transcript),
         ne(enregistrementsVisio.transcript, ''),
+        sql`(${enregistrementsVisio.relecture} IS NULL OR ${enregistrementsVisio.relecture}->>'etat' IN ('corrige', 'manuelle'))`,
       ),
     )
     .limit(PAR_PASSAGE);

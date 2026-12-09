@@ -21,7 +21,8 @@ jobs:
       - run: docker build -t simatis-os-backup:ci ./backup
 
   autis-apple:
-    runs-on: macos-15
+    # Capacité arm64 intermittente ; les tests du Mac arm64 sont aussi exécutés localement.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

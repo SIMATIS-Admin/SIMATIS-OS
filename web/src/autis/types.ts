@@ -1,4 +1,9 @@
 export type Note = {
+  relecture?: {
+    etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle';
+    brut: string;
+    erreur?: string;
+  };
   id: string;
   titre: string;
   texte: string;
@@ -27,7 +32,7 @@ export type Brouillon = Note & {
   capture?: { nombre: number; terminee: boolean };
 };
 export type Audio = { cle: string; note: string; rang: number; son: Blob };
-export type EtatServeur = { transcription: boolean; cerveau: boolean };
+export type EtatServeur = { transcription: boolean; cerveau: boolean; relecture?: boolean };
 export class ErreurAPI extends Error {
   constructor(
     message: string,

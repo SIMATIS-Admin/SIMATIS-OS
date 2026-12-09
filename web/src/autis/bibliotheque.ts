@@ -170,10 +170,18 @@ export class BibliothequeAutis {
     );
     await this.enregistrer(retour);
   }
-  async action(id: string, action: 'reprendre' | 'archive', archive = true) {
+  async action(id: string, action: 'reprendre' | 'archive' | 'relecture', archive = true) {
+    if (action === 'relecture' && (this.notes.get(id)?.local || this.notes.get(id)?.conflit))
+      throw new Error('Enregistrez la dernière version de la note avant la relecture.');
     const retour = await this.appeler<Note>(
       `/notes/${id}/${action}`,
-      json(action === 'archive' ? { archive } : {}),
+      json(
+        action === 'archive'
+          ? { archive }
+          : action === 'relecture'
+            ? { revision: this.notes.get(id)!.revision }
+            : {},
+      ),
     );
     await this.enregistrer(retour);
   }

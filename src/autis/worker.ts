@@ -1,3 +1,4 @@
+import { ErreurRelecture, type Relire } from '../transcription/relecture.js';
 import { readFile } from 'node:fs/promises';
 import { NotesAutis, type NoteAutis } from './store.js';
 
@@ -9,11 +10,15 @@ export class TravailleurAutis {
     private notes: NotesAutis,
     private transcrire: Transcrire | null,
     private exporter: Exporter | null,
+    private relire: Relire | null = null,
   ) {}
   async reprendre() {
     for (const n of await this.notes.liste())
       await this.notes.modifier(n.id, (actuel) => ({
         ...actuel!,
+        ...(actuel!.relecture?.etat === 'en_cours'
+          ? { relecture: { ...actuel!.relecture, etat: 'attente' as const } }
+          : {}),
         morceaux: actuel!.morceaux.map((m) =>
           m.etat === 'en_cours' ? { ...m, etat: 'attente' } : m,
         ),
@@ -71,6 +76,55 @@ export class TravailleurAutis {
                 ),
               }));
             }
+          }
+        }
+        const pret = await this.notes.lire(n.id);
+        if (
+          this.relire &&
+          pret.termine &&
+          pret.morceaux.every((m) => m.etat === 'pret') &&
+          pret.relecture?.etat === 'attente'
+        ) {
+          const entree = pret.texte;
+          const brut = pret.relecture.brut || entree;
+          await this.notes.modifier(n.id, (a) => ({
+            ...a!,
+            relecture: { etat: 'en_cours', brut },
+          }));
+          try {
+            const texte = await this.relire(entree, { titre: pret.titre });
+            await this.notes.modifier(n.id, (a) => {
+              if (
+                a!.revision !== pret.revision ||
+                a!.texte !== entree ||
+                a!.relecture?.etat !== 'en_cours'
+              )
+                return a!;
+              return {
+                ...a!,
+                texte,
+                relecture: { etat: 'corrige', brut },
+                revision: a!.revision + 1,
+                modifieLe: new Date().toISOString(),
+              };
+            });
+          } catch (e) {
+            await this.notes.modifier(n.id, (a) =>
+              a!.relecture?.etat !== 'en_cours'
+                ? a!
+                : {
+                    ...a!,
+                    relecture: {
+                      etat: 'echec',
+                      brut,
+                      erreur:
+                        (e instanceof ErreurRelecture
+                          ? e.message + ' '
+                          : 'La relecture IA n’a pas abouti. ') +
+                        'Le texte brut et le son sont conservés.',
+                    },
+                  },
+            );
           }
         }
         const actuel = await this.notes.lire(n.id);

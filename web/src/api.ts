@@ -1435,6 +1435,8 @@ export const creerVisio = (
 ) => sendJson<VisioCreee>('POST', inst(slug, 'visios'), saisie);
 // Enregistrement d'une visio : la capture ne parle à l'OS que par ces appels.
 export type SessionVisio = {
+  relecture?: { etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle' } | null;
+  transcriptBrut?: string | null;
   id: string;
   statut: 'en_cours' | 'clos' | 'transcrit' | 'erreur';
   debutAt: string;
@@ -4141,3 +4143,7 @@ export const envoyerDemandeSalesnav = (slug: string, id: string, note: string) =
     inst(slug, `salesnav/pipe/prospects/${id}/envoyer`),
     { note },
   );
+
+export function relireEnregistrement(slug: string, id: string): Promise<SessionVisio> {
+  return sendJson<SessionVisio>('POST', inst(slug, `visio/sessions/${id}/relecture`), {});
+}

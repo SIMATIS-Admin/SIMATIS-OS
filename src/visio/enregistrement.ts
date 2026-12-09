@@ -163,13 +163,19 @@ export function assemblerTranscript(
 }
 
 // Écrit le transcript et supprime le son quand la session est close et que chaque morceau a son texte.
-export async function finaliser(tx: Tx, id: string): Promise<boolean> {
+export async function finaliser(tx: Tx, id: string, relire = false): Promise<boolean> {
   const session = await lireSession(tx, id);
   if (!session || session.statut !== 'clos') return false;
   if (session.morceaux.some((m) => m.texte === null)) return false;
   await tx
     .update(enregistrementsVisio)
-    .set({ statut: 'transcrit', transcript: assemblerTranscript(session.morceaux) })
+    .set({
+      statut: 'transcrit',
+      transcript: assemblerTranscript(session.morceaux),
+      transcriptBrut: assemblerTranscript(session.morceaux),
+      relecture:
+        relire && session.morceaux.some((m) => m.texte?.trim()) ? { etat: 'attente' } : null,
+    })
     .where(eq(enregistrementsVisio.id, id));
   await tx.update(morceauxVisio).set({ audio: null }).where(eq(morceauxVisio.enregistrementId, id));
   return true;
@@ -212,7 +218,7 @@ export async function lireSession(
 
 // Une session close sans morceau (navigateur fermé tout de suite) n'attend aucun texte : personne
 // ne viendra la finaliser, on le fait ici.
-export async function finaliserCloses(tx: Tx): Promise<number> {
+export async function finaliserCloses(tx: Tx, relire = false): Promise<number> {
   const closes = await tx
     .select({ id: enregistrementsVisio.id })
     .from(enregistrementsVisio)
@@ -223,7 +229,7 @@ export async function finaliserCloses(tx: Tx): Promise<number> {
       ),
     );
   let n = 0;
-  for (const { id } of closes) if (await finaliser(tx, id)) n++;
+  for (const { id } of closes) if (await finaliser(tx, id, relire)) n++;
   return n;
 }
 
@@ -621,7 +627,8 @@ async function fusionnerRdvLibre(
 export async function garderTranscriptDansRdv(tx: Tx, id: string): Promise<boolean> {
   const s = await lireSession(tx, id);
   const texte = s?.transcript ?? (s ? assemblerTranscript(s.morceaux) : '');
-  if (!s || !texte.trim()) return false;
+  if (!s || !texte.trim() || ['attente', 'en_cours', 'echec'].includes(s.relecture?.etat ?? ''))
+    return false;
   await tx
     .update(rendezVous)
     .set({ transcript: texte, transcriptAt: new Date() })
@@ -637,7 +644,9 @@ export async function modifierSession(
 ): Promise<boolean> {
   const resume = m.resume === undefined ? undefined : m.resume.trim() || null;
   const modifs = {
-    ...(m.transcript === undefined ? {} : { transcript: m.transcript }),
+    ...(m.transcript === undefined
+      ? {}
+      : { transcript: m.transcript, relecture: { etat: 'manuelle' as const } }),
     ...(resume === undefined ? {} : { resume, resumeAt: resume === null ? null : new Date() }),
   };
   if (Object.keys(modifs).length === 0) return (await lireSession(tx, id)) !== null;

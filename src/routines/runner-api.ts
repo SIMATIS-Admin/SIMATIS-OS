@@ -1,3 +1,4 @@
+import type { Relire } from '../transcription/relecture.js';
 import type { fileCodex } from '../enrichissement/codex.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -58,6 +59,7 @@ export function registerRunnerApi(
     drive,
     engagement,
     dictees,
+    relire = null,
   }: {
     db: Database;
     codex?: ReturnType<typeof fileCodex>;
@@ -65,6 +67,7 @@ export function registerRunnerApi(
     // Engagement des IA décidé par le pilote : sans Claude engagé, le runner refuse ses tâches.
     engagement?: () => Promise<Pick<Options, 'claudeEngage' | 'chatgptEngage'>>;
     dictees?: FileDictees;
+    relire?: Relire | null;
   },
 ): void {
   const auth = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -78,8 +81,8 @@ export function registerRunnerApi(
     return true;
   };
 
-  registerTranscriptionRunnerRoutes(app, { db, auth });
-  if (dictees) registerDicteeRunnerRoutes(app, { file: dictees, auth });
+  registerTranscriptionRunnerRoutes(app, { db, auth, relecture: !!relire });
+  if (dictees) registerDicteeRunnerRoutes(app, { file: dictees, auth, relire });
   registerResumeRunnerRoutes(app, { db, auth });
   registerDevisPreparationRunnerRoutes(app, { db, auth });
   registerMarketingRunnerRoutes(app, { db, auth });

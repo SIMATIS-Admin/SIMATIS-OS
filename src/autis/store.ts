@@ -20,7 +20,15 @@ export type Envoi = {
   chemin?: string;
   erreur?: string;
 };
+export type Relecture = {
+  etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle';
+  brut: string;
+  erreur?: string;
+};
+export const relectureEnCours = (n: { relecture?: Relecture }) =>
+  n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours';
 export type NoteAutis = {
+  relecture?: Relecture;
   id: string;
   titre: string;
   texte: string;
@@ -70,7 +78,10 @@ export async function ecrireAtomique(fichier: string, contenu: string | Buffer) 
 
 export class NotesAutis {
   private files = new Map<string, Promise<unknown>>();
-  constructor(readonly dossier: string) {}
+  constructor(
+    readonly dossier: string,
+    private readonly relire = false,
+  ) {}
   chemin(id: string) {
     verifierId(id);
     return path.join(this.dossier, 'notes', `${id}.json`);
@@ -142,12 +153,15 @@ export class NotesAutis {
           'Cette note a changé sur un autre appareil. Rechargez-la avant de la modifier.',
           409,
         );
-      if (note.morceaux.some((m) => m.etat !== 'pret') || !note.termine)
+      if (note.morceaux.some((m) => m.etat !== 'pret') || !note.termine || relectureEnCours(note))
         throw new ErreurAutis('Terminez la transcription avant de modifier le texte.', 409);
       return {
         ...note,
         titre: titre.trim(),
         texte,
+        ...(note.relecture && texte !== note.texte
+          ? { relecture: { ...note.relecture, etat: 'manuelle' as const, erreur: undefined } }
+          : {}),
         revision: note.revision + 1,
         modifieLe: maintenant,
       };
@@ -174,6 +188,7 @@ export class NotesAutis {
       return {
         ...n,
         termine: false,
+        ...(this.relire ? { relecture: { etat: 'attente' as const, brut: '' } } : {}),
         modifieLe: new Date().toISOString(),
         morceaux: [...n.morceaux, { rang, mime, empreinte: hash, etat: 'attente', texte: '' }],
       };
@@ -195,7 +210,12 @@ export class NotesAutis {
           'Enregistrez la dernière version de la note avant de l’envoyer.',
           409,
         );
-      if (!n.termine || n.morceaux.some((m) => m.etat !== 'pret'))
+      if (
+        !n.termine ||
+        n.morceaux.some((m) => m.etat !== 'pret') ||
+        relectureEnCours(n) ||
+        n.relecture?.etat === 'echec'
+      )
         throw new ErreurAutis('La transcription doit être terminée avant l’envoi.', 409);
       if (!n.texte.trim()) throw new ErreurAutis('La note est vide.');
       if (n.archive) throw new ErreurAutis('Restaurez la note avant de l’envoyer.', 409);

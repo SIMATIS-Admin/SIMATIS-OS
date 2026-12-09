@@ -2,6 +2,12 @@ import CryptoKit
 import Foundation
 
 public struct NoteCommuneAutis: Decodable, Sendable {
+    public struct Relecture: Decodable, Sendable {
+        public let etat: String
+        public let erreur: String?
+    }
+    public let relecture: Relecture?
+    public var attendRelecture: Bool { relecture?.etat == "attente" || relecture?.etat == "en_cours" }
     public struct Morceau: Decodable, Sendable {
         public let rang: Int
         public let etat: String
@@ -79,7 +85,10 @@ extension OsClient: ServeurNotesAutis {
             if let echec = n.morceaux.first(where: { $0.etat == "echec" }) {
                 throw OsErreur(statut: 0, message: echec.erreur ?? "Le son est conservé. Réessayez depuis Mes notes.")
             }
-            if n.termine && !n.morceaux.isEmpty && n.morceaux.allSatisfy({ $0.etat == "pret" }) {
+            if n.relecture?.etat == "echec" {
+                throw OsErreur(statut: 0, message: "La relecture IA n’a pas abouti. Le texte brut et le son restent dans Mes notes ; réessayez depuis la note.")
+            }
+            if !n.attendRelecture && n.termine && !n.morceaux.isEmpty && n.morceaux.allSatisfy({ $0.etat == "pret" }) {
                 guard !n.texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw OsErreur(statut: 0, message: "Aucune parole reconnue. Le son reste conservé dans Mes notes.")
                 }

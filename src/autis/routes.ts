@@ -27,7 +27,7 @@ const voir = (n: NoteAutis) => ({
 export function registerAutisRoutes(
   app: FastifyInstance,
   notes: NotesAutis,
-  etat: () => { transcription: boolean; cerveau: boolean },
+  etat: () => { transcription: boolean; cerveau: boolean; relecture?: boolean },
   cerveauDir?: string,
 ) {
   void app.register(
@@ -97,12 +97,34 @@ export function registerAutisRoutes(
           .parse(r.body);
         return voir(await notes.envoyer(idParams.parse(r.params).id, revision));
       });
+      a.post<{ Params: { id: string } }>('/notes/:id/relecture', async (r) => {
+        if (!etat().relecture) throw new ErreurAutis('La relecture IA n’est pas activée.', 503);
+        const { revision } = z.object({ revision: z.number().int().min(0) }).parse(r.body);
+        return voir(
+          await notes.modifier(idParams.parse(r.params).id, (n) => {
+            if (!n) throw new ErreurAutis('Note introuvable.', 404);
+            if (
+              n.revision !== revision ||
+              !n.termine ||
+              n.morceaux.some((m) => m.etat !== 'pret') ||
+              n.envoi?.etat === 'attente' ||
+              n.envoi?.etat === 'en_cours'
+            )
+              throw new ErreurAutis('Enregistrez la dernière version avant la relecture.', 409);
+            if (n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours') return n;
+            return { ...n, relecture: { etat: 'attente', brut: n.relecture?.brut || n.texte } };
+          }),
+        );
+      });
       a.post<{ Params: { id: string } }>('/notes/:id/reprendre', async (r) =>
         voir(
           await notes.modifier(idParams.parse(r.params).id, (n) => {
             if (!n) throw new ErreurAutis('Note introuvable.', 404);
             return {
               ...n,
+              ...(n.relecture?.etat === 'echec'
+                ? { relecture: { ...n.relecture, etat: 'attente' as const, erreur: undefined } }
+                : {}),
               morceaux: n.morceaux.map((m) =>
                 m.etat === 'echec' ? { ...m, etat: 'attente', erreur: undefined } : m,
               ),

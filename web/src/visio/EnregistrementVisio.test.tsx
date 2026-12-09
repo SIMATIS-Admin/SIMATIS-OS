@@ -94,6 +94,25 @@ describe('EnregistrementVisio', () => {
     expect(screen.queryByRole('button', { name: /Enregistrer$/ })).toBeNull();
   });
 
+  it('affiche la relecture, son échec et le texte brut sans annoncer un résumé en préparation', async () => {
+    derniere = session({
+      relecture: { etat: 'echec' },
+      resume: null,
+      transcriptBrut: 'Moi : Texte avant correction.',
+    });
+    courante = derniere;
+    monter();
+    await screen.findByText('La relecture IA n’a pas abouti. Le texte brut est conservé.');
+    expect(screen.getByText('Le résumé attend la relecture du texte.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Transcript' }));
+    expect(screen.getByText('Voir le texte avant relecture')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('button', { name: 'Enregistrer le transcript dans le rendez-vous' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+  });
+
   it('montre le résumé, puis le transcript dans un second onglet en tuile', async () => {
     monter();
     expect(await screen.findByText('Résumé fictif de la visio.')).toBeTruthy();

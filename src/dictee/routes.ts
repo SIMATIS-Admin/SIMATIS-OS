@@ -1,3 +1,4 @@
+import type { Relire } from '../transcription/relecture.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AUDIO_MAX, type FileDictees } from './file.js';
@@ -75,7 +76,12 @@ export function registerDicteeRunnerRoutes(
   {
     file,
     auth,
-  }: { file: FileDictees; auth: (r: FastifyRequest, reply: FastifyReply) => Promise<boolean> },
+    relire = null,
+  }: {
+    file: FileDictees;
+    relire?: Relire | null;
+    auth: (r: FastifyRequest, reply: FastifyReply) => Promise<boolean>;
+  },
 ): void {
   app.get<{ Querystring: { disponible?: string; prendre?: string } }>(
     '/api/runner/dictees',
@@ -98,7 +104,18 @@ export function registerDicteeRunnerRoutes(
       .strict()
       .safeParse(r.body);
     if (!data.success) return reply.code(400).send({ error: 'Résultat de dictée invalide' });
-    return file.finir(r.params.id, data.data.jeton, data.data.texte, data.data.erreur)
+    let texte = data.data.texte;
+    let erreur = data.data.erreur;
+    const instance = file.prendreResultat(r.params.id, data.data.jeton);
+    if (!instance) return reply.code(409).send({ error: 'Dictée terminée, annulée ou expirée' });
+    if (relire && !erreur) {
+      try {
+        texte = await relire(texte, { instance });
+      } catch {
+        erreur = 'La relecture IA n’a pas abouti. Réessayez la dictée.';
+      }
+    }
+    return file.finir(r.params.id, data.data.jeton, texte, erreur, data.data.texte)
       ? { ok: true }
       : reply.code(409).send({ error: 'Dictée terminée, annulée ou expirée' });
   });

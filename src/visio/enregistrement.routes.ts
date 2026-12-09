@@ -47,7 +47,10 @@ type SessionParams = SlugParams & { id: string };
 
 // Interface de la capture (bouton du navigateur, plus tard appli à part) : elle ne connaît que ces
 // routes, jamais les tables.
-export function registerEnregistrementRoutes(app: FastifyInstance, { db }: { db: Database }): void {
+export function registerEnregistrementRoutes(
+  app: FastifyInstance,
+  { db, relecture = false }: { db: Database; relecture?: boolean },
+): void {
   // Le son arrive tel quel dans le corps de la requête.
   app.addContentTypeParser(
     /^audio\//,
@@ -174,11 +177,33 @@ export function registerEnregistrementRoutes(app: FastifyInstance, { db }: { db:
       const session = await withInstance(db, instance.id, async (tx) => {
         if (!(await lireSession(tx, request.params.id))) return null;
         await clore(tx, request.params.id);
-        await finaliser(tx, request.params.id);
+        await finaliser(tx, request.params.id, relecture);
         return lireSession(tx, request.params.id);
       });
       if (!session) return reply.code(404).send({ error: 'Session introuvable' });
       return { statut: session.statut };
+    },
+  );
+
+  app.post<{ Params: SessionParams }>(
+    '/api/i/:slug/visio/sessions/:id/relecture',
+    async (request, reply) => {
+      if (!relecture) return reply.code(503).send({ error: 'La relecture IA n’est pas activée.' });
+      const instance = await instanceDe(request.params.slug, reply);
+      if (!instance) return reply;
+      const session = await withInstance(db, instance.id, async (tx) => {
+        const s = await lireSession(tx, request.params.id);
+        if (!s || s.statut !== 'transcrit') return null;
+        if (s.relecture?.etat === 'en_cours' || s.relecture?.etat === 'attente') return s;
+        await tx
+          .update(enregistrementsVisio)
+          .set({ transcriptBrut: s.transcriptBrut ?? s.transcript, relecture: { etat: 'attente' } })
+          .where(eq(enregistrementsVisio.id, s.id));
+        return lireSession(tx, s.id);
+      });
+      return session
+        ? resume(session)
+        : reply.code(409).send({ error: 'Terminez la transcription avant la relecture.' });
     },
   );
 
@@ -325,6 +350,8 @@ export function registerEnregistrementRoutes(app: FastifyInstance, { db }: { db:
 
 const resume = (s: NonNullable<Awaited<ReturnType<typeof lireSession>>>) => ({
   id: s.id,
+  relecture: s.relecture,
+  transcriptBrut: s.transcriptBrut,
   statut: s.statut,
   debutAt: s.debutAt,
   // Tant que la session n'est pas finalisée : le texte déjà transcrit, pour l'affichage en direct.
@@ -340,7 +367,12 @@ export function registerTranscriptionRunnerRoutes(
   {
     db,
     auth,
-  }: { db: Database; auth: (request: FastifyRequest, reply: FastifyReply) => Promise<boolean> },
+    relecture = false,
+  }: {
+    db: Database;
+    relecture?: boolean;
+    auth: (request: FastifyRequest, reply: FastifyReply) => Promise<boolean>;
+  },
 ): void {
   app.get('/api/runner/transcriptions', async (request, reply) => {
     if (!(await auth(request, reply))) return reply;
@@ -348,7 +380,7 @@ export function registerTranscriptionRunnerRoutes(
     for (const instance of await listInstances(db)) {
       const rows = await withInstance(db, instance.id, async (tx) => {
         await cloturerAbandonnees(tx, new Date());
-        await finaliserCloses(tx);
+        await finaliserCloses(tx, relecture);
         return tx
           .select({
             enregistrementId: morceauxVisio.enregistrementId,
@@ -407,7 +439,7 @@ export function registerTranscriptionRunnerRoutes(
           });
         }
         await poserTexte(tx, request.params.id, piste.data, rang.data, corps.data.texte);
-        await finaliser(tx, request.params.id);
+        await finaliser(tx, request.params.id, relecture);
         return (await lireSession(tx, request.params.id))?.statut ?? null;
       });
       return { statut };

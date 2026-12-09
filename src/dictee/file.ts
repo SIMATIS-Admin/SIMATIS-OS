@@ -11,10 +11,12 @@ type Dictee = {
   audio: Buffer | null;
   statut: Statut;
   texte: string | null;
+  texteBrut: string | null;
   erreur: string | null;
   expire: number;
   bail?: number;
   jeton?: string;
+  resultatEnCours?: boolean;
 };
 
 // La dictée ne crée ni rendez-vous ni session de visio. Son et texte sont éphémères.
@@ -62,6 +64,7 @@ export class FileDictees {
       audio,
       statut: 'attente',
       texte: null,
+      texteBrut: null,
       erreur: null,
       expire: this.maintenant() + DUREE_VIE_MS,
     });
@@ -72,7 +75,7 @@ export class FileDictees {
     this.purger();
     const d = this.dictees.get(id);
     return d?.instance === instance
-      ? { id, statut: d.statut, texte: d.texte, erreur: d.erreur }
+      ? { id, statut: d.statut, texte: d.texte, texteBrut: d.texteBrut, erreur: d.erreur }
       : null;
   }
 
@@ -94,10 +97,21 @@ export class FileDictees {
     return null;
   }
 
-  finir(id: string, jeton: string, texte: string, erreur?: string): boolean {
+  prendreResultat(id: string, jeton: string): string | null {
+    this.purger();
+    const d = this.dictees.get(id);
+    if (!d || d.statut !== 'transcription' || d.jeton !== jeton || d.resultatEnCours) return null;
+    // La relecture a son propre délai, après celui déjà consommé par Whisper.
+    d.resultatEnCours = true;
+    d.bail = this.maintenant() + BAIL_MS;
+    return d.instance;
+  }
+
+  finir(id: string, jeton: string, texte: string, erreur?: string, brut = texte): boolean {
     this.purger();
     const d = this.dictees.get(id);
     if (!d || d.statut !== 'transcription' || d.jeton !== jeton) return false;
+    d.texteBrut = brut;
     d.statut = erreur ? 'erreur' : 'terminee';
     d.texte = erreur ? null : texte;
     d.erreur = erreur ?? null;

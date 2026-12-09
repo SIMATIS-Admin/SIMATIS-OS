@@ -6,7 +6,13 @@ describe('Dictées temporaires', () => {
     const file = new FileDictees();
     const id = file.ajouter('alpha', 'audio/webm', Buffer.from('son-fictif'));
     expect(file.lire('beta', id)).toBeNull();
-    expect(file.lire('alpha', id)).toEqual({ id, statut: 'attente', texte: null, erreur: null });
+    expect(file.lire('alpha', id)).toEqual({
+      id,
+      statut: 'attente',
+      texte: null,
+      texteBrut: null,
+      erreur: null,
+    });
     expect(file.supprimer('beta', id)).toBe(false);
   });
 
@@ -54,5 +60,24 @@ describe('Dictées temporaires', () => {
     expect(file.disponible()).toBe(false);
     expect(file.lire('alpha', id)).toMatchObject({ statut: 'erreur', texte: null });
     expect(file.finir(id, travail.jeton, 'Trop tard')).toBe(false);
+  });
+});
+
+it('réserve une seule relecture et lui laisse son délai après une transcription longue', () => {
+  let maintenant = 0;
+  const file = new FileDictees(() => maintenant);
+  const id = file.ajouter('demo', 'audio/mp4', Buffer.from('son fictif'));
+  const travail = file.prendre()!;
+  maintenant = 120_000;
+  expect(file.prendreResultat(id, 'autre-jeton')).toBeNull();
+  expect(file.prendreResultat(id, travail.jeton)).toBe('demo');
+  expect(file.prendreResultat(id, travail.jeton)).toBeNull();
+  maintenant = 210_000;
+  expect(file.finir(id, travail.jeton, 'Texte relu.', undefined, 'Texte avant relecture.')).toBe(
+    true,
+  );
+  expect(file.lire('demo', id)).toMatchObject({
+    texte: 'Texte relu.',
+    texteBrut: 'Texte avant relecture.',
   });
 });
