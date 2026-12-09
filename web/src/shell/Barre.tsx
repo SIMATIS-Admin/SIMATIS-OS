@@ -16,6 +16,7 @@ import { NouvelleAffaire } from '../pages/Pipeline.js';
 import { PastilleInstance } from '../pages/transfert/PastilleInstance.js';
 import { EditionTache } from '../pages/taches/Edition.js';
 import { Ambiance } from './Ambiance.js';
+import { useLibelles } from './essentiel.js';
 
 // Pipedrive top bar: one search over deals, people and organisations, and a « + » quick add.
 
@@ -61,6 +62,7 @@ const aplatir = (
 ];
 
 export function Barre({ slug }: { slug: string }) {
+  const { essentiel } = useLibelles();
   const [q, setQ] = useState('');
   const [groupes, setGroupes] = useState<[string, Resultat[]][] | null>(null);
   const [menu, setMenu] = useState(false);
@@ -245,7 +247,7 @@ export function Barre({ slug }: { slug: string }) {
           </div>
         )}
       </div>
-      <Ambiance />
+      {!essentiel && <Ambiance />}
       <div className="barre-ajout">
         <button
           className="btn primary"

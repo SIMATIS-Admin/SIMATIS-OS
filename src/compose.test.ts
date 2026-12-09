@@ -29,4 +29,9 @@ describe('compose.yaml', () => {
       'HOTES_AUTORISES: ${HOTES_AUTORISES:-}',
     );
   });
+
+  it('transmet DEMO au conteneur', async () => {
+    expect(await readFile('.env.example', 'utf8')).toMatch(/^DEMO=$/m);
+    expect(await readFile('compose.yaml', 'utf8')).toContain('DEMO: ${DEMO:-}');
+  });
 });

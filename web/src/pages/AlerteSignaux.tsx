@@ -5,12 +5,14 @@ import {
   lireAlerteSignaux,
   type AlerteSignauxWeb,
 } from '../api.js';
+import { useLibelles } from '../shell/essentiel.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // The daily watch of the BODACC: every morning the OS reads the notices of the companies of the
 // base and drops in the Inbox what is worth a call. Off until the pilot turns it on.
 export function AlerteSignaux({ slug }: { slug: string }) {
+  const { dansBoite } = useLibelles();
   const [reglage, setReglage] = useState<AlerteSignauxWeb | null>(null);
   const [heure, setHeure] = useState('08:00');
   const [occupe, setOccupe] = useState(false);
@@ -69,7 +71,7 @@ export function AlerteSignaux({ slug }: { slug: string }) {
     <div className="bv-alerte">
       <p className="small muted">
         Chaque jour, l’OS lit le BODACC pour les entreprises de la base (200 au plus par passage,
-        les moins récemment vérifiées d’abord) et dépose dans l’Inbox les procédures, radiations et
+        les moins récemment vérifiées d’abord) et dépose {dansBoite} les procédures, radiations et
         cessions de fonds. Une annonce n’est signalée qu’une fois.
       </p>
       {erreur && (

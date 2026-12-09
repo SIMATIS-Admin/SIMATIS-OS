@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
+import { EssentielContext } from '../shell/essentiel.js';
 import { Inbox } from './Inbox.js';
 
 // The page header lives in the app: this stands in for it, with its slot.
@@ -243,6 +244,21 @@ describe('Inbox screen', () => {
       await screen.findByText('Aucun sujet dans cette sélection. Essaie un autre filtre.'),
     ).toBeTruthy();
     expect(screen.queryByText('Tout est à jour.')).toBeNull();
+  });
+
+  it('essentiel : parle de « À traiter » et jamais d’Inbox', async () => {
+    render(
+      <EssentielContext.Provider value>
+        <AvecEntete slug="simatis" ajoutOuvert />
+      </EssentielContext.Provider>,
+    );
+    await screen.findAllByText('Répondre à Hélène');
+    expect(await screen.findByRole('button', { name: 'Mettre à jour « À traiter »' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ajouter à « À traiter »' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Formulaire' }));
+    expect(screen.getByRole('button', { name: 'Ajouter à « À traiter »' })).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain('Inbox de');
+    expect(document.body.textContent).not.toContain('Inbox');
   });
 
   it('reads the LinkedIn messages on demand and tells how many are new', async () => {

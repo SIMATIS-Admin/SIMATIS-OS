@@ -17,6 +17,7 @@ import { NouvelleEntreprise } from './Entreprises.js';
 import { LierExistant } from './liens/CarteLiens.js';
 import { OutilsConnexes } from './commercial/OutilsConnexes.js';
 import { PreparationPanel, quand } from './RendezVous.js';
+import { useLibelles } from '../shell/essentiel.js';
 
 // A calendar block treated as a client meeting: sorted by the pilot, linked to companies, contacts
 // and deals, with its compte rendu. Same layout as the other records (links left, content right).
@@ -212,6 +213,7 @@ function CompteRendu({
   onDone: () => void;
   onMessage: (m: string | null) => void;
 }) {
+  const { deBoite, dansBoite } = useLibelles();
   const [texte, setTexte] = useState(rdv.compteRendu?.texte ?? '');
   const [edition, setEdition] = useState(!rdv.compteRendu);
   const [tache, setTache] = useState(!rdv.compteRendu);
@@ -228,7 +230,7 @@ function CompteRendu({
         setEdition(false);
         onMessage(
           cerveau
-            ? 'Compte rendu enregistré. Une note pour le second cerveau attend dans l’Inbox.'
+            ? `Compte rendu enregistré. Une note pour le second cerveau attend ${dansBoite}.`
             : 'Compte rendu enregistré.',
         );
         onDone();
@@ -270,7 +272,7 @@ function CompteRendu({
                 checked={cerveau}
                 onChange={(e) => setCerveau(e.target.checked)}
               />
-              <span>Envoyer aussi vers le second cerveau (via l’Inbox)</span>
+              <span>Envoyer aussi vers le second cerveau (via {deBoite})</span>
             </label>
             <div>
               <button
