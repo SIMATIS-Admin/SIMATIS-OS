@@ -283,6 +283,31 @@ describe('tours du runner avec le moteur choisi', () => {
     expect((fins[0] as { erreur: string }).erreur).toContain("Claude n'est pas engagé");
   });
 
+  it('demande de reconnecter Claude quand il s’arrête faute de connexion', async () => {
+    const fins: unknown[] = [];
+    const f = ((url: string, init?: RequestInit) => {
+      const chemin = url.replace('http://os.test', '');
+      if (chemin.endsWith('/fin')) fins.push(JSON.parse(init?.body as string));
+      if (chemin === '/api/runner/moteur')
+        return Promise.resolve(Response.json({ moteur: 'claude' }));
+      if (chemin.endsWith('/demarrer'))
+        return Promise.resolve(Response.json({ tokenId: 't1', token: 'jeton-fictif' }));
+      if (chemin === '/api/runner/echanges') return Promise.resolve(Response.json([echange]));
+      return Promise.resolve(Response.json({ ok: true }));
+    }) as unknown as typeof fetch;
+    await tourEchanges({
+      base: 'http://os.test',
+      token: 'runner',
+      claude: 'claude-fictif',
+      fetch: f,
+      lancer: () => Promise.resolve(1),
+      connecte: () => Promise.resolve(false),
+    });
+    const erreur = (fins[0] as { erreur: string }).erreur;
+    expect(erreur).toContain('claude auth login');
+    expect(erreur).not.toContain('code 1');
+  });
+
   it('nomme Codex dans l’échec quand Codex s’arrête en erreur', async () => {
     const fins: unknown[] = [];
     const f = ((url: string, init?: RequestInit) => {
