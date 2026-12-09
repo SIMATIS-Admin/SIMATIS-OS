@@ -56,7 +56,8 @@ export function Cockpit({ onFerme, ...props }: Props) {
           <span className="cockpit-bandeau-icone">
             <Icon name={aTraiter === 0 ? 'check' : 'inbox'} />
           </span>
-          <span className="cockpit-bandeau-texte">
+          {/* Zone « status » atomique : le lecteur d'écran annonce « Inbox, 3 à traiter » d'un bloc, sans déplacer le focus. */}
+          <span className="cockpit-bandeau-texte" role="status" aria-atomic="true">
             <strong>{boite}</strong>
             <span>
               {aTraiter === null

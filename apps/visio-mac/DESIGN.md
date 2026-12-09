@@ -76,7 +76,7 @@ Autis est un carnet vocal privé commun au Mac et au téléphone : dicter, relir
 
 ## Cadre commun
 
-L’application Mac conserve une navigation latérale de 208 pt dans toutes ses fonctions : Mes notes, Dictée dans les apps, Visios et Réglages. Le changement de fonction ne déplace pas cette navigation et ne recharge pas le carnet. Pendant une capture, les changements de fonction sont désactivés.
+L’application Mac conserve une navigation latérale de 208 pt dans toutes ses fonctions : Mes notes, Dictée dans les apps, Visios et Réglages. Le changement de fonction ne déplace pas cette navigation et ne recharge pas le carnet. Pendant une dictée, les changements de fonction sont désactivés.
 
 Le carnet utilise la même interface web dans WKWebView et sur téléphone. Avec `cadre=mac`, il retire son bloc de marque pour éviter un second logo et affiche une liste contextuelle de 240 px. La fenêtre Mac accepte un minimum de 980 × 600 pt. L’en-tête de contenu mesure 60 pt ; les contenus natifs et l’éditeur partagent une largeur de lecture maximale de 680 pt et des marges de 32 pt (24 px sur petit écran).
 

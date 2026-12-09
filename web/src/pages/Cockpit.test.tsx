@@ -77,6 +77,16 @@ describe('Cockpit', () => {
     expect(screen.queryByText('Inbox de simatis')).toBeNull();
   });
 
+  it("annonce le compteur de l'Inbox aux lecteurs d'écran avec son nom, d'un seul bloc", async () => {
+    api.fetchCompteurInbox.mockResolvedValue(3);
+    render(<Cockpit slug="simatis" />);
+    await screen.findByText('3 à traiter');
+    const annonce = screen.getByRole('status');
+    expect(annonce.getAttribute('aria-atomic')).toBe('true');
+    expect(annonce.textContent).toContain('Inbox');
+    expect(annonce.textContent).toContain('3 à traiter');
+  });
+
   it('montre les enregistrements de visio dans le cockpit', () => {
     api.fetchCompteurInbox.mockResolvedValue(0);
     render(<Cockpit slug="simatis" />);
