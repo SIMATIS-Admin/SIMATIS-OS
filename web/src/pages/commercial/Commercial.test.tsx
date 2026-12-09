@@ -318,3 +318,45 @@ it('le planning du jour respecte les événements couvrant plusieurs jours et ou
   expect(onRdv).toHaveBeenCalledWith('point:1');
   unmount();
 });
+
+describe('aperçu d’une invitation reçue', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('permet d’en faire un RDV quand elle est à trier', async () => {
+    const rdv = (statut: string) => ({
+      id: '_invitation-longue',
+      titre: 'Réunion fictive',
+      debut: '2026-12-16T10:00:00Z',
+      fin: '2026-12-16T11:00:00Z',
+      lieu: null,
+      statut,
+      contacts: [],
+      entreprises: [],
+      affaires: [],
+      participants: [],
+      compteRendu: null,
+      transcript: null,
+    });
+    let statut = 'a_trier';
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') statut = 'rdv';
+      return Promise.resolve(
+        new Response(JSON.stringify(init?.method ? { ok: true } : rdv(statut))),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <ApercuCommercial
+        slug="test"
+        reference={{ kind: 'rdv', id: '_invitation-longue' }}
+        onFermer={() => undefined}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'C’est un RDV' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'C’est un RDV' })).toBeNull());
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true);
+  });
+});
