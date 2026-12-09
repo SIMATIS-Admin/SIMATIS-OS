@@ -851,3 +851,250 @@ p {
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
   }
 }
+
+/* Le web garde deux entrées vocales ; le carnet intégré au Mac conserve sa navigation. */
+.autis.autis-simple {
+  display: block;
+}
+.autis-simple .autis-main {
+  height: 100dvh;
+}
+.autis-simple .autis-retour {
+  display: inline-flex;
+  border: 0;
+  background: transparent;
+  padding-left: 0;
+}
+.autis-simple-marque {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--encre);
+  letter-spacing: -0.04em;
+}
+.autis-simple .autis-entete-date {
+  display: none;
+}
+.autis-reglages-bouton {
+  background: transparent;
+  border: 0;
+  width: 44px;
+  padding: 10px;
+}
+.autis-accueil-simple {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(20px, 5vh, 56px) 0;
+}
+.autis-accueil-simple h1 {
+  font-size: clamp(1.7rem, 4vw, 2.4rem);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  margin: 0 0 32px;
+}
+.autis-deux-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.autis-action-voix {
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-height: 176px;
+  padding: 24px;
+  gap: 16px;
+  background: var(--calme);
+  font-size: 1rem;
+}
+.autis-action-voix:first-child {
+  background: var(--marine);
+  color: var(--sur-marine);
+  border-color: var(--marine);
+}
+.autis-action-voix:first-child:not(:disabled):hover {
+  background: var(--marine);
+  opacity: 0.9;
+}
+.autis-action-voix svg {
+  width: 28px;
+  height: 28px;
+}
+.autis-action-voix span {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.autis-recents-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 40px;
+}
+.autis-recents-entete h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+.autis-recents-entete button {
+  border: 0;
+  background: transparent;
+  font-size: 0.8125rem;
+}
+.autis-recents > button {
+  display: flex;
+  width: 100%;
+  gap: 16px;
+  padding: 16px 0;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--trait);
+  border-radius: 0;
+  background: transparent;
+}
+.autis-recents > button > span {
+  flex: 1;
+  min-width: 0;
+}
+.autis-recents strong {
+  display: block;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.autis-recents small {
+  display: block;
+  color: var(--secondaire);
+  margin-top: 6px;
+}
+.autis-recents > button > svg:last-child {
+  transform: rotate(180deg);
+  width: 16px;
+}
+.autis-type-note {
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+}
+.autis-simple .autis-actions-texte.autis-actions-cachees {
+  display: none;
+}
+.autis-autres-actions {
+  border: 0;
+  background: transparent;
+  padding-left: 0;
+  color: var(--secondaire);
+}
+.autis-reglages {
+  max-width: 600px;
+  margin: 0 auto;
+}
+.autis-reglages h2 {
+  font-size: 1.65rem;
+  letter-spacing: -0.025em;
+}
+.autis-reglages fieldset {
+  border: 0;
+  padding: 0;
+  margin: 24px 0;
+}
+.autis-reglages legend {
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.autis-choix-ia {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 76px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  border: 1px solid var(--trait);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.autis-choix-ia:has(input:checked) {
+  background: var(--selection);
+  border-color: var(--accent);
+}
+.autis-choix-ia input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.autis-choix-ia small {
+  display: block;
+  margin-top: 6px;
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+}
+.autis-cle {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 24px;
+}
+.autis-cle input {
+  width: 100%;
+  border: 1px solid var(--trait);
+  background: var(--fond);
+  border-radius: 8px;
+  min-height: 48px;
+  padding: 12px;
+}
+.autis-cle small {
+  color: var(--secondaire);
+  line-height: 1.5;
+}
+.autis-reglages details {
+  margin-bottom: 24px;
+}
+.autis-reglages summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-top: 10px;
+}
+@media (max-width: 600px) {
+  .autis-deux-actions {
+    grid-template-columns: 1fr;
+  }
+  .autis-action-voix {
+    min-height: 144px;
+    padding: 20px;
+    gap: 12px;
+  }
+  .autis-simple .autis-contenu {
+    padding: 20px;
+  }
+  .autis-simple .autis-entete {
+    padding: 8px 20px;
+    gap: 8px;
+  }
+  .autis-simple .autis-reseau {
+    font-size: 0.6875rem;
+  }
+  .autis-accueil-simple h1 {
+    margin-bottom: 24px;
+  }
+}
+
+.autis.autis-simple .autis-main {
+  display: flex;
+}
+.autis.autis-simple .autis-entete {
+  display: flex;
+}
+.autis.autis-simple .autis-contenu {
+  display: block;
+}
+.autis-simple .autis-retour.autis-retour-absent {
+  display: none;
+}
+.autis-simple-marque img {
+  display: block;
+}
+
+.autis.autis-simple .autis-entete > .autis-nom-accueil {
+  display: block;
+}
+.autis-simple .autis-destination .autis-envoyer:not(:disabled),
+.autis-reglages button[type='submit']:not(:disabled) {
+  background: var(--marine);
+  color: var(--sur-marine);
+  border-color: var(--marine);
+}

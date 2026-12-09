@@ -1,3 +1,4 @@
+import { ReglagesRelecture } from './transcription/reglages.js';
 import { relectureDepuisEnv } from './transcription/relecture.js';
 import { registerRelectureVisios } from './transcription/visios.js';
 import { registerAutis } from './autis/runtime.js';
@@ -37,7 +38,11 @@ const { db, pool } = createDb(
 );
 // Transfers move rows between instances, which the restricted role cannot do under Row-Level Security.
 const transfert = createDb(config.databaseUrl);
-const relire = relectureDepuisEnv(process.env);
+const reglagesRelecture = process.env.AUTIS_DATA_DIR ? new ReglagesRelecture(process.env) : null;
+const relire =
+  process.env.AUTIS_RELECTURE === 'on' && reglagesRelecture
+    ? reglagesRelecture.relire
+    : relectureDepuisEnv(process.env);
 const app = buildApp({
   relire,
   pool,
@@ -91,7 +96,7 @@ try {
   await prepareDatabase();
   await interrompreRecherches(db);
   await reprendreRecherchesInterrompues(db);
-  await registerAutis(app, process.env, db, relire);
+  await registerAutis(app, process.env, db, relire, reglagesRelecture);
   await registerRelectureVisios(app, db, relire);
   await app.listen({ host: config.host, port: config.port });
   // Un enrichissement laissé en cours par l'arrêt précédent repart des fiches non traitées.

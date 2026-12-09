@@ -1,3 +1,4 @@
+import type { ReglagesRelecture } from '../transcription/reglages.js';
 import { amorceDepuisGlossaire } from '../runner/transcription.js';
 import { lireVocabulaire, type Relire } from '../transcription/relecture.js';
 import type { Database } from '../db.js';
@@ -16,6 +17,7 @@ export async function registerAutis(
   env: NodeJS.ProcessEnv,
   db?: Database,
   relire: Relire | null = null,
+  reglages: ReglagesRelecture | null = null,
 ) {
   if (!env.AUTIS_DATA_DIR) return;
   const notes = new NotesAutis(env.AUTIS_DATA_DIR, !!relire);
@@ -51,6 +53,7 @@ export async function registerAutis(
     notes,
     () => ({ transcription, cerveau, relecture: !!relire }),
     env.AUTIS_CERVEAU_DIR,
+    reglages,
   );
   const travailleur = new TravailleurAutis(
     notes,

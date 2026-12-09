@@ -1,4 +1,6 @@
 export type Note = {
+  nature?: 'idee' | 'reunion';
+  sourceVisio?: { empreinte: string };
   relecture?: {
     etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle';
     brut: string;

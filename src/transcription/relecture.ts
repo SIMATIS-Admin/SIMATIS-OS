@@ -32,7 +32,13 @@ export async function lireVocabulaire(dossier?: string) {
 }
 
 export function creerRelecture(
-  cfg: { cle: string; modele: string; cerveau?: string; instance?: string },
+  cfg: {
+    cle: string;
+    modele: string;
+    cerveau?: string;
+    instance?: string;
+    fournisseur?: 'openai' | 'anthropic';
+  },
   fetchFn: typeof fetch = fetch,
 ): Relire {
   return async (texte, contexte = {}) => {
@@ -41,30 +47,45 @@ export function creerRelecture(
     const vocabulaire =
       contexte.instance === cfg.instance ? await lireVocabulaire(cfg.cerveau) : '';
     // Aucun outil ni recherche web ; aucun historique de réponse n’est demandé.
-    const res = await fetchFn('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      signal: AbortSignal.timeout(90_000),
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.cle}` },
-      body: JSON.stringify({
-        model: cfg.modele,
-        store: false,
-        instructions: consigne,
-        input: JSON.stringify({ texte, titre: contexte.titre ?? '', vocabulaire }),
-        text: {
-          format: {
-            type: 'json_schema',
-            name: 'relecture',
-            strict: true,
-            schema: {
-              type: 'object',
-              properties: { texte: { type: 'string' } },
-              required: ['texte'],
-              additionalProperties: false,
-            },
-          },
-        },
-      }),
-    });
+    const anthropic = cfg.fournisseur === 'anthropic';
+    const schema = {
+      type: 'object',
+      properties: { texte: { type: 'string' } },
+      required: ['texte'],
+      additionalProperties: false,
+    };
+    const entree = JSON.stringify({ texte, titre: contexte.titre ?? '', vocabulaire });
+    const res = await fetchFn(
+      anthropic ? 'https://api.anthropic.com/v1/messages' : 'https://api.openai.com/v1/responses',
+      {
+        method: 'POST',
+        signal: AbortSignal.timeout(90_000),
+        headers: anthropic
+          ? {
+              'Content-Type': 'application/json',
+              'x-api-key': cfg.cle,
+              'anthropic-version': '2023-06-01',
+            }
+          : { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.cle}` },
+        body: JSON.stringify(
+          anthropic
+            ? {
+                model: cfg.modele,
+                max_tokens: 64000,
+                system: consigne,
+                messages: [{ role: 'user', content: entree }],
+                output_config: { format: { type: 'json_schema', schema } },
+              }
+            : {
+                model: cfg.modele,
+                store: false,
+                instructions: consigne,
+                input: entree,
+                text: { format: { type: 'json_schema', name: 'relecture', strict: true, schema } },
+              },
+        ),
+      },
+    );
     if (!res.ok) {
       const erreur = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
       if (
@@ -74,16 +95,21 @@ export function creerRelecture(
         throw new ErreurRelecture(
           'Les crédits de l’API IA sont épuisés. Rechargez le compte puis réessayez la relecture.',
         );
-      throw new ErreurRelecture('La relecture IA est momentanément indisponible.');
+      throw new ErreurRelecture(
+        'La relecture IA est momentanément indisponible. Vérifiez la clé et les crédits du fournisseur choisi.',
+      );
     }
     const corps = (await res.json()) as {
       status?: string;
+      stop_reason?: string;
+      content?: { type: string; text?: string }[];
       output?: { content?: { type: string; text?: string }[] }[];
     };
-    if (corps.status !== 'completed') throw new Error('La relecture IA est incomplète.');
-    const sortie = corps.output
-      ?.flatMap((o) => o.content ?? [])
-      .find((c) => c.type === 'output_text')?.text;
+    if (anthropic ? corps.stop_reason !== 'end_turn' : corps.status !== 'completed')
+      throw new Error('La relecture IA est incomplète.');
+    const sortie = anthropic
+      ? corps.content?.find((c) => c.type === 'text')?.text
+      : corps.output?.flatMap((o) => o.content ?? []).find((c) => c.type === 'output_text')?.text;
     const corrige = resultat.parse(JSON.parse(sortie ?? '')).texte.trim();
     // Une sortie vide ou un résumé manifeste ne doit pas remplacer l'original.
     if (

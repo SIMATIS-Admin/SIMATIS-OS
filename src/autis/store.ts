@@ -28,6 +28,7 @@ export type Relecture = {
 export const relectureEnCours = (n: { relecture?: Relecture }) =>
   n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours';
 export type NoteAutis = {
+  nature?: 'idee' | 'reunion';
   relecture?: Relecture;
   id: string;
   titre: string;
@@ -134,7 +135,13 @@ export class NotesAutis {
       if (this.files.get(id) === courant) this.files.delete(id);
     }
   }
-  async sauver(id: string, titre: string, texte: string, revision: number) {
+  async sauver(
+    id: string,
+    titre: string,
+    texte: string,
+    revision: number,
+    nature?: 'idee' | 'reunion',
+  ) {
     return this.modifier(id, (n) => {
       const maintenant = new Date().toISOString();
       const note = n ?? {
@@ -157,6 +164,7 @@ export class NotesAutis {
         throw new ErreurAutis('Terminez la transcription avant de modifier le texte.', 409);
       return {
         ...note,
+        nature: note.nature ?? nature,
         titre: titre.trim(),
         texte,
         ...(note.relecture && texte !== note.texte
