@@ -41,6 +41,7 @@ import {
   type InvitationPartenaire,
   type EtatMissionLocal,
   type MissionPartenaire,
+  type ModeConnexion,
   type Partenaire,
 } from './schema.js';
 
@@ -109,6 +110,7 @@ export const nomCourt = (nom: string) => nom.split(' · ')[0]?.trim() || nom;
 async function enregistrerPartenaire(
   tx: Tx,
   connexion: Pick<Connexion, 'id' | 'partenaire'>,
+  mode: ModeConnexion = 'partenaire',
 ): Promise<{ partenaire: Partenaire; cree: boolean }> {
   const [cree] = await tx
     .insert(partenaires)
@@ -118,6 +120,7 @@ async function enregistrerPartenaire(
       noeudId: connexion.partenaire.id,
       nom: connexion.partenaire.nom,
       carte: connexion.partenaire.carte,
+      mode,
     })
     .onConflictDoNothing({ target: [partenaires.instanceId, partenaires.connexionId] })
     .returning();
@@ -193,6 +196,7 @@ export async function inviter(
   email: string | null,
   deps: RelaisDeps,
   par: string,
+  mode: ModeConnexion = 'partenaire',
 ): Promise<InvitationPartenaire> {
   verifierEcriture(instance, deps);
   const client = await clientPour(instance, deps);
@@ -225,6 +229,7 @@ export async function inviter(
         code: invitation.code,
         lien: invitation.lien,
         email,
+        mode,
         expireAt: new Date(invitation.expire_le),
         creePar: par,
       })
@@ -743,9 +748,11 @@ async function recevoirConnexion(tx: Tx, env: Enveloppe): Promise<void> {
     connexion: { id: string; partenaire?: Connexion['partenaire'] };
   };
   if (corps.evenement === 'acceptee') {
-    // An invitation sent from here was accepted: it leaves the pending list.
+    // An invitation sent from here was accepted: it leaves the pending list, and its mode
+    // becomes the mode of the connection.
+    let mode: ModeConnexion = 'partenaire';
     if (corps.invitation) {
-      await tx
+      const [inv] = await tx
         .update(invitationsPartenaires)
         .set({ accepteeAt: new Date(), connexionId: corps.connexion.id, updatedAt: new Date() })
         .where(
@@ -753,13 +760,16 @@ async function recevoirConnexion(tx: Tx, env: Enveloppe): Promise<void> {
             eq(invitationsPartenaires.instanceId, currentInstance),
             eq(invitationsPartenaires.code, corps.invitation),
           ),
-        );
+        )
+        .returning({ mode: invitationsPartenaires.mode });
+      if (inv) mode = inv.mode;
     }
     if (!corps.connexion.partenaire) return;
-    const { partenaire, cree } = await enregistrerPartenaire(tx, {
-      id: corps.connexion.id,
-      partenaire: corps.connexion.partenaire,
-    });
+    const { partenaire, cree } = await enregistrerPartenaire(
+      tx,
+      { id: corps.connexion.id, partenaire: corps.connexion.partenaire },
+      mode,
+    );
     if (cree) {
       await logEvent(tx, {
         acteur: 'relais',

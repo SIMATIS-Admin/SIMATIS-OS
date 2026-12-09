@@ -19,6 +19,7 @@ import { canWriteReal } from '../propositions/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import {
   CHAMPS_EXCLUABLES,
+  MODES_CONNEXION,
   OBJETS_CRM,
   partenaires,
   type ChampExcluable,
@@ -53,6 +54,7 @@ const vue = (p: Partenaire) => ({
   nom: p.nom,
   connecteDepuis: p.createdAt,
   niveau: p.niveau,
+  mode: p.mode,
   voit: p.voit,
   statut: p.statut,
   coupeeAt: p.coupeeAt,
@@ -63,6 +65,7 @@ const vueInvitation = (i: InvitationPartenaire) => ({
   id: i.id,
   lien: i.lien,
   email: i.email,
+  mode: i.mode,
   creeeLe: i.createdAt,
   expireLe: i.expireAt,
 });
@@ -73,6 +76,7 @@ const inviterSchema = z.object({
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.string().trim().max(254).optional(),
   ),
+  mode: z.enum(MODES_CONNEXION).default('partenaire'),
 });
 const CLES_EXCLUABLES = CHAMPS_EXCLUABLES.map((c) => c.cle) as [
   ChampExcluable,
@@ -152,8 +156,15 @@ export function registerPartenairesRoutes(
     '/api/i/:slug/partenaires/invitations',
     surInstance(async (i, request, reply) => {
       const parsed = inviterSchema.safeParse(request.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: 'E-mail invalide' });
-      const inv = await inviter(db, i, parsed.data.email ?? null, relaisDeps(), 'pilote');
+      if (!parsed.success) return reply.code(400).send({ error: 'Invitation invalide' });
+      const inv = await inviter(
+        db,
+        i,
+        parsed.data.email ?? null,
+        relaisDeps(),
+        'pilote',
+        parsed.data.mode,
+      );
       return { invitation: vueInvitation(inv) };
     }),
   );
