@@ -5,6 +5,10 @@ import SwiftUI
 // gardent leurs identifiants historiques, notamment pour conserver les autorisations macOS.
 enum AutisIdentite {
     static let nom = "Autis"
+    static let tailleMin = NSSize(width: 980, height: 600)
+    static let corps = Font.system(size: 16)
+    static let detail = Font.system(size: 14)
+    static let legende = Font.system(size: 12)
     static let marine = Color(red: 12 / 255, green: 55 / 255, blue: 107 / 255)
     static let menthe = Color(red: 159 / 255, green: 247 / 255, blue: 232 / 255)
     static let fond = adaptatif(0xF7F5EF, 0x101D2D)
@@ -106,5 +110,34 @@ struct AutisNil: Shape {
             }
         }
         return p
+    }
+}
+
+
+struct EntetePageAutis: View {
+    let titre: String
+    let sousTitre: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(titre).font(.system(size: 28, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Text(sousTitre).font(AutisIdentite.corps).foregroundStyle(AutisIdentite.secondaire)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct BoutonAutis: ButtonStyle {
+    var principal = false
+    var destructif = false
+    @Environment(\.isEnabled) private var actif
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(AutisIdentite.detail.weight(principal ? .semibold : .regular))
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .foregroundStyle(principal ? Color.white : AutisIdentite.texte)
+            .background(principal ? (destructif ? Color(red: 180 / 255, green: 35 / 255, blue: 50 / 255) : AutisIdentite.marine) : AutisIdentite.surface,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(principal ? .clear : AutisIdentite.bordure) }
+            .opacity(!actif ? 0.45 : configuration.isPressed ? 0.7 : 1)
     }
 }
