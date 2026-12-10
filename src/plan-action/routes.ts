@@ -7,6 +7,7 @@ import {
   modifierElement,
   supprimerElement,
 } from './elements.js';
+import { creerPlanExemple } from './exemple.js';
 import { creationPlanSchema, estGenre, patchPlanSchema } from './saisie.js';
 import {
   createPlan,
@@ -74,6 +75,12 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
       return createPlan(db, instance, parsed.data);
     }),
+  );
+
+  // Un plan fictif pour essayer le module ; une seule route de plus que les plans eux-mêmes.
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/exemple',
+    surInstance((instance) => creerPlanExemple(db, instance)),
   );
 
   app.get<Rt>(
