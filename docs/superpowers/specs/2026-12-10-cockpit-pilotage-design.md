@@ -98,6 +98,9 @@ pas, ses actions sont des actions commerciales de Mon activité.
 | CRM des mandats | Dans les outils des clients ; le relais synchronise dans les deux sens ce qui concerne l'action de Marc. Le cockpit ne lit que l'OS. |
 | Avancement du plan | Partagé par le relais avec le client. |
 | Objectif de Mon activité | Un objectif de facturation mensuelle ; il en découle un nombre de mandats (objectif ÷ panier moyen) et le rythme de prospection. Une fois atteint, la prospection baisse à un niveau d'entretien, jamais à zéro. |
+| Jour de présence | Invitation dont le titre commence par « P - » (`P - <client> x <SIMATIS>`), partagée avec le client. |
+| Agenda Google | Lu, jamais écrit. Il garde les événements communs ; le programme du jour vit dans l'OS. |
+| Ce que compte l'objectif | Seulement le récurrent des mandats. Le reste est déclaré au cas par cas comme exceptionnel. |
 | Taux de passage de l'entonnoir | Sans historique : valeurs du secteur estimées par Claude, proposées à Marc, modifiables à la main. Ensuite : recalculées automatiquement à partir des passages d'étape réels. |
 
 ## Conception
@@ -107,8 +110,27 @@ pas, ses actions sont des actions commerciales de Mon activité.
 - **Espace** : une instance de l'OS (Mon activité, ou un mandat).
 - **Mandat du jour** : l'espace auquel va le gros de la journée.
 - **Fond** : le travail des autres espaces, glissé dans les trous de la journée.
-- **Tâche** : travail long, durée estimée, placé dans un créneau de l'agenda.
+- **Tâche** : travail long, durée estimée, placée dans un créneau libre du programme (dans l'OS).
 - **Action** : travail court (quelques minutes), regroupé en blocs.
+
+### Le jour de présence chez un mandat (règle de Marc)
+
+- Marc note chaque jour de présence chez un client par une invitation dont le titre commence par
+  **« P - »** (P pour présent), sous la forme `P - <client> x <SIMATIS>`, partagée avec le client.
+  Elle est le plus souvent sur la journée entière et « disponible » (transparente) ; elle peut aussi
+  être horaire, avec un lieu et un complément après le nom (`P - <client> x <SIMATIS> - <objet>`).
+- Chaque espace mandat a un réglage « nom dans l'agenda » (le `<client>` du titre). Un événement
+  « P - » dont le nom correspond fait du jour un jour de cet espace ; sans correspondance, le cockpit
+  le signale au lieu de deviner.
+- L'événement de présence n'est pas un rendez-vous et ne réduit pas la capacité de la journée : il
+  dit seulement pour qui est la journée. S'il est horaire, la présence couvre ces heures-là.
+
+### L'agenda Google n'est jamais écrit
+
+L'agenda reste l'outil partagé de l'organisation commune, avec les clients : réunions, points,
+visios. Le cockpit le **lit** (rendez-vous du jour, jours de présence, créneaux libres) et place ces
+événements dans le programme, mais **n'y écrit rien** : ni tâche, ni bloc, ni action. Tout le
+programme de la journée vit dans l'OS.
 
 ### Les sources du cockpit
 
@@ -127,9 +149,18 @@ pas, ses actions sont des actions commerciales de Mon activité.
 Mon activité n'a pas de plan d'action de mission. Sa référence est un **objectif chiffré**, et le
 cockpit en déduit le rythme de prospection.
 
+L'objectif ne porte que sur le **récurrent des mandats** (décision de Marc). Les autres rentrées
+(formation, prestations avec un partenaire, autres) sont **exceptionnelles** : Marc les déclare au cas
+par cas (montant, mois, libellé) ; elles s'affichent à côté, sans entrer dans le calcul du rythme de
+prospection.
+
+Choix de Claude : le récurrent se mesure sur les **mandats en cours** (instances de type mandat
+signées), chacun avec son montant mensuel saisi dans les réglages de l'espace ; le module Gestion
+n'est pas lu pour ce calcul.
+
 Réglages (dans l'OS, jamais dans le dépôt) :
 
-- objectif de facturation mensuelle ;
+- objectif de facturation mensuelle récurrente ;
 - panier moyen d'un mandat par mois (proposé à partir des mandats actifs, modifiable) ;
 - date cible pour atteindre l'objectif ;
 - durée moyenne d'un mandat (pour le niveau d'entretien) ;
