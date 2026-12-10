@@ -40,6 +40,22 @@ export const OBJECTIF_DEFAUT: ObjectifActivite = {
   exceptionnels: [],
 };
 
+// Réglage stocké (partiel) complété par les défauts, clé par clé pour les objets imbriqués : un
+// simple `{ ...défaut, ...config }` perdrait `tempsUnitaire.demande` dès que seul `mail` est saisi.
+// Les listes (taux, exceptionnels) sont prises telles quelles quand elles existent.
+export function objectifEffectif(config: Partial<ObjectifActivite> | undefined): ObjectifActivite {
+  const c = config ?? {};
+  return {
+    ...OBJECTIF_DEFAUT,
+    ...c,
+    taux: c.taux ?? [],
+    exceptionnels: c.exceptionnels ?? [],
+    etapes: { ...OBJECTIF_DEFAUT.etapes, ...c.etapes },
+    tempsUnitaire: { ...OBJECTIF_DEFAUT.tempsUnitaire, ...c.tempsUnitaire },
+    heures: { ...OBJECTIF_DEFAUT.heures, ...c.heures },
+  };
+}
+
 export type AffaireRecurrente = {
   montant: number | null;
   debutEngagement: string | null;

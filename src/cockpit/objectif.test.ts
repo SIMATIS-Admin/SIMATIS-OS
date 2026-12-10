@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculerRythme,
   mandatsActifs,
+  objectifEffectif,
   OBJECTIF_DEFAUT,
   tauxEffectifs,
   type AffaireRecurrente,
@@ -216,5 +217,35 @@ describe('calculerRythme', () => {
     const r = calculerRythme(objectif({ dateCible: '2027-05-09' }), un, tous(0.5), '2027-01-10');
     if (r.rythme === null) throw new Error(r.raison);
     expect(r.rythme.signaturesParMois).toBeCloseTo(2 / 3 + 1 / 12, 10);
+  });
+});
+
+describe('objectifEffectif', () => {
+  it('rend les valeurs par défaut sans réglage', () => {
+    expect(objectifEffectif(undefined)).toEqual(OBJECTIF_DEFAUT);
+    expect(objectifEffectif({})).toEqual(OBJECTIF_DEFAUT);
+  });
+
+  it('fusionne en profondeur : un champ imbriqué saisi garde ses voisins par défaut', () => {
+    const o = objectifEffectif({
+      mensuel: 9000,
+      tempsUnitaire: { mail: 4 } as ObjectifActivite['tempsUnitaire'],
+      heures: { fin: '17:00' } as ObjectifActivite['heures'],
+      etapes: { rdv: 'qualification' } as ObjectifActivite['etapes'],
+    });
+    expect(o.mensuel).toBe(9000);
+    expect(o.tempsUnitaire).toEqual({ mail: 4, demande: 3, publication: 10 });
+    expect(o.heures).toEqual({ debut: '08:30', fin: '17:00' });
+    expect(o.etapes).toEqual({ rdv: 'qualification', proposition: null });
+    expect(o.dureeMoyenneMois).toBe(12);
+  });
+
+  it('prend les listes de la configuration telles quelles et ne modifie pas les défauts', () => {
+    const taux = [{ de: 'contact' as const, valeur: 0.2, origine: 'saisi' as const }];
+    const o = objectifEffectif({ taux });
+    expect(o.taux).toEqual(taux);
+    expect(OBJECTIF_DEFAUT.taux).toEqual([]);
+    o.tempsUnitaire.mail = 99;
+    expect(OBJECTIF_DEFAUT.tempsUnitaire.mail).toBe(6);
   });
 });
