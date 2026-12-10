@@ -51,6 +51,7 @@ export const REFERENCES: {
   { table: 'diagnostic_projets', colonne: 'opportunite_id', kind: 'affaire' },
   { table: 'marketing_reactions', colonne: 'contact_id', kind: 'contact' },
   { table: 'marketing_reactions', colonne: 'opportunite_id', kind: 'affaire' },
+  { table: 'plan_acteurs', colonne: 'contact_id', kind: 'contact' },
   {
     table: 'devis',
     colonne: 'opportunite_id',
@@ -66,6 +67,15 @@ export const REFERENCES: {
     bloquant: {
       message:
         'Cette entreprise a un atelier stratégique : supprimez-le d’abord, ou fusionnez l’entreprise.',
+    },
+  },
+  {
+    table: 'plans_action',
+    colonne: 'entreprise_id',
+    kind: 'entreprise',
+    bloquant: {
+      message:
+        'Cette entreprise a un plan d’action : supprimez-le d’abord, ou fusionnez l’entreprise.',
     },
   },
 ];
