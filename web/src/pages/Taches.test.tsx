@@ -327,6 +327,38 @@ describe('Tâches screen', () => {
     });
   });
 
+  it('changes the deal of an existing task, and sends nothing when it is left alone', async () => {
+    await liste();
+    fireEvent.click(screen.getByText('Envoyer la plaquette'));
+    fireEvent.change(screen.getByLabelText('Affaire'), { target: { value: 'Str' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Structuration/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ opportuniteId: 'o1' });
+    cleanup();
+
+    calls = [];
+    await liste();
+    fireEvent.click(screen.getByText('Appeler Romain Arpin'));
+    fireEvent.change(screen.getByLabelText('Intitulé'), { target: { value: 'Appeler lundi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')?.body).not.toHaveProperty('opportuniteId');
+  });
+
+  it('removes the deal of an existing task', async () => {
+    await liste();
+    fireEvent.click(screen.getByText('Appeler Romain Arpin'));
+    const champ = screen
+      .getByText('Affaire', { selector: 'span' })
+      .closest('.field') as HTMLElement;
+    expect(within(champ).getByText(/Affaire Arpin/)).toBeTruthy();
+    fireEvent.click(within(champ).getByRole('button', { name: 'changer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ opportuniteId: null });
+  });
+
   it('links an existing task to a company, sending only the link that changed', async () => {
     await liste();
     fireEvent.click(screen.getByText('Envoyer la plaquette'));
