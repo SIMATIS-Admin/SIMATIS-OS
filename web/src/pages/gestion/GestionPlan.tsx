@@ -322,68 +322,83 @@ export function GestionPlan({ slug }: { slug: string }) {
               <>
                 {trajets.map((t, i) => (
                   <div className="g-champs2" key={i}>
-                    <select
-                      className="input"
-                      aria-label="Lieu du trajet type"
-                      value={t.lieuId}
-                      onChange={(e) =>
-                        setTrajets(
-                          trajets.map((x, j) => (j === i ? { ...x, lieuId: e.target.value } : x)),
-                        )
-                      }
-                    >
-                      {donnees.lieux.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.nom} ({l.distanceKm} km A/R)
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      className="input num"
-                      inputMode="numeric"
-                      aria-label="Aller-retours par mois"
-                      value={t.nb}
-                      onChange={(e) =>
-                        setTrajets(
-                          trajets.map((x, j) => (j === i ? { ...x, nb: e.target.value } : x)),
-                        )
-                      }
-                    />
-                    <input
-                      className="input"
-                      type="month"
-                      aria-label="Trajet type à partir de"
-                      value={t.depuis}
-                      onChange={(e) =>
-                        setTrajets(
-                          trajets.map((x, j) => (j === i ? { ...x, depuis: e.target.value } : x)),
-                        )
-                      }
-                    />
-                    <input
-                      className="input num"
-                      inputMode="decimal"
-                      aria-label="Péage par aller-retour (€)"
-                      value={t.peage}
-                      onChange={(e) =>
-                        setTrajets(
-                          trajets.map((x, j) => (j === i ? { ...x, peage: e.target.value } : x)),
-                        )
-                      }
-                    />
-                    <input
-                      className="input num"
-                      inputMode="decimal"
-                      aria-label="Billet refacturé par aller-retour (€)"
-                      value={t.refacture}
-                      onChange={(e) =>
-                        setTrajets(
-                          trajets.map((x, j) =>
-                            j === i ? { ...x, refacture: e.target.value } : x,
-                          ),
-                        )
-                      }
-                    />
+                    <label className="field">
+                      <span>Lieu</span>
+                      <select
+                        className="input"
+                        aria-label="Lieu du trajet type"
+                        value={t.lieuId}
+                        onChange={(e) =>
+                          setTrajets(
+                            trajets.map((x, j) => (j === i ? { ...x, lieuId: e.target.value } : x)),
+                          )
+                        }
+                      >
+                        {donnees.lieux.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.nom} ({l.distanceKm} km A/R)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>A/R par mois</span>
+                      <input
+                        className="input num"
+                        inputMode="numeric"
+                        aria-label="Aller-retours par mois"
+                        value={t.nb}
+                        onChange={(e) =>
+                          setTrajets(
+                            trajets.map((x, j) => (j === i ? { ...x, nb: e.target.value } : x)),
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Depuis</span>
+                      <input
+                        className="input"
+                        type="month"
+                        aria-label="Trajet type à partir de"
+                        value={t.depuis}
+                        onChange={(e) =>
+                          setTrajets(
+                            trajets.map((x, j) => (j === i ? { ...x, depuis: e.target.value } : x)),
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Péage A/R (€)</span>
+                      <input
+                        className="input num"
+                        inputMode="decimal"
+                        aria-label="Péage par aller-retour (€)"
+                        value={t.peage}
+                        onChange={(e) =>
+                          setTrajets(
+                            trajets.map((x, j) => (j === i ? { ...x, peage: e.target.value } : x)),
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Billet refacturé A/R (€)</span>
+                      <input
+                        className="input num"
+                        inputMode="decimal"
+                        aria-label="Billet refacturé par aller-retour (€)"
+                        value={t.refacture}
+                        onChange={(e) =>
+                          setTrajets(
+                            trajets.map((x, j) =>
+                              j === i ? { ...x, refacture: e.target.value } : x,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
                     <button
                       className="btn sm"
                       type="button"
@@ -429,38 +444,51 @@ export function GestionPlan({ slug }: { slug: string }) {
           <div className="panel-b">
             {abonnements.map((a, i) => (
               <div className="g-champs2" key={a.id}>
-                <input
-                  className="input"
-                  aria-label="Libellé de l’abonnement"
-                  value={a.libelle}
-                  onChange={(e) =>
-                    setAbonnements(
-                      abonnements.map((x, j) => (j === i ? { ...x, libelle: e.target.value } : x)),
-                    )
-                  }
-                />
-                <input
-                  className="input num"
-                  inputMode="decimal"
-                  aria-label="Montant mensuel HT de l’abonnement (€)"
-                  value={a.montant}
-                  onChange={(e) =>
-                    setAbonnements(
-                      abonnements.map((x, j) => (j === i ? { ...x, montant: e.target.value } : x)),
-                    )
-                  }
-                />
-                <input
-                  className="input"
-                  type="month"
-                  aria-label="Abonnement à partir de"
-                  value={a.depuis}
-                  onChange={(e) =>
-                    setAbonnements(
-                      abonnements.map((x, j) => (j === i ? { ...x, depuis: e.target.value } : x)),
-                    )
-                  }
-                />
+                <label className="field">
+                  <span>Libellé</span>
+                  <input
+                    className="input"
+                    aria-label="Libellé de l’abonnement"
+                    value={a.libelle}
+                    onChange={(e) =>
+                      setAbonnements(
+                        abonnements.map((x, j) =>
+                          j === i ? { ...x, libelle: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Par mois, HT (€)</span>
+                  <input
+                    className="input num"
+                    inputMode="decimal"
+                    aria-label="Montant mensuel HT de l’abonnement (€)"
+                    value={a.montant}
+                    onChange={(e) =>
+                      setAbonnements(
+                        abonnements.map((x, j) =>
+                          j === i ? { ...x, montant: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Depuis</span>
+                  <input
+                    className="input"
+                    type="month"
+                    aria-label="Abonnement à partir de"
+                    value={a.depuis}
+                    onChange={(e) =>
+                      setAbonnements(
+                        abonnements.map((x, j) => (j === i ? { ...x, depuis: e.target.value } : x)),
+                      )
+                    }
+                  />
+                </label>
                 <button
                   className="btn sm"
                   type="button"

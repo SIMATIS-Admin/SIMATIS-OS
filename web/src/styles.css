@@ -10029,3 +10029,16 @@ button.recherche-carte:hover,
   gap: 12px;
   margin-top: 14px;
 }
+.g-champs2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  align-items: end;
+  margin: 10px 0;
+}
+.g-champs2 .field > span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted, #5b6b7b);
+  margin-bottom: 3px;
+}
