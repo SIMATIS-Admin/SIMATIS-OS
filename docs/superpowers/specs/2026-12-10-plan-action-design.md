@@ -77,7 +77,8 @@ Le format commun doit couvrir les deux sans forcer l'un dans la forme de l'autre
 - Le client modifie directement le plan : il ne fait que proposer et signaler l'avancement de ses
   propres tâches.
 - Une information privée de Marc (notes, commission, hypothèses internes) visible chez le client.
-- Un membre de l'équipe du client qui voit la partie d'un autre ou la partie dirigeant.
+- Un membre de l'équipe du client qui voit une partie que Marc ne lui a pas ouverte, ou qui agit
+  sur une autre partie que la sienne.
 - Les données d'un client visibles chez un autre (cloisonnement du relais).
 - Un plan qui redevient un document figé : toute modification après validation laisse une trace.
 - Un nom de client, un montant ou un contenu de méthode réel dans le dépôt.
@@ -109,7 +110,8 @@ s'organiser et à Marc aussi.
 | CRM clients | Même modèle de données que l'OS, branchés au relais. |
 | Approche | 1, avec 2 en mode dégradé. |
 | Cockpit | Hors sujet ici ; il lira le module. |
-| Visibilité chez le client | Selon l'utilisateur. Chaque acteur du client a un profil : **dirigeant** (voit tout le plan) ou **membre de l'équipe** (vue limitée à sa partie, jamais à la partie dirigeant). Marc fixe le profil de chaque acteur. |
+| Visibilité chez le client | Selon l'utilisateur. Chaque acteur du client a un profil : **dirigeant** (voit tout le plan) ou **membre de l'équipe**. Un membre voit sa partie, **plus les parties que Marc choisit de lui montrer**, avec un niveau de visibilité réglable. |
+| Droits d'un membre | Il n'agit que sur **sa partie** (avancement, commentaire, proposition de modification), même s'il voit d'autres parties : celles-ci restent en lecture seule. |
 | Avant la signature | Un **plan commercial** existe : élément de l'offre, envoyé avec le rapport de diagnostic, en dates relatives. Une fois le client d'accord, il est repris plus formellement et détaillé : c'est le **plan formel**, base de la mission. |
 
 ## Conception
@@ -215,9 +217,10 @@ Style : charte actuelle de l'OS, sans emoji ni effet décoratif (règle du chant
 
 - Le plan validé part par le relais, puis ses changements au fil de l'eau.
 - Le CRM client l'affiche avec le même module en **mode miroir**, selon l'utilisateur connecté :
-  plan complet pour un dirigeant, sa partie seulement pour un membre de l'équipe. Chacun signale
-  l'avancement de ses propres tâches (fait, en cours, bloqué + commentaire) et peut proposer une
-  modification (objet, changement, raison).
+  plan complet pour un dirigeant ; pour un membre de l'équipe, sa partie et les parties que Marc lui
+  a ouvertes, au niveau choisi. Chacun signale l'avancement de ses propres tâches (fait, en cours,
+  bloqué + commentaire) et peut proposer une modification (objet, changement, raison) sur sa partie
+  seulement.
 - Chaque acteur client du plan est relié à un utilisateur du CRM client ; c'est ce lien qui donne
   sa vue. Le filtre se fait **avant l'envoi** quand c'est possible : une donnée qu'un membre ne doit
   pas voir ne devrait pas dépendre du seul écran du CRM client pour rester cachée (à arbitrer à la
@@ -278,10 +281,14 @@ Les lots 1 à 5 ne dépendent pas du relais. Le lot 6 attend les lots 3 et 4 du 
 - Le statut « en retard » est calculé, jamais saisi.
 - Les tâches du client passent par le mécanisme de tâches du relais (lot 4 du relais), sans tuyau
   propre au plan.
-- **Ce que voit un membre de l'équipe** (« sa partie ») : les actions et sous-actions où il a un rôle
-  RACI, avec le titre de leur chantier pour le contexte, et les jalons et revues liés à ces actions.
-  Il ne voit ni les autres actions, ni les indicateurs, ni l'avancement global. Il ne propose de
-  modification que sur sa partie.
+- **« Sa partie »** = les actions et sous-actions dont il est **responsable (R)** sur la période en
+  cours, avec les jalons et revues qui s'y rattachent. Là où il est seulement A, C ou I, l'action lui
+  est visible, en lecture seule.
+- **Parties en plus** : Marc ouvre à un membre un chantier entier, une action, les indicateurs ou
+  l'avancement global. Par défaut, rien de plus que sa partie.
+- **Niveaux de visibilité** sur une partie ouverte : **aperçu** (titre, dates, statut et retard) ou
+  **détail** (en plus : sous-actions, livrables, responsables, commentaires). Sa propre partie est
+  toujours en détail.
 - Plusieurs dirigeants possibles sur un même plan.
 - Le plan formel est une **copie** du plan commercial, pas un déplacement : le plan commercial reste
   tel qu'il a été envoyé.
