@@ -1,0 +1,142 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Database } from '../db.js';
+import { getInstanceBySlug } from '../instances/service.js';
+import {
+  ajouterElement,
+  ElementIntrouvable,
+  modifierElement,
+  supprimerElement,
+} from './elements.js';
+import { creationPlanSchema, estGenre, patchPlanSchema } from './saisie.js';
+import {
+  createPlan,
+  deletePlan,
+  EntrepriseIntrouvable,
+  getPlanComplet,
+  listPlans,
+  PlanIndisponible,
+  PlanIntrouvable,
+  PlanInvalide,
+  updatePlan,
+} from './service.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const erreur = (e: unknown, reply: FastifyReply) => {
+  if (e instanceof PlanIndisponible) return reply.code(403).send({ error: e.message });
+  if (e instanceof PlanIntrouvable || e instanceof ElementIntrouvable)
+    return reply.code(404).send({ error: e.message });
+  if (e instanceof PlanInvalide || e instanceof EntrepriseIntrouvable)
+    return reply.code(400).send({ error: e.message });
+  throw e;
+};
+
+export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Database }): void {
+  const { db } = deps;
+  type Rt = {
+    Params: { slug: string; id: string; genre: string; elementId: string };
+    Body: unknown;
+  };
+
+  // Résout l'instance puis exécute l'action ; les refus du service deviennent des codes HTTP.
+  const surInstance =
+    (
+      action: (
+        instance: NonNullable<Awaited<ReturnType<typeof getInstanceBySlug>>>,
+        request: FastifyRequest<Rt>,
+        reply: FastifyReply,
+      ) => unknown,
+    ) =>
+    async (request: FastifyRequest<Rt>, reply: FastifyReply) => {
+      const instance = await getInstanceBySlug(db, request.params.slug);
+      if (!instance) return reply.code(404).send({ error: 'Instance inconnue' });
+      try {
+        return await Promise.resolve(action(instance, request, reply));
+      } catch (e) {
+        return erreur(e, reply);
+      }
+    };
+
+  const introuvable = (reply: FastifyReply, message: string) =>
+    reply.code(404).send({ error: message });
+  const invalide = (reply: FastifyReply, message?: string) =>
+    reply.code(400).send({ error: message ?? 'Plan invalide' });
+
+  app.get<Rt>(
+    '/api/i/:slug/plans-action',
+    surInstance((instance) => listPlans(db, instance)),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/plans-action',
+    surInstance((instance, request, reply) => {
+      const parsed = creationPlanSchema.safeParse(request.body);
+      if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
+      return createPlan(db, instance, parsed.data);
+    }),
+  );
+
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? getPlanComplet(db, instance, request.params.id)
+        : introuvable(reply, "Plan d'action introuvable dans cet espace"),
+    ),
+  );
+
+  app.patch<Rt>(
+    '/api/i/:slug/plans-action/:id',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      const parsed = patchPlanSchema.safeParse(request.body);
+      if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
+      return updatePlan(db, instance, request.params.id, parsed.data);
+    }),
+  );
+
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id',
+    surInstance(async (instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      await deletePlan(db, instance, request.params.id);
+      return { ok: true };
+    }),
+  );
+
+  // Éléments du plan (phases, acteurs, chantiers, actions, responsabilités, jalons).
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/:genre',
+    surInstance((instance, request, reply) => {
+      const { id, genre } = request.params;
+      if (!UUID.test(id)) return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      if (!estGenre(genre)) return introuvable(reply, 'Genre inconnu');
+      return ajouterElement(db, instance, id, genre, request.body);
+    }),
+  );
+
+  app.patch<Rt>(
+    '/api/i/:slug/plans-action/:id/:genre/:elementId',
+    surInstance((instance, request, reply) => {
+      const { id, genre, elementId } = request.params;
+      if (!UUID.test(id)) return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      if (!estGenre(genre)) return introuvable(reply, 'Genre inconnu');
+      if (!UUID.test(elementId)) return introuvable(reply, 'Élément introuvable dans ce plan');
+      return modifierElement(db, instance, id, genre, elementId, request.body);
+    }),
+  );
+
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/:genre/:elementId',
+    surInstance(async (instance, request, reply) => {
+      const { id, genre, elementId } = request.params;
+      if (!UUID.test(id)) return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      if (!estGenre(genre)) return introuvable(reply, 'Genre inconnu');
+      if (!UUID.test(elementId)) return introuvable(reply, 'Élément introuvable dans ce plan');
+      await supprimerElement(db, instance, id, genre, elementId);
+      return { ok: true };
+    }),
+  );
+}
