@@ -52,12 +52,20 @@ export function netDuMois(r: Remuneration, mois: string): number {
   return palier ? palier.netMensuelCents : r.netMensuelCents;
 }
 
-export function cotisationsDuMois(r: Remuneration, mois: string): number {
+// Cotisations pour un net donné : le curseur du plan explore des nets que la rémunération enregistrée
+// ne porte pas.
+export function cotisationsPourNet(
+  r: Pick<Remuneration, 'tauxCotisations' | 'minimumAnnuelCents'>,
+  netCents: number,
+): number {
   return Math.max(
-    Math.round((netDuMois(r, mois) * r.tauxCotisations) / 100),
+    Math.round((netCents * r.tauxCotisations) / 100),
     Math.round(r.minimumAnnuelCents / 12),
   );
 }
+
+export const cotisationsDuMois = (r: Remuneration, mois: string): number =>
+  cotisationsPourNet(r, netDuMois(r, mois));
 
 export function decomposer(r: Remuneration, mois: string): DecompositionRemuneration {
   const netCents = netDuMois(r, mois);

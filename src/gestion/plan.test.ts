@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ikTrajetsTypes, PLAN_VIDE, planSchema, trajetTypeSchema } from './plan.js';
+import { cascade, ikTrajetsTypes, PLAN_VIDE, planSchema, trajetTypeSchema } from './plan.js';
 
 // Données fictives : aucun lieu, montant ni client réels.
 const lieuId = '11111111-1111-4111-8111-111111111111';
@@ -69,5 +69,52 @@ describe('ikTrajetsTypes', () => {
 
   it('sans trajet, rien', () => {
     expect(ikTrajetsTypes(tranches, 1_000, [])).toBe(0);
+  });
+});
+
+describe('cascade', () => {
+  const entree = {
+    mois: '2027-03',
+    encaisseCalculeHtCents: 500_000,
+    encaisseForceCents: null,
+    fraisSocieteHtCents: 60_000,
+    ikCents: 65_000,
+    peagesPrevusCents: 14_000,
+    fraisAvancesCents: 40_000,
+    netCents: 150_000,
+    urssafCents: 67_500,
+    avertissements: ['Un avertissement fictif'],
+  };
+
+  it('retranche les frais, la rémunération et les cotisations ; le compte perso reçoit net + frais remboursés', () => {
+    expect(cascade(entree)).toEqual({
+      mois: '2027-03',
+      encaisseCalculeHtCents: 500_000,
+      encaisseHtCents: 500_000,
+      fraisSocieteHtCents: 60_000,
+      fraisRembourses: {
+        ikCents: 65_000,
+        peagesPrevusCents: 14_000,
+        fraisAvancesCents: 40_000,
+        totalCents: 119_000,
+      },
+      netCents: 150_000,
+      urssafCents: 67_500,
+      resteSocieteCents: 103_500,
+      comptePersoCents: 269_000,
+      avertissements: ['Un avertissement fictif'],
+    });
+  });
+
+  it('un encaissé forcé remplace le calculé sans le modifier, et le reste peut être négatif', () => {
+    const c = cascade({ ...entree, encaisseForceCents: 250_000 });
+    expect(c.encaisseHtCents).toBe(250_000);
+    expect(c.encaisseCalculeHtCents).toBe(500_000);
+    expect(c.resteSocieteCents).toBe(-146_500);
+    expect(c.comptePersoCents).toBe(269_000);
+  });
+
+  it('un encaissé forcé à zéro reste un encaissé forcé', () => {
+    expect(cascade({ ...entree, encaisseForceCents: 0 }).encaisseHtCents).toBe(0);
   });
 });

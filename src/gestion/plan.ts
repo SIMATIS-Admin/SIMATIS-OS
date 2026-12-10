@@ -45,3 +45,59 @@ export function ikTrajetsTypes(
   const kms = lignes.flatMap((l) => Array.from({ length: l.nb }, () => l.km));
   return indemnitesParTrajet(tranches, kmAvant, kms).reduce((t, x) => t + x.indemniteCents, 0);
 }
+
+export type Cascade = {
+  mois: string;
+  // Recettes réelles retenues + abonnements « si je signe » + billets refacturés des trajets types.
+  encaisseCalculeHtCents: number;
+  // Le calculé, ou la valeur que Marc force pour tester un montant rond.
+  encaisseHtCents: number;
+  fraisSocieteHtCents: number;
+  fraisRembourses: {
+    ikCents: number;
+    peagesPrevusCents: number;
+    // Loyer et autres dépenses avancées par l'associé.
+    fraisAvancesCents: number;
+    totalCents: number;
+  };
+  netCents: number;
+  urssafCents: number;
+  resteSocieteCents: number;
+  // Ce qui arrive sur le compte perso : la rémunération nette et les frais remboursés.
+  comptePersoCents: number;
+  avertissements: string[];
+};
+
+export function cascade(e: {
+  mois: string;
+  encaisseCalculeHtCents: number;
+  encaisseForceCents: number | null;
+  fraisSocieteHtCents: number;
+  ikCents: number;
+  peagesPrevusCents: number;
+  fraisAvancesCents: number;
+  netCents: number;
+  urssafCents: number;
+  avertissements: string[];
+}): Cascade {
+  const encaisseHtCents = e.encaisseForceCents ?? e.encaisseCalculeHtCents;
+  const totalCents = e.ikCents + e.peagesPrevusCents + e.fraisAvancesCents;
+  return {
+    mois: e.mois,
+    encaisseCalculeHtCents: e.encaisseCalculeHtCents,
+    encaisseHtCents,
+    fraisSocieteHtCents: e.fraisSocieteHtCents,
+    fraisRembourses: {
+      ikCents: e.ikCents,
+      peagesPrevusCents: e.peagesPrevusCents,
+      fraisAvancesCents: e.fraisAvancesCents,
+      totalCents,
+    },
+    netCents: e.netCents,
+    urssafCents: e.urssafCents,
+    resteSocieteCents:
+      encaisseHtCents - e.fraisSocieteHtCents - totalCents - e.netCents - e.urssafCents,
+    comptePersoCents: e.netCents + totalCents,
+    avertissements: e.avertissements,
+  };
+}

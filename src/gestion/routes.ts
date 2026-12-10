@@ -52,6 +52,7 @@ import {
 } from './ik.js';
 import { saisirTva, suiviTva, tvaSaisieSchema } from './tva.js';
 import {
+  ecrirePlan,
   ecrireReglages,
   lireReglages,
   projeter,
@@ -59,6 +60,9 @@ import {
   reglagesSchema,
 } from './tresorerie.js';
 import { type Hypothese } from './pipe.js';
+import { planSchema } from './plan.js';
+import { calculerCascade, lirePlanComplet } from './plan-service.js';
+import { remunerationSchema } from './remuneration.js';
 import {
   archiverRevenu,
   creerRevenu,
@@ -510,6 +514,58 @@ export function registerGestionRoutes(app: FastifyInstance, deps: { db: Database
       return r;
     });
   });
+
+  // Plan de rémunération : hypothèses du plan et rémunération du gérant, enregistrées ensemble.
+  const planCorpsSchema = z.object({
+    plan: planSchema,
+    remuneration: remunerationSchema.nullable(),
+  });
+  app.get<{ Params: { slug: string } }>('/api/i/:slug/gestion/plan', async (request, reply) =>
+    dansGestion(request.params.slug, reply, (tx) => lirePlanComplet(tx)),
+  );
+  app.put<{ Params: { slug: string } }>('/api/i/:slug/gestion/plan', async (request, reply) => {
+    const parsed = planCorpsSchema.safeParse(request.body);
+    if (!parsed.success) return invalide(reply);
+    return dansGestion(request.params.slug, reply, async (tx, instanceId) => {
+      await ecrirePlan(tx, instanceId, parsed.data);
+      await logEvent(tx, {
+        acteur: 'pilote',
+        action: 'Plan de rémunération Gestion modifié',
+        niveau: 'L2',
+      });
+      return lirePlanComplet(tx);
+    });
+  });
+  // `net`, `taux`, `minimum` et `actif` essaient une rémunération sans l'enregistrer ; `encaisse` force
+  // l'encaissé du mois pour tester un montant.
+  const centimes = z.coerce.number().int().min(0).max(100_000_000);
+  const cascadeSchema = z.object({
+    mois: moisSchema,
+    net: centimes.optional(),
+    encaisse: centimes.optional(),
+    taux: z.coerce.number().min(0).max(100).optional(),
+    minimum: centimes.optional(),
+    actif: z.enum(['0', '1']).optional(),
+  });
+  app.get<{ Params: { slug: string }; Querystring: Record<string, string> }>(
+    '/api/i/:slug/gestion/plan/cascade',
+    async (request, reply) => {
+      const q = cascadeSchema.safeParse(request.query);
+      if (!q.success) return invalide(reply);
+      return dansGestion(request.params.slug, reply, (tx) =>
+        calculerCascade(tx, {
+          mois: q.data.mois,
+          encaisseForceCents: q.data.encaisse,
+          essai: {
+            netCents: q.data.net,
+            tauxCotisations: q.data.taux,
+            minimumAnnuelCents: q.data.minimum,
+            actif: q.data.actif === undefined ? undefined : q.data.actif === '1',
+          },
+        }),
+      );
+    },
+  );
 
   app.get<{ Params: { slug: string } }>('/api/i/:slug/gestion/factures', async (req, rep) =>
     dansGestion(req.params.slug, rep, (tx) => facturesParMandat(tx)),

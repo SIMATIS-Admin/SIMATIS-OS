@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   cotisationsDuMois,
+  cotisationsPourNet,
   decomposer,
   mouvementsRemuneration,
   netDuMois,
@@ -35,6 +36,15 @@ describe('cotisationsDuMois et decomposer', () => {
 
   it('quand le taux donne moins que le minimum, le minimum s’applique', () => {
     expect(cotisationsDuMois(r({ netMensuelCents: 20_000 }), '2027-01')).toBe(10_000);
+  });
+});
+
+describe('cotisationsPourNet', () => {
+  it('essaie un net que la rémunération enregistrée ne porte pas', () => {
+    expect(cotisationsPourNet(r(), 300_000)).toBe(135_000);
+    expect(cotisationsPourNet({ tauxCotisations: 50, minimumAnnuelCents: 120_000 }, 0)).toBe(
+      10_000,
+    );
   });
 });
 
