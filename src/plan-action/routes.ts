@@ -7,8 +7,9 @@ import {
   modifierElement,
   supprimerElement,
 } from './elements.js';
+import { decalerPlan } from './decalage.js';
 import { creerPlanExemple } from './exemple.js';
-import { creationPlanSchema, estGenre, patchPlanSchema } from './saisie.js';
+import { creationPlanSchema, decalageSchema, estGenre, patchPlanSchema } from './saisie.js';
 import {
   createPlan,
   deletePlan,
@@ -110,6 +111,18 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
         return introuvable(reply, "Plan d'action introuvable dans cet espace");
       await deletePlan(db, instance, request.params.id);
       return { ok: true };
+    }),
+  );
+
+  // Changer le démarrage et décaler d'autant tout ce qui reste à faire.
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/decaler',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      const parsed = decalageSchema.safeParse(request.body);
+      if (!parsed.success) return invalide(reply, 'Date de démarrage invalide');
+      return decalerPlan(db, instance, request.params.id, parsed.data.demarrage);
     }),
   );
 
