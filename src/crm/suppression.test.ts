@@ -239,7 +239,7 @@ describe('Suppression de fiches', () => {
       'select contact_id from plan_acteurs where plan_id = $1',
       [p],
     );
-    expect(rows[0].contact_id).toBeNull();
+    expect(rows[0]?.contact_id).toBeNull();
   });
 
   it('ignore une fiche d’une autre instance', async () => {
