@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   supprimerElementPlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
+const exporterGanttPdf = vi.hoisted(() => vi.fn());
+vi.mock('./gantt/exportGantt.js', () => ({ exporterGanttPdf }));
 
 const rendre = (onRetour = vi.fn(), onTitre = vi.fn()) => {
   render(<PlanVue slug="demo" id="p1" onRetour={onRetour} onTitre={onTitre} />);
@@ -160,6 +162,21 @@ describe("Plan d'action : plan ouvert", () => {
       expect(document.querySelectorAll('rect[data-action]')).toHaveLength(0);
       fireEvent.click(screen.getByRole('button', { name: 'Tout déplier' }));
       expect(document.querySelectorAll('rect[data-action]').length).toBeGreaterThan(0);
+    });
+
+    it('« Exporter en PDF » lance l’export du plan ; un échec s’affiche', async () => {
+      exporterGanttPdf.mockResolvedValueOnce(undefined);
+      await ouvrirGantt();
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter en PDF' }));
+      expect(exporterGanttPdf).toHaveBeenCalledWith(
+        expect.objectContaining({ phases: expect.any(Array) as unknown }),
+        expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      );
+      exporterGanttPdf.mockRejectedValueOnce(
+        new Error('L’export PDF a échoué. Veuillez réessayer.'),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter en PDF' }));
+      expect(await screen.findByText('L’export PDF a échoué. Veuillez réessayer.')).toBeTruthy();
     });
 
     it('glisser une barre enregistre les nouvelles dates puis relit le plan', async () => {

@@ -12,6 +12,7 @@ import {
 import { Acteurs } from './Acteurs.js';
 import { BarreGantt } from './gantt/BarreGantt.js';
 import type { Zoom } from './gantt/calcul.js';
+import { exporterGanttPdf } from './gantt/exportGantt.js';
 import { GanttVue } from './gantt/GanttVue.js';
 import { Champ, ZoneTexte } from './Champs.js';
 import type { Edition } from './edition.js';
@@ -213,6 +214,11 @@ export function PlanVue({
             avecDemarrage={!!plan.demarrage}
             onToutReplier={() => setReplies(new Set(complet.chantiers.map((c) => c.id)))}
             onToutDeplier={() => setReplies(new Set())}
+            onExporter={() =>
+              void exporterGanttPdf(complet, aujourdhui).catch((e: unknown) =>
+                setErreur(messageErreur(e)),
+              )
+            }
           />
           <GanttVue
             complet={complet}
