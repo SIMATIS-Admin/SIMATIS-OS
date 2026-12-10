@@ -18,6 +18,9 @@ export type TacheOuverte = {
   dureeMinutes: number | null;
 };
 
+// Les consommateurs distinguent les éléments par `genre`, jamais par `source.type` : un bloc
+// d'actions porte `source.type: 'seance'` avec un id `bloc-N`. Ne pas additionner les `minutes`
+// des éléments `genre === 'action'` : leur temps est déjà compté dans celui de leur bloc.
 export type Element = {
   id: string;
   espace: string;
@@ -32,6 +35,7 @@ export type Element = {
   ecran?: string;
 };
 
+// Même règle pour les listes du programme : temps prévu = somme hors `genre === 'action'`.
 export type Programme = {
   jour: string;
   espaceDuJour: string;
@@ -50,7 +54,14 @@ export type EntreesProgramme = {
   evenements: Evenement[];
   taches: (TacheOuverte & { slug: string })[];
   sujets: { id: string; titre: string; slug: string }[];
-  seances: { cle: CleSeance; slug: string; objectif: number; minutes: number }[];
+  // `prioritaire` : le rythme de prospection est en retard, la séance passe avant les tâches.
+  seances: {
+    cle: CleSeance;
+    slug: string;
+    objectif: number;
+    minutes: number;
+    prioritaire?: boolean;
+  }[];
 };
 
 const FUSEAU = 'Europe/Paris';
@@ -143,6 +154,9 @@ export function construireProgramme(e: EntreesProgramme): Programme {
     });
   }
 
+  // Seul le mandat du jour passe devant : un jour de Mon activité, ses tâches n'ont pas de
+  // priorité sur celles des mandats.
+  const chezMandat = e.espaceDuJour !== e.slugMonActivite;
   const actions: Candidat[] = [];
   const taches: Candidat[] = [];
   for (const t of e.taches) {
@@ -164,7 +178,7 @@ export function construireProgramme(e: EntreesProgramme): Programme {
         retard: t.echeance !== null && jourDe(t.echeance, FUSEAU) < e.jour,
       },
       echeance: t.echeance?.getTime() ?? null,
-      duJour: t.slug === e.espaceDuJour,
+      duJour: chezMandat && t.slug === e.espaceDuJour,
     };
     (action ? actions : taches).push(candidat);
   }
@@ -181,7 +195,7 @@ export function construireProgramme(e: EntreesProgramme): Programme {
         retard: false,
       },
       echeance: null,
-      duJour: s.slug === e.espaceDuJour,
+      duJour: chezMandat && s.slug === e.espaceDuJour,
     });
   }
 
@@ -223,18 +237,8 @@ export function construireProgramme(e: EntreesProgramme): Programme {
   placerBloc(2, Math.max(depart, zoned(e.jour, HEURE_SECOND_BLOC, FUSEAU).getTime()));
   debordement.push(...restantes);
 
-  for (const { element } of trier(taches)) {
-    const t = premierCreneau(occupe, depart, element.minutes, finTravail);
-    if (t === null) {
-      debordement.push(element);
-      continue;
-    }
-    occupe.push({ debut: t, fin: t + element.minutes * MINUTE });
-    elements.push({ ...element, debut: iso(t) });
-  }
-
   const apresMidi = Math.max(depart, zoned(e.jour, HEURE_SEANCES, FUSEAU).getTime());
-  for (const s of e.seances) {
+  const placerSeance = (s: EntreesProgramme['seances'][number]) => {
     const { titre, ecran } = SEANCES[s.cle];
     const element: Element = {
       id: `seance:${s.slug}:${s.cle}`,
@@ -253,11 +257,27 @@ export function construireProgramme(e: EntreesProgramme): Programme {
       premierCreneau(occupe, depart, s.minutes, finTravail);
     if (t === null) {
       debordement.push(element);
-      continue;
+      return;
     }
     occupe.push({ debut: t, fin: t + s.minutes * MINUTE });
     elements.push({ ...element, debut: iso(t) });
+  };
+
+  // En retard sur son rythme, la prospection prend plus de place, même chez un mandat (spec) :
+  // ses séances sont réservées avant les tâches, comme le second bloc.
+  for (const s of e.seances) if (s.prioritaire) placerSeance(s);
+
+  for (const { element } of trier(taches)) {
+    const t = premierCreneau(occupe, depart, element.minutes, finTravail);
+    if (t === null) {
+      debordement.push(element);
+      continue;
+    }
+    occupe.push({ debut: t, fin: t + element.minutes * MINUTE });
+    elements.push({ ...element, debut: iso(t) });
   }
+
+  for (const s of e.seances) if (!s.prioritaire) placerSeance(s);
 
   // Ordre d'affichage : par heure ; à heure égale, le bloc avant ses actions.
   const rang: Record<Element['genre'], number> = {
@@ -311,6 +331,7 @@ export function seancesDuJour(
 ): EntreesProgramme['seances'] {
   const reduite = opts.jourChezMandat && !opts.enRetard;
   const seances: EntreesProgramme['seances'] = [];
+  const priorite = opts.enRetard ? { prioritaire: true } : {};
 
   if (rythme) {
     // Marge de 1e-9 : 20 / 5 ne doit pas devenir 5 par un reste de virgule flottante.
@@ -326,6 +347,7 @@ export function seancesDuJour(
         slug: opts.slug,
         objectif: mails,
         minutes: dureeSeance(mails, opts.tempsUnitaire.mail, reduite),
+        ...priorite,
       });
     }
     if (demandes > 0) {
@@ -334,6 +356,7 @@ export function seancesDuJour(
         slug: opts.slug,
         objectif: demandes,
         minutes: dureeSeance(demandes, opts.tempsUnitaire.demande, reduite),
+        ...priorite,
       });
     }
   }
@@ -345,6 +368,7 @@ export function seancesDuJour(
       slug: opts.slug,
       objectif: publications,
       minutes: dureeSeance(publications, opts.tempsUnitaire.publication, reduite),
+      ...priorite,
     });
   }
   return seances;

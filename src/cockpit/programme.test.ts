@@ -152,6 +152,56 @@ describe('construireProgramme', () => {
     expect(ordre).toEqual(['tache:tot', 'tache:tard', 'tache:demain', 'tache:sans']);
   });
 
+  it("un jour de Mon activité, ses tâches n'ont pas de priorité sur l'échéance", () => {
+    const p = construireProgramme(
+      entrees({
+        taches: [
+          tache('mon', { dureeMinutes: 60, echeance: null }),
+          tache('mandat', { dureeMinutes: 60, slug: MANDAT }),
+        ],
+      }),
+    );
+    expect(parId(p.elements, 'tache:mandat')?.debut).toBe(iso('08:30'));
+    expect(parId(p.elements, 'tache:mon')?.debut).toBe(iso('09:30'));
+  });
+
+  it('en retard sur le rythme, réserve les séances avant les tâches', () => {
+    const taches = Array.from({ length: 10 }, (_, i) => tache(`t${i}`, { dureeMinutes: 60 }));
+    const p = construireProgramme(
+      entrees({
+        espaceDuJour: MANDAT,
+        taches,
+        seances: [
+          { cle: 'mails', slug: MON, objectif: 2, minutes: 15, prioritaire: true },
+          { cle: 'salesnav', slug: MON, objectif: 2, minutes: 15, prioritaire: true },
+        ],
+      }),
+    );
+    expect(parId(p.elements, `seance:${MON}:mails`)?.debut).toBe(iso('14:00'));
+    expect(parId(p.elements, `seance:${MON}:salesnav`)?.debut).toBe(iso('14:15'));
+    expect(p.debordement.every((e) => e.genre === 'tache')).toBe(true);
+    expect(p.debordement.length).toBeGreaterThan(0);
+    const tous = [...nonRdv(p.elements), ...p.debordement].map((e) => e.id);
+    expect(tous).toHaveLength(12);
+  });
+
+  it('sans retard, les séances passent après les tâches', () => {
+    const taches = Array.from({ length: 10 }, (_, i) => tache(`t${i}`, { dureeMinutes: 60 }));
+    const p = construireProgramme(
+      entrees({
+        taches,
+        seances: [
+          { cle: 'mails', slug: MON, objectif: 2, minutes: 15 },
+          { cle: 'salesnav', slug: MON, objectif: 2, minutes: 15 },
+        ],
+      }),
+    );
+    expect(parId(p.elements, 'tache:t5')?.debut).toBe(iso('13:30'));
+    expect(parId(p.elements, `seance:${MON}:mails`)?.debut).toBe(iso('17:30'));
+    expect(parId(p.elements, `seance:${MON}:salesnav`)?.debut).toBe(iso('17:45'));
+    expect(p.debordement.map((e) => e.id)).toEqual(['tache:t9']);
+  });
+
   it('place une tâche du mandat du jour avant une tâche de Mon activité', () => {
     const p = construireProgramme(
       entrees({
@@ -361,8 +411,8 @@ describe('seancesDuJour', () => {
 
   it('garde les durées pleines quand le rythme est en retard', () => {
     expect(seancesDuJour(rythme(20), { ...OPTS, enRetard: true })).toEqual([
-      { cle: 'mails', slug: MON, objectif: 2, minutes: 12 },
-      { cle: 'salesnav', slug: MON, objectif: 2, minutes: 6 },
+      { cle: 'mails', slug: MON, objectif: 2, minutes: 12, prioritaire: true },
+      { cle: 'salesnav', slug: MON, objectif: 2, minutes: 6, prioritaire: true },
     ]);
   });
 
