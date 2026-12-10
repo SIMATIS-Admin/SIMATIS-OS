@@ -18,6 +18,7 @@ import {
   type Classement,
 } from './echanges.js';
 import { assurerLiensPrincipaux } from './liens.js';
+import { contactParDefaut } from './liens-auto.js';
 import { copieEnLectureSeule, MESSAGE_LECTURE_SEULE } from './source.js';
 import { createInCrm, CrmIndisponible, likePattern } from './service.js';
 import { baseVivante } from '../base-vivante/schema.js';
@@ -474,7 +475,21 @@ export async function createOpportunite(
         .where(and(eq(table.instanceId, currentInstance), eq(table.id, id)));
       if (!found) throw new ChangementInvalide(`${nom} introuvable dans cette instance`);
     }
-    const crm = await createInCrm(tx, instance, 'deal.create', input, deps);
+    // Une affaire posée sur une entreprise reprend son contact le plus récent. Né dans l'OS, ce
+    // contact reste dans la copie locale : HubSpot ne le connaît pas et refuserait l'affaire.
+    let contactId = input.contactId ?? null;
+    let pourCrm = input;
+    if (!contactId && input.entrepriseId) {
+      contactId = await contactParDefaut(tx, input.entrepriseId);
+      const [connu] = contactId
+        ? await tx
+            .select({ source: contacts.source })
+            .from(contacts)
+            .where(and(eq(contacts.instanceId, currentInstance), eq(contacts.id, contactId)))
+        : [];
+      pourCrm = { ...input, contactId: connu?.source === 'hubspot' ? contactId : null };
+    }
+    const crm = await createInCrm(tx, instance, 'deal.create', pourCrm, deps);
     if (crm && 'simulation' in crm) return crm;
     const [row] = await tx
       .insert(opportunites)
@@ -487,7 +502,7 @@ export async function createOpportunite(
         dureeEngagementMois: input.dureeEngagementMois ?? 12,
         taciteReconduction: input.taciteReconduction ?? true,
         echeance: input.echeance ?? null,
-        contactId: input.contactId ?? null,
+        contactId,
         entrepriseId: input.entrepriseId ?? null,
         etapesDates: { [input.etape]: new Date().toISOString() },
         ...(crm ? { source: 'hubspot', sourceId: crm.sourceId } : {}),

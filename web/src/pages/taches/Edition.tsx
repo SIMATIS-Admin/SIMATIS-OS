@@ -147,7 +147,10 @@ export function EditionTache({
   const entrepriseInitiale = tache?.entreprise ?? null;
   const [personne, setPersonne] = useState<Choix>(personneInitiale);
   const [entreprise, setEntreprise] = useState<Choix>(entrepriseInitiale);
-  const [affaire, setAffaire] = useState<Choix>(null);
+  const affaireInitiale = tache?.opportunite
+    ? { id: tache.opportunite.id, nom: tache.opportunite.titre }
+    : null;
+  const [affaire, setAffaire] = useState<Choix>(affaireInitiale);
   const chercherEntreprise = useCallback(
     (q: string) =>
       slug
@@ -201,6 +204,7 @@ export function EditionTache({
             ...(entreprise?.id !== entrepriseInitiale?.id
               ? { entrepriseId: entreprise?.id ?? null }
               : {}),
+            ...(affaire?.id !== affaireInitiale?.id ? { opportuniteId: affaire?.id ?? null } : {}),
           }
         : {
             ...(personne ? { contactId: personne.id } : {}),
@@ -290,11 +294,9 @@ export function EditionTache({
             <span>Faite</span>
           </label>
         )}
-        {tache && (!slug ? tache.contact || tache.opportunite : tache.opportunite) && (
+        {tache && !slug && (tache.contact || tache.opportunite) && (
           <p className="small muted">
-            {(slug ? [tache.opportunite?.titre] : [tache.contact?.nom, tache.opportunite?.titre])
-              .filter(Boolean)
-              .join(' · ')}
+            {[tache.contact?.nom, tache.opportunite?.titre].filter(Boolean).join(' · ')}
           </p>
         )}
         {slug && (
@@ -311,14 +313,7 @@ export function EditionTache({
               choix={entreprise}
               onChoix={setEntreprise}
             />
-            {!tache && (
-              <Lien
-                label="Affaire"
-                chercher={chercherAffaire}
-                choix={affaire}
-                onChoix={setAffaire}
-              />
-            )}
+            <Lien label="Affaire" chercher={chercherAffaire} choix={affaire} onChoix={setAffaire} />
           </div>
         )}
         {!tache && hubspot && (

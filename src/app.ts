@@ -22,6 +22,7 @@ import { registerPartenairesRoutes } from './partenaires/routes.js';
 import { registerCerveauRoutes } from './cerveau/routes.js';
 import { registerRunnerApi } from './routines/runner-api.js';
 import { registerAtelierRoutes } from './atelier/routes.js';
+import { registerPlanActionRoutes } from './plan-action/routes.js';
 import { registerPassationRoutes } from './diagnostic/passation-routes.js';
 import { registerVmaRoutes } from './vma/routes.js';
 import { registerGestionRoutes } from './gestion/routes.js';
@@ -217,6 +218,7 @@ export function buildApp({
   registerProspectionRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerSalesnavRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerAtelierRoutes(app, { db });
+  registerPlanActionRoutes(app, { db });
   registerPartenairesRoutes(app, { db, secretsDir, realWrites, relais });
   registerMcp(app, { db, pool, lectureRole, realWrites, secretsDir });
   registerRunnerApi(app, {

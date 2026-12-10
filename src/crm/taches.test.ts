@@ -34,10 +34,12 @@ describe('Tâches', () => {
   const on = () => ({ secretsDir, realWrites: true });
   const row = async (id: string) =>
     (
-      await t.owner.pool.query<{ titre: string; canal: string; fait_at: Date | null }>(
-        'select titre, canal, fait_at from taches where id = $1',
-        [id],
-      )
+      await t.owner.pool.query<{
+        titre: string;
+        canal: string;
+        fait_at: Date | null;
+        lien_choisi: boolean;
+      }>('select titre, canal, fait_at, lien_choisi from taches where id = $1', [id])
     ).rows[0];
   const hubspotTache = async (sourceId: string) =>
     (
@@ -101,6 +103,39 @@ describe('Tâches', () => {
       hs_task_subject: 'Envoyer la plaquette',
       hs_task_body: 'Version 2026',
     });
+  });
+
+  it('sends HubSpot only the links it knows, even when the OS completed a native one', async () => {
+    const [contact] = (
+      await t.owner.pool.query<{ id: string }>(
+        "select id from contacts where instance_id = $1 and source = 'hubspot' limit 1",
+        [armed.id],
+      )
+    ).rows;
+    const natif = (
+      await t.owner.pool.query<{ id: string }>(
+        "insert into opportunites (instance_id, titre, etape, contact_id) values ($1, 'Affaire native', 'rdv', $2) returning id",
+        [armed.id, contact!.id],
+      )
+    ).rows[0]!;
+    portal.calls.length = 0;
+    const tache = (await createTache(
+      t.app.db,
+      armed,
+      { titre: 'Relance liée', contactId: contact!.id, hubspot: true },
+      on(),
+    )) as TacheVue;
+    expect(tache.origine).toBe('hubspot');
+    expect(tache.opportunite?.id).toBe(natif.id);
+    const post = portal.calls.find(
+      (c) => c.method === 'POST' && c.path === '/crm/v3/objects/tasks',
+    );
+    const types = (
+      post?.body as { associations: { types: { associationTypeId: number }[] }[] }
+    ).associations.flatMap((x) => x.types.map((y) => y.associationTypeId));
+    expect(types).not.toContain(216);
+    // Le lien local ne doit pas être effacé par la synchro suivante, qui ne connaît pas l'affaire.
+    expect((await row(tache.id))?.lien_choisi).toBe(true);
   });
 
   it('simulates a HubSpot creation while writes are off, and refuses without a CRM', async () => {

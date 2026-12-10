@@ -1,0 +1,234 @@
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Executor, Tx } from '../db.js';
+import { currentInstance } from '../db/columns.js';
+import { withInstance } from '../db/context.js';
+import { entreprises } from '../crm/schema.js';
+import type { Instance } from '../instances/schema.js';
+import type { CreationPlan, PatchPlan } from './saisie.js';
+import {
+  planActeurs,
+  planActions,
+  planChantiers,
+  planJalons,
+  planPhases,
+  planResponsabilites,
+  plansAction,
+  type PlanAction,
+  type PlanActeur,
+  type PlanActionLigne,
+  type PlanChantier,
+  type PlanJalon,
+  type PlanPhase,
+  type PlanResponsabilite,
+} from './schema.js';
+
+export class PlanIndisponible extends Error {}
+export class PlanIntrouvable extends Error {
+  constructor() {
+    super("Plan d'action introuvable dans cet espace");
+  }
+}
+export class EntrepriseIntrouvable extends Error {
+  constructor() {
+    super('Entreprise introuvable dans cet espace');
+  }
+}
+// Refus d'une règle du plan : le message est écrit pour être montré tel quel à Marc.
+export class PlanInvalide extends Error {}
+
+export type PlanListe = Omit<PlanAction, 'notePrivee'> & {
+  entrepriseNom: string | null;
+  nbChantiers: number;
+  nbActions: number;
+};
+
+export type PlanComplet = {
+  plan: PlanAction;
+  phases: PlanPhase[];
+  acteurs: PlanActeur[];
+  chantiers: PlanChantier[];
+  actions: PlanActionLigne[];
+  responsabilites: PlanResponsabilite[];
+  jalons: PlanJalon[];
+};
+
+// Le plan d'action est une brique activée par instance (comme le devis ou l'atelier).
+export const planActionActif = (instance: Instance) =>
+  (instance.config.modules ?? []).includes('plan-action');
+
+export const verifier = (instance: Instance) => {
+  if (!planActionActif(instance))
+    throw new PlanIndisponible("Le plan d'action n'est pas activé dans cet espace.");
+};
+
+// Toute écriture sur un élément du plan fait remonter le plan en tête de liste.
+export async function toucherPlan(tx: Tx, planId: string): Promise<void> {
+  await tx.update(plansAction).set({ updatedAt: new Date() }).where(eq(plansAction.id, planId));
+}
+
+export async function listPlans(db: Executor, instance: Instance): Promise<PlanListe[]> {
+  verifier(instance);
+  return withInstance(db, instance.id, (tx) =>
+    tx
+      .select({
+        // Sans la note privée : la liste sert aussi aux vues partagées (lots suivants).
+        id: plansAction.id,
+        instanceId: plansAction.instanceId,
+        source: plansAction.source,
+        sourceId: plansAction.sourceId,
+        createdAt: plansAction.createdAt,
+        updatedAt: plansAction.updatedAt,
+        nature: plansAction.nature,
+        entrepriseId: plansAction.entrepriseId,
+        titre: plansAction.titre,
+        sourceType: plansAction.sourceType,
+        sourceRef: plansAction.sourceRef,
+        demarrage: plansAction.demarrage,
+        demarrageConfirme: plansAction.demarrageConfirme,
+        statut: plansAction.statut,
+        entrepriseNom: entreprises.nom,
+        nbChantiers: sql<number>`(select count(*)::int from ${planChantiers} where ${planChantiers.planId} = ${plansAction.id})`,
+        nbActions: sql<number>`(select count(*)::int from ${planActions} where ${planActions.planId} = ${plansAction.id})`,
+      })
+      .from(plansAction)
+      .leftJoin(entreprises, eq(entreprises.id, plansAction.entrepriseId))
+      .where(eq(plansAction.instanceId, instance.id))
+      .orderBy(desc(plansAction.updatedAt)),
+  );
+}
+
+export async function getPlanComplet(
+  db: Executor,
+  instance: Instance,
+  id: string,
+): Promise<PlanComplet> {
+  verifier(instance);
+  return withInstance(db, instance.id, async (tx) => {
+    const [plan] = await tx
+      .select()
+      .from(plansAction)
+      .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instance.id)));
+    if (!plan) throw new PlanIntrouvable();
+    const [phases, acteurs, chantiers, actions, jalons] = await Promise.all([
+      tx
+        .select()
+        .from(planPhases)
+        .where(eq(planPhases.planId, id))
+        .orderBy(asc(planPhases.ordre), asc(planPhases.debut)),
+      tx
+        .select()
+        .from(planActeurs)
+        .where(eq(planActeurs.planId, id))
+        .orderBy(asc(planActeurs.createdAt)),
+      tx
+        .select()
+        .from(planChantiers)
+        .where(eq(planChantiers.planId, id))
+        .orderBy(asc(planChantiers.ordre), asc(planChantiers.createdAt)),
+      tx
+        .select()
+        .from(planActions)
+        .where(eq(planActions.planId, id))
+        .orderBy(asc(planActions.ordre), asc(planActions.createdAt)),
+      tx
+        .select()
+        .from(planJalons)
+        .where(eq(planJalons.planId, id))
+        .orderBy(asc(planJalons.date), asc(planJalons.createdAt)),
+    ]);
+    const responsabilites = actions.length
+      ? await tx
+          .select()
+          .from(planResponsabilites)
+          .where(
+            inArray(
+              planResponsabilites.actionId,
+              actions.map((a) => a.id),
+            ),
+          )
+          .orderBy(asc(planResponsabilites.createdAt))
+      : [];
+    return { plan, phases, acteurs, chantiers, actions, responsabilites, jalons };
+  });
+}
+
+export async function createPlan(
+  db: Executor,
+  instance: Instance,
+  input: CreationPlan,
+): Promise<PlanAction> {
+  verifier(instance);
+  // La nature suit le type d'espace : le commercial s'écrit chez Marc avant la signature, le formel
+  // dans l'espace du mandat.
+  if (input.nature === 'commercial' && instance.type !== 'propre')
+    throw new PlanInvalide("Un plan commercial se crée dans l'espace SIMATIS, pas dans un mandat.");
+  if (input.nature === 'formel' && instance.type !== 'mandat')
+    throw new PlanInvalide("Un plan formel se crée dans l'espace d'un mandat.");
+  if (input.nature === 'commercial' && !input.entrepriseId)
+    throw new PlanInvalide('Un plan commercial est rattaché à une entreprise.');
+  return withInstance(db, instance.id, async (tx) => {
+    if (input.entrepriseId) {
+      // Une entreprise d'une autre instance est invisible ici (RLS) : elle n'est donc pas trouvée.
+      const [entreprise] = await tx
+        .select({ id: entreprises.id })
+        .from(entreprises)
+        .where(
+          and(eq(entreprises.instanceId, currentInstance), eq(entreprises.id, input.entrepriseId)),
+        );
+      if (!entreprise) throw new EntrepriseIntrouvable();
+    }
+    const [ligne] = await tx
+      .insert(plansAction)
+      .values({
+        instanceId: instance.id,
+        nature: input.nature,
+        entrepriseId: input.entrepriseId ?? null,
+        titre: input.titre.trim(),
+        sourceType: input.sourceType ?? 'autre',
+        sourceRef: input.sourceRef ?? null,
+        demarrage: input.demarrage ?? null,
+      })
+      .returning();
+    return ligne!;
+  });
+}
+
+export async function updatePlan(
+  db: Executor,
+  instance: Instance,
+  id: string,
+  patch: PatchPlan,
+): Promise<PlanAction> {
+  verifier(instance);
+  return withInstance(db, instance.id, async (tx) => {
+    const [ligne] = await tx
+      .update(plansAction)
+      .set({
+        ...(patch.titre === undefined ? {} : { titre: patch.titre.trim() }),
+        ...(patch.sourceType === undefined ? {} : { sourceType: patch.sourceType }),
+        ...(patch.sourceRef === undefined ? {} : { sourceRef: patch.sourceRef }),
+        ...(patch.demarrage === undefined ? {} : { demarrage: patch.demarrage }),
+        ...(patch.demarrageConfirme === undefined
+          ? {}
+          : { demarrageConfirme: patch.demarrageConfirme }),
+        ...(patch.statut === undefined ? {} : { statut: patch.statut }),
+        ...(patch.notePrivee === undefined ? {} : { notePrivee: patch.notePrivee }),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instance.id)))
+      .returning();
+    if (!ligne) throw new PlanIntrouvable();
+    return ligne;
+  });
+}
+
+export async function deletePlan(db: Executor, instance: Instance, id: string): Promise<void> {
+  verifier(instance);
+  await withInstance(db, instance.id, async (tx) => {
+    const supprimes = await tx
+      .delete(plansAction)
+      .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instance.id)))
+      .returning({ id: plansAction.id });
+    if (supprimes.length === 0) throw new PlanIntrouvable();
+  });
+}
