@@ -1,4 +1,5 @@
 import { creerAffairePourContact } from '../crm/affaire-contact.js';
+import { montantPropose } from '../crm/montant-propose.js';
 import { ajouterAuRadar } from '../crm/ajout-radar.js';
 import { registerMarketingRoutes } from '../marketing/routes.js';
 import { and, count, eq } from 'drizzle-orm';
@@ -1893,6 +1894,17 @@ export function registerApi(
   app.get<SlugParams>(
     '/api/i/:slug/pipeline',
     onInstance((i) => getPipeline(db, i)),
+  );
+
+  // Montant proposé à la création d'une affaire (le pilote valide ou modifie).
+  app.get<SlugParams & { Querystring: { mode?: string } }>(
+    '/api/i/:slug/pipeline/montant-propose',
+    onInstance<SlugParams & { Querystring: { mode?: string } }>(async (i, request, reply) => {
+      const mode = request.query.mode;
+      if (mode !== 'spot' && mode !== 'recurrent')
+        return reply.code(400).send({ error: 'Mode de facturation invalide' });
+      return { montant: await withInstance(db, i.id, (tx) => montantPropose(tx, mode)) };
+    }),
   );
 
   // Lecture de la messagerie qui range au Radar les affaires sans rendez-vous. Le Pipeline et le
