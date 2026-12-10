@@ -36,6 +36,9 @@ export type InstanceConfig = {
       probabilite?: number | null;
     }[];
   };
+  // Mandate only: its name in the calendar's « P - <client> x <SIMATIS> » titles, which mark a day
+  // of presence at the client (the cockpit reads them to know the day's mandate).
+  agenda?: { nom: string };
   // Mandate created from (or linked to) a deal of the own activity.
   origine?: { opportuniteId: string; entrepriseId: string | null };
 };
