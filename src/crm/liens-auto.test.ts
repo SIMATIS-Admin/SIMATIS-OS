@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { withInstance } from '../db/context.js';
@@ -11,6 +12,7 @@ import {
   entreprises,
   opportunites,
 } from './schema.js';
+import { createOpportunite, ETAPES_NATIVES } from './pipeline.js';
 import { affaireOuverte, completerLiensTache, contactParDefaut } from './liens-auto.js';
 
 const jour = (n: number) => new Date(Date.UTC(2026, 0, n));
@@ -216,6 +218,57 @@ describe('Liens automatiques', () => {
         entrepriseId: null,
         opportuniteId: null,
       });
+    });
+  });
+
+  describe('createOpportunite', () => {
+    const deps = { secretsDir: '/nonexistent', realWrites: false };
+    const creer = (entrepriseId: string, contactId?: string, i = inst) =>
+      createOpportunite(
+        t.app.db,
+        i,
+        { titre: 'Affaire test', etape: ETAPES_NATIVES[0]!.id, entrepriseId, contactId },
+        deps,
+      ) as Promise<{ id: string; contactId: string | null }>;
+    const liensContact = (oppId: string) =>
+      lire((tx) =>
+        tx
+          .select({ contactId: affaireContacts.contactId, principal: affaireContacts.principal })
+          .from(affaireContacts)
+          .where(eq(affaireContacts.opportuniteId, oppId)),
+      );
+
+    it('relie le contact de l’entreprise quand aucun n’est précisé', async () => {
+      const e = await societe('Société Création');
+      const c = await personne('Laure Fictive', e.id);
+      const row = await creer(e.id);
+      expect(row.contactId).toBe(c.id);
+      expect(await liensContact(row.id)).toEqual([{ contactId: c.id, principal: true }]);
+    });
+
+    it('garde le contact précisé', async () => {
+      const e = await societe('Société Choix');
+      const a = await personne('Marc Fictif', e.id);
+      const b = await personne('Nadia Fictive', e.id);
+      await t.owner.db
+        .insert(activites)
+        .values({ instanceId: inst.id, type: 'appel', contactId: a.id, at: jour(10) });
+      const row = await creer(e.id, b.id);
+      expect(row.contactId).toBe(b.id);
+    });
+
+    it('crée l’affaire sans contact quand l’entreprise n’en a pas', async () => {
+      const e = await societe('Société Sans Contact');
+      const row = await creer(e.id);
+      expect(row.id).toBeTruthy();
+      expect(row.contactId).toBeNull();
+      expect(await liensContact(row.id)).toEqual([]);
+    });
+
+    it('ne prend jamais le contact d’une autre instance', async () => {
+      const e = await societe('Société Voisine');
+      await personne('Intrus Voisin', e.id, autre);
+      expect((await creer(e.id)).contactId).toBeNull();
     });
   });
 });

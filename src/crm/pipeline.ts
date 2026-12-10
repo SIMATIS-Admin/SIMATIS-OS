@@ -18,6 +18,7 @@ import {
   type Classement,
 } from './echanges.js';
 import { assurerLiensPrincipaux } from './liens.js';
+import { contactParDefaut } from './liens-auto.js';
 import { copieEnLectureSeule, MESSAGE_LECTURE_SEULE } from './source.js';
 import { createInCrm, CrmIndisponible, likePattern } from './service.js';
 import { baseVivante } from '../base-vivante/schema.js';
@@ -473,6 +474,11 @@ export async function createOpportunite(
         .from(table)
         .where(and(eq(table.instanceId, currentInstance), eq(table.id, id)));
       if (!found) throw new ChangementInvalide(`${nom} introuvable dans cette instance`);
+    }
+    // Une affaire posée sur une entreprise reprend son contact le plus récent, avant l'envoi au CRM
+    // pour que le lien y parte aussi.
+    if (!input.contactId && input.entrepriseId) {
+      input = { ...input, contactId: await contactParDefaut(tx, input.entrepriseId) };
     }
     const crm = await createInCrm(tx, instance, 'deal.create', input, deps);
     if (crm && 'simulation' in crm) return crm;
