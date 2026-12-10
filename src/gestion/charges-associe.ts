@@ -97,13 +97,14 @@ export function mouvementsRemboursementsDepenses(
 }
 
 // Les IK des trajets saisis, tant qu'elles ne sont pas remboursées, sortent en fin de mois (ou à la date
-// du jour si ce mois est passé). Du 1er janvier de l'année en cours jusqu'à `fin` : le barème est annuel.
+// du jour si ce mois est passé). Du 1er janvier de l'année précédente jusqu'à `fin` : le barème est annuel.
 // Sans barème validé, `etatIkMois` ne donne aucun montant : rien n'est inventé.
 export async function mouvementsRemboursementsIk(
   tx: Executor,
   p: { aujourdhui: string; fin: string },
 ): Promise<Mouvement[]> {
-  const debut = `${p.aujourdhui.slice(0, 4)}-01-01`;
+  // Depuis le 1er janvier de l'année précédente : en janvier, les IK de décembre restent dues.
+  const debut = `${Number(p.aujourdhui.slice(0, 4)) - 1}-01-01`;
   const { vehicules } = await lireConfigIk(tx);
   if (vehicules.length === 0) return [];
   const trajets = await tx

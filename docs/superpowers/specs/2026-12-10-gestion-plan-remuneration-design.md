@@ -39,7 +39,7 @@ d'un choix.
    l'année** et l'**IS** qui en découle, avec son impact sur la trésorerie après la clôture.
 
 3. **« Quand payer cette grosse dépense ? »** : une dépense ponctuelle (exemple réel à venir :
-   l'adhésion annuelle au réseau KAIROS) payable en une ou plusieurs fois ; l'outil montre à partir de
+   l'adhésion annuelle à un réseau) payable en une ou plusieurs fois ; l'outil montre à partir de
    quel mois elle passe sans que la trésorerie descende sous le seuil d'alerte.
 
 ## Objectifs, non-objectifs, anti-objectifs
@@ -133,7 +133,7 @@ Un plan par année (2027 pour commencer), par instance. Il contient :
 - Recettes réelles : récurrentes et ponctuelles, **certaines et probables** (scénario central). Le pipe
   n'est pas compté, les abonnements « si je signe » jouant ce rôle (pas de double compte).
 - Dépenses réelles de la société (récurrentes et ponctuelles), dont les nouveaux engagements que Marc
-  saisira comme vraies dépenses (abonnement KAIROS à partir d'avril, par exemple).
+  saisira comme vraies dépenses (abonnement à un réseau à partir d'avril, par exemple).
 - Le loyer versé à l'associé : il passe dans la marche « frais remboursés », pas dans « frais de la
   société ». Il ne doit jamais être compté deux fois (dépense récurrente et mouvement de compte
   d'associé).

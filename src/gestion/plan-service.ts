@@ -36,13 +36,18 @@ async function contexteIk(tx: Executor, annee: number) {
   const config = await lireConfigIk(tx);
   const vehicule =
     [...config.vehicules].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0] ?? null;
-  // Les barèmes arrivent triés du plus récent au plus ancien : le premier validé est le bon.
-  const bareme = vehicule
-    ? (config.baremes.find(
-        (b) => b.annee === annee && b.categorie === vehicule.categorie && b.valideLe != null,
-      ) ?? null)
-    : null;
-  return { config, vehicule, tranches: bareme?.tranches ?? null };
+  // Les barèmes arrivent triés du plus récent au plus ancien : le premier validé est le bon. Celui de
+  // l'année paraît souvent au printemps : d'ici là, le dernier barème validé sert, et l'écran le dit.
+  const valides = vehicule
+    ? config.baremes.filter((b) => b.categorie === vehicule.categorie && b.valideLe != null)
+    : [];
+  const bareme = valides.find((b) => b.annee === annee) ?? valides[0] ?? null;
+  return {
+    config,
+    vehicule,
+    tranches: bareme?.tranches ?? null,
+    anneeBareme: bareme?.annee ?? null,
+  };
 }
 
 export async function lirePlanComplet(tx: Executor): Promise<PlanComplet> {
@@ -97,7 +102,7 @@ export async function calculerCascade(
     (o) => o.montantTtcCents,
   );
 
-  const { config, vehicule, tranches } = await contexteIk(tx, annee);
+  const { config, vehicule, tranches, anneeBareme } = await contexteIk(tx, annee);
   const lieux = new Map(config.lieux.map((l) => [l.id, l]));
   const typesActifs = (m: string) => plan.trajets.filter((x) => x.depuis <= m);
   const trajetsReels = vehicule
@@ -152,6 +157,10 @@ export async function calculerCascade(
         connus.map((x) => ({ km: lieux.get(x.lieuId)!.distanceKm, nb: x.allersRetoursParMois })),
       );
   }
+  if (tranches && anneeBareme !== annee && (reelsCeMois.length > 0 || typesCeMois.length > 0))
+    avertissements.push(
+      `Pas de barème validé pour ${annee} : le barème ${anneeBareme} sert d'estimation.`,
+    );
   if ((reelsCeMois.length > 0 || typesCeMois.length > 0) && !tranches)
     avertissements.push('Aucun véhicule ou pas de barème validé : IK non estimées.');
 

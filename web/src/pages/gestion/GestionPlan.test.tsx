@@ -177,6 +177,16 @@ describe('GestionPlan', () => {
     expect(screen.queryByRole('button', { name: 'Ajouter un trajet type' })).toBeNull();
   });
 
+  it('sans rémunération enregistrée, le curseur fait quand même varier la cascade', async () => {
+    donnees = plan({ remuneration: null });
+    render(<GestionPlan slug="simatis" />);
+    fireEvent.change(await screen.findByLabelText('Rémunération nette mensuelle (€)'), {
+      target: { value: '2000' },
+    });
+    await waitFor(() => expect(cascades().some((a) => a.url.includes('net=200000'))).toBe(true));
+    expect(cascades().find((a) => a.url.includes('net=200000'))!.url).toContain('actif=1');
+  });
+
   it('refuse un taux hors de 0 à 100 % sans rien envoyer', async () => {
     render(<GestionPlan slug="simatis" />);
     fireEvent.change(await screen.findByLabelText('Cotisations (% du net)'), {

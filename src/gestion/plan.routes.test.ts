@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
+import { withInstance } from '../db/context.js';
 import { createInstance } from '../instances/service.js';
+import { mouvementsRemboursementsIk } from './charges-associe.js';
 import { PLAN_VIDE, type Cascade } from './plan.js';
 import type { PlanComplet } from './plan-service.js';
 
@@ -13,16 +15,19 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
   const base = '/api/i/plan-propre/gestion';
   let lieuId = '';
   let vehiculeId = '';
+  let instId = '';
 
   beforeAll(async () => {
     t = await setupTestApp();
     app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test' });
-    await createInstance(t.owner.db, {
-      slug: 'plan-propre',
-      nom: 'Mon activité',
-      type: 'propre',
-      config: { modules: ['gestion'] },
-    });
+    instId = (
+      await createInstance(t.owner.db, {
+        slug: 'plan-propre',
+        nom: 'Mon activité',
+        type: 'propre',
+        config: { modules: ['gestion'] },
+      })
+    ).id;
     await createInstance(t.owner.db, { slug: 'plan-mandat', nom: 'Mandat', type: 'mandat' });
   });
   afterAll(async () => {
@@ -248,6 +253,26 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
     expect(c.fraisRembourses.ikCents).toBe(0);
     expect(c.avertissements.join(' ')).toContain('Lieu introuvable');
     await envoyer('PUT', '/plan', { plan: plan(), remuneration });
+  });
+
+  it('à défaut du barème de l’année, le dernier barème validé sert, avec un avertissement', async () => {
+    // Le barème 2032 n'existe pas encore : 800 km déjà faits en janvier-février (types), puis 400 km
+    // de mars en tranche 2 : 0,40 € du km + 100 € de forfait, moins ce qui était déjà indemnisé.
+    const c = await cascade('mois=2032-03');
+    expect(c.fraisRembourses.ikCents).toBe(16_000);
+    expect(c.avertissements.join(' ')).toContain('barème 2031');
+    expect(c.avertissements.join(' ')).not.toContain('pas de barème validé');
+    expect((await lire('/plan')).json<PlanComplet>().baremeValide).toBe(true);
+  });
+
+  it('les IK de l’année précédente non remboursées restent dues en janvier', async () => {
+    // Le trajet réel d'avril 2031 n'est pas remboursé : au 10 janvier 2032, il sort encore.
+    const mouvements = await withInstance(t.app.db, instId, (tx) =>
+      mouvementsRemboursementsIk(tx, { aujourdhui: '2032-01-10', fin: '2032-03-31' }),
+    );
+    const avril = mouvements.find((m) => m.ref === `ik:remboursement:2031-04:${vehiculeId}`);
+    expect(avril).toMatchObject({ sens: 'sortie', date: '2032-01-10' });
+    expect(avril!.montantCents).toBeGreaterThan(0);
   });
 
   it('refuse un mois ou des montants mal formés', async () => {

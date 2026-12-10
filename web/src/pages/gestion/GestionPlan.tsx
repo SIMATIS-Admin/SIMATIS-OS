@@ -102,7 +102,8 @@ export function GestionPlan({ slug }: { slug: string }) {
         netCents: net,
         tauxCotisations: taux,
         minimumAnnuelCents: minimum,
-        actif: saisie.actif,
+        // La cascade montre toujours ce qui est saisi : la case ne règle que la trésorerie.
+        actif: true,
         encaisseCents: forcee ?? undefined,
       })
         .then((c) => {
@@ -257,7 +258,7 @@ export function GestionPlan({ slug }: { slug: string }) {
                 checked={saisie.actif}
                 onChange={(e) => modifier({ actif: e.target.checked })}
               />{' '}
-              Compter ma rémunération (elle entre aussi dans la trésorerie)
+              Compter cette rémunération dans la trésorerie (enregistré avec le plan)
             </label>
             <div className="g-curseur">
               <input
