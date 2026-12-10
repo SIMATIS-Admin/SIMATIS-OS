@@ -41,6 +41,10 @@ Le format commun doit couvrir les deux sans forcer l'un dans la forme de l'autre
 
 1. Un plan d'action par mission, rattaché à l'**instance du client** (type `mandat`), activable comme
    les autres modules de l'instance.
+1 bis. **Plan commercial avant la signature** : après un diagnostic (c'est ainsi que Marc prospecte),
+   un plan en dates relatives, moins détaillé, envoyé comme élément de l'offre avec le rapport. À la
+   signature, il donne naissance au **plan formel** de la mission, plus détaillé, qui sert de base au
+   travail.
 2. **Naissance assistée** : Claude rédige un premier jet à partir de la source (rapport de
    diagnostic, export de l'atelier stratégique, notes et transcriptions de discussions, contrat).
    Marc le retravaille dans le tableau, sur le Gantt (glisser, étirer) ou en conversation avec Claude.
@@ -104,6 +108,7 @@ s'organiser et à Marc aussi.
 | CRM clients | Même modèle de données que l'OS, branchés au relais. |
 | Approche | 1, avec 2 en mode dégradé. |
 | Cockpit | Hors sujet ici ; il lira le module. |
+| Avant la signature | Un **plan commercial** existe : élément de l'offre, envoyé avec le rapport de diagnostic, en dates relatives. Une fois le client d'accord, il est repris plus formellement et détaillé : c'est le **plan formel**, base de la mission. |
 
 ## Conception
 
@@ -142,11 +147,24 @@ Plan d'action (instance du client)
 ### Cycle de vie
 
 ```
-Brouillon ──(Marc valide)──▶ Validé v1 = référence ──▶ Actif (suivi) ──▶ Clos
+AVANT LA SIGNATURE (entreprise de « Mon activité », comme l'atelier stratégique)
+Plan commercial : brouillon ──(Marc valide)──▶ envoyé avec l'offre (PDF) ──▶ figé
+                                                                              │ client signe
+APRÈS LA SIGNATURE (instance du mandat)                                       ▼
+Plan formel : brouillon (repris du plan commercial, détaillé)
+     ──(Marc valide)──▶ Validé v1 = référence ──▶ Actif (suivi) ──▶ Clos
      ▲                              │
      └── conversation, tableau, Gantt   modifications après validation : tracées ;
                                         Marc peut figer une nouvelle version (v2…)
 ```
+
+- **Plan commercial** : même format, mais rattaché à une entreprise de « Mon activité » (l'instance
+  du mandat n'existe pas encore). Dates relatives (M1…), niveau de détail libre, ni tâches, ni
+  miroir, ni indicateurs. Son rôle : être lu et exporté en PDF avec l'offre. Une fois envoyé, il est
+  figé : c'est « ce qui a été vendu ».
+- **Passage au plan formel** : à la signature, Marc crée le plan formel dans l'instance du mandat à
+  partir du plan commercial (copie, pas déplacement). Le plan commercial reste consultable et peut
+  servir de référence (« prévu à l'offre » / « prévu au plan formel » / « réalisé »).
 
 ### Naissance d'un plan
 
@@ -224,9 +242,9 @@ données hors de l'OS : **cadrage à part**, au moment où un client en aura bes
 
 | Lot | Contenu | Fini quand |
 | --- | --- | --- |
-| 1. Le socle | Format commun en base, module activable par instance, vue tableau éditable, création à la main, plan fictif de démonstration | un plan fictif complet (chantiers, actions, sous-actions, acteurs, RACI, jalons) se crée et se relit |
+| 1. Le socle | Format commun en base, plan rattaché à une instance ou (plan commercial) à une entreprise de « Mon activité », vue tableau éditable, création à la main, plan fictif de démonstration | un plan fictif complet (chantiers, actions, sous-actions, acteurs, RACI, jalons) se crée et se relit |
 | 2. Le Gantt | Gantt interactif, phases, jalons, responsabilité par période, démarrage par hypothèse et décalage, vue RACI, export PDF | le plan fictif du client A se redessine à l'identique et s'exporte en PDF |
-| 3. La naissance | Reprise de l'export de l'atelier, brouillon par Claude depuis diagnostic ou notes, conversation de modification, validation et références | un brouillon fictif est produit, ajusté, validé ; la v1 sert de référence |
+| 3. La naissance | Reprise de l'export de l'atelier, brouillon par Claude depuis diagnostic ou notes, conversation de modification, plan commercial envoyé et figé, passage au plan formel à la signature, validation et références | un plan commercial fictif né d'un diagnostic devient, à la signature, un plan formel validé dont la v1 sert de référence |
 | 4. Le suivi | Statuts et retards, lien avec l'Agenda, revues (préparation, compte rendu, décisions), historique, référence externe (contrat) | cocher une tâche fait avancer le plan ; une revue fictive se prépare et s'applique |
 | 5. Les indicateurs | Catalogue de mesures sur la copie CRM, relevés, courbes ; saisie manuelle en exception | sur une instance fictive reliée, un indicateur se met à jour tout seul |
 | 6. Le miroir client | Profil de message « plan » sur le relais, module en mode miroir dans la brique client, avancement et propositions en retour, Inbox | une proposition fictive faite côté client arrive dans l'Inbox, est acceptée, et le client voit la décision |
@@ -253,14 +271,11 @@ Les lots 1 à 5 ne dépendent pas du relais. Le lot 6 attend les lots 3 et 4 du 
 - Le statut « en retard » est calculé, jamais saisi.
 - Les tâches du client passent par le mécanisme de tâches du relais (lot 4 du relais), sans tuyau
   propre au plan.
-
-## Questions ouvertes (à trancher par Marc avant le plan de réalisation)
-
-1. **Plan avant la signature** : un plan peut-il être présenté au client comme proposition, avant
-   que la mission soit signée et que son instance existe ? Si oui, où vit-il entre-temps (entreprise
-   de « Mon activité », instance « Closing ») et comment rejoint-il l'instance du mandat ?
-2. **Visibilité chez le client** : toutes les personnes du client voient-elles tout le plan, ou
-   certains chantiers ou actions sont-ils réservés au dirigeant ?
+- **Visibilité chez le client** : par défaut, toutes les personnes du client voient tout le plan
+  (avec le filtre « mes actions »). Un chantier ou une action peut être marqué « réservé au
+  dirigeant » (ex. un recrutement) : il n'apparaît alors qu'au dirigeant dans le miroir.
+- Le plan formel est une **copie** du plan commercial, pas un déplacement : le plan commercial reste
+  tel qu'il a été envoyé.
 
 ## Laissé à la réalisation
 
