@@ -89,7 +89,26 @@ describe('Mesures réelles du cockpit', () => {
     await t.owner.db
       .insert(salesnavActions)
       .values([{ instanceId: b, type: 'demande_envoyee', createdAt: DANS }]);
-    await t.owner.db.insert(opportunites).values([affaire(b, 'proposition')]);
+    // Affaires de B datées dans la période : sur une fuite, les totaux de A en tête de ce fichier
+    // (rdv 5, propositions 3, signés 1) deviendraient 7, 5 et 2.
+    await t.owner.db.insert(opportunites).values([
+      affaire(b, 'proposition', {
+        etapesDates: {
+          qualification: '2026-11-06T09:00:00Z',
+          proposition: '2026-11-14T09:00:00Z',
+        },
+      }),
+      affaire(b, 'negociation', {
+        clos: 'gagne',
+        modeFacturation: 'recurrent',
+        montant: 7777,
+        debutEngagement: '2026-11-12',
+        etapesDates: {
+          qualification: '2026-11-04T09:00:00Z',
+          proposition: '2026-11-09T09:00:00Z',
+        },
+      }),
+    ]);
 
     const r = await rythmeReel(t.app.db, await instance(a), DEBUT, FIN);
     expect(r).toMatchObject({
