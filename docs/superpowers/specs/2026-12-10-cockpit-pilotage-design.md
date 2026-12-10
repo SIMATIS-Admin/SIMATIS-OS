@@ -295,7 +295,8 @@ Cockpit, vue du jour (schéma de disposition, pas de style) :
 │ 14:00 Tâche 2.5 …    1 h 30   │ Objectif du mois : x mandats / y      │
 │ 15:30 Mails prospection 30 min│ Temps semaine : A 60 % · MA 30 % …    │
 │       8 mails  [Ouvrir]       │                                       │
-│ 16:00 Marketing 20 min [Ouvrir]│                                      │
+│ 16:00 Marketing 20 min        │                                       │
+│       2 envois  [Ouvrir]      │                                       │
 │ À placer : 1                  │ Reçu par le relais : 2 messages       │
 └───────────────────────────────┴───────────────────────────────────────┘
 ```
