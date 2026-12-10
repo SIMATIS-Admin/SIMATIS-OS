@@ -96,31 +96,39 @@
   font-size: 13px;
   font-weight: 600;
 }
+.plan-chantier {
+  overflow-x: auto;
+}
 .plan-table {
   width: 100%;
+  min-width: 1280px;
   table-layout: fixed;
 }
 .plan-table th:nth-child(1) {
-  width: 52px;
-}
-.plan-table th:nth-child(2) {
-  width: 24%;
+  width: 48px;
 }
 .plan-table th:nth-child(3) {
-  width: 20%;
+  width: 17%;
 }
 .plan-table th:nth-child(4),
 .plan-table th:nth-child(5) {
-  width: 118px;
+  width: 132px;
 }
 .plan-table th:nth-child(6) {
-  width: 62px;
+  width: 74px;
+}
+.plan-table th:nth-child(7) {
+  width: 12%;
 }
 .plan-table th:nth-child(8) {
-  width: 104px;
+  width: 118px;
 }
 .plan-table th:nth-child(9) {
-  width: 170px;
+  width: 176px;
+}
+.plan-table .btn {
+  padding-inline: 10px;
+  white-space: nowrap;
 }
 .plan-ref {
   color: var(--ink-2);
@@ -176,10 +184,46 @@ tr.sous-action td {
   .plan-deux {
     grid-template-columns: minmax(0, 1fr);
   }
-  .plan-chantier {
-    overflow-x: auto;
-  }
-  .plan-table {
-    min-width: 860px;
-  }
+}
+/* Le message d'un refus reste visible même quand on travaille en bas du plan. */
+.plan-vue > .alert,
+.plan-vue + .alert {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+}
+.plan-accueil {
+  padding: 16px 20px;
+}
+.plan-accueil-t {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.plan-accueil-t .dg-intro {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.plan-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-liste > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.plan-liste > li:last-child {
+  border-bottom: 0;
+}
+.plan-liste-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }

@@ -121,8 +121,8 @@ export function PlanAction({
   return (
     <div className="stack dg">
       {alerte}
-      <div className="panel dg-titre">
-        <div className="panel-h">
+      <div className="panel plan-accueil">
+        <div className="plan-accueil-t">
           <p className="dg-intro">
             Le plan d’action de chaque mission : chantiers, actions, responsables, jalons. <Beta />
           </p>
@@ -139,7 +139,7 @@ export function PlanAction({
         <div className="panel empty">Aucun plan d’action pour l’instant.</div>
       ) : (
         <div className="panel">
-          <ul className="dg-tests">
+          <ul className="plan-liste">
             {plans.map((p) => (
               <li key={p.id}>
                 <span>
@@ -152,7 +152,7 @@ export function PlanAction({
                     modifié le {date(p.updatedAt)}
                   </span>
                 </span>
-                <span className="dg-actions">
+                <span className="plan-liste-actions">
                   <button className="btn" type="button" onClick={() => setOuvert(p.id)}>
                     Ouvrir
                   </button>

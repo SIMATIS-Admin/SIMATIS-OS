@@ -235,7 +235,7 @@ describe('Suppression de fiches', () => {
     ]);
     await supprimerFiche(t.app.db, natif, { kind: 'contact', id: c }, off());
     expect(await existe('contacts', c)).toBe(false);
-    const { rows } = await t.owner.pool.query(
+    const { rows } = await t.owner.pool.query<{ contact_id: string | null }>(
       'select contact_id from plan_acteurs where plan_id = $1',
       [p],
     );
