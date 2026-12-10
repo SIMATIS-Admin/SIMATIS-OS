@@ -238,6 +238,24 @@ Pendant la journée : cocher une tâche ou une action la marque faite (et fait a
 liée) ; un élément urgent qui arrive se range dans « À placer » ; un bouton « Réorganiser la suite de
 la journée » relance le placement sur les heures restantes (choix de Claude).
 
+### Les séances de prospection et de marketing
+
+Demande de Marc : quand le programme prévoit de la prospection ou du marketing, il y va directement,
+et le cockpit lui propose un temps à y passer.
+
+- Ces blocs sont des **séances minutées** : « Mails de prospection, 1 h », « Sales Navigator,
+  30 min », « Marketing à arbitrer, 20 min ». La durée découle du rythme de la semaine (nombre de
+  mails, de demandes ou d'envois à faire, multiplié par un temps unitaire réglable, ajusté avec le
+  temps comme les autres durées).
+- Chaque séance porte un **bouton qui ouvre l'écran du module concerné**, dans le bon espace :
+  Campagnes (`prospection`) pour les mails, Radar / Sales Navigator (`radar`) pour les demandes de
+  connexion, Publications (`publications`) pour le marketing. Elle affiche l'objectif de la séance
+  (« 8 mails », « 10 demandes ») et ce qui a été fait.
+- Choix de Claude : la séance se coche à la main ; le décompte « fait » se lit dans les activités
+  enregistrées par les modules quand elles existent.
+- Les modules eux-mêmes ne changent pas dans ce chantier : ils seront retravaillés à part. Le cockpit
+  n'en dépend que par un lien d'ouverture et la lecture de leurs activités.
+
 ### Ce qui part chez le client, ce qui reste chez Marc
 
 - **Partagé par le relais** : l'avancement des actions du plan, les actions commerciales du CRM de
@@ -275,8 +293,9 @@ Cockpit, vue du jour (schéma de disposition, pas de style) :
 │       segment X        2 h    │ Prospection Mon activité :            │
 │ 11:00 RDV dirigeant   (agenda)│   rythme 60 % du nécessaire           │
 │ 14:00 Tâche 2.5 …    1 h 30   │ Objectif du mois : x mandats / y      │
-│ 15:30 Prospection fond 30 min │ Temps semaine : A 60 % · MA 30 % …    │
-│ 16:00 Marketing à arbitrer (2)│                                       │
+│ 15:30 Mails prospection 30 min│ Temps semaine : A 60 % · MA 30 % …    │
+│       8 mails  [Ouvrir]       │                                       │
+│ 16:00 Marketing 20 min [Ouvrir]│                                      │
 │ À placer : 1                  │ Reçu par le relais : 2 messages       │
 └───────────────────────────────┴───────────────────────────────────────┘
 ```
