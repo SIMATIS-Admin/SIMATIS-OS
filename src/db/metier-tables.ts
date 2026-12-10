@@ -69,9 +69,25 @@ import {
   marketingReactions,
   marketingSemainesLancees,
 } from '../marketing/schema.js';
+import {
+  planActeurs,
+  planActions,
+  planChantiers,
+  planJalons,
+  planPhases,
+  planResponsabilites,
+  plansAction,
+} from '../plan-action/schema.js';
 
 // Every business table, children before parents (purge order). Each new business table goes here.
 export const METIER_TABLES = [
+  planJalons,
+  planResponsabilites,
+  planActions,
+  planActeurs,
+  planChantiers,
+  planPhases,
+  plansAction,
   diagnosticReglesJournal,
   marketingDemandes,
   marketingPlans,

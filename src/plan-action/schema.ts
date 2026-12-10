@@ -1,0 +1,200 @@
+import {
+  type AnyPgColumn,
+  boolean,
+  date,
+  index,
+  integer,
+  pgTable,
+  text,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { contacts, entreprises } from '../crm/schema.js';
+import { instanceIsolation, metierColumns } from '../db/columns.js';
+
+export const NATURES_PLAN = ['commercial', 'formel'] as const;
+export type NaturePlan = (typeof NATURES_PLAN)[number];
+export const SOURCES_PLAN = ['diagnostic', 'atelier', 'discussions', 'autre'] as const;
+export const STATUTS_PLAN = ['brouillon', 'valide', 'actif', 'clos'] as const;
+export const CAMPS = ['simatis', 'client', 'tiers'] as const;
+export const PROFILS = ['dirigeant', 'membre'] as const;
+export const STATUTS_ACTION = ['a_venir', 'en_cours', 'faite', 'bloquee', 'abandonnee'] as const;
+export const ROLES_RACI = ['R', 'A', 'C', 'I'] as const;
+export const TYPES_JALON = ['jalon', 'revue', 'bilan', 'decision'] as const;
+
+// Un plan d'action : le socle d'une mission (spec du 10 décembre 2026). Le plan commercial vit dans
+// l'instance de Marc, rattaché à une entreprise ; le plan formel vit dans l'instance du mandat.
+// Les dates sont des jours (« YYYY-MM-DD ») : aucune heure n'a de sens dans un planning.
+export const plansAction = pgTable(
+  'plans_action',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    nature: text('nature', { enum: NATURES_PLAN }).notNull(),
+    entrepriseId: uuid('entreprise_id').references(() => entreprises.id),
+    titre: text('titre').notNull(),
+    sourceType: text('source_type', { enum: SOURCES_PLAN }).notNull().default('autre'),
+    sourceRef: text('source_ref'),
+    demarrage: date('demarrage', { mode: 'string' }),
+    // Tant que le démarrage est « par hypothèse », tout le plan se décale avec lui.
+    demarrageConfirme: boolean('demarrage_confirme').notNull().default(false),
+    statut: text('statut', { enum: STATUTS_PLAN }).notNull().default('brouillon'),
+    // Privé : ne part jamais chez le client.
+    notePrivee: text('note_privee'),
+  },
+  (t) => [index('plans_action_instance_idx').on(t.instanceId), instanceIsolation('plans_action')],
+);
+
+export const planPhases = pgTable(
+  'plan_phases',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    libelle: text('libelle').notNull(),
+    debut: date('debut', { mode: 'string' }).notNull(),
+    fin: date('fin', { mode: 'string' }).notNull(),
+    ordre: integer('ordre').notNull().default(0),
+  },
+  (t) => [
+    index('plan_phases_instance_idx').on(t.instanceId),
+    index('plan_phases_plan_idx').on(t.planId),
+    instanceIsolation('plan_phases'),
+  ],
+);
+
+// Une personne ou un groupe qui agit dans le plan. Le profil ne concerne que le camp client
+// (dirigeant : voit tout ; membre : voit sa partie, lot 6).
+export const planActeurs = pgTable(
+  'plan_acteurs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    camp: text('camp', { enum: CAMPS }).notNull(),
+    contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
+    libelle: text('libelle').notNull(),
+    domaine: text('domaine'),
+    profil: text('profil', { enum: PROFILS }),
+  },
+  (t) => [
+    index('plan_acteurs_instance_idx').on(t.instanceId),
+    index('plan_acteurs_plan_idx').on(t.planId),
+    instanceIsolation('plan_acteurs'),
+  ],
+);
+
+export const planChantiers = pgTable(
+  'plan_chantiers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    numero: integer('numero').notNull(),
+    titre: text('titre').notNull(),
+    priorite: text('priorite'),
+    couleur: text('couleur'),
+    ordre: integer('ordre').notNull().default(0),
+  },
+  (t) => [
+    index('plan_chantiers_instance_idx').on(t.instanceId),
+    index('plan_chantiers_plan_idx').on(t.planId),
+    instanceIsolation('plan_chantiers'),
+  ],
+);
+
+// Une action, ou une sous-action quand `parentId` est renseigné (un seul niveau, règle du service).
+export const planActions = pgTable(
+  'plan_actions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    chantierId: uuid('chantier_id')
+      .notNull()
+      .references(() => planChantiers.id),
+    parentId: uuid('parent_id').references((): AnyPgColumn => planActions.id, {
+      onDelete: 'cascade',
+    }),
+    ref: text('ref').notNull(),
+    titre: text('titre').notNull(),
+    livrable: text('livrable'),
+    debut: date('debut', { mode: 'string' }),
+    fin: date('fin', { mode: 'string' }),
+    // Activité continue (rituel) : une barre sans fin propre.
+    continue: boolean('continue').notNull().default(false),
+    // Le retard n'est jamais stocké : il se calcule (fin passée sans être faite).
+    statut: text('statut', { enum: STATUTS_ACTION }).notNull().default('a_venir'),
+    avancement: integer('avancement'),
+    // Privé : ne part jamais chez le client.
+    notePrivee: text('note_privee'),
+    ordre: integer('ordre').notNull().default(0),
+  },
+  (t) => [
+    index('plan_actions_instance_idx').on(t.instanceId),
+    index('plan_actions_plan_idx').on(t.planId),
+    index('plan_actions_chantier_idx').on(t.chantierId),
+    instanceIsolation('plan_actions'),
+  ],
+);
+
+// Qui fait quoi (RACI), éventuellement sur une période : le passage de relais d'une même action
+// s'écrit comme deux responsabilités datées.
+export const planResponsabilites = pgTable(
+  'plan_responsabilites',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    actionId: uuid('action_id')
+      .notNull()
+      .references(() => planActions.id, { onDelete: 'cascade' }),
+    acteurId: uuid('acteur_id')
+      .notNull()
+      .references(() => planActeurs.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ROLES_RACI }).notNull(),
+    du: date('du', { mode: 'string' }),
+    au: date('au', { mode: 'string' }),
+  },
+  (t) => [
+    index('plan_responsabilites_instance_idx').on(t.instanceId),
+    index('plan_responsabilites_action_idx').on(t.actionId),
+    instanceIsolation('plan_responsabilites'),
+  ],
+);
+
+export const planJalons = pgTable(
+  'plan_jalons',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    date: date('date', { mode: 'string' }).notNull(),
+    libelle: text('libelle').notNull(),
+    type: text('type', { enum: TYPES_JALON }).notNull().default('jalon'),
+    // Supprimer l'action ne supprime pas le jalon : il garde sa date et perd son rattachement.
+    actionId: uuid('action_id').references(() => planActions.id, { onDelete: 'set null' }),
+    description: text('description'),
+  },
+  (t) => [
+    index('plan_jalons_instance_idx').on(t.instanceId),
+    index('plan_jalons_plan_idx').on(t.planId),
+    instanceIsolation('plan_jalons'),
+  ],
+);
+
+export type PlanAction = typeof plansAction.$inferSelect;
+export type PlanPhase = typeof planPhases.$inferSelect;
+export type PlanActeur = typeof planActeurs.$inferSelect;
+export type PlanChantier = typeof planChantiers.$inferSelect;
+export type PlanActionLigne = typeof planActions.$inferSelect;
+export type PlanResponsabilite = typeof planResponsabilites.$inferSelect;
+export type PlanJalon = typeof planJalons.$inferSelect;
