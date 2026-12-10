@@ -100,6 +100,7 @@ pas, ses actions sont des actions commerciales de Mon activité.
 | Objectif de Mon activité | Un objectif de facturation mensuelle ; il en découle un nombre de mandats (objectif ÷ panier moyen) et le rythme de prospection. Une fois atteint, la prospection baisse à un niveau d'entretien, jamais à zéro. |
 | Jour de présence | Invitation dont le titre commence par « P - » (`P - <client> x <SIMATIS>`), partagée avec le client. |
 | Agenda Google | Lu, jamais écrit. Il garde les événements communs ; le programme du jour vit dans l'OS. |
+| Tâches de Marc | Créées uniquement par le découpage du vendredi ; le plan d'action ne fait que les relier à ses actions. |
 | Ce que compte l'objectif | Seulement le récurrent des mandats. Le reste est déclaré au cas par cas comme exceptionnel. |
 | Taux de passage de l'entonnoir | Sans historique : valeurs du secteur estimées par Claude, proposées à Marc, modifiables à la main. Ensuite : recalculées automatiquement à partir des passages d'étape réels. |
 
@@ -292,10 +293,11 @@ par espace (cockpit d'un mandat). « À traiter » (l'Inbox) reste accessible co
   en service dans cette conception.
 - Les routines tournent sur l'exécuteur du poste : poste éteint, pas de planning du matin (le cockpit
   doit le dire et permettre de le lancer à la main).
-- Recouvrement à régler avec la spec plan d'action : son objectif 6 (« ce qui est attribué à Marc
-  arrive dans son Agenda ») et le découpage du vendredi doivent être **un seul mécanisme**. Proposition
-  : le module plan d'action fournit le lien action ↔ tâche ; le cockpit est seul à créer les tâches
-  de Marc, par le découpage validé.
+- **Décision de Marc : seul le découpage du vendredi crée les tâches de Marc.** Le module plan
+  d'action ne crée aucune tâche pour Marc : il fournit le lien action ↔ tâches et fait avancer
+  l'action quand ses tâches sont cochées. Son objectif 6 (« ce qui est attribué à Marc arrive dans
+  son Agenda ») est à corriger dans sa spec en ce sens. Les tâches attribuées à une personne du
+  client restent du ressort du module plan d'action (envoi par le relais).
 - Fichiers « chauds » (`src/db/metier-tables.ts`, journal des migrations, `package.json`) partagés
   avec le chantier plan d'action : une seule session à la fois.
 - Dépôt public : données fictives uniquement dans les tests, maquettes et démos.
