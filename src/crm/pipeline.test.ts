@@ -291,8 +291,30 @@ describe('pipeline API', () => {
     const refus = await req('POST', '/api/i/simatis/opportunites', {
       titre: 'X',
       etape: 'inconnue',
+      montant: 1000,
     });
     expect(refus.status).toBe(400);
+  });
+
+  it('demands an amount to create a deal, zero included', async () => {
+    const sans = await req('POST', '/api/i/simatis/opportunites', {
+      titre: 'Sans montant',
+      etape: 'prospection',
+    });
+    expect(sans.status).toBe(400);
+    const negatif = await req('POST', '/api/i/simatis/opportunites', {
+      titre: 'Montant négatif',
+      etape: 'prospection',
+      montant: -1,
+    });
+    expect(negatif.status).toBe(400);
+    const nul = await req('POST', '/api/i/simatis/opportunites', {
+      titre: 'Montant à zéro',
+      etape: 'prospection',
+      montant: 0,
+    });
+    expect(nul.status).toBe(200);
+    expect(nul.body).toMatchObject({ montant: 0 });
   });
 
   it('sets a manual probability on one deal, clears it, and refuses values outside 0-100', async () => {
@@ -443,6 +465,7 @@ describe('pipeline API', () => {
           await req('POST', '/api/i/simatis/opportunites', {
             titre: 'X',
             etape: 'prospection',
+            montant: 1000,
             ...mauvais,
           })
         ).status,
@@ -459,6 +482,7 @@ describe('pipeline API', () => {
     const cree = await req('POST', '/api/i/mandat-hs/opportunites', {
       titre: 'Accompagnement 2027',
       etape: 'qualifiedtobuy',
+      montant: 12000,
     });
     expect(cree.status).toBe(200);
     expect(portal.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
@@ -487,6 +511,7 @@ describe('pipeline API', () => {
     const cree = await req('POST', '/api/i/mandat-hs/opportunites', {
       titre: 'Affaire avec contact natif',
       etape: 'qualifiedtobuy',
+      montant: 2000,
       entrepriseId: societe.id,
     });
     expect(cree.status).toBe(200);

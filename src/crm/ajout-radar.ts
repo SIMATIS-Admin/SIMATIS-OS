@@ -22,6 +22,8 @@ export type EntreeRadar = {
   note?: string | null;
   // Contact déjà connu, choisi dans les suggestions du formulaire.
   contactId?: string | null;
+  // Montant validé par le pilote ; les ajouts automatiques (retombées, Sales Navigator) n'en ont pas.
+  montant?: number | null;
 };
 
 const vide = (s: string | null | undefined) => (s?.trim() ? s.trim() : null);
@@ -110,7 +112,13 @@ export async function ajouterAuRadar(
   const affaire = await createOpportunite(
     db,
     instance,
-    { titre: nomEntreprise ?? nomComplet, etape: prepare.etape, contactId, entrepriseId },
+    {
+      titre: nomEntreprise ?? nomComplet,
+      etape: prepare.etape,
+      montant: input.montant ?? null,
+      contactId,
+      entrepriseId,
+    },
     deps,
   );
   if ('simulation' in affaire) return affaire;

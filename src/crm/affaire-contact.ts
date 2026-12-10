@@ -14,6 +14,7 @@ export async function creerAffairePourContact(
   db: Executor,
   instance: Instance,
   contactId: string,
+  saisie: { montant: number; modeFacturation?: 'spot' | 'recurrent' },
   deps: ConnexionDeps,
 ) {
   const prepare = await withInstance(db, instance.id, async (tx) => {
@@ -49,6 +50,8 @@ export async function creerAffairePourContact(
     {
       titre: prepare.contact.entreprise ?? prepare.contact.nom,
       etape: prepare.etape,
+      montant: saisie.montant,
+      modeFacturation: saisie.modeFacturation,
       contactId,
       entrepriseId: prepare.contact.entrepriseId,
     },

@@ -42,6 +42,7 @@ describe('Routes de liens entre fiches', () => {
     const personne = await creer('contacts', { nom: 'Personne de route', ...lien });
     const affaire = await creer('opportunites', {
       titre: 'Affaire de route',
+      montant: 1000,
       etape: 'detection',
       lierA: { kind: 'entreprise', id: orga.id },
     });
@@ -73,6 +74,7 @@ describe('Routes de liens entre fiches', () => {
   it('change le principal', async () => {
     const affaire = await creer('opportunites', {
       titre: 'Affaire principale',
+      montant: 1000,
       etape: 'detection',
     });
     const [o1, o2] = [
