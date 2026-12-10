@@ -227,3 +227,175 @@ tr.sous-action td {
   gap: 8px;
   align-items: center;
 }
+
+/* Gantt : camps, état des barres, graduations. Les mêmes classes servent à l'export PDF. */
+.gt-wrap {
+  display: grid;
+  gap: 8px;
+}
+.gt-defile {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.gt {
+  display: block;
+  user-select: none;
+}
+.gt-legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.gt-puce {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.gt-camp-simatis {
+  fill: #12304a;
+  background: #12304a;
+}
+.gt-camp-client {
+  fill: #0f8a7e;
+  background: #0f8a7e;
+}
+.gt-camp-tiers {
+  fill: #8a97a8;
+  background: #8a97a8;
+}
+.gt-camp-aucun {
+  fill: #c3cfdc;
+  background: #c3cfdc;
+}
+.gt-puce-continue {
+  background: repeating-linear-gradient(45deg, #fff8 0 2px, transparent 2px 5px), #6b7f94;
+}
+.gt-puce-retard {
+  background: #fff;
+  border: 2px solid #c0392b;
+}
+.gt-fond {
+  fill: #fff;
+}
+.gt-fond-b {
+  fill: #f7fafd;
+}
+.gt-fond-chantier {
+  fill: #e9f0f7;
+}
+.gt-mois {
+  fill: #f0f4f9;
+  stroke: var(--line);
+}
+.gt-mois-b {
+  fill: #e8eef5;
+}
+.gt-phase {
+  fill: #d5e3f1;
+}
+.gt-texte-mois {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--navy);
+}
+.gt-texte-semaine,
+.gt-texte-date,
+.gt-texte-compte,
+.gt-titre-ligne,
+.gt-texte-ref {
+  font-size: 11px;
+  fill: var(--ink-2);
+}
+.gt-texte-ref {
+  font-variant-numeric: tabular-nums;
+}
+.gt-texte-phase {
+  font-size: 11px;
+  fill: var(--navy);
+}
+.gt-texte-chantier {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--navy);
+}
+.gt-chevron {
+  font-size: 12px;
+  fill: var(--navy);
+}
+.gt-texte-action {
+  font-size: 12px;
+  fill: var(--ink);
+}
+.gt-texte-action.gt-sous {
+  fill: var(--ink-2);
+}
+.gt-texte-invite {
+  font-size: 11px;
+  font-style: italic;
+  fill: #9aa7b6;
+}
+.gt-clic {
+  cursor: pointer;
+}
+.gt-retard {
+  stroke: #c0392b;
+  stroke-width: 2;
+}
+.gt-faite {
+  opacity: 0.55;
+}
+.gt-abandonnee {
+  opacity: 0.3;
+}
+.gt-hachure {
+  pointer-events: none;
+}
+.gt-hachure-trait {
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 3;
+}
+.gt-corps {
+  fill: transparent;
+  cursor: grab;
+}
+.gt-corps:active {
+  cursor: grabbing;
+}
+.gt-poignee {
+  fill: transparent;
+  cursor: ew-resize;
+}
+.gt-poignee:hover {
+  fill: rgba(255, 255, 255, 0.4);
+}
+.gt-placer {
+  fill: transparent;
+  cursor: copy;
+}
+.gt-placer:hover {
+  fill: rgba(15, 138, 126, 0.08);
+}
+.gt-jalon {
+  fill: #d98b1c;
+  stroke: #fff;
+  stroke-width: 1;
+}
+.gt-grille {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.gt-aujourdhui {
+  stroke: #c0392b;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
