@@ -134,7 +134,13 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
       .flatMap((x) => x.mouvements)
       .filter((m) => m.sens === 'sortie');
     expect(sorties.length).toBeGreaterThan(0);
-    expect(sorties.every((m) => m.libelle === 'Outil fictif')).toBe(true);
+    // Hors TVA à reverser (la recette certaine porte 600 € de TVA), seul l'outil de la société sort.
+    expect(
+      sorties.filter((m) => !m.ref.startsWith('tva:')).every((m) => m.libelle === 'Outil fictif'),
+    ).toBe(true);
+    expect(sorties.filter((m) => m.ref.startsWith('tva:')).map((m) => m.montantCents)).toEqual([
+      60_000,
+    ]);
     expect(securise!.periodes.at(-1)!.soldeFinCents).not.toBeNull();
   });
 
@@ -238,6 +244,57 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
     expect((await json('PUT', '/tva/2091-13', { declareeCents: 1, note: null })).statusCode).toBe(
       400,
     );
+  });
+
+  describe('TVA à reverser', () => {
+    const mouvementsDe = (p: Projection, prefixe: string, scenario = 1) =>
+      p.scenarios[scenario]!.periodes.flatMap((x) => x.mouvements).filter((m) =>
+        m.ref.startsWith(prefixe),
+      );
+
+    it('sort la TVA collectée moins la déductible le 20 du mois suivant, et la signale estimée', async () => {
+      await reglages({ soldeCents: 0, soldeDate: '2000-01-01', soldeSource: 'relevé fictif' });
+      const aujourdhui = (await projection()).aujourdhui;
+      const mois = ajouterMois(aujourdhui, 3).slice(0, 7);
+      await json('POST', '/revenus', {
+        libelle: 'Vente à TVA fictive',
+        montantHtCents: 700_000,
+        tvaCents: 140_000,
+        date: `${mois}-10`,
+      });
+      await json('POST', '/depenses', {
+        libelle: 'Achat à TVA fictif',
+        montantTtcCents: 120_000,
+        tvaCents: 20_000,
+        statut: 'prevue',
+        dateDebut: `${mois}-12`,
+      });
+      const p = await projection('horizon=12');
+      const tva = mouvementsDe(p, `tva:${mois}`);
+      expect(tva).toHaveLength(1);
+      expect(tva[0]).toMatchObject({
+        date: `${ajouterMois(`${mois}-01`, 1).slice(0, 7)}-20`,
+        sens: 'sortie',
+        montantCents: 120_000,
+        estime: true,
+      });
+      expect(p.avertissements.join(' ')).toContain('TVA à reverser estimée');
+    });
+
+    it('le scénario sécurisé ne reverse pas la TVA d’une recette hypothétique', async () => {
+      const aujourdhui = (await projection()).aujourdhui;
+      const mois = ajouterMois(aujourdhui, 5).slice(0, 7);
+      await json('POST', '/revenus', {
+        libelle: 'Hypothèse à TVA fictive',
+        montantHtCents: 500_000,
+        tvaCents: 100_000,
+        date: `${mois}-10`,
+        certitude: 'hypothese',
+      });
+      const p = await projection('horizon=12');
+      expect(mouvementsDe(p, `tva:${mois}`, 0)).toHaveLength(0);
+      expect(mouvementsDe(p, `tva:${mois}`, 2).map((m) => m.montantCents)).toEqual([100_000]);
+    });
   });
 
   describe('rémunération du gérant', () => {

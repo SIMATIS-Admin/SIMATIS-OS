@@ -5,6 +5,7 @@ import { entreprises, opportunites } from '../crm/schema.js';
 import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { jourDe } from '../pilotage/realisees.js';
+import { mouvementsTva } from './charges-associe.js';
 import { ajouterJours, ajouterMois, dateEmissionPrevue } from './dates.js';
 import type { FactureEmise } from './factures-lecture.js';
 import { lireFacturesEmises } from './factures-lecture.js';
@@ -234,6 +235,10 @@ const sortie = (o: OccurrenceVue, date: string, note: string | null): Mouvement 
   note,
 });
 
+// Une recette entre dans un scénario si elle est déjà encaissée, ou si sa certitude y est retenue.
+export const recetteRetenue = (o: OccurrenceRevenu, certitudes: string[]): boolean =>
+  o.etat !== 'ignoree' && (o.etat === 'encaissee' || certitudes.includes(o.certitude));
+
 // Entrées : TTC si la TVA est renseignée, sinon HT signalé comme estimé. Encaissement d'une recette non
 // encaissée = date de facture + délai de paiement réglé par Marc (aucun délai supposé) + retard simulé.
 export function mouvementsRecettes(
@@ -262,7 +267,7 @@ export function mouvementsRecettes(
       mouvements.push(entree(o, o.dateEncaissement, montant, sansTva, null));
       continue;
     }
-    if (!retenues.includes(o.certitude)) continue;
+    if (!recetteRetenue(o, retenues)) continue;
     // Une facture émise reste due même avant la date du solde ; une simple prévision ancienne, non.
     const apres = p.soldeDate ?? ajouterJours(p.aujourdhui, -1);
     // Une recette de mandat reste à facturer tant qu'elle n'est pas émise, quelle que soit son ancienneté.
@@ -615,6 +620,7 @@ export async function projeter(
       'Rémunération projetée : si elle figure déjà parmi vos dépenses, ne la comptez qu’une fois.',
     );
 
+  let lignesSansTva = 0;
   const scenarios: ProjectionScenario[] = SCENARIOS.map((scenario) => {
     const entrees = mouvementsRecettes(recettes, {
       scenario,
@@ -645,8 +651,15 @@ export async function projeter(
       inclure: p.inclurePipe,
       mode: reglages.scenarios[scenario].pipe,
     });
+    // La TVA à reverser dépend des recettes que le scénario retient.
+    const tva = mouvementsTva(
+      recettes.filter((o) => recetteRetenue(o, reglages.scenarios[scenario].certitudes)),
+      depenses,
+      { soldeDate: reglages.soldeDate, aujourdhui, fin },
+    );
+    if (scenario === 'central') lignesSansTva = tva.sansTva;
     const periodes = agreger(
-      [...sorties.mouvements, ...salaire, ...entrees.mouvements, ...ik, ...pipe],
+      [...sorties.mouvements, ...salaire, ...tva.mouvements, ...entrees.mouvements, ...ik, ...pipe],
       {
         solde: reglages.soldeCents,
         soldeDate: reglages.soldeDate,
@@ -665,6 +678,13 @@ export async function projeter(
       alerte: sous ? { debut: sous.debut, soldeFinCents: sous.soldeFinCents! } : null,
     };
   });
+  avertissements.push(
+    'TVA à reverser estimée : déclaration mensuelle réglée le 20 du mois suivant, exigibilité à confirmer avec le comptable.',
+  );
+  if (lignesSansTva)
+    avertissements.push(
+      `${lignesSansTva} ligne(s) sans TVA renseignée : TVA à reverser sous-estimée.`,
+    );
   return {
     aujourdhui,
     granularite: p.granularite,
