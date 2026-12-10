@@ -13,6 +13,7 @@ import { logEvent } from '../journal/service.js';
 import { rendezVous } from '../pilotage/brief.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import { contacts, entreprises, opportunites, taches } from './schema.js';
+import { completerLiensTache, type LiensTache } from './liens-auto.js';
 import { copieEnLectureSeule, MESSAGE_LECTURE_SEULE } from './source.js';
 import { createInCrm, CrmIndisponible } from './service.js';
 import { canalDe, typeActivite, type Canal, type TypeActivite } from './type-tache.js';
@@ -223,6 +224,34 @@ async function verifierLiens(
   }
 }
 
+// Un lien que l'OS a ajouté seul peut viser une fiche née dans l'OS : HubSpot refuserait la tâche.
+// Il reste dans la copie locale, mais ne part pas vers HubSpot ; les liens donnés partent tels quels.
+async function liensConnusDeHubspot(
+  tx: Tx,
+  donnes: {
+    contactId?: string | null;
+    entrepriseId?: string | null;
+    opportuniteId?: string | null;
+  },
+  liens: LiensTache,
+): Promise<LiensTache> {
+  const sortie = { ...liens };
+  for (const [cle, table] of [
+    ['contactId', contacts],
+    ['entrepriseId', entreprises],
+    ['opportuniteId', opportunites],
+  ] as const) {
+    const id = liens[cle];
+    if (!id || id === donnes[cle]) continue;
+    const [fiche] = await tx
+      .select({ source: table.source })
+      .from(table)
+      .where(and(eq(table.instanceId, currentInstance), eq(table.id, id)));
+    if (fiche?.source !== 'hubspot') sortie[cle] = null;
+  }
+  return sortie;
+}
+
 export async function createTache(
   db: Executor,
   instance: Instance,
@@ -242,6 +271,8 @@ export async function createTache(
   const canal = canalDe(type);
   return withInstance(db, instance.id, async (tx) => {
     await verifierLiens(tx, input);
+    // Les liens vides se complètent seuls ; ceux que le pilote a donnés ne bougent pas.
+    const liens = await completerLiensTache(tx, input);
     let sourceId: string | null = null;
     if (input.hubspot) {
       if (!(await crmHubspot(tx))) {
@@ -256,9 +287,7 @@ export async function createTache(
           type,
           notes: input.notes,
           echeance: input.echeance,
-          contactId: input.contactId,
-          entrepriseId: input.entrepriseId,
-          opportuniteId: input.opportuniteId,
+          ...(await liensConnusDeHubspot(tx, input, liens)),
         },
         deps,
       );
@@ -278,9 +307,7 @@ export async function createTache(
         occupe: input.occupe ?? false,
         notes: input.notes ?? null,
         echeance: input.echeance ? new Date(input.echeance) : null,
-        contactId: input.contactId ?? null,
-        entrepriseId: input.entrepriseId ?? null,
-        opportuniteId: input.opportuniteId ?? null,
+        ...liens,
         ...(sourceId ? { source: 'hubspot', sourceId } : {}),
       })
       .returning({ id: taches.id });
@@ -337,6 +364,7 @@ export async function updateTache(
     // Person or company the task is about, chosen in the OS (null removes the link).
     contactId?: string | null;
     entrepriseId?: string | null;
+    opportuniteId?: string | null;
     // Décale la date dans l'OS seul, sans écrire dans le CRM (ventilation des relances).
     localSeul?: boolean;
   } & ChampsActivite,
@@ -361,7 +389,10 @@ export async function updateTache(
     if (copieEnLectureSeule(tache.source)) throw new CrmIndisponible(MESSAGE_LECTURE_SEULE);
     const titre = patch.titre?.trim();
     await verifierLiens(tx, patch);
-    const lien = patch.contactId !== undefined || patch.entrepriseId !== undefined;
+    const lien =
+      patch.contactId !== undefined ||
+      patch.entrepriseId !== undefined ||
+      patch.opportuniteId !== undefined;
 
     if (tache.source === 'hubspot') {
       if ((await crmHubspot(tx))?.sens !== 'deux_sens') {
@@ -388,6 +419,7 @@ export async function updateTache(
               // HubSpot gets the new association; removing one stays a HubSpot gesture.
               ...(patch.contactId ? { contactId: patch.contactId } : {}),
               ...(patch.entrepriseId ? { entrepriseId: patch.entrepriseId } : {}),
+              ...(patch.opportuniteId ? { opportuniteId: patch.opportuniteId } : {}),
             },
           },
           deps,
@@ -415,6 +447,7 @@ export async function updateTache(
         ...(patch.fait !== undefined ? { faitAt: patch.fait ? new Date() : null } : {}),
         ...(patch.contactId !== undefined ? { contactId: patch.contactId } : {}),
         ...(patch.entrepriseId !== undefined ? { entrepriseId: patch.entrepriseId } : {}),
+        ...(patch.opportuniteId !== undefined ? { opportuniteId: patch.opportuniteId } : {}),
         ...(lien ? { lienChoisi: true } : {}),
         updatedAt: new Date(),
       })

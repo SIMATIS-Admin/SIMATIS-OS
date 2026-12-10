@@ -103,6 +103,37 @@ describe('Tâches', () => {
     });
   });
 
+  it('sends HubSpot only the links it knows, even when the OS completed a native one', async () => {
+    const [contact] = (
+      await t.owner.pool.query<{ id: string }>(
+        "select id from contacts where instance_id = $1 and source = 'hubspot' limit 1",
+        [armed.id],
+      )
+    ).rows;
+    const natif = (
+      await t.owner.pool.query<{ id: string }>(
+        "insert into opportunites (instance_id, titre, etape, contact_id) values ($1, 'Affaire native', 'rdv', $2) returning id",
+        [armed.id, contact!.id],
+      )
+    ).rows[0]!;
+    portal.calls.length = 0;
+    const tache = (await createTache(
+      t.app.db,
+      armed,
+      { titre: 'Relance liée', contactId: contact!.id, hubspot: true },
+      on(),
+    )) as TacheVue;
+    expect(tache.origine).toBe('hubspot');
+    expect(tache.opportunite?.id).toBe(natif.id);
+    const post = portal.calls.find(
+      (c) => c.method === 'POST' && c.path === '/crm/v3/objects/tasks',
+    );
+    const types = (
+      post?.body as { associations: { types: { associationTypeId: number }[] }[] }
+    ).associations.flatMap((x) => x.types.map((y) => y.associationTypeId));
+    expect(types).not.toContain(216);
+  });
+
   it('simulates a HubSpot creation while writes are off, and refuses without a CRM', async () => {
     const avant = (await t.owner.pool.query('select 1 from taches')).rowCount;
     const simulee = await createTache(t.app.db, a, { titre: 'Relance', hubspot: true }, off());

@@ -468,4 +468,35 @@ describe('pipeline API', () => {
     const { body } = await req('GET', '/api/i/mandat-hs/pipeline');
     expect((body.etapes as { probabilite?: unknown }[])[0]).toHaveProperty('probabilite');
   });
+
+  it('links a native contact of the company to a HubSpot deal without sending it to HubSpot', async () => {
+    const societe = (
+      await t.owner.pool.query<{ id: string; instance_id: string }>(
+        `insert into entreprises (instance_id, source, source_id, nom)
+         values ((select id from instances where slug = 'mandat-hs'), 'hubspot', '9001', 'Société HS fictive')
+         returning id, instance_id`,
+      )
+    ).rows[0]!;
+    const natif = (
+      await t.owner.pool.query<{ id: string }>(
+        "insert into contacts (instance_id, nom, entreprise_id) values ($1, 'Contact natif fictif', $2) returning id",
+        [societe.instance_id, societe.id],
+      )
+    ).rows[0]!;
+    portal.calls.length = 0;
+    const cree = await req('POST', '/api/i/mandat-hs/opportunites', {
+      titre: 'Affaire avec contact natif',
+      etape: 'qualifiedtobuy',
+      entrepriseId: societe.id,
+    });
+    expect(cree.status).toBe(200);
+    expect(cree.body).toMatchObject({ source: 'hubspot', contactId: natif.id });
+    const post = portal.calls.find(
+      (c) => c.method === 'POST' && c.path === '/crm/v3/objects/deals',
+    );
+    const types = (
+      post?.body as { associations: { types: { associationTypeId: number }[] }[] }
+    ).associations.flatMap((x) => x.types.map((y) => y.associationTypeId));
+    expect(types).toHaveLength(1);
+  });
 });
