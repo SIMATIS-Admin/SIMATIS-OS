@@ -8,6 +8,7 @@ class ApiErreur extends Error {}
 const api = vi.hoisted(() => ({
   fetchPlan: vi.fn(),
   modifierPlan: vi.fn(),
+  decalerPlan: vi.fn(),
   ajouterElementPlan: vi.fn(),
   modifierElementPlan: vi.fn(),
   supprimerElementPlan: vi.fn(),
@@ -101,5 +102,134 @@ describe("Plan d'action : plan ouvert", () => {
     api.fetchPlan.mockRejectedValue(new ApiErreur('Plan d’action introuvable dans cet espace'));
     rendre();
     expect(await screen.findByText('Plan d’action introuvable dans cet espace')).toBeTruthy();
+  });
+
+  describe('onglets et Gantt', () => {
+    const ouvrirGantt = async () => {
+      rendre();
+      fireEvent.click(await screen.findByRole('tab', { name: 'Gantt' }));
+    };
+
+    it('Tableau par défaut ; Gantt affiche le diagramme, RACI la matrice, Tableau revient', async () => {
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(screen.getByRole('tab', { name: 'Tableau' }).getAttribute('aria-selected')).toBe(
+        'true',
+      );
+      expect(document.querySelector('svg.gt')).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: 'Gantt' }));
+      expect(document.querySelector('svg.gt')).toBeTruthy();
+      fireEvent.click(screen.getByRole('tab', { name: 'RACI' }));
+      expect(screen.getByText('Contrôle')).toBeTruthy();
+      expect(document.querySelector('svg.gt')).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: 'Tableau' }));
+      expect(screen.getByLabelText('Titre du chantier')).toBeTruthy();
+    });
+
+    it('le zoom Semaine élargit le diagramme ; Mois le rétrécit', async () => {
+      await ouvrirGantt();
+      const large = () => Number(document.querySelector('svg.gt')!.getAttribute('width'));
+      const mois = large();
+      fireEvent.click(screen.getByRole('button', { name: 'Semaine' }));
+      expect(large()).toBeGreaterThan(mois * 3);
+      fireEvent.click(screen.getByRole('button', { name: 'Mois' }));
+      expect(large()).toBe(mois);
+    });
+
+    it('« M1, M2… » remplace les dates des mois par M1, M2 depuis le démarrage', async () => {
+      await ouvrirGantt();
+      expect(screen.queryByText('M1')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'M1, M2…' }));
+      expect(screen.getByText('M1')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Dates' }));
+      expect(screen.queryByText('M1')).toBeNull();
+    });
+
+    it('sans démarrage, le choix Dates / M1… n’est pas proposé', async () => {
+      const c = planFictif();
+      c.plan.demarrage = null;
+      api.fetchPlan.mockResolvedValue(c);
+      await ouvrirGantt();
+      expect(screen.queryByRole('button', { name: 'M1, M2…' })).toBeNull();
+    });
+
+    it('Tout replier masque les actions, Tout déplier les rend', async () => {
+      await ouvrirGantt();
+      expect(document.querySelectorAll('rect[data-action]').length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Tout replier' }));
+      expect(document.querySelectorAll('rect[data-action]')).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Tout déplier' }));
+      expect(document.querySelectorAll('rect[data-action]').length).toBeGreaterThan(0);
+    });
+
+    it('glisser une barre enregistre les nouvelles dates puis relit le plan', async () => {
+      api.modifierElementPlan.mockResolvedValue({ id: 'a1' });
+      await ouvrirGantt();
+      const corps = document.querySelector('[data-corps="a1"]')!;
+      fireEvent.pointerDown(corps, { clientX: 400 });
+      fireEvent.pointerMove(window, { clientX: 400 + 3 * 4 });
+      fireEvent.pointerUp(window, { clientX: 400 + 3 * 4 });
+      await waitFor(() =>
+        expect(api.modifierElementPlan).toHaveBeenCalledWith('demo', 'p1', 'actions', 'a1', {
+          debut: '2027-01-07',
+          fin: '2027-03-01',
+        }),
+      );
+      await waitFor(() => expect(api.fetchPlan).toHaveBeenCalledTimes(2));
+    });
+
+    it('un glisser refusé par le serveur affiche son message', async () => {
+      api.modifierElementPlan.mockRejectedValue(new ApiErreur('La fin précède le début'));
+      await ouvrirGantt();
+      const poignee = document.querySelector('[data-poignee-fin="a1"]')!;
+      fireEvent.pointerDown(poignee, { clientX: 400 });
+      fireEvent.pointerMove(window, { clientX: 400 - 400 });
+      fireEvent.pointerUp(window, { clientX: 400 - 400 });
+      expect(await screen.findByText('La fin précède le début')).toBeTruthy();
+    });
+  });
+
+  describe('changer le démarrage', () => {
+    const changer = async (valeur: string) => {
+      rendre();
+      const champ = await screen.findByLabelText('Démarrage');
+      fireEvent.change(champ, { target: { value: valeur } });
+    };
+
+    it('confirmé : décale toutes les dates non réalisées', async () => {
+      const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      api.decalerPlan.mockResolvedValue({ jours: 7 });
+      await changer('2027-01-11');
+      expect(confirmer).toHaveBeenCalledWith(
+        expect.stringContaining('Décaler toutes les dates non réalisées de 7 jours'),
+      );
+      await waitFor(() => expect(api.decalerPlan).toHaveBeenCalledWith('demo', 'p1', '2027-01-11'));
+      expect(api.modifierPlan).not.toHaveBeenCalled();
+      await waitFor(() => expect(api.fetchPlan).toHaveBeenCalledTimes(2));
+      confirmer.mockRestore();
+    });
+
+    it('refusé : change seulement la date de démarrage', async () => {
+      const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await changer('2027-01-11');
+      await waitFor(() =>
+        expect(api.modifierPlan).toHaveBeenCalledWith('demo', 'p1', { demarrage: '2027-01-11' }),
+      );
+      expect(api.decalerPlan).not.toHaveBeenCalled();
+      confirmer.mockRestore();
+    });
+
+    it('sans démarrage au départ : pas de question, la date est simplement posée', async () => {
+      const c = planFictif();
+      c.plan.demarrage = null;
+      api.fetchPlan.mockResolvedValue(c);
+      const confirmer = vi.spyOn(window, 'confirm');
+      await changer('2027-01-11');
+      await waitFor(() =>
+        expect(api.modifierPlan).toHaveBeenCalledWith('demo', 'p1', { demarrage: '2027-01-11' }),
+      );
+      expect(confirmer).not.toHaveBeenCalled();
+      confirmer.mockRestore();
+    });
   });
 });

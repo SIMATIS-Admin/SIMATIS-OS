@@ -399,3 +399,59 @@ tr.sous-action td {
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
 }
+
+/* Onglets du plan, barre d'outils du Gantt, matrice RACI. */
+.plan-onglets {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.plan-onglet {
+  all: unset;
+  cursor: pointer;
+  padding: 8px 16px;
+  font-size: 14px;
+  color: var(--ink-2);
+  border-bottom: 3px solid transparent;
+}
+.plan-onglet:hover {
+  color: var(--navy);
+}
+.plan-onglet.actif {
+  color: var(--navy);
+  font-weight: 600;
+  border-bottom-color: var(--teal);
+}
+.gt-barre-outils {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.gt-groupe {
+  display: inline-flex;
+  gap: 6px;
+}
+.gt-export {
+  margin-left: auto;
+}
+.plan-defile {
+  overflow-x: auto;
+}
+.raci th.raci-acteur,
+.raci td.raci-cellule {
+  text-align: center;
+}
+.raci-ref {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.raci-chantier td {
+  background: #e9f0f7;
+  color: var(--navy);
+}
+.raci-controle {
+  color: #c0392b;
+  font-size: 12px;
+}
