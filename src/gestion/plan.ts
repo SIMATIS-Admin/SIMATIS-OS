@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { indemnitesParTrajet, type Tranche } from './ik-bareme.js';
 
 // Hypothèses du plan de rémunération (enregistrées dans le modèle des réglages de Gestion). Elles ne
 // sortent jamais du plan : aucune recette, dépense ni trajet réel n'est créé à partir d'elles.
@@ -32,3 +33,15 @@ export const planSchema = z.object({
 export type Plan = z.infer<typeof planSchema>;
 
 export const PLAN_VIDE: Plan = { annee: 2027, trajets: [], abonnements: [] };
+
+// Indemnité kilométrique d'un mois de trajets types : `nb` aller-retours de `km` chacun, calculés trajet
+// après trajet sur le cumul annuel (`kmAvant` = kilomètres déjà faits dans l'année), car le barème est
+// progressif.
+export function ikTrajetsTypes(
+  tranches: Tranche[],
+  kmAvant: number,
+  lignes: { km: number; nb: number }[],
+): number {
+  const kms = lignes.flatMap((l) => Array.from({ length: l.nb }, () => l.km));
+  return indemnitesParTrajet(tranches, kmAvant, kms).reduce((t, x) => t + x.indemniteCents, 0);
+}

@@ -134,9 +134,17 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
       .flatMap((x) => x.mouvements)
       .filter((m) => m.sens === 'sortie');
     expect(sorties.length).toBeGreaterThan(0);
-    // Hors TVA à reverser (la recette certaine porte 600 € de TVA), seul l'outil de la société sort.
+    // Hors TVA à reverser (la recette certaine porte 600 € de TVA) et remboursement du loyer à
+    // l'associé, seul l'outil de la société sort.
     expect(
-      sorties.filter((m) => !m.ref.startsWith('tva:')).every((m) => m.libelle === 'Outil fictif'),
+      sorties
+        .filter((m) => !m.ref.startsWith('tva:') && !m.ref.startsWith('remboursement:'))
+        .every((m) => m.libelle === 'Outil fictif'),
+    ).toBe(true);
+    const loyers = sorties.filter((m) => m.ref.startsWith('remboursement:depense:'));
+    expect(loyers.length).toBeGreaterThan(0);
+    expect(
+      loyers.every((m) => m.montantCents === 40_000 && m.libelle.includes('Loyer fictif')),
     ).toBe(true);
     expect(sorties.filter((m) => m.ref.startsWith('tva:')).map((m) => m.montantCents)).toEqual([
       60_000,
@@ -294,6 +302,68 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
       const p = await projection('horizon=12');
       expect(mouvementsDe(p, `tva:${mois}`, 0)).toHaveLength(0);
       expect(mouvementsDe(p, `tva:${mois}`, 2).map((m) => m.montantCents)).toEqual([100_000]);
+    });
+  });
+
+  describe('IK à rembourser à l’associé', () => {
+    const iksDe = (p: Projection) =>
+      p.scenarios[1]!.periodes.flatMap((x) => x.mouvements).filter((m) =>
+        m.ref.startsWith('ik:remboursement:'),
+      );
+    let mois = '';
+    let finMois = '';
+    let vehiculeId = '';
+
+    it('sans barème validé, aucune IK n’est inventée', async () => {
+      const aujourdhui = (await projection()).aujourdhui;
+      mois = aujourdhui.slice(0, 7);
+      const [a, m] = mois.split('-').map(Number) as [number, number];
+      finMois = `${mois}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}`;
+      vehiculeId = (
+        await json('POST', '/ik/vehicules', { libelle: 'Voiture', categorie: 'auto' })
+      ).json<{ id: string }>().id;
+      expect(
+        (
+          await json('POST', '/ik/trajets', {
+            vehiculeId,
+            date: `${mois}-02`,
+            trajet: 'Domicile à Lieu fictif',
+            commentaire: 'Réunion fictive',
+            kmAllerRetour: 80,
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(iksDe(await projection('horizon=3'))).toHaveLength(0);
+    });
+
+    it('avec un barème validé, les IK non remboursées sortent en fin de mois', async () => {
+      const b = await json('POST', '/ik/baremes', {
+        annee: Number(mois.slice(0, 4)),
+        categorie: 'auto',
+        source: 'Barème fictif de test',
+        tranches: [{ deKm: 0, jusquaKm: null, tauxDixMilliemes: 5_000, forfaitCents: 0 }],
+      });
+      await json('POST', `/ik/baremes/${b.json<{ id: string }>().id}/valider`, {
+        date: `${mois}-01`,
+      });
+      const ik = iksDe(await projection('horizon=3'));
+      expect(ik).toHaveLength(1);
+      expect(ik[0]).toMatchObject({
+        sens: 'sortie',
+        montantCents: 4_000,
+        ref: `ik:remboursement:${mois}:${vehiculeId}`,
+        estime: true,
+      });
+      expect(ik[0]!.date >= (await projection()).aujourdhui).toBe(true);
+      expect(ik[0]!.date <= finMois).toBe(true);
+    });
+
+    it('une IK déjà remboursée ne sort plus', async () => {
+      await t.owner.pool.query(
+        `update gestion_ik_trajets set statut = 'rembourse' where instance_id = $1`,
+        [instId],
+      );
+      expect(iksDe(await projection('horizon=3'))).toHaveLength(0);
     });
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mouvementsTva } from './charges-associe.js';
+import { mouvementsRemboursementsDepenses, mouvementsTva } from './charges-associe.js';
 import type { OccurrenceRevenu } from './revenus.js';
 import type { OccurrenceVue } from './service.js';
 
@@ -117,5 +117,48 @@ describe('mouvementsTva', () => {
       p,
     );
     expect(r.mouvements).toEqual([]);
+  });
+});
+
+describe('mouvementsRemboursementsDepenses', () => {
+  it('rembourse en fin de mois, TTC, une dépense avancée par l’associé', () => {
+    const r = mouvementsRemboursementsDepenses(
+      [dep({ date: '2027-01-05', montantTtcCents: 40_000, payeur: 'associe' })],
+      p,
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({
+      date: '2027-01-31',
+      sens: 'sortie',
+      nature: 'depense',
+      montantCents: 40_000,
+      ref: 'remboursement:depense:d1|2027-01-05',
+      estime: true,
+    });
+  });
+
+  it('laisse de côté les dépenses de la société et les occurrences ignorées', () => {
+    expect(
+      mouvementsRemboursementsDepenses(
+        [
+          dep({ date: '2027-01-05', montantTtcCents: 40_000, payeur: 'societe' }),
+          dep({ date: '2027-01-06', montantTtcCents: 40_000, payeur: 'associe', etat: 'ignoree' }),
+        ],
+        p,
+      ),
+    ).toEqual([]);
+  });
+
+  it('ne projette que les remboursements postérieurs au solde et antérieurs à la fin', () => {
+    const decembre = dep({ date: '2026-12-05', montantTtcCents: 40_000, payeur: 'associe' });
+    const avril = dep({ date: '2027-04-02', montantTtcCents: 40_000, payeur: 'associe' });
+    expect(
+      mouvementsRemboursementsDepenses([decembre, avril], { ...p, soldeDate: '2026-12-20' }).map(
+        (m) => m.date,
+      ),
+    ).toEqual(['2026-12-31']);
+    expect(
+      mouvementsRemboursementsDepenses([decembre, avril], { ...p, soldeDate: '2027-01-15' }),
+    ).toEqual([]);
   });
 });

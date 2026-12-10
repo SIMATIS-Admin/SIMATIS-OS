@@ -5,7 +5,11 @@ import { entreprises, opportunites } from '../crm/schema.js';
 import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { jourDe } from '../pilotage/realisees.js';
-import { mouvementsTva } from './charges-associe.js';
+import {
+  mouvementsRemboursementsDepenses,
+  mouvementsRemboursementsIk,
+  mouvementsTva,
+} from './charges-associe.js';
 import { ajouterJours, ajouterMois, dateEmissionPrevue } from './dates.js';
 import type { FactureEmise } from './factures-lecture.js';
 import { lireFacturesEmises } from './factures-lecture.js';
@@ -620,6 +624,15 @@ export async function projeter(
       'Rémunération projetée : si elle figure déjà parmi vos dépenses, ne la comptez qu’une fois.',
     );
 
+  // Ce que la société rembourse à Marc : même calendrier dans les trois scénarios.
+  const remboursements = [
+    ...mouvementsRemboursementsDepenses(depenses, {
+      soldeDate: reglages.soldeDate,
+      aujourdhui,
+      fin,
+    }),
+    ...(await mouvementsRemboursementsIk(tx, { aujourdhui, fin })),
+  ];
   let lignesSansTva = 0;
   const scenarios: ProjectionScenario[] = SCENARIOS.map((scenario) => {
     const entrees = mouvementsRecettes(recettes, {
@@ -659,7 +672,15 @@ export async function projeter(
     );
     if (scenario === 'central') lignesSansTva = tva.sansTva;
     const periodes = agreger(
-      [...sorties.mouvements, ...salaire, ...tva.mouvements, ...entrees.mouvements, ...ik, ...pipe],
+      [
+        ...sorties.mouvements,
+        ...remboursements,
+        ...salaire,
+        ...tva.mouvements,
+        ...entrees.mouvements,
+        ...ik,
+        ...pipe,
+      ],
       {
         solde: reglages.soldeCents,
         soldeDate: reglages.soldeDate,
@@ -678,6 +699,9 @@ export async function projeter(
       alerte: sous ? { debut: sous.debut, soldeFinCents: sous.soldeFinCents! } : null,
     };
   });
+  avertissements.push(
+    "Remboursements à l'associé projetés en fin de mois ; ceux d'avant le solde sont supposés déjà faits.",
+  );
   avertissements.push(
     'TVA à reverser estimée : déclaration mensuelle réglée le 20 du mois suivant, exigibilité à confirmer avec le comptable.',
   );
