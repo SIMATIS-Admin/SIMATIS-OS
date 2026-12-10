@@ -1,0 +1,181 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { FetchLike } from '../connecteurs/google/oauth.js';
+import type { ConnexionDeps } from '../connexions/service.js';
+import type { Database } from '../db.js';
+import type { Instance } from '../instances/schema.js';
+import { getInstanceBySlug } from '../instances/service.js';
+import { jourDe } from '../pilotage/realisees.js';
+import { ETAPES_OBJECTIF } from './objectif.js';
+import {
+  choisirMandat,
+  CLES_SEANCE,
+  CockpitRefuse,
+  ecrireNomsAgenda,
+  ecrireObjectif,
+  jourDuCockpit,
+  lireObjectif,
+  marquerSeance,
+  reorganiser,
+  type CockpitDeps,
+} from './service.js';
+
+const jourValide = (v: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T12:00:00Z`).toISOString().startsWith(v);
+const zJour = z.string().refine(jourValide, 'Date attendue au format AAAA-MM-JJ');
+const zHeure = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure attendue au format HH:MM');
+const zMontant = z.number().int().min(0);
+
+const objectifSchema = z
+  .object({
+    mensuel: zMontant,
+    // Vide tant que le pilote n'a pas fixé de date : le rythme dit alors ce qui manque.
+    dateCible: z.union([z.literal(''), zJour]),
+    dureeMoyenneMois: z.number().int().min(0).max(240),
+    panierDefaut: zMontant,
+    taux: z
+      .array(
+        z
+          .object({
+            de: z.enum(ETAPES_OBJECTIF),
+            valeur: z.number().min(0).max(1),
+            origine: z.enum(['estime', 'saisi']),
+            source: z.string().max(500).optional(),
+          })
+          .strict(),
+      )
+      .max(ETAPES_OBJECTIF.length)
+      .refine((t) => new Set(t.map((x) => x.de)).size === t.length, 'Un taux par étape'),
+    etapes: z.object({ rdv: z.string().nullable(), proposition: z.string().nullable() }).strict(),
+    tempsUnitaire: z
+      .object({
+        mail: z.number().positive().max(240),
+        demande: z.number().positive().max(240),
+        publication: z.number().positive().max(240),
+      })
+      .strict(),
+    heures: z
+      .object({ debut: zHeure, fin: zHeure })
+      .strict()
+      .refine((h) => h.debut < h.fin, 'La fin de journée doit suivre le début'),
+    exceptionnels: z
+      .array(
+        z
+          .object({
+            mois: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois attendu au format AAAA-MM'),
+            montant: zMontant,
+            libelle: z.string().max(200),
+          })
+          .strict(),
+      )
+      .max(200),
+  })
+  .strict();
+
+const jourSchema = z.object({ jour: zJour });
+const mandatSchema = z.object({ jour: zJour, slug: z.string().max(80).nullable() });
+const seanceSchema = z.object({ jour: zJour, fait: z.boolean() });
+const nomsSchema = z.object({
+  noms: z.array(z.object({ slug: z.string().max(80), nom: z.string().max(120) })).max(200),
+});
+
+export function registerCockpitRoutes(
+  app: FastifyInstance,
+  deps: {
+    db: Database;
+    connexionDeps: ConnexionDeps;
+    googleFetch?: FetchLike | undefined;
+    // Horloge injectable : les tests fixent « maintenant » (placement, réorganisation).
+    maintenant?: () => Date;
+  },
+): void {
+  const { db } = deps;
+  const horloge = deps.maintenant ?? (() => new Date());
+  const cockpitDeps: CockpitDeps = {
+    ...deps.connexionDeps,
+    ...(deps.googleFetch ? { fetch: deps.googleFetch } : {}),
+  };
+  type Rt = {
+    Params: { slug: string; cle: string };
+    Querystring: { jour?: string };
+    Body: unknown;
+  };
+
+  // Le cockpit du jour est celui de Mon activité : un mandat ou une démo n'a pas ces routes.
+  const surPropre =
+    (action: (instance: Instance, request: FastifyRequest<Rt>, reply: FastifyReply) => unknown) =>
+    async (request: FastifyRequest<Rt>, reply: FastifyReply) => {
+      const instance = await getInstanceBySlug(db, request.params.slug);
+      if (instance?.type !== 'propre') return reply.code(404).send({ error: 'Instance inconnue' });
+      try {
+        return await Promise.resolve(action(instance, request, reply));
+      } catch (e) {
+        if (e instanceof CockpitRefuse) return reply.code(400).send({ error: e.message });
+        throw e;
+      }
+    };
+  const invalide = (reply: FastifyReply, message?: string) =>
+    reply.code(400).send({ error: message ?? 'Demande invalide' });
+
+  app.get<Rt>(
+    '/api/i/:slug/cockpit/jour',
+    surPropre((instance, request, reply) => {
+      const maintenant = horloge();
+      const jour = request.query.jour ?? jourDe(maintenant);
+      if (!jourValide(jour)) return invalide(reply, 'Date attendue au format AAAA-MM-JJ');
+      return jourDuCockpit(db, instance, cockpitDeps, jour, maintenant);
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/jour/mandat',
+    surPropre((instance, request, reply) => {
+      const p = mandatSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return choisirMandat(db, instance, cockpitDeps, p.data.jour, p.data.slug, horloge());
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/jour/reorganiser',
+    surPropre((instance, request, reply) => {
+      const p = jourSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return reorganiser(db, instance, cockpitDeps, p.data.jour, horloge());
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/jour/seances/:cle/fait',
+    surPropre((instance, request, reply) => {
+      const cle = CLES_SEANCE.find((c) => c === request.params.cle);
+      if (!cle) return invalide(reply, 'Séance inconnue');
+      const p = seanceSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return marquerSeance(db, instance, p.data.jour, cle, p.data.fait);
+    }),
+  );
+
+  app.get<Rt>(
+    '/api/i/:slug/cockpit/objectif',
+    surPropre((instance) => lireObjectif(instance)),
+  );
+
+  app.put<Rt>(
+    '/api/i/:slug/cockpit/objectif',
+    surPropre((instance, request, reply) => {
+      const p = objectifSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return ecrireObjectif(db, instance, p.data);
+    }),
+  );
+
+  app.put<Rt>(
+    '/api/i/:slug/cockpit/noms-agenda',
+    surPropre((instance, request, reply) => {
+      const p = nomsSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return ecrireNomsAgenda(db, instance, p.data.noms);
+    }),
+  );
+}

@@ -1,0 +1,459 @@
+// Assemblage du cockpit de Mon activité : lit les sources (agenda, tâches et sujets du périmètre,
+// publications, objectif, mesures), place le programme du jour et l'enregistre. L'agenda Google
+// n'est jamais écrit : seule la lecture des événements (`rendezVous`) y touche.
+import { and, eq, isNull, lte } from 'drizzle-orm';
+import type { GoogleOptions } from '../connecteurs/google/google.js';
+import { zoned } from '../connecteurs/google/creneaux.js';
+import { connexions } from '../connexions/schema.js';
+import type { ConnexionDeps } from '../connexions/service.js';
+import { taches } from '../crm/schema.js';
+import type { Database, Executor } from '../db.js';
+import { currentInstance } from '../db/columns.js';
+import { withInstance } from '../db/context.js';
+import { sujets } from '../inbox/schema.js';
+import { instances, type Instance } from '../instances/schema.js';
+import { listInstances, perimetre } from '../instances/service.js';
+import { logEvent } from '../journal/service.js';
+import { marketingPublications } from '../marketing/schema.js';
+import { rendezVous } from '../pilotage/brief.js';
+import { decaler, jourDe } from '../pilotage/realisees.js';
+import { ecrireJour, lireJour } from './jours.js';
+import { affairesRecurrentes, compterEntonnoir, quotaSalesnav, rythmeReel } from './mesures.js';
+import {
+  calculerRythme,
+  mandatsActifs,
+  objectifEffectif,
+  tauxEffectifs,
+  type ObjectifActivite,
+  type Rythme,
+  type TauxEffectif,
+} from './objectif.js';
+import { mandatDuJour, type Presence } from './presence.js';
+import {
+  construireProgramme,
+  seancesDuJour,
+  type CleSeance,
+  type EntreesProgramme,
+  type Programme,
+} from './programme.js';
+
+const FUSEAU = 'Europe/Paris';
+const JOUR_MS = 86_400_000;
+// Valeur de `mandatChoisi` qui force Mon activité, quel que soit l'agenda.
+export const MON_ACTIVITE = 'mon-activite';
+export const CLES_SEANCE: CleSeance[] = ['mails', 'salesnav', 'marketing'];
+const HEURE_PREPARATION = '07:45';
+// Fenêtres de mesure : les taux sur six mois, la part mails / SalesNav sur quatre semaines.
+const JOURS_TAUX = 180;
+const JOURS_PART = 28;
+// Sous cette part du rythme nécessaire, la semaine est en retard : la prospection passe devant.
+const SEUIL_RETARD = 0.5;
+
+export type CockpitDeps = ConnexionDeps & GoogleOptions;
+
+export class CockpitRefuse extends Error {}
+
+export type MandatCockpit = { slug: string; nom: string; nomAgenda: string | null };
+
+export type JourDuCockpit = {
+  programme: Programme;
+  presence: Presence;
+  agenda: 'ok' | 'non_configure' | 'erreur';
+  ouJenSuis: {
+    rythme: Rythme | null;
+    raison?: string;
+    reel: Awaited<ReturnType<typeof rythmeReel>>;
+    actifs: ReturnType<typeof mandatsActifs>;
+    objectifMensuel: number;
+    exceptionnelsDuMois: number;
+    taux: TauxEffectif[];
+  };
+  seancesFaites: CleSeance[];
+  mandats: MandatCockpit[];
+};
+
+const lundiDe = (jour: string) => {
+  const w = new Date(`${jour}T12:00:00Z`).getUTCDay();
+  return decaler(jour, -((w + 6) % 7));
+};
+const ouvre = (jour: string) => {
+  const w = new Date(`${jour}T12:00:00Z`).getUTCDay();
+  return w >= 1 && w <= 5;
+};
+
+function mandatsDe(liste: Instance[]): MandatCockpit[] {
+  return liste
+    .filter((i) => i.type === 'mandat')
+    .map((i) => ({ slug: i.slug, nom: i.nom, nomAgenda: i.config.agenda?.nom ?? null }));
+}
+
+// Espace du jour : le choix du pilote d'abord (un mandat qui a quitté le périmètre est ignoré),
+// sinon la présence lue dans l'agenda, sinon Mon activité.
+function espaceDuJour(
+  choisi: string | null,
+  presence: Presence,
+  mandats: MandatCockpit[],
+  propre: Instance,
+): string {
+  if (choisi === MON_ACTIVITE) return propre.slug;
+  if (choisi && mandats.some((m) => m.slug === choisi)) return choisi;
+  return presence.slug ?? propre.slug;
+}
+
+// Tâches ouvertes échues au plus tard ce jour (comme le Brief) et sujets à traiter de chaque espace
+// du périmètre. Chaque espace est lu dans son propre contexte d'instance (isolation par RLS).
+async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string) {
+  const finJour = zoned(decaler(jour, 1), '00:00', FUSEAU);
+  const lignesTaches: EntreesProgramme['taches'] = [];
+  const lignesSujets: EntreesProgramme['sujets'] = [];
+  for (const instance of liste) {
+    await withInstance(db, instance.id, async (tx) => {
+      const t = await tx
+        .select({
+          id: taches.id,
+          titre: taches.titre,
+          type: taches.type,
+          echeance: taches.echeance,
+          dureeMinutes: taches.dureeMinutes,
+        })
+        .from(taches)
+        .where(
+          and(
+            eq(taches.instanceId, currentInstance),
+            isNull(taches.faitAt),
+            lte(taches.echeance, finJour),
+          ),
+        );
+      const s = await tx
+        .select({ id: sujets.id, titre: sujets.titre })
+        .from(sujets)
+        .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.statut, 'a_traiter')));
+      lignesTaches.push(...t.map((x) => ({ ...x, slug: instance.slug })));
+      lignesSujets.push(...s.map((x) => ({ ...x, slug: instance.slug })));
+    });
+  }
+  return { taches: lignesTaches, sujets: lignesSujets };
+}
+
+async function lectureLocale(db: Executor, propre: Instance, jour: string) {
+  return withInstance(db, propre.id, async (tx) => {
+    const [agenda] = await tx
+      .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
+      .from(connexions)
+      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
+    const publications = await tx
+      .select({ id: marketingPublications.id })
+      .from(marketingPublications)
+      .where(
+        and(
+          eq(marketingPublications.instanceId, currentInstance),
+          eq(marketingPublications.jour, jour),
+          isNull(marketingPublications.valideeLe),
+          isNull(marketingPublications.publieeLe),
+        ),
+      );
+    return { agenda, publicationsAArbitrer: publications.length };
+  });
+}
+
+// Tout ce qu'il faut pour placer le programme d'un jour, et ce que l'écran affiche à côté.
+async function assembler(
+  db: Executor,
+  propre: Instance,
+  deps: CockpitDeps,
+  jour: string,
+  maintenant: Date,
+  mandatChoisi: string | null,
+) {
+  const liste = await perimetre(db, propre);
+  const mandats = mandatsDe(liste);
+  const objectif = objectifEffectif(propre.config.objectif);
+  const { agenda, publicationsAArbitrer } = await lectureLocale(db, propre, jour);
+
+  const lecture = await rendezVous(
+    propre,
+    agenda,
+    deps,
+    zoned(jour, '00:00', FUSEAU),
+    zoned(decaler(jour, 1), '00:00', FUSEAU),
+    deps.fetch ? { fetch: deps.fetch } : {},
+  );
+  // Sans nom réglé, le nom de l'espace sert de nom dans l'agenda.
+  const presence = mandatDuJour(
+    lecture.rdv,
+    liste
+      .filter((i) => i.type === 'mandat')
+      .map((i) => ({ slug: i.slug, nomAgenda: i.config.agenda?.nom ?? i.nom })),
+    jour,
+  );
+  const espace = espaceDuJour(mandatChoisi, presence, mandats, propre);
+
+  const lundi = lundiDe(jour);
+  const semaine = await rythmeReel(
+    db,
+    propre,
+    zoned(lundi, '00:00', FUSEAU),
+    zoned(decaler(lundi, 7), '00:00', FUSEAU),
+  );
+  const quatreSemaines = await rythmeReel(
+    db,
+    propre,
+    new Date(maintenant.getTime() - JOURS_PART * JOUR_MS),
+    maintenant,
+  );
+  const actifs = mandatsActifs(await affairesRecurrentes(db, propre), jour);
+  const taux = tauxEffectifs(
+    objectif,
+    await compterEntonnoir(
+      db,
+      propre,
+      objectif,
+      new Date(maintenant.getTime() - JOURS_TAUX * JOUR_MS),
+      maintenant,
+    ),
+  );
+  const calcul = calculerRythme(objectif, actifs, taux, jour);
+
+  // Retard : les contacts réels de la semaine en cours sous la moitié du rythme nécessaire.
+  const contactsSemaine = semaine.mails + semaine.demandes;
+  const enRetard =
+    calcul.rythme !== null && contactsSemaine < SEUIL_RETARD * calcul.rythme.parSemaine.contact;
+  const totalPart = quatreSemaines.mails + quatreSemaines.demandes;
+  const seances = seancesDuJour(calcul.rythme, {
+    joursOuvres: 5,
+    partMails: totalPart > 0 ? quatreSemaines.mails / totalPart : 0.5,
+    quotaSalesnav: await quotaSalesnav(db, propre),
+    publicationsAArbitrer,
+    tempsUnitaire: objectif.tempsUnitaire,
+    jourChezMandat: espace !== propre.slug,
+    enRetard,
+    slug: propre.slug,
+  });
+
+  const travail = await travailDuPerimetre(db, liste, jour);
+  const entrees: EntreesProgramme = {
+    jour,
+    maintenant,
+    heures: objectif.heures,
+    espaceDuJour: espace,
+    slugMonActivite: propre.slug,
+    evenements: lecture.rdv,
+    taches: travail.taches,
+    sujets: travail.sujets,
+    seances,
+  };
+
+  const mois = jour.slice(0, 7);
+  return {
+    entrees,
+    presence,
+    agenda: lecture.etat,
+    mandats,
+    ouJenSuis: {
+      rythme: calcul.rythme,
+      ...(calcul.rythme === null ? { raison: calcul.raison } : {}),
+      reel: semaine,
+      actifs,
+      objectifMensuel: objectif.mensuel,
+      exceptionnelsDuMois: objectif.exceptionnels
+        .filter((e) => e.mois === mois)
+        .reduce((s, e) => s + e.montant, 0),
+      taux,
+    },
+  };
+}
+
+type Assemblage = Awaited<ReturnType<typeof assembler>>;
+
+const reponse = (
+  a: Assemblage,
+  programme: Programme,
+  seancesFaites: CleSeance[],
+): JourDuCockpit => ({
+  programme,
+  presence: a.presence,
+  agenda: a.agenda,
+  ouJenSuis: a.ouJenSuis,
+  seancesFaites,
+  mandats: a.mandats,
+});
+
+// Tâches et sujets arrivés depuis le calcul du programme enregistré : ils vont dans « À placer »
+// sans déplacer ce qui est prévu. Le placement frais sert seulement à les classer (tâche ou action).
+function nouveaux(enregistre: Programme, frais: Programme) {
+  const connus = new Set(
+    [...enregistre.elements, ...enregistre.debordement, ...enregistre.aPlacer].map((e) => e.id),
+  );
+  return [...frais.elements, ...frais.debordement]
+    .filter(
+      (e) =>
+        (e.source.type === 'tache' || e.source.type === 'sujet') &&
+        (e.genre === 'tache' || e.genre === 'action') &&
+        !connus.has(e.id),
+    )
+    .map((e) => ({ ...e, debut: null }));
+}
+
+// Le programme enregistré du jour, calculé et enregistré s'il manque.
+export async function jourDuCockpit(
+  db: Executor,
+  propre: Instance,
+  deps: CockpitDeps,
+  jour: string,
+  maintenant: Date,
+): Promise<JourDuCockpit> {
+  const ligne = await lireJour(db, propre, jour);
+  const a = await assembler(db, propre, deps, jour, maintenant, ligne?.mandatChoisi ?? null);
+  const frais = construireProgramme(a.entrees);
+  if (ligne?.programme) {
+    const programme = {
+      ...ligne.programme,
+      aPlacer: [...ligne.programme.aPlacer, ...nouveaux(ligne.programme, frais)],
+    };
+    return reponse(a, programme, ligne.seancesFaites);
+  }
+  const ecrit = await ecrireJour(db, propre, jour, { programme: frais });
+  return reponse(a, frais, ecrit.seancesFaites);
+}
+
+// Recalcule le programme à partir de `maintenant` (rien n'est placé avant) et l'enregistre.
+export async function reorganiser(
+  db: Executor,
+  propre: Instance,
+  deps: CockpitDeps,
+  jour: string,
+  maintenant: Date,
+): Promise<JourDuCockpit> {
+  const ligne = await lireJour(db, propre, jour);
+  const a = await assembler(db, propre, deps, jour, maintenant, ligne?.mandatChoisi ?? null);
+  const programme = construireProgramme(a.entrees);
+  const ecrit = await ecrireJour(db, propre, jour, { programme });
+  return reponse(a, programme, ecrit.seancesFaites);
+}
+
+// Force l'espace du jour (`mon-activite` pour Mon activité, null pour revenir à l'agenda) puis
+// recalcule le programme.
+export async function choisirMandat(
+  db: Executor,
+  propre: Instance,
+  deps: CockpitDeps,
+  jour: string,
+  slug: string | null,
+  maintenant: Date,
+): Promise<JourDuCockpit> {
+  let choix = slug;
+  if (choix === propre.slug) choix = MON_ACTIVITE;
+  if (choix !== null && choix !== MON_ACTIVITE) {
+    const mandats = mandatsDe(await perimetre(db, propre));
+    if (!mandats.some((m) => m.slug === choix)) {
+      throw new CockpitRefuse('Ce mandat ne fait pas partie de Mon activité.');
+    }
+  }
+  await ecrireJour(db, propre, jour, { mandatChoisi: choix });
+  return reorganiser(db, propre, deps, jour, maintenant);
+}
+
+// Coche ou décoche une séance. Seule la liste des séances faites change : le programme et sa date
+// de calcul restent ceux de l'enregistrement.
+export async function marquerSeance(
+  db: Executor,
+  propre: Instance,
+  jour: string,
+  cle: CleSeance,
+  fait: boolean,
+): Promise<{ seancesFaites: CleSeance[] }> {
+  const ligne = await lireJour(db, propre, jour);
+  const actuelles = ligne?.seancesFaites ?? [];
+  const seancesFaites = fait
+    ? CLES_SEANCE.filter((c) => c === cle || actuelles.includes(c))
+    : actuelles.filter((c) => c !== cle);
+  const ecrit = await ecrireJour(db, propre, jour, { seancesFaites });
+  return { seancesFaites: ecrit.seancesFaites };
+}
+
+export const lireObjectif = (propre: Instance): ObjectifActivite =>
+  objectifEffectif(propre.config.objectif);
+
+export async function ecrireObjectif(
+  db: Executor,
+  propre: Instance,
+  objectif: ObjectifActivite,
+): Promise<ObjectifActivite> {
+  return withInstance(db, propre.id, async (tx) => {
+    // Config relue sous verrou : une écriture voisine (taux proposés par Claude, autre réglage)
+    // n'est pas écrasée par la copie chargée au début de la requête.
+    const [actuelle] = await tx
+      .select({ config: instances.config })
+      .from(instances)
+      .where(eq(instances.id, propre.id))
+      .for('update');
+    await tx
+      .update(instances)
+      .set({ config: { ...actuelle?.config, objectif }, updatedAt: new Date() })
+      .where(eq(instances.id, propre.id));
+    await logEvent(tx, { acteur: 'pilote', action: "Cockpit : objectif d'activité modifié" });
+    return objectifEffectif(objectif);
+  });
+}
+
+// Nom de chaque mandat dans les invitations « P - » de l'agenda. Même précédent que `lierMandat` :
+// la table des instances n'est pas cloisonnée par RLS, la connexion applicative y écrit la config
+// d'un mandat depuis une route de Mon activité. Un nom vide retire le réglage.
+export async function ecrireNomsAgenda(
+  db: Database,
+  propre: Instance,
+  noms: { slug: string; nom: string }[],
+): Promise<MandatCockpit[]> {
+  const autorises = new Set(mandatsDe(await perimetre(db, propre)).map((m) => m.slug));
+  const refuse = noms.find((n) => !autorises.has(n.slug));
+  if (refuse) throw new CockpitRefuse(`${refuse.slug} ne fait pas partie de Mon activité.`);
+  await db.transaction(async (tx) => {
+    for (const { slug, nom } of noms) {
+      const [cible] = await tx
+        .select()
+        .from(instances)
+        .where(
+          and(
+            eq(instances.slug, slug),
+            eq(instances.type, 'mandat'),
+            eq(instances.statut, 'actif'),
+          ),
+        )
+        .for('update');
+      if (!cible) throw new CockpitRefuse(`${slug} ne fait pas partie de Mon activité.`);
+      const config = { ...cible.config };
+      delete config.agenda;
+      if (nom.trim()) config.agenda = { nom: nom.trim() };
+      await tx
+        .update(instances)
+        .set({ config, updatedAt: new Date() })
+        .where(eq(instances.id, cible.id));
+    }
+    await withInstance(tx, propre.id, (itx) =>
+      logEvent(itx, { acteur: 'pilote', action: "Cockpit : noms des mandats dans l'agenda" }),
+    );
+  });
+  return mandatsDe(await perimetre(db, propre));
+}
+
+// Passage du matin : chaque jour ouvré à partir de 7 h 45 (Paris), le programme du jour de chaque
+// instance propre est calculé s'il n'existe pas encore. Rejouable à volonté : un jour déjà
+// préparé (par ce passage ou par l'ouverture du cockpit) n'est pas recalculé. Renvoie le nombre de
+// programmes préparés.
+export async function preparerJourneesDuMatin(
+  db: Database,
+  deps: CockpitDeps,
+  maintenant: Date,
+): Promise<number> {
+  const jour = jourDe(maintenant, FUSEAU);
+  if (!ouvre(jour)) return 0;
+  if (maintenant < zoned(jour, HEURE_PREPARATION, FUSEAU)) return 0;
+  let prepares = 0;
+  for (const propre of (await listInstances(db)).filter((i) => i.type === 'propre')) {
+    const ligne = await lireJour(db, propre, jour);
+    if (ligne?.programme) continue;
+    await jourDuCockpit(db, propre, deps, jour, maintenant);
+    prepares += 1;
+  }
+  return prepares;
+}

@@ -23,6 +23,8 @@ import { registerCerveauRoutes } from './cerveau/routes.js';
 import { registerRunnerApi } from './routines/runner-api.js';
 import { registerAtelierRoutes } from './atelier/routes.js';
 import { registerPlanActionRoutes } from './plan-action/routes.js';
+import { registerCockpitRoutes } from './cockpit/routes.js';
+import { preparerJourneesDuMatin } from './cockpit/service.js';
 import { registerPassationRoutes } from './diagnostic/passation-routes.js';
 import { registerVmaRoutes } from './vma/routes.js';
 import { registerGestionRoutes } from './gestion/routes.js';
@@ -201,6 +203,31 @@ export function buildApp({
     return Promise.resolve();
   });
 
+  // Programme du jour du cockpit, prêt avant 8 h : le passage ne fait rien hors jour ouvré, avant
+  // 7 h 45 ou quand le jour est déjà préparé.
+  let timerCockpit: ReturnType<typeof setInterval> | undefined;
+  let cockpitEnCours = false;
+  app.addHook('onListen', () => {
+    timerCockpit = setInterval(() => {
+      if (cockpitEnCours) return;
+      cockpitEnCours = true;
+      void preparerJourneesDuMatin(
+        db,
+        { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
+        new Date(),
+      )
+        .catch((err: unknown) => app.log.error(err, 'Programme du jour du cockpit'))
+        .finally(() => {
+          cockpitEnCours = false;
+        });
+    }, 60_000);
+    return Promise.resolve();
+  });
+  app.addHook('onClose', () => {
+    clearInterval(timerCockpit);
+    return Promise.resolve();
+  });
+
   registerEnrichissementRoutes(app, {
     codex: codexEngage,
     db,
@@ -219,6 +246,7 @@ export function buildApp({
   registerSalesnavRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerAtelierRoutes(app, { db });
   registerPlanActionRoutes(app, { db });
+  registerCockpitRoutes(app, { db, connexionDeps: { secretsDir, realWrites }, googleFetch });
   registerPartenairesRoutes(app, { db, secretsDir, realWrites, relais });
   registerMcp(app, { db, pool, lectureRole, realWrites, secretsDir });
   registerRunnerApi(app, {
