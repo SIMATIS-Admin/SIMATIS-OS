@@ -10,12 +10,14 @@ import { configureConnexion } from '../connexions/service.js';
 import { taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
+import { salesnavActions } from '../salesnav/schema.js';
 import { instances, type Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { writeGoogleAppSecret } from '../secrets.js';
 import type { ObjectifActivite } from './objectif.js';
 import type { Element, Programme } from './programme.js';
 import { registerCockpitRoutes } from './routes.js';
+import { lireJour } from './jours.js';
 import { cockpitJours } from './schema.js';
 import { preparerJourneesDuMatin } from './service.js';
 
@@ -45,9 +47,16 @@ describe('Routes du cockpit', () => {
   // Tout ce que l'OS demande à Google : la méthode et l'adresse.
   const appelsGoogle: { method: string; url: string }[] = [];
   let evenementsGoogle: unknown[] = [];
+  // Agenda en panne : Google répond 500 à la lecture des événements.
+  let googleEnErreur = false;
 
   const googleFetch = (url: string, init: RequestInit) => {
     appelsGoogle.push({ method: init.method ?? 'GET', url });
+    if (googleEnErreur && !url.includes('oauth2')) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: { message: 'Panne fictive' } }), { status: 500 }),
+      );
+    }
     return Promise.resolve(
       new Response(
         JSON.stringify(
@@ -302,6 +311,43 @@ describe('Routes du cockpit', () => {
     await envoyer('POST', 'cockpit-propre', 'jour/mandat', { jour: JOUR, slug: null });
   });
 
+  it('fenêtre glissante : des contacts de la semaine calendaire précédente comptent sur 7 jours', async () => {
+    // Vendredi 8 janvier : semaine calendaire précédente, mais dans les 7 jours avant mardi 9 h.
+    // 6 demandes ≥ 50 % des ~11 contacts nécessaires par semaine : le jour n'est pas en retard.
+    await withInstance(t.owner.db, propre.id, (tx) =>
+      tx.insert(salesnavActions).values(
+        Array.from({ length: 6 }, () => ({
+          instanceId: propre.id,
+          type: 'demande_envoyee' as const,
+          createdAt: new Date('2027-01-08T10:00:00Z'),
+        })),
+      ),
+    );
+    // Hors fenêtre (plus de 7 jours avant) : ne compte pas.
+    await withInstance(t.owner.db, propre.id, (tx) =>
+      tx.insert(salesnavActions).values({
+        instanceId: propre.id,
+        type: 'demande_envoyee',
+        createdAt: new Date('2027-01-04T10:00:00Z'),
+      }),
+    );
+    // Temps unitaire large : la réduction de moitié se lit au-dessus du plancher de 15 min.
+    await envoyer('PUT', 'cockpit-propre', 'objectif', {
+      ...objectif,
+      tempsUnitaire: { ...objectif.tempsUnitaire, demande: 20 },
+    });
+    await envoyer('POST', 'cockpit-propre', 'jour/mandat', { jour: JOUR, slug: 'cockpit-mandat' });
+    const { body } = await get('cockpit-propre', `jour?jour=${JOUR}`);
+    const reel = (body.ouJenSuis as unknown as { reel: { demandes: number } }).reel;
+    expect(reel.demandes).toBe(6);
+    const salesnav = tous(body.programme).find((e) => e.id === 'seance:cockpit-propre:salesnav');
+    expect(salesnav?.objectif).toBeGreaterThan(0);
+    // Pas en retard : jour chez un mandat → durée réduite de moitié.
+    expect(salesnav?.minutes).toBe(Math.ceil(((salesnav?.objectif ?? 0) * 20) / 2));
+    await envoyer('POST', 'cockpit-propre', 'jour/mandat', { jour: JOUR, slug: null });
+    await envoyer('PUT', 'cockpit-propre', 'objectif', objectif);
+  });
+
   it("noms d'agenda : écrits dans la config des mandats du périmètre, refusés hors périmètre", async () => {
     const ok = await envoyer('PUT', 'cockpit-propre', 'noms-agenda', {
       noms: [{ slug: 'cockpit-mandat', nom: '  Verrerie A  ' }],
@@ -366,6 +412,66 @@ describe('Routes du cockpit', () => {
     expect(agenda.every((a) => a.method === 'GET')).toBe(true);
   });
 
+  it('invitation « P - » au nom inconnu : signalée, le jour reste Mon activité', async () => {
+    evenementsGoogle = [
+      {
+        id: 'presence-inconnue',
+        summary: 'P - Société Inconnue Fictive x SIMATIS',
+        start: { date: '2027-01-15' },
+        end: { date: '2027-01-16' },
+      },
+    ];
+    const { body } = await get('cockpit-propre', 'jour?jour=2027-01-15');
+    expect(body.agenda).toBe('ok');
+    expect(body.presence.slug).toBeNull();
+    expect(body.presence.inconnus).toEqual(['Société Inconnue Fictive']);
+    expect(body.programme.espaceDuJour).toBe('cockpit-propre');
+  });
+
+  it('agenda en erreur : programme montré avec l’avertissement, jamais enregistré ; retenté ensuite', async () => {
+    const jour = '2027-01-14';
+    evenementsGoogle = [
+      {
+        id: 'rdv-retrouve',
+        summary: 'Rendez-vous fictif retrouvé',
+        start: { dateTime: '2027-01-14T13:00:00Z' },
+        end: { dateTime: '2027-01-14T14:00:00Z' },
+      },
+    ];
+    googleEnErreur = true;
+    const panne = await get('cockpit-propre', `jour?jour=${jour}`);
+    expect(panne.status).toBe(200);
+    expect(panne.body.agenda).toBe('erreur');
+    expect(panne.body.programme.elements.filter((e) => e.genre === 'rdv')).toEqual([]);
+    expect((await lireJour(t.app.db, propre, jour))?.programme ?? null).toBeNull();
+    // Réorganiser pendant la panne : montré, rien d'enregistré non plus.
+    const reorg = await envoyer('POST', 'cockpit-propre', 'jour/reorganiser', { jour });
+    expect(reorg.body.agenda).toBe('erreur');
+    expect((await lireJour(t.app.db, propre, jour))?.programme ?? null).toBeNull();
+
+    googleEnErreur = false;
+    const retour = await get('cockpit-propre', `jour?jour=${jour}`);
+    expect(retour.body.agenda).toBe('ok');
+    expect(
+      retour.body.programme.elements.filter((e) => e.genre === 'rdv').map((e) => e.titre),
+    ).toEqual(['Rendez-vous fictif retrouvé']);
+    expect((await lireJour(t.app.db, propre, jour))?.programme).toEqual(retour.body.programme);
+  });
+
+  it('préparation du matin, agenda en erreur : rien d’enregistré, le passage suivant réessaie', async () => {
+    const deps = { secretsDir, realWrites: false, fetch: googleFetch };
+    const mardi = new Date('2027-01-19T06:50:00Z'); // 7 h 50 à Paris
+    googleEnErreur = true;
+    expect(await preparerJourneesDuMatin(t.app.db, deps, mardi)).toBe(0);
+    expect((await lireJour(t.app.db, propre, '2027-01-19'))?.programme ?? null).toBeNull();
+    googleEnErreur = false;
+    const ensuite = new Date('2027-01-19T06:51:00Z');
+    expect(await preparerJourneesDuMatin(t.app.db, deps, ensuite)).toBe(1);
+    expect((await lireJour(t.app.db, propre, '2027-01-19'))?.genereAt?.toISOString()).toBe(
+      ensuite.toISOString(),
+    );
+  });
+
   it('préparation du matin : rien le samedi, une fois le lundi après 7 h 45', async () => {
     const deps = { secretsDir, realWrites: false, fetch: googleFetch };
     const samedi = new Date('2027-01-16T08:00:00Z');
@@ -379,6 +485,24 @@ describe('Routes du cockpit', () => {
     expect(ligne?.genereAt?.toISOString()).toBe(lundi.toISOString());
     expect(await preparerJourneesDuMatin(t.app.db, deps, new Date('2027-01-18T07:00:00Z'))).toBe(0);
     expect(appelsGoogle.every((a) => a.method === 'GET' || a.url.includes('oauth2'))).toBe(true);
+  });
+
+  it('préparation du matin : une instance en échec est signalée sans arrêter les autres', async () => {
+    // Heures illisibles : le placement de cette instance lève une erreur.
+    await createInstance(t.owner.db, {
+      slug: 'cockpit-casse',
+      nom: 'Activité cassée fictive',
+      type: 'propre',
+      config: { objectif: { heures: { debut: 'xx', fin: 'yy' } } },
+    });
+    const signales: string[] = [];
+    const deps = { secretsDir, realWrites: false, fetch: googleFetch };
+    const mercredi = new Date('2027-01-20T07:00:00Z');
+    expect(
+      await preparerJourneesDuMatin(t.app.db, deps, mercredi, (_e, slug) => signales.push(slug)),
+    ).toBe(1);
+    expect(signales).toEqual(['cockpit-casse']);
+    expect((await lireJour(t.app.db, propre, '2027-01-20'))?.programme).not.toBeNull();
   });
 
   it("les routes sont enregistrées dans l'application", async () => {

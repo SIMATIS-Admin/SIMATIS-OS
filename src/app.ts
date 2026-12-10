@@ -215,6 +215,7 @@ export function buildApp({
         db,
         { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
         new Date(),
+        (err, slug) => app.log.error(err, `Programme du jour du cockpit (${slug})`),
       )
         .catch((err: unknown) => app.log.error(err, 'Programme du jour du cockpit'))
         .finally(() => {

@@ -48,6 +48,8 @@ const JOURS_TAUX = 180;
 const JOURS_PART = 28;
 // Sous cette part du rythme nécessaire, la semaine est en retard : la prospection passe devant.
 const SEUIL_RETARD = 0.5;
+// Semaine glissante : une semaine calendaire mettrait chaque lundi en retard (0 contact à l'aube).
+const JOURS_SEMAINE = 7;
 
 export type CockpitDeps = ConnexionDeps & GoogleOptions;
 
@@ -72,10 +74,6 @@ export type JourDuCockpit = {
   mandats: MandatCockpit[];
 };
 
-const lundiDe = (jour: string) => {
-  const w = new Date(`${jour}T12:00:00Z`).getUTCDay();
-  return decaler(jour, -((w + 6) % 7));
-};
 const ouvre = (jour: string) => {
   const w = new Date(`${jour}T12:00:00Z`).getUTCDay();
   return w >= 1 && w <= 5;
@@ -188,12 +186,17 @@ async function assembler(
   );
   const espace = espaceDuJour(mandatChoisi, presence, mandats, propre);
 
-  const lundi = lundiDe(jour);
+  // Les 7 jours qui finissent avec le jour demandé (à maintenant si c'est aujourd'hui). La même
+  // fenêtre sert au drapeau de retard et au réel affiché dans « Où j'en suis » : l'écran et le
+  // placement disent la même chose.
+  const finJour = zoned(decaler(jour, 1), '00:00', FUSEAU);
+  const finSemaine =
+    jour === jourDe(maintenant, FUSEAU) && maintenant < finJour ? maintenant : finJour;
   const semaine = await rythmeReel(
     db,
     propre,
-    zoned(lundi, '00:00', FUSEAU),
-    zoned(decaler(lundi, 7), '00:00', FUSEAU),
+    new Date(finSemaine.getTime() - JOURS_SEMAINE * JOUR_MS),
+    finSemaine,
   );
   const quatreSemaines = await rythmeReel(
     db,
@@ -214,7 +217,7 @@ async function assembler(
   );
   const calcul = calculerRythme(objectif, actifs, taux, jour);
 
-  // Retard : les contacts réels de la semaine en cours sous la moitié du rythme nécessaire.
+  // Retard : les contacts réels des 7 derniers jours sous la moitié du rythme hebdomadaire nécessaire.
   const contactsSemaine = semaine.mails + semaine.demandes;
   const enRetard =
     calcul.rythme !== null && contactsSemaine < SEUIL_RETARD * calcul.rythme.parSemaine.contact;
@@ -294,6 +297,11 @@ function nouveaux(enregistre: Programme, frais: Programme) {
     .map((e) => ({ ...e, debut: null }));
 }
 
+// Un programme bâti pendant que l'agenda est en erreur n'a pas les rendez-vous : il est montré
+// (avec l'avertissement) mais jamais enregistré, pour que l'appel suivant relise Google. Un agenda
+// non connecté est un état stable : ce programme-là s'enregistre.
+const enregistrable = (a: Assemblage) => a.agenda !== 'erreur';
+
 // Le programme enregistré du jour, calculé et enregistré s'il manque.
 export async function jourDuCockpit(
   db: Executor,
@@ -312,21 +320,30 @@ export async function jourDuCockpit(
     };
     return reponse(a, programme, ligne.seancesFaites);
   }
+  if (!enregistrable(a)) return reponse(a, frais, ligne?.seancesFaites ?? []);
   const ecrit = await ecrireJour(db, propre, jour, { programme: frais });
   return reponse(a, frais, ecrit.seancesFaites);
 }
 
-// Recalcule le programme à partir de `maintenant` (rien n'est placé avant) et l'enregistre.
+// Recalcule le programme à partir de `maintenant` (rien n'est placé avant) et l'enregistre, sauf
+// agenda en erreur : l'enregistré reste alors tel quel. `oublierSiErreur` retire l'enregistré dans
+// ce cas, quand il ne correspond plus au choix du pilote (espace du jour changé).
 export async function reorganiser(
   db: Executor,
   propre: Instance,
   deps: CockpitDeps,
   jour: string,
   maintenant: Date,
+  oublierSiErreur = false,
 ): Promise<JourDuCockpit> {
   const ligne = await lireJour(db, propre, jour);
   const a = await assembler(db, propre, deps, jour, maintenant, ligne?.mandatChoisi ?? null);
   const programme = construireProgramme(a.entrees);
+  if (!enregistrable(a)) {
+    if (oublierSiErreur && ligne?.programme)
+      await ecrireJour(db, propre, jour, { programme: null });
+    return reponse(a, programme, ligne?.seancesFaites ?? []);
+  }
   const ecrit = await ecrireJour(db, propre, jour, { programme });
   return reponse(a, programme, ecrit.seancesFaites);
 }
@@ -350,7 +367,7 @@ export async function choisirMandat(
     }
   }
   await ecrireJour(db, propre, jour, { mandatChoisi: choix });
-  return reorganiser(db, propre, deps, jour, maintenant);
+  return reorganiser(db, propre, deps, jour, maintenant, true);
 }
 
 // Coche ou décoche une séance. Seule la liste des séances faites change : le programme et sa date
@@ -380,8 +397,9 @@ export async function ecrireObjectif(
   objectif: ObjectifActivite,
 ): Promise<ObjectifActivite> {
   return withInstance(db, propre.id, async (tx) => {
-    // Config relue sous verrou : une écriture voisine (taux proposés par Claude, autre réglage)
-    // n'est pas écrasée par la copie chargée au début de la requête.
+    // Config relue sous verrou : les autres clés de la config (modules, pipeline…) écrites entre-temps
+    // ne sont pas écrasées par la copie chargée au début de la requête. `config.objectif`, lui, est
+    // remplacé en entier : des taux proposés par Claude entre-temps sont écrasés par ce réglage.
     const [actuelle] = await tx
       .select({ config: instances.config })
       .from(instances)
@@ -439,21 +457,27 @@ export async function ecrireNomsAgenda(
 // Passage du matin : chaque jour ouvré à partir de 7 h 45 (Paris), le programme du jour de chaque
 // instance propre est calculé s'il n'existe pas encore. Rejouable à volonté : un jour déjà
 // préparé (par ce passage ou par l'ouverture du cockpit) n'est pas recalculé. Renvoie le nombre de
-// programmes préparés.
+// programmes préparés. Agenda en erreur : rien n'est enregistré, le passage suivant (une minute
+// plus tard) réessaie. Une instance en échec est signalée sans arrêter les autres.
 export async function preparerJourneesDuMatin(
   db: Database,
   deps: CockpitDeps,
   maintenant: Date,
+  signaler: (erreur: unknown, slug: string) => void = () => undefined,
 ): Promise<number> {
   const jour = jourDe(maintenant, FUSEAU);
   if (!ouvre(jour)) return 0;
   if (maintenant < zoned(jour, HEURE_PREPARATION, FUSEAU)) return 0;
   let prepares = 0;
   for (const propre of (await listInstances(db)).filter((i) => i.type === 'propre')) {
-    const ligne = await lireJour(db, propre, jour);
-    if (ligne?.programme) continue;
-    await jourDuCockpit(db, propre, deps, jour, maintenant);
-    prepares += 1;
+    try {
+      const ligne = await lireJour(db, propre, jour);
+      if (ligne?.programme) continue;
+      const r = await jourDuCockpit(db, propre, deps, jour, maintenant);
+      if (r.agenda !== 'erreur') prepares += 1;
+    } catch (erreur) {
+      signaler(erreur, propre.slug);
+    }
   }
   return prepares;
 }
