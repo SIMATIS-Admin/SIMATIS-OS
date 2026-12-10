@@ -32,7 +32,7 @@ describe('planSchema', () => {
 
   it('refuse un nombre d’aller-retours nul, un lieu qui n’est pas un identifiant, un mois impossible', () => {
     expect(trajetTypeSchema.safeParse({ ...trajet, allersRetoursParMois: 0 }).success).toBe(false);
-    expect(trajetTypeSchema.safeParse({ ...trajet, lieuId: 'creusot' }).success).toBe(false);
+    expect(trajetTypeSchema.safeParse({ ...trajet, lieuId: 'lieu-invalide' }).success).toBe(false);
     expect(trajetTypeSchema.safeParse({ ...trajet, depuis: '2027-13' }).success).toBe(false);
   });
 
