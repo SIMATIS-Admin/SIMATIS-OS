@@ -102,6 +102,33 @@ const suiviTva = {
     "Exigibilité à confirmer avec le comptable : l'estimation retient la date de facture.",
   ],
 };
+const planComplet = {
+  plan: { annee: 2027, trajets: [], abonnements: [] },
+  remuneration: null,
+  remunerationParDefaut: {
+    actif: true,
+    netMensuelCents: 0,
+    tauxCotisations: 45,
+    minimumAnnuelCents: 120_000,
+    paliers: [],
+  },
+  lieux: [],
+  vehicule: null,
+  baremeValide: false,
+};
+const cascadePlan = {
+  mois: '2027-01',
+  encaisseCalculeHtCents: 0,
+  encaisseHtCents: 0,
+  fraisSocieteHtCents: 0,
+  fraisRembourses: { ikCents: 0, peagesPrevusCents: 0, fraisAvancesCents: 0, totalCents: 0 },
+  netCents: 0,
+  urssafCents: 0,
+  resteSocieteCents: 0,
+  comptePersoCents: 0,
+  avertissements: [],
+};
+
 const mandats = [{ slug: 'mandat-test', nom: 'Mandat test' }];
 let envois: { url: string; method: string; corps: unknown }[] = [];
 
@@ -134,11 +161,15 @@ describe('Gestion', () => {
                   }
                 : url.includes('factures-a-emettre')
                   ? []
-                  : url.includes('gestion/tresorerie')
-                    ? projection
-                    : url.includes('gestion/tva')
-                      ? suiviTva
-                      : { id: occurrence.depenseId, refacturations: [] };
+                  : url.includes('gestion/plan/cascade')
+                    ? cascadePlan
+                    : url.endsWith('gestion/plan')
+                      ? planComplet
+                      : url.includes('gestion/tresorerie')
+                        ? projection
+                        : url.includes('gestion/tva')
+                          ? suiviTva
+                          : { id: occurrence.depenseId, refacturations: [] };
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(corps) });
       }),
     );
@@ -305,28 +336,14 @@ describe('Gestion', () => {
     expect(await screen.findByPlaceholderText(/commission sur contrat/)).toBeTruthy();
   });
 
-  it('enregistre les règles des scénarios et la rémunération saisies à la main', async () => {
+  it('enregistre les règles des scénarios ; la rémunération se règle dans le Plan', async () => {
     render(<Gestion slug="simatis" autorise mandats={mandats} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
     fireEvent.click(screen.getByLabelText('Sécurisé : prévisions probables'));
     fireEvent.change(screen.getByLabelText('Ambitieux : pipe'), { target: { value: 'total' } });
-    // Sans montant ni taux, une rémunération activée est refusée : aucun taux n'est deviné.
-    fireEvent.click(screen.getByLabelText('Compter ma rémunération dans la projection'));
-    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(envois).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText('Montant mensuel de rémunération'), {
-      target: { value: '4 000' },
-    });
-    fireEvent.change(screen.getByLabelText('Taux de cotisations salariales'), {
-      target: { value: '22' },
-    });
-    fireEvent.change(screen.getByLabelText('Taux de cotisations patronales'), {
-      target: { value: '42,5' },
-    });
-    fireEvent.change(screen.getByLabelText("Périodicité de l'URSSAF"), {
-      target: { value: 'trimestrielle' },
-    });
+    // Plus de formulaire de salaire ici : le plan fait foi, pour que les deux écrans disent la même chose.
+    expect(screen.queryByLabelText('Compter ma rémunération dans la projection')).toBeNull();
+    expect(screen.getByText(/se règlent dans l’onglet Plan/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(envois).toHaveLength(1));
     expect(envois[0]).toMatchObject({
@@ -337,26 +354,23 @@ describe('Gestion', () => {
           securise: { certitudes: ['certaine', 'probable'], pipe: 'aucun' },
           ambitieux: { pipe: 'total' },
         },
-        remuneration: {
-          actif: true,
-          base: 'brut',
-          montantCents: 400_000,
-          tauxSalarial: 22,
-          tauxPatronal: 42.5,
-          periodicite: 'trimestrielle',
-        },
       },
     });
+    expect(envois[0]!.corps).not.toHaveProperty('remuneration');
+    expect(envois[0]!.corps).not.toHaveProperty('plan');
+  });
+
+  it('l’onglet Plan affiche la cascade du mois', async () => {
+    render(<Gestion slug="simatis" autorise mandats={mandats} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Plan' }));
+    expect(await screen.findByText('Arrive sur votre compte perso')).toBeTruthy();
   });
 
   it('propose de décompter la rémunération et relance la projection sans elle', async () => {
     projection.remuneration = {
-      brutCents: 400_000,
-      netCents: 320_000,
-      salarialCents: 80_000,
-      patronalCents: 160_000,
-      urssafCents: 240_000,
-      coutCents: 560_000,
+      netCents: 150_000,
+      urssafCents: 67_500,
+      coutCents: 217_500,
       inclus: true,
     };
     try {
@@ -394,10 +408,10 @@ describe('Gestion', () => {
     expect(await screen.findByText('Rien à facturer')).toBeTruthy();
   });
 
-  it('propose exactement cinq onglets', async () => {
+  it('propose exactement six onglets', async () => {
     render(<Gestion slug="simatis" autorise mandats={mandats} />);
     const noms = (await screen.findAllByRole('tab')).map((t) => t.textContent);
-    expect(noms).toEqual(['Pilotage', 'Mouvements', 'Factures', 'Importer', 'TVA & IK']);
+    expect(noms).toEqual(['Pilotage', 'Plan', 'Mouvements', 'Factures', 'Importer', 'TVA & IK']);
   });
 
   it('« Voir les recettes » ouvre Mouvements filtré sur les recettes', async () => {

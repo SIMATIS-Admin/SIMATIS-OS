@@ -9949,3 +9949,83 @@ button.recherche-carte:hover,
   background: #fbfcfd;
   font-size: 14px;
 }
+
+/* Gestion : plan de rémunération et cascade du mois. */
+.g-plan {
+  display: grid;
+  gap: 14px;
+}
+.g-curseur {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+.g-curseur input[type='range'] {
+  flex: 1;
+}
+.g-curseur .input {
+  width: 110px;
+}
+.g-cascade {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.g-marche {
+  display: grid;
+  grid-template-columns: minmax(150px, 230px) 1fr 100px;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.g-marche .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.g-marche.reste {
+  border-top: 1px solid var(--line-2);
+  padding-top: 6px;
+  font-weight: 600;
+}
+.g-barre-fond {
+  display: block;
+  height: 12px;
+  background: var(--line-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.g-barre {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+}
+.g-barre.entree {
+  background: var(--teal);
+}
+.g-barre.sortie {
+  background: var(--navy);
+}
+.g-barre.rouge {
+  background: #c0392b;
+}
+.g-perso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-m);
+  background: #fbfcfd;
+}
+.g-perso b {
+  font: 600 28px var(--f-num);
+}
+.g-plan-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
