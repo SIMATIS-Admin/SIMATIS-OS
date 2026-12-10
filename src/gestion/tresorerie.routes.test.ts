@@ -1,24 +1,29 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
+import { withInstance } from '../db/context.js';
 import { createInstance } from '../instances/service.js';
-import { ajouterMois, type Projection } from './tresorerie.js';
+import { PLAN_VIDE } from './plan.js';
+import { ajouterMois, ecrirePlan, SCENARIOS_PAR_DEFAUT, type Projection } from './tresorerie.js';
 import type { SuiviTva } from './tva.js';
 
 describe('Routes Gestion — trésorerie, réglages et TVA', () => {
   let t: TestApp;
   let app: ReturnType<typeof buildApp>;
+  let instId = '';
   const base = '/api/i/tre-propre/gestion';
 
   beforeAll(async () => {
     t = await setupTestApp();
     app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test' });
-    await createInstance(t.owner.db, {
-      slug: 'tre-propre',
-      nom: 'Mon activité',
-      type: 'propre',
-      config: { modules: ['gestion'] },
-    });
+    instId = (
+      await createInstance(t.owner.db, {
+        slug: 'tre-propre',
+        nom: 'Mon activité',
+        type: 'propre',
+        config: { modules: ['gestion'] },
+      })
+    ).id;
     await createInstance(t.owner.db, { slug: 'tre-mandat', nom: 'Mandat', type: 'mandat' });
   });
   afterAll(async () => {
@@ -235,19 +240,22 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
     );
   });
 
-  describe('rémunération', () => {
+  describe('rémunération du gérant', () => {
     const sortiesSalaire = (p: Projection) =>
       p.scenarios[1]!.periodes.flatMap((x) => x.mouvements).filter((m) =>
         m.ref.startsWith('remuneration:'),
       );
-    const salaire = {
+    const gerant = {
       actif: true,
-      base: 'brut',
-      montantCents: 400_000,
-      tauxSalarial: 20,
-      tauxPatronal: 40,
-      periodicite: 'mensuelle',
+      netMensuelCents: 150_000,
+      tauxCotisations: 45,
+      minimumAnnuelCents: 120_000,
+      paliers: [],
     };
+    const enregistrer = (remuneration: object | null) =>
+      withInstance(t.app.db, instId, (tx) =>
+        ecrirePlan(tx, instId, { plan: PLAN_VIDE, remuneration: remuneration as never }),
+      );
 
     it('sans réglage, aucune rémunération n’est projetée', async () => {
       await reglages({});
@@ -257,23 +265,22 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
     });
 
     it('projette le net et les cotisations, et se retire avec remuneration=0', async () => {
-      await reglages({ remuneration: salaire });
+      await enregistrer(gerant);
       const p = await projection('horizon=6');
-      expect(p.remuneration).toMatchObject({
-        brutCents: 400_000,
-        netCents: 320_000,
-        urssafCents: 240_000,
-        coutCents: 560_000,
+      expect(p.remuneration).toEqual({
+        netCents: 150_000,
+        urssafCents: 67_500,
+        coutCents: 217_500,
         inclus: true,
       });
       const m = sortiesSalaire(p);
       expect(
         m
           .filter((x) => x.ref.startsWith('remuneration:net'))
-          .every((x) => x.montantCents === 320_000),
+          .every((x) => x.montantCents === 150_000),
       ).toBe(true);
       expect(
-        m.some((x) => x.ref.startsWith('remuneration:urssaf') && x.montantCents === 240_000),
+        m.some((x) => x.ref.startsWith('remuneration:urssaf') && x.montantCents === 67_500),
       ).toBe(true);
       // Les trois scénarios portent la même rémunération.
       expect(
@@ -284,19 +291,56 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
       const sans = await projection('horizon=6&remuneration=0');
       expect(sortiesSalaire(sans)).toHaveLength(0);
       expect(sans.remuneration).toMatchObject({ inclus: false });
-      await reglages({});
     });
 
-    it('refuse une rémunération incohérente', async () => {
-      expect((await reglages({ remuneration: { ...salaire, tauxSalarial: 120 } })).statusCode).toBe(
-        400,
+    it('les réglages de trésorerie ne touchent ni la rémunération ni le plan', async () => {
+      await enregistrer(gerant);
+      expect(
+        (await reglages({ seuilMode: 'aucun', remuneration: null, plan: {} })).statusCode,
+      ).toBe(200);
+      const p = await projection('horizon=6');
+      expect(p.remuneration).toMatchObject({ netCents: 150_000 });
+      expect(p.reglages.plan).toEqual(PLAN_VIDE);
+    });
+
+    it('un ancien réglage au format salarié se lit comme absent, sans toucher aux scénarios', async () => {
+      const scenarios = {
+        securise: { certitudes: ['certaine'], pipe: 'aucun' },
+        central: { certitudes: ['certaine'], pipe: 'aucun' },
+        ambitieux: { certitudes: ['certaine', 'probable', 'hypothese'], pipe: 'total' },
+      };
+      await t.owner.pool.query(
+        `update gestion_reglages set modele = $1::jsonb where instance_id = $2`,
+        [
+          JSON.stringify({
+            scenarios,
+            remuneration: {
+              actif: true,
+              base: 'brut',
+              montantCents: 400_000,
+              tauxSalarial: 20,
+              tauxPatronal: 40,
+              periodicite: 'mensuelle',
+            },
+          }),
+          instId,
+        ],
       );
-      expect((await reglages({ remuneration: { ...salaire, montantCents: 0 } })).statusCode).toBe(
-        400,
+      const p = await projection('horizon=3');
+      expect(p.remuneration).toBeNull();
+      expect(p.reglages.scenarios).toEqual(scenarios);
+      expect(p.reglages.plan).toEqual(PLAN_VIDE);
+    });
+
+    it('un modèle illisible retombe sur les réglages d’origine', async () => {
+      await t.owner.pool.query(
+        `update gestion_reglages set modele = '"n importe quoi"'::jsonb where instance_id = $1`,
+        [instId],
       );
-      expect((await reglages({ remuneration: { ...salaire, base: 'autre' } })).statusCode).toBe(
-        400,
-      );
+      const p = await projection('horizon=3');
+      expect(p.remuneration).toBeNull();
+      expect(p.reglages.scenarios).toEqual(SCENARIOS_PAR_DEFAUT);
+      await reglages({});
     });
   });
 

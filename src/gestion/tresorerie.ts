@@ -18,6 +18,7 @@ import {
   type AffairePipe,
   type Hypothese,
 } from './pipe.js';
+import { PLAN_VIDE, planSchema, type Plan } from './plan.js';
 import {
   decomposer,
   mouvementsRemuneration,
@@ -56,11 +57,6 @@ export const scenariosSchema = z.object({
   central: configScenario,
   ambitieux: configScenario,
 });
-const modeleSchema = z.object({
-  scenarios: scenariosSchema.optional(),
-  remuneration: remunerationSchema.nullable().optional(),
-});
-
 export type Reglages = {
   soldeCents: number | null;
   soldeDate: string | null;
@@ -69,8 +65,12 @@ export type Reglages = {
   seuilCents: number | null;
   delaiPaiementJours: number | null;
   scenarios: ConfigScenarios;
+  // Rémunération du gérant et plan : réglés dans l'onglet Plan, jamais par les réglages de trésorerie.
   remuneration: Remuneration | null;
+  plan: Plan;
 };
+// Ce que modifient les réglages de trésorerie : tout sauf la rémunération et le plan, conservés tels quels.
+export type ReglagesSaisie = Omit<Reglages, 'remuneration' | 'plan'>;
 export const REGLAGES_VIDES: Reglages = {
   soldeCents: null,
   soldeDate: null,
@@ -80,6 +80,7 @@ export const REGLAGES_VIDES: Reglages = {
   delaiPaiementJours: null,
   scenarios: SCENARIOS_PAR_DEFAUT,
   remuneration: null,
+  plan: PLAN_VIDE,
 };
 
 export class ReglagesInvalides extends Error {}
@@ -93,10 +94,9 @@ export const reglagesSchema = z.object({
   seuilCents: z.number().int().min(0).nullable(),
   delaiPaiementJours: z.number().int().min(0).max(365).nullable(),
   scenarios: scenariosSchema.default(SCENARIOS_PAR_DEFAUT),
-  remuneration: remunerationSchema.nullable().default(null),
 });
 
-function verifierReglages(r: Reglages) {
+function verifierReglages(r: ReglagesSaisie) {
   // Un solde n'a de sens qu'avec sa date et sa source.
   if (r.soldeCents != null && (!r.soldeDate || !r.soldeSource))
     throw new ReglagesInvalides('Le solde demande une date et une source');
@@ -108,14 +108,26 @@ function verifierReglages(r: Reglages) {
     );
 }
 
+// Chaque clé du modèle se lit seule : une rémunération au vieux format (salarié) ou un plan illisible
+// ne doivent ni lever d'erreur ni faire perdre les scénarios enregistrés à côté.
+function lireModele(brut: unknown) {
+  const o = brut && typeof brut === 'object' ? (brut as Record<string, unknown>) : {};
+  const scenarios = scenariosSchema.safeParse(o.scenarios);
+  const remuneration = remunerationSchema.safeParse(o.remuneration);
+  const plan = planSchema.safeParse(o.plan);
+  return {
+    scenarios: scenarios.success ? scenarios.data : SCENARIOS_PAR_DEFAUT,
+    remuneration: remuneration.success ? remuneration.data : null,
+    plan: plan.success ? plan.data : PLAN_VIDE,
+  };
+}
+
 export async function lireReglages(tx: Executor): Promise<Reglages> {
   const [l] = await tx
     .select()
     .from(gestionReglages)
     .where(eq(gestionReglages.instanceId, currentInstance));
   if (!l) return { ...REGLAGES_VIDES };
-  // Un modèle illisible ou absent retombe sur les réglages d'origine, jamais sur une erreur.
-  const modele = modeleSchema.safeParse(l.modele ?? {});
   return {
     soldeCents: l.soldeCents,
     soldeDate: l.soldeDate,
@@ -123,18 +135,17 @@ export async function lireReglages(tx: Executor): Promise<Reglages> {
     seuilMode: l.seuilMode,
     seuilCents: l.seuilCents,
     delaiPaiementJours: l.delaiPaiementJours,
-    scenarios: (modele.success && modele.data.scenarios) || SCENARIOS_PAR_DEFAUT,
-    remuneration: (modele.success && modele.data.remuneration) || null,
+    ...lireModele(l.modele),
   };
 }
 
-export async function ecrireReglages(tx: Executor, instanceId: string, r: Reglages) {
+async function ecrireLigne(tx: Executor, instanceId: string, r: Reglages) {
   verifierReglages(r);
-  const { scenarios, remuneration, ...simples } = r;
+  const { scenarios, remuneration, plan, ...simples } = r;
   const valeurs = {
     ...simples,
     seuilCents: r.seuilMode === 'montant' ? r.seuilCents : null,
-    modele: { scenarios, remuneration },
+    modele: { scenarios, remuneration, plan },
   };
   await tx
     .insert(gestionReglages)
@@ -144,6 +155,20 @@ export async function ecrireReglages(tx: Executor, instanceId: string, r: Reglag
       set: { ...valeurs, updatedAt: new Date() },
     });
   return lireReglages(tx);
+}
+
+export async function ecrireReglages(tx: Executor, instanceId: string, r: ReglagesSaisie) {
+  const { remuneration, plan } = await lireReglages(tx);
+  return ecrireLigne(tx, instanceId, { ...r, remuneration, plan });
+}
+
+// Le plan et la rémunération s'enregistrent ensemble, sans toucher au solde, au seuil ni aux scénarios.
+export async function ecrirePlan(
+  tx: Executor,
+  instanceId: string,
+  p: { plan: Plan; remuneration: Remuneration | null },
+) {
+  return ecrireLigne(tx, instanceId, { ...(await lireReglages(tx)), ...p });
 }
 
 // --- Moteur : fonctions pures, testées sans base ---------------------------------------------------
@@ -648,7 +673,7 @@ export async function projeter(
     scenarios,
     pipe: { affaires, decalageMois },
     remuneration: remuneration
-      ? { ...decomposer(remuneration), inclus: inclureRemuneration }
+      ? { ...decomposer(remuneration, aujourdhui.slice(0, 7)), inclus: inclureRemuneration }
       : null,
     avertissements,
   };

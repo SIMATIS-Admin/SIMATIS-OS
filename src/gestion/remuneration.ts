@@ -2,54 +2,67 @@ import { z } from 'zod';
 import { ajouterJours } from './dates.js';
 import type { Mouvement } from './tresorerie.js';
 
-// Rémunération du dirigeant chargée : le net versé et les cotisations URSSAF sortent du compte de la
-// société. Moteur pur. Aucun taux n'est supposé : Marc les saisit, l'OS ne fait que le calcul.
-export const BASES_REMUNERATION = ['brut', 'net', 'cout'] as const;
-export const PERIODICITES = ['mensuelle', 'trimestrielle'] as const;
+// Rémunération du gérant (travailleur non salarié) : le net versé et les cotisations sociales sortent du
+// compte de la société. Moteur pur. Les cotisations d'un gérant ne se calculent pas comme celles d'un
+// salarié : on les lisse en pourcentage du net, avec un minimum annuel dû même à zéro rémunération.
+const MOIS = /^\d{4}-(0[1-9]|1[0-2])$/;
+const net = z.number().int().min(0).max(10_000_000);
 
-const taux = z.number().min(0).max(100);
 export const remunerationSchema = z.object({
   actif: z.boolean(),
-  // Ce que représente le montant saisi : brut, net versé, ou coût total pour la société.
-  base: z.enum(BASES_REMUNERATION),
-  montantCents: z.number().int().min(1),
-  // Pourcentages du brut (cotisations salariales retenues, cotisations patronales en plus).
-  tauxSalarial: taux.max(99.99),
-  tauxPatronal: taux,
-  periodicite: z.enum(PERIODICITES),
+  // Net mensuel que Marc se verse, avant les paliers.
+  netMensuelCents: net,
+  // Cotisations en pourcentage du net.
+  tauxCotisations: z.number().min(0).max(100),
+  // Plancher annuel de cotisations, étalé sur douze mois.
+  minimumAnnuelCents: z.number().int().min(0).max(10_000_000),
+  // Changements de net à partir d'un mois donné (« dès juillet, 2 000 € »).
+  paliers: z
+    .array(z.object({ depuis: z.string().regex(MOIS), netMensuelCents: net }))
+    .max(12)
+    .default([]),
 });
 export type Remuneration = z.infer<typeof remunerationSchema>;
 
+// Valeurs proposées dans le formulaire : une estimation à faire confirmer par le comptable, jamais
+// appliquée sans que Marc l'enregistre.
+export const REMUNERATION_PAR_DEFAUT: Remuneration = {
+  actif: true,
+  netMensuelCents: 0,
+  tauxCotisations: 45,
+  minimumAnnuelCents: 120_000,
+  paliers: [],
+};
+
 export type DecompositionRemuneration = {
-  brutCents: number;
   netCents: number;
-  salarialCents: number;
-  patronalCents: number;
-  // Salariales + patronales : ce que l'URSSAF prélève.
   urssafCents: number;
+  // Net + cotisations : ce que la rémunération coûte à la société.
   coutCents: number;
 };
 
-export function decomposer(r: Remuneration): DecompositionRemuneration {
-  const ts = r.tauxSalarial / 100;
-  const tp = r.tauxPatronal / 100;
-  const brut =
-    r.base === 'brut'
-      ? r.montantCents
-      : r.base === 'net'
-        ? r.montantCents / (1 - ts)
-        : r.montantCents / (1 + tp);
-  const brutCents = Math.round(brut);
-  const salarialCents = Math.round(brutCents * ts);
-  const patronalCents = Math.round(brutCents * tp);
-  return {
-    brutCents,
-    netCents: brutCents - salarialCents,
-    salarialCents,
-    patronalCents,
-    urssafCents: salarialCents + patronalCents,
-    coutCents: brutCents + patronalCents,
-  };
+// Le dernier palier échu (les mois se comparent comme du texte), sinon le net de base.
+export function netDuMois(r: Remuneration, mois: string): number {
+  const palier = r.paliers
+    .filter((x) => x.depuis <= mois)
+    .reduce<Remuneration['paliers'][number] | null>(
+      (plusRecent, x) => (!plusRecent || x.depuis > plusRecent.depuis ? x : plusRecent),
+      null,
+    );
+  return palier ? palier.netMensuelCents : r.netMensuelCents;
+}
+
+export function cotisationsDuMois(r: Remuneration, mois: string): number {
+  return Math.max(
+    Math.round((netDuMois(r, mois) * r.tauxCotisations) / 100),
+    Math.round(r.minimumAnnuelCents / 12),
+  );
+}
+
+export function decomposer(r: Remuneration, mois: string): DecompositionRemuneration {
+  const netCents = netDuMois(r, mois);
+  const urssafCents = cotisationsDuMois(r, mois);
+  return { netCents, urssafCents, coutCents: netCents + urssafCents };
 }
 
 const mois = (i: number) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
@@ -62,23 +75,22 @@ const dernierJour = (m: string) => {
   );
 };
 
-// Net versé le dernier jour de chaque mois ; cotisations dues le 15 du mois suivant (mensuel) ou le 15 du
-// mois suivant la fin du trimestre civil (trimestriel). Seuls les flux postérieurs au solde (ou à hier,
-// sans solde) et antérieurs à `fin` sont projetés : ce sont des hypothèses de calendrier, marquées estimées.
+// Net versé le dernier jour de chaque mois ; cotisations du mois dues le 15 du mois suivant (lissées,
+// pas de régularisation). Seuls les flux postérieurs au solde (ou à hier, sans solde) et antérieurs à
+// `fin` sont projetés : ce sont des hypothèses de calendrier, marquées estimées.
 export function mouvementsRemuneration(
   r: Remuneration,
   p: { soldeDate: string | null; aujourdhui: string; fin: string },
 ): Mouvement[] {
   if (!r.actif) return [];
-  const d = decomposer(r);
   const apres = p.soldeDate ?? ajouterJours(p.aujourdhui, -1);
   const dans = (date: string) => date > apres && date <= p.fin;
   const sorties: Mouvement[] = [];
   const debut = indexMois(apres) - 3;
   const finIdx = indexMois(p.fin);
-  const detail = `brut ${(d.brutCents / 100).toLocaleString('fr-FR')} €`;
   for (let i = debut; i <= finIdx; i++) {
     const m = mois(i);
+    const d = decomposer(r, m);
     const paie = dernierJour(m);
     if (dans(paie))
       sorties.push({
@@ -89,22 +101,19 @@ export function mouvementsRemuneration(
         nature: 'depense',
         ref: `remuneration:net:${m}`,
         estime: true,
-        note: `Rémunération projetée, ${detail}`,
+        note: 'Rémunération projetée',
       });
-    const trimestre = r.periodicite === 'trimestrielle';
-    if (trimestre && (i % 12) % 3 !== 2) continue;
     const echeance = `${mois(i + 1)}-15`;
     if (!dans(echeance)) continue;
-    const nb = trimestre ? 3 : 1;
     sorties.push({
       date: echeance,
       sens: 'sortie',
-      libelle: trimestre ? 'Cotisations URSSAF (trimestre)' : 'Cotisations URSSAF',
-      montantCents: d.urssafCents * nb,
+      libelle: 'Cotisations URSSAF',
+      montantCents: d.urssafCents,
       nature: 'depense',
       ref: `remuneration:urssaf:${m}`,
       estime: true,
-      note: `Cotisations salariales + patronales sur la rémunération projetée, ${detail}`,
+      note: `Cotisations du gérant sur la rémunération projetée (${r.tauxCotisations} % du net, minimum annuel)`,
     });
   }
   return sorties;
