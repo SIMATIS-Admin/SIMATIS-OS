@@ -31,6 +31,9 @@ import { Sidebar } from './shell/Sidebar.js';
 
 const Agenda = lazy(() => import('./pages/Agenda.js').then((m) => ({ default: m.Agenda })));
 const Atelier = lazy(() => import('./pages/Atelier.js').then((m) => ({ default: m.Atelier })));
+const PlanAction = lazy(() =>
+  import('./pages/PlanAction.js').then((m) => ({ default: m.PlanAction })),
+);
 const Bases = lazy(() => import('./pages/Bases.js').then((m) => ({ default: m.Bases })));
 const Bientot = lazy(() => import('./pages/Bientot.js').then((m) => ({ default: m.Bientot })));
 const Radar = lazy(() =>
@@ -305,6 +308,16 @@ export function App() {
             onTitre={setTitreOutil}
           />
         );
+      case 'plan-action':
+        return (
+          <PlanAction
+            key={`${current.slug}-${route.kind === 'ouvrir' ? route.id : ''}`}
+            slug={current.slug}
+            instanceType={current.type}
+            ouvrir={route.kind === 'ouvrir' ? route.id : undefined}
+            onTitre={setTitreOutil}
+          />
+        );
       case 'diaporama':
         return route.id &&
           (route.kind === 'support' || route.kind === 'restitution' || route.kind === 'deck') ? (
@@ -446,7 +459,8 @@ export function App() {
                   <Icon name="menu" />
                 </button>
                 <h1>
-                  {(view === 'diagnostics' || view === 'atelier') && titreOutil
+                  {(view === 'diagnostics' || view === 'atelier' || view === 'plan-action') &&
+                  titreOutil
                     ? titreOutil
                     : title}
                 </h1>
