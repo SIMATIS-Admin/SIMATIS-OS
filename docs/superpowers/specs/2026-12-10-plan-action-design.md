@@ -77,6 +77,7 @@ Le format commun doit couvrir les deux sans forcer l'un dans la forme de l'autre
 - Le client modifie directement le plan : il ne fait que proposer et signaler l'avancement de ses
   propres tâches.
 - Une information privée de Marc (notes, commission, hypothèses internes) visible chez le client.
+- Un membre de l'équipe du client qui voit la partie d'un autre ou la partie dirigeant.
 - Les données d'un client visibles chez un autre (cloisonnement du relais).
 - Un plan qui redevient un document figé : toute modification après validation laisse une trace.
 - Un nom de client, un montant ou un contenu de méthode réel dans le dépôt.
@@ -108,6 +109,7 @@ s'organiser et à Marc aussi.
 | CRM clients | Même modèle de données que l'OS, branchés au relais. |
 | Approche | 1, avec 2 en mode dégradé. |
 | Cockpit | Hors sujet ici ; il lira le module. |
+| Visibilité chez le client | Selon l'utilisateur. Chaque acteur du client a un profil : **dirigeant** (voit tout le plan) ou **membre de l'équipe** (vue limitée à sa partie, jamais à la partie dirigeant). Marc fixe le profil de chaque acteur. |
 | Avant la signature | Un **plan commercial** existe : élément de l'offre, envoyé avec le rapport de diagnostic, en dates relatives. Une fois le client d'accord, il est repris plus formellement et détaillé : c'est le **plan formel**, base de la mission. |
 
 ## Conception
@@ -212,9 +214,14 @@ Style : charte actuelle de l'OS, sans emoji ni effet décoratif (règle du chant
 ### Miroir chez le client (approche 1)
 
 - Le plan validé part par le relais, puis ses changements au fil de l'eau.
-- Le CRM client l'affiche avec le même module en **mode miroir** : lecture complète du plan, filtre
-  « mes actions », avancement de ses propres tâches (fait, en cours, bloqué + commentaire),
-  formulaire de proposition (objet, changement, raison).
+- Le CRM client l'affiche avec le même module en **mode miroir**, selon l'utilisateur connecté :
+  plan complet pour un dirigeant, sa partie seulement pour un membre de l'équipe. Chacun signale
+  l'avancement de ses propres tâches (fait, en cours, bloqué + commentaire) et peut proposer une
+  modification (objet, changement, raison).
+- Chaque acteur client du plan est relié à un utilisateur du CRM client ; c'est ce lien qui donne
+  sa vue. Le filtre se fait **avant l'envoi** quand c'est possible : une donnée qu'un membre ne doit
+  pas voir ne devrait pas dépendre du seul écran du CRM client pour rester cachée (à arbitrer à la
+  réalisation du lot 6, selon ce que permet le relais).
 - Retour par le relais : avancement → mis à jour dans le plan de Marc ; proposition → **Inbox de
   Marc** (mécanisme des propositions existant : valider ou écarter) → décision renvoyée au client et
   inscrite à l'historique.
@@ -271,9 +278,11 @@ Les lots 1 à 5 ne dépendent pas du relais. Le lot 6 attend les lots 3 et 4 du 
 - Le statut « en retard » est calculé, jamais saisi.
 - Les tâches du client passent par le mécanisme de tâches du relais (lot 4 du relais), sans tuyau
   propre au plan.
-- **Visibilité chez le client** : par défaut, toutes les personnes du client voient tout le plan
-  (avec le filtre « mes actions »). Un chantier ou une action peut être marqué « réservé au
-  dirigeant » (ex. un recrutement) : il n'apparaît alors qu'au dirigeant dans le miroir.
+- **Ce que voit un membre de l'équipe** (« sa partie ») : les actions et sous-actions où il a un rôle
+  RACI, avec le titre de leur chantier pour le contexte, et les jalons et revues liés à ces actions.
+  Il ne voit ni les autres actions, ni les indicateurs, ni l'avancement global. Il ne propose de
+  modification que sur sa partie.
+- Plusieurs dirigeants possibles sur un même plan.
 - Le plan formel est une **copie** du plan commercial, pas un déplacement : le plan commercial reste
   tel qu'il a été envoyé.
 
