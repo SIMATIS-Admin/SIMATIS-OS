@@ -34,10 +34,12 @@ describe('Tâches', () => {
   const on = () => ({ secretsDir, realWrites: true });
   const row = async (id: string) =>
     (
-      await t.owner.pool.query<{ titre: string; canal: string; fait_at: Date | null }>(
-        'select titre, canal, fait_at from taches where id = $1',
-        [id],
-      )
+      await t.owner.pool.query<{
+        titre: string;
+        canal: string;
+        fait_at: Date | null;
+        lien_choisi: boolean;
+      }>('select titre, canal, fait_at, lien_choisi from taches where id = $1', [id])
     ).rows[0];
   const hubspotTache = async (sourceId: string) =>
     (
@@ -132,6 +134,8 @@ describe('Tâches', () => {
       post?.body as { associations: { types: { associationTypeId: number }[] }[] }
     ).associations.flatMap((x) => x.types.map((y) => y.associationTypeId));
     expect(types).not.toContain(216);
+    // Le lien local ne doit pas être effacé par la synchro suivante, qui ne connaît pas l'affaire.
+    expect((await row(tache.id))?.lien_choisi).toBe(true);
   });
 
   it('simulates a HubSpot creation while writes are off, and refuses without a CRM', async () => {

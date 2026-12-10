@@ -273,6 +273,12 @@ export async function createTache(
     await verifierLiens(tx, input);
     // Les liens vides se complètent seuls ; ceux que le pilote a donnés ne bougent pas.
     const liens = await completerLiensTache(tx, input);
+    const pourHubspot = input.hubspot ? await liensConnusDeHubspot(tx, input, liens) : liens;
+    // Un lien resté dans l'OS seul est protégé : la synchro suivante réécrirait les liens d'après
+    // HubSpot, qui ne le connaît pas.
+    const liensLocaux = (Object.keys(liens) as (keyof LiensTache)[]).some(
+      (cle) => liens[cle] !== pourHubspot[cle],
+    );
     let sourceId: string | null = null;
     if (input.hubspot) {
       if (!(await crmHubspot(tx))) {
@@ -287,7 +293,7 @@ export async function createTache(
           type,
           notes: input.notes,
           echeance: input.echeance,
-          ...(await liensConnusDeHubspot(tx, input, liens)),
+          ...pourHubspot,
         },
         deps,
       );
@@ -308,6 +314,7 @@ export async function createTache(
         notes: input.notes ?? null,
         echeance: input.echeance ? new Date(input.echeance) : null,
         ...liens,
+        ...(liensLocaux ? { lienChoisi: true } : {}),
         ...(sourceId ? { source: 'hubspot', sourceId } : {}),
       })
       .returning({ id: taches.id });
