@@ -66,7 +66,13 @@ describe('nav', () => {
     expect(ids('Détecter')).toEqual(['radar', 'recherches', 'icp', 'prospection', 'bases']);
     expect(ids('Vendre')).toEqual(['pipeline', 'rendez-vous', 'devis', 'diagnostics', 'relais']);
     expect(ids('Ma base')).toEqual(['entreprises', 'contacts']);
-    expect(ids("Piloter l'activité")).toEqual(['atelier', 'tableau', 'cerveau', 'demarrage']);
+    expect(ids("Piloter l'activité")).toEqual([
+      'atelier',
+      'plan-action',
+      'tableau',
+      'cerveau',
+      'demarrage',
+    ]);
     expect(ids('Marketing')).toEqual(['publications', 'cours', 'siteweb']);
     expect(ids('Plus')).toEqual(['parametres']);
     expect(NAV.map((g) => g.title).indexOf('Marketing')).toBe(
@@ -95,6 +101,15 @@ describe('nav', () => {
     expect(isBuilt('atelier')).toBe(true);
     expect(allowed(entree!, [])).toBe(false);
     expect(allowed(entree!, ['atelier'])).toBe(true);
+  });
+
+  it("a une entrée Plan d'action dans Piloter l'activité, bêta, liée au module plan-action", () => {
+    const piloter = NAV.find((g) => g.title === "Piloter l'activité");
+    const entree = piloter?.items.find((i) => i.id === 'plan-action');
+    expect(entree).toMatchObject({ label: "Plan d'action", beta: true, module: 'plan-action' });
+    expect(isBuilt('plan-action')).toBe(true);
+    expect(allowed(entree!, [])).toBe(false);
+    expect(allowed(entree!, ['plan-action'])).toBe(true);
   });
 
   it('groups instances by type and keeps their order', () => {

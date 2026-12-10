@@ -211,6 +211,37 @@ describe('Suppression de fiches', () => {
     expect(await existe('entreprises', e)).toBe(true);
   });
 
+  it('refuse de supprimer une entreprise qui a un plan d’action', async () => {
+    const e = await entreprise(natif, 'Entreprise avec plan');
+    await insere(natif, 'plans_action', 'nature, entreprise_id, titre', [
+      'commercial',
+      e,
+      'Plan fictif',
+    ]);
+    await expect(
+      supprimerFiche(t.app.db, natif, { kind: 'entreprise', id: e }, off()),
+    ).rejects.toThrow(/plan d’action/);
+    expect(await existe('entreprises', e)).toBe(true);
+  });
+
+  it('détache un contact de ses places d’acteur dans un plan d’action', async () => {
+    const c = await contact(natif, 'Contact acteur', 'natif', null);
+    const p = await insere(natif, 'plans_action', 'nature, titre', ['formel', 'Plan fictif']);
+    await insere(natif, 'plan_acteurs', 'plan_id, camp, contact_id, libelle', [
+      p,
+      'client',
+      c,
+      'Acteur fictif',
+    ]);
+    await supprimerFiche(t.app.db, natif, { kind: 'contact', id: c }, off());
+    expect(await existe('contacts', c)).toBe(false);
+    const { rows } = await t.owner.pool.query<{ contact_id: string | null }>(
+      'select contact_id from plan_acteurs where plan_id = $1',
+      [p],
+    );
+    expect(rows[0]?.contact_id).toBeNull();
+  });
+
   it('ignore une fiche d’une autre instance', async () => {
     const e = await entreprise(autre, 'Organisation ailleurs');
     await expect(

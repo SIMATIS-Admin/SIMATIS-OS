@@ -3024,6 +3024,134 @@ export const majAtelier = (
 export const supprimerAtelier = (slug: string, id: string) =>
   sendJson<{ ok: true }>('DELETE', inst(slug, `ateliers-strategie/${encodeURIComponent(id)}`), {});
 
+// Plan d'action (bêta) : le socle de chaque mission (voir src/plan-action). Les dates sont des jours « AAAA-MM-JJ ».
+export type NaturePlan = 'commercial' | 'formel';
+export type StatutPlan = 'brouillon' | 'valide' | 'actif' | 'clos';
+export type StatutActionPlan = 'a_venir' | 'en_cours' | 'faite' | 'bloquee' | 'abandonnee';
+export type CampPlan = 'simatis' | 'client' | 'tiers';
+export type RolePlan = 'R' | 'A' | 'C' | 'I';
+export type TypeJalonPlan = 'jalon' | 'revue' | 'bilan' | 'decision';
+export type GenreElement =
+  'phases' | 'acteurs' | 'chantiers' | 'actions' | 'responsabilites' | 'jalons';
+
+export type PlanListe = {
+  id: string;
+  nature: NaturePlan;
+  entrepriseId: string | null;
+  entrepriseNom: string | null;
+  titre: string;
+  statut: StatutPlan;
+  demarrage: string | null;
+  nbChantiers: number;
+  nbActions: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type PlanEntete = Omit<PlanListe, 'entrepriseNom' | 'nbChantiers' | 'nbActions'> & {
+  sourceType: 'diagnostic' | 'atelier' | 'discussions' | 'autre';
+  sourceRef: string | null;
+  demarrageConfirme: boolean;
+  notePrivee: string | null;
+};
+export type PlanPhaseLigne = { id: string; libelle: string; debut: string; fin: string };
+export type PlanActeurLigne = {
+  id: string;
+  camp: CampPlan;
+  contactId: string | null;
+  libelle: string;
+  domaine: string | null;
+  profil: 'dirigeant' | 'membre' | null;
+};
+export type PlanChantierLigne = {
+  id: string;
+  numero: number;
+  titre: string;
+  priorite: string | null;
+  couleur: string | null;
+};
+export type PlanActionDetail = {
+  id: string;
+  chantierId: string;
+  parentId: string | null;
+  ref: string;
+  titre: string;
+  livrable: string | null;
+  debut: string | null;
+  fin: string | null;
+  continue: boolean;
+  statut: StatutActionPlan;
+  avancement: number | null;
+  notePrivee: string | null;
+};
+export type PlanResponsabiliteLigne = {
+  id: string;
+  actionId: string;
+  acteurId: string;
+  role: RolePlan;
+  du: string | null;
+  au: string | null;
+};
+export type PlanJalonLigne = {
+  id: string;
+  date: string;
+  libelle: string;
+  type: TypeJalonPlan;
+  actionId: string | null;
+};
+export type PlanComplet = {
+  plan: PlanEntete;
+  phases: PlanPhaseLigne[];
+  acteurs: PlanActeurLigne[];
+  chantiers: PlanChantierLigne[];
+  actions: PlanActionDetail[];
+  responsabilites: PlanResponsabiliteLigne[];
+  jalons: PlanJalonLigne[];
+};
+
+const planUrl = (slug: string, id?: string, suite = '') =>
+  inst(slug, `plans-action${id ? `/${encodeURIComponent(id)}` : ''}${suite}`);
+export const fetchPlans = (slug: string) => getJson<PlanListe[]>(planUrl(slug));
+export const fetchPlan = (slug: string, id: string) => getJson<PlanComplet>(planUrl(slug, id));
+export const creerPlan = (
+  slug: string,
+  input: { titre: string; nature: NaturePlan; entrepriseId?: string },
+) => sendJson<PlanEntete>('POST', planUrl(slug), input);
+export const creerPlanExemple = (slug: string) =>
+  sendJson<PlanEntete>('POST', planUrl(slug, undefined, '/exemple'), {});
+export const modifierPlan = (slug: string, id: string, patch: Record<string, unknown>) =>
+  sendJson<PlanEntete>('PATCH', planUrl(slug, id), patch);
+export const supprimerPlan = (slug: string, id: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id), {});
+export const ajouterElementPlan = (
+  slug: string,
+  id: string,
+  genre: GenreElement,
+  valeurs: Record<string, unknown>,
+) => sendJson<{ id: string }>('POST', planUrl(slug, id, `/${genre}`), valeurs);
+export const modifierElementPlan = (
+  slug: string,
+  id: string,
+  genre: GenreElement,
+  elementId: string,
+  patch: Record<string, unknown>,
+) =>
+  sendJson<{ id: string }>(
+    'PATCH',
+    planUrl(slug, id, `/${genre}/${encodeURIComponent(elementId)}`),
+    patch,
+  );
+export const supprimerElementPlan = (
+  slug: string,
+  id: string,
+  genre: GenreElement,
+  elementId: string,
+) =>
+  sendJson<{ ok: true }>(
+    'DELETE',
+    planUrl(slug, id, `/${genre}/${encodeURIComponent(elementId)}`),
+    {},
+  );
+
 // Prospection : compteur du jour, statistiques et signatures (voir src/prospection).
 export type StatsProspection = {
   jour: number;

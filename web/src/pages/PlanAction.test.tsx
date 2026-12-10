@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Entreprise, PlanListe } from '../api.js';
+import { PlanAction } from './PlanAction.js';
+
+const api = vi.hoisted(() => ({
+  fetchEntreprises: vi.fn(),
+  fetchPlans: vi.fn(),
+  creerPlan: vi.fn(),
+  creerPlanExemple: vi.fn(),
+  supprimerPlan: vi.fn(),
+}));
+vi.mock('../api.js', () => api);
+// Le plan ouvert a ses propres tests : ici seuls comptent ce que l'accueil lui passe et le retour.
+vi.mock('./plan-action/PlanVue.js', () => ({
+  PlanVue: ({ id, onRetour }: { id: string; onRetour: () => void }) => (
+    <div>
+      <span>Vue plan {id}</span>
+      <button onClick={onRetour}>← Plans d’action</button>
+    </div>
+  ),
+}));
+
+const plan = (n: number, extra: Partial<PlanListe> = {}): PlanListe => ({
+  id: `p${n}`,
+  nature: 'formel',
+  entrepriseId: null,
+  entrepriseNom: null,
+  titre: `Plan fictif ${n}`,
+  statut: 'brouillon',
+  demarrage: '2027-01-04',
+  nbChantiers: 3,
+  nbActions: 11,
+  createdAt: '2026-12-01T10:00:00Z',
+  updatedAt: '2026-12-10T10:00:00Z',
+  ...extra,
+});
+const charger = (plans: PlanListe[] = [plan(1)], entreprises: Entreprise[] = []) => {
+  api.fetchPlans.mockResolvedValue(plans);
+  api.fetchEntreprises.mockResolvedValue(entreprises);
+};
+
+describe("Plan d'action : accueil", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => cleanup());
+
+  it("affiche « Aucun plan d'action pour l'instant. » sans plan", async () => {
+    charger([]);
+    render(<PlanAction slug="demo" instanceType="mandat" />);
+    expect(await screen.findByText('Aucun plan d’action pour l’instant.')).toBeTruthy();
+  });
+
+  it('liste un plan avec sa nature, son statut, ses compteurs et la pastille Bêta', async () => {
+    charger([
+      plan(1, { statut: 'valide' }),
+      plan(2, { nature: 'commercial', entrepriseNom: 'Entreprise Fictive A', nbActions: 1 }),
+    ]);
+    render(<PlanAction slug="demo" instanceType="mandat" />);
+    const ligne1 = (await screen.findByText('Plan fictif 1')).closest('li') as HTMLElement;
+    expect(within(ligne1).getByText(/Plan formel/)).toBeTruthy();
+    expect(within(ligne1).getByText(/Validé/)).toBeTruthy();
+    expect(within(ligne1).getByText(/3 chantiers/)).toBeTruthy();
+    expect(within(ligne1).getByText(/11 actions/)).toBeTruthy();
+    const ligne2 = screen.getByText('Plan fictif 2').closest('li') as HTMLElement;
+    expect(within(ligne2).getByText(/Plan commercial/)).toBeTruthy();
+    expect(within(ligne2).getByText(/Entreprise Fictive A/)).toBeTruthy();
+    expect(within(ligne2).getByText(/1 action\b/)).toBeTruthy();
+    expect(screen.getAllByText('Bêta').length).toBeGreaterThan(0);
+  });
+
+  it('« Créer un exemple » appelle creerPlanExemple puis ouvre le plan', async () => {
+    charger([]);
+    api.creerPlanExemple.mockResolvedValue({ id: 'ex1' });
+    render(<PlanAction slug="demo" instanceType="mandat" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Créer un exemple' }));
+    expect(await screen.findByText('Vue plan ex1')).toBeTruthy();
+    expect(api.creerPlanExemple).toHaveBeenCalledWith('demo');
+  });
+
+  it("« Nouveau plan » dans un mandat crée un plan formel avec le titre saisi, sans demander d'entreprise", async () => {
+    charger([]);
+    api.creerPlan.mockResolvedValue({ id: 'n1' });
+    render(<PlanAction slug="demo" instanceType="mandat" />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau plan' }));
+    expect(screen.queryByLabelText('Entreprise')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Titre du plan'), {
+      target: { value: 'Mon plan fictif' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Créer et ouvrir' }));
+    await waitFor(() =>
+      expect(api.creerPlan).toHaveBeenCalledWith('demo', {
+        titre: 'Mon plan fictif',
+        nature: 'formel',
+      }),
+    );
+    expect(await screen.findByText('Vue plan n1')).toBeTruthy();
+  });
+
+  it('dans l’instance propre, « Nouveau plan » crée un plan commercial et demande l’entreprise', async () => {
+    charger([], [{ id: 'e1', nom: 'Entreprise Fictive A' } as Entreprise]);
+    api.creerPlan.mockResolvedValue({ id: 'n2' });
+    render(<PlanAction slug="demo" instanceType="propre" />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau plan' }));
+    fireEvent.change(screen.getByLabelText('Titre du plan'), {
+      target: { value: 'Offre fictive' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Créer et ouvrir' }));
+    await waitFor(() =>
+      expect(api.creerPlan).toHaveBeenCalledWith('demo', {
+        titre: 'Offre fictive',
+        nature: 'commercial',
+        entrepriseId: 'e1',
+      }),
+    );
+  });
+
+  it('la suppression demande confirmation et ne supprime rien si on refuse', async () => {
+    charger();
+    const confirmer = vi.spyOn(window, 'confirm');
+    render(<PlanAction slug="demo" instanceType="mandat" />);
+    const bouton = await screen.findByRole('button', { name: 'Supprimer le plan' });
+    confirmer.mockReturnValueOnce(false);
+    fireEvent.click(bouton);
+    expect(confirmer).toHaveBeenCalledWith('Supprimer ce plan et tout son contenu ?');
+    expect(api.supprimerPlan).not.toHaveBeenCalled();
+    confirmer.mockReturnValueOnce(true);
+    api.supprimerPlan.mockResolvedValue({ ok: true });
+    fireEvent.click(bouton);
+    await waitFor(() => expect(api.supprimerPlan).toHaveBeenCalledWith('demo', 'p1'));
+    confirmer.mockRestore();
+  });
+
+  it('« Ouvrir » affiche le plan, « ← Plans d’action » revient à la liste', async () => {
+    charger();
+    render(<PlanAction slug="demo" instanceType="mandat" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ouvrir' }));
+    expect(await screen.findByText('Vue plan p1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '← Plans d’action' }));
+    expect(await screen.findByText('Plan fictif 1')).toBeTruthy();
+  });
+
+  it('ouvre directement le plan demandé par le lien', async () => {
+    charger();
+    render(<PlanAction slug="demo" instanceType="mandat" ouvrir="p1" />);
+    expect(await screen.findByText('Vue plan p1')).toBeTruthy();
+  });
+});

@@ -64,6 +64,8 @@ export const NAV: NavGroup[] = [
     items: [
       // Atelier de lancement d'un mandat : stratégie, objectifs, ICP, feuille de route (spec du 28 octobre 2026).
       { ...item('atelier', 'Atelier stratégique', 'map', 'atelier'), beta: true },
+      // Plan d'action de chaque mission : socle des chantiers, actions, responsables et jalons (spec du 10 décembre 2026).
+      { ...item('plan-action', "Plan d'action", 'list', 'plan-action'), beta: true },
       item('tableau', 'Tableau de bord', 'chart'),
       item('cerveau', 'Second cerveau', 'brain', 'cerveau'),
       item('demarrage', 'Démarrage du mandat', 'flag', 'demarrage'),
@@ -92,6 +94,7 @@ export const BUILT = new Set([
   'devis',
   'diagnostics',
   'atelier',
+  'plan-action',
   'siteweb',
   'bases',
   'cerveau',

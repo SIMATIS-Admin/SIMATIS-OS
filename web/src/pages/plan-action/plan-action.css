@@ -1,0 +1,229 @@
+/* Écran Plan d'action : tableaux éditables sur place, discrets tant qu'on ne les survole pas. */
+.plan-vue .input,
+.plan-vue select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+}
+.plan-vue .input:hover,
+.plan-vue select:hover {
+  border-color: var(--line);
+}
+.plan-vue .input:focus,
+.plan-vue select:focus {
+  border-color: var(--teal);
+  background: #fff;
+  outline: none;
+}
+.plan-entete {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 22px;
+  padding: 18px 22px;
+}
+.plan-entete-l {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.plan-entete-l .input {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--navy);
+}
+.plan-note-plan {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.plan-note-plan .input {
+  border-color: var(--line);
+  background: #fff;
+}
+.plan-confirme {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.plan-bloc {
+  padding: 14px 18px;
+}
+.plan-bloc-t {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.plan-bloc-t h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--navy);
+}
+.plan-deux {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.plan-chantier {
+  padding: 14px 18px;
+  border-left: 4px solid #648fb5;
+}
+.plan-chantier-t {
+  display: grid;
+  grid-template-columns: auto minmax(0, 2fr) minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.plan-chantier-t .input {
+  font-weight: 600;
+  color: var(--navy);
+}
+.plan-num {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.plan-chantier {
+  overflow-x: auto;
+}
+.plan-table {
+  width: 100%;
+  min-width: 1280px;
+  table-layout: fixed;
+}
+.plan-table th:nth-child(1) {
+  width: 48px;
+}
+.plan-table th:nth-child(3) {
+  width: 17%;
+}
+.plan-table th:nth-child(4),
+.plan-table th:nth-child(5) {
+  width: 132px;
+}
+.plan-table th:nth-child(6) {
+  width: 74px;
+}
+.plan-table th:nth-child(7) {
+  width: 12%;
+}
+.plan-table th:nth-child(8) {
+  width: 118px;
+}
+.plan-table th:nth-child(9) {
+  width: 176px;
+}
+.plan-table .btn {
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+.plan-ref {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.plan-case {
+  text-align: center;
+}
+.plan-outils {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  align-items: center;
+}
+tr.sous-action .plan-ref {
+  padding-left: 18px;
+}
+tr.sous-action td {
+  background: #f7fafd;
+}
+.plan-note td {
+  background: #fffaf0;
+}
+.plan-resp-bouton {
+  all: unset;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink);
+  padding: 5px 7px;
+  border-radius: 8px;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.plan-resp-bouton:hover {
+  background: #eef4fa;
+}
+.plan-resp-panneau {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.plan-resp-ligne {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 6px;
+}
+@media (max-width: 900px) {
+  .plan-entete,
+  .plan-deux {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Le message d'un refus reste visible même quand on travaille en bas du plan. */
+.plan-vue > .alert,
+.plan-vue + .alert {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+}
+.plan-accueil {
+  padding: 16px 20px;
+}
+.plan-accueil-t {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.plan-accueil-t .dg-intro {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.plan-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-liste > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.plan-liste > li:last-child {
+  border-bottom: 0;
+}
+.plan-liste-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

@@ -34,6 +34,7 @@ const MODULES: Record<string, string> = {
   devis: 'devis',
   diagnostics: 'diagnostic',
   atelier: 'atelier',
+  'plan-action': 'plan-action',
   siteweb: 'site-web',
   cerveau: 'cerveau',
   gestion: 'gestion',
