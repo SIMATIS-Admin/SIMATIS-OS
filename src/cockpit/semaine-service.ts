@@ -266,14 +266,14 @@ export async function semaineDuCockpit(
 }
 
 // Valide la semaine : chaque tâche placée devient une tâche interne du mandat, liée à son action et
-// échue le jour choisi. `choix` donne le jour final de chaque tâche (null = laissée de côté) ; il
-// peut différer de la proposition. Rejouable : une action qui a déjà sa tâche ouverte n'en reçoit pas
+// échue le jour choisi. `choix` donne le jour final de chaque tâche (null = laissée de côté) et sa
+// durée si le pilote l'a changée ; il peut différer de la proposition. Rejouable : une action qui a déjà sa tâche ouverte n'en reçoit pas
 // une seconde.
 export async function validerSemaine(
   db: Executor,
   propre: Instance,
   lundi: string,
-  choix: { id: string; jour: string | null }[],
+  choix: { id: string; jour: string | null; minutes?: number | undefined }[],
   maintenant: Date,
 ): Promise<SemaineDuCockpit> {
   const ligne = await lireSemaine(db, propre, lundi);
@@ -287,20 +287,24 @@ export async function validerSemaine(
       throw new CockpitRefuse('Un jour de la tâche est hors de la semaine');
   }
   const jourChoisi = new Map(choix.map((c) => [c.id, c.jour]));
+  const dureeChoisie = new Map(
+    choix.flatMap((c) => (c.minutes ? [[c.id, c.minutes] as const] : [])),
+  );
   const placees = [];
   for (const t of ligne.proposition.taches) {
     const jour = jourChoisi.has(t.id) ? (jourChoisi.get(t.id) ?? null) : t.jour;
+    const minutes = dureeChoisie.get(t.id) ?? t.minutes;
     const instance = jour ? await getInstanceBySlug(db, t.mandat) : null;
     let tacheId = t.tacheId;
     if (jour && instance && !tacheId) {
       tacheId = await tacheDeAction(db, instance, t.actionId, {
         titre: t.titre,
         echeance: zoned(jour, HEURE_ECHEANCE, FUSEAU).toISOString(),
-        dureeMinutes: t.minutes,
+        dureeMinutes: minutes,
         ref: t.ref,
       });
     }
-    placees.push({ ...t, jour, ...(tacheId ? { tacheId } : {}) });
+    placees.push({ ...t, jour, minutes, ...(tacheId ? { tacheId } : {}) });
   }
   const proposition = { ...ligne.proposition, taches: placees };
   const valideeLe = maintenant;

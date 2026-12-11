@@ -1333,9 +1333,17 @@
 .sem-retard {
   color: var(--amber);
 }
+.sem-tache-controles {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
 .sem-tache select {
   flex: none;
   max-width: 180px;
+}
+.sem-tache-controles select:first-child {
+  max-width: 96px;
 }
 .sem-vide {
   margin: 4px 0 0;
@@ -1424,8 +1432,11 @@
     flex-direction: column;
     gap: 6px;
   }
+  .sem-tache-controles {
+    width: 100%;
+  }
   .sem-tache select {
     max-width: none;
-    width: 100%;
+    flex: 1;
   }
 }
