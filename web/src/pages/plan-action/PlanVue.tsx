@@ -20,6 +20,7 @@ import { MESSAGE_FIGE, NATURES_PLAN, PRIVE, STATUTS_PAR_NATURE, STATUTS_PLAN } f
 import { PhasesJalons } from './PhasesJalons.js';
 import { Raci } from './Raci.js';
 import { TableauActions } from './TableauActions.js';
+import { PremierJet } from './PremierJet.js';
 import { Versions } from './Versions.js';
 
 const messageErreur = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -196,6 +197,15 @@ export function PlanVue({
           />
         </div>
       </section>
+
+      {!fige && complet.chantiers.length === 0 && complet.actions.length === 0 && (
+        <PremierJet
+          slug={slug}
+          plan={plan}
+          onChange={() => void recharger().catch((e: unknown) => setErreur(messageErreur(e)))}
+          onErreur={setErreur}
+        />
+      )}
 
       <Versions
         slug={slug}

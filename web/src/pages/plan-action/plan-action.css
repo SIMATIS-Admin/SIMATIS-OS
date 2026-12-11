@@ -493,3 +493,13 @@ tr.sous-action td {
 .plan-versions-ajout .input {
   flex: 1;
 }
+
+.plan-premier-jet-choix {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 24px;
+}
+.plan-premier-jet h3 {
+  font-size: 14px;
+  margin: 0;
+}
