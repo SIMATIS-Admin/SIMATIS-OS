@@ -599,3 +599,23 @@ tr.sous-action td {
 .plan-compte-rendu {
   white-space: pre-wrap;
 }
+
+.plan-taches-bouton {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.plan-taches ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.plan-taches li.fait span:first-child {
+  text-decoration: line-through;
+  color: var(--ink-3);
+}

@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   fetchSuiviPlan: vi.fn(),
   fetchHistoriquePlan: vi.fn(),
   fetchRevuesPlan: vi.fn(),
+  fetchTachesPlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -47,6 +48,7 @@ describe("Plan d'action : plan ouvert", () => {
     });
     api.fetchHistoriquePlan.mockResolvedValue([]);
     api.fetchRevuesPlan.mockResolvedValue([]);
+    api.fetchTachesPlan.mockResolvedValue({});
   });
   afterEach(() => cleanup());
 
@@ -502,5 +504,20 @@ describe("Plan d'action : plan ouvert", () => {
       fireEvent.click(screen.getByRole('button', { name: 'Envoyer à Claude' }));
       await waitFor(() => expect(api.fetchPlan).toHaveBeenCalledTimes(2));
     });
+  });
+
+  it('montre les tâches liées d’une action, lues avec le plan', async () => {
+    api.fetchTachesPlan.mockResolvedValue({
+      a1: [{ id: 't1', titre: 'Préparer', echeance: null, dureeMinutes: null, fait: true }],
+    });
+    rendre();
+    expect(await screen.findByRole('button', { name: /1\/1 tâche/ })).toBeTruthy();
+    expect(api.fetchTachesPlan).toHaveBeenCalledWith('demo', 'p1');
+  });
+
+  it('le plan reste lisible si la lecture des tâches échoue', async () => {
+    api.fetchTachesPlan.mockRejectedValue(new Error('Lecture impossible'));
+    rendre();
+    expect(await screen.findByDisplayValue('Chantier fictif')).toBeTruthy();
   });
 });
