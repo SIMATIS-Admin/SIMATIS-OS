@@ -184,7 +184,7 @@ export async function demanderDecisions(
       tx,
       instance,
       planId,
-      `Propose les changements du plan qui découlent des décisions de cette revue.\n\nCompte rendu de la revue du ${jourFr(revue.date)} : ${revue.compteRendu}`,
+      `Compte rendu de la revue du ${jourFr(revue.date)} : ${revue.compteRendu}\n\nPropose les changements du plan qui découlent des décisions de cette revue.`,
     );
   });
 }
