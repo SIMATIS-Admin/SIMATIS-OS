@@ -7,7 +7,7 @@ import { zoned } from '../connecteurs/google/creneaux.js';
 import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import { taches } from '../crm/schema.js';
-import type { Database, Executor } from '../db.js';
+import type { Database, Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
@@ -21,10 +21,13 @@ import { ecrireJour, lireJour } from './jours.js';
 import { affairesRecurrentes, compterEntonnoir, quotaSalesnav, rythmeReel } from './mesures.js';
 import {
   calculerRythme,
+  fusionnerTauxEstimes,
   mandatsActifs,
   objectifEffectif,
   tauxEffectifs,
+  type EtapeObjectif,
   type ObjectifActivite,
+  type TauxPropose,
   type Rythme,
   type TauxEffectif,
 } from './objectif.js';
@@ -412,6 +415,64 @@ export async function ecrireObjectif(
     await logEvent(tx, { acteur: 'pilote', action: "Cockpit : objectif d'activité modifié" });
     return objectifEffectif(objectif);
   });
+}
+
+// Taux du secteur proposés par la routine « Taux de l'entonnoir ». Même verrou que `ecrireObjectif`,
+// et la config relue sous ce verrou : un réglage enregistré au même moment par le pilote n'est pas
+// perdu. Seuls les taux changent ; les autres clés de l'objectif et de la config restent telles quelles.
+export async function proposerTauxEstimes(
+  tx: Tx,
+  propre: Instance,
+  proposes: TauxPropose[],
+  acteur: string,
+): Promise<{ taux: ObjectifActivite['taux']; ignores: EtapeObjectif[] }> {
+  const [actuelle] = await tx
+    .select({ config: instances.config })
+    .from(instances)
+    .where(eq(instances.id, propre.id))
+    .for('update');
+  const config = actuelle?.config ?? {};
+  const stocke = config.objectif ?? {};
+  const r = fusionnerTauxEstimes(stocke.taux ?? [], proposes);
+  await tx
+    .update(instances)
+    .set({ config: { ...config, objectif: { ...stocke, taux: r.taux } }, updatedAt: new Date() })
+    .where(eq(instances.id, propre.id));
+  await logEvent(tx, { acteur, action: "Cockpit : taux de l'entonnoir estimés par Claude" });
+  return r;
+}
+
+// Ce que la routine lit avant d'estimer : réglages, mesures et activité des 180 derniers jours,
+// rythme nécessaire. Des chiffres seulement : ni contact, ni entreprise, ni libellé saisi (les
+// rentrées exceptionnelles, qui peuvent nommer un client, n'entrent pas dans le rythme).
+export async function contexteObjectif(tx: Tx, propre: Instance, maintenant: Date) {
+  const objectif = objectifEffectif(propre.config.objectif);
+  const jour = jourDe(maintenant, FUSEAU);
+  const depuis = new Date(maintenant.getTime() - JOURS_TAUX * JOUR_MS);
+  const mesures = await compterEntonnoir(tx, propre, objectif, depuis, maintenant);
+  const actifs = mandatsActifs(await affairesRecurrentes(tx, propre), jour);
+  const taux = tauxEffectifs(objectif, mesures);
+  const calcul = calculerRythme(objectif, actifs, taux, jour);
+  return {
+    jours: JOURS_TAUX,
+    reglages: {
+      mensuel: objectif.mensuel,
+      dateCible: objectif.dateCible,
+      dureeMoyenneMois: objectif.dureeMoyenneMois,
+      panierDefaut: objectif.panierDefaut,
+      taux: objectif.taux,
+      etapesReglees: {
+        rdv: objectif.etapes.rdv !== null,
+        proposition: objectif.etapes.proposition !== null,
+      },
+    },
+    mesures,
+    activite: await rythmeReel(tx, propre, depuis, maintenant),
+    actifs,
+    tauxEffectifs: taux,
+    rythme: calcul.rythme,
+    ...(calcul.rythme === null ? { raison: calcul.raison } : {}),
+  };
 }
 
 // Nom de chaque mandat dans les invitations « P - » de l'agenda. Même précédent que `lierMandat` :

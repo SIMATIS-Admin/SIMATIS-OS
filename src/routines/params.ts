@@ -72,6 +72,8 @@ export const paramsSchemas = {
   }),
   // Aucun réglage : l'arrivée d'une question la déclenche.
   question: z.object({}),
+  // Aucun réglage : lancée depuis les réglages de l'objectif d'activité, jamais à heure fixe.
+  objectif: z.object({}),
 } satisfies Record<CleRoutine, z.ZodObject>;
 
 export type ParamsQuotidienne = z.infer<typeof paramsSchemas.quotidienne>;
@@ -96,6 +98,7 @@ export const PARAMS_DEFAUT: { [K in CleRoutine]: z.infer<(typeof paramsSchemas)[
   linkedin: { declenchement: 'Une fois par jour, si de nouveaux messages sont arrivés' },
   salesnav: {},
   question: {},
+  objectif: {},
   marketing: { jour: 'Vendredi', heure: '8h00' },
 };
 
@@ -225,6 +228,16 @@ export const ROUTINES: {
       e('Répondre aux questions informatives, préparer les autres'),
     ],
   },
+  {
+    cle: 'objectif',
+    nom: 'Taux de l’entonnoir',
+    skill: 'estimer-entonnoir',
+    etapes: [
+      e("Lire l'objectif d'activité et les mesures des 180 derniers jours"),
+      e('Chercher des ordres de grandeur du secteur, avec leurs sources'),
+      e('Proposer les taux estimés, sans toucher à ceux saisis par le pilote'),
+    ],
+  },
 ];
 
 export const CLES = ROUTINES.map((r) => r.cle);
@@ -235,6 +248,8 @@ export const concerne = (cle: CleRoutine, instance: Instance) => {
   // Les questions des partenaires arrivent toutes dans Mon activité.
   if (cle === 'question')
     return instance.type === 'propre' && (instance.config.modules ?? []).includes('cerveau');
+  // L'objectif d'activité (et donc ses taux) n'existe que dans Mon activité.
+  if (cle === 'objectif') return instance.type === 'propre';
   return true;
 };
 
@@ -257,6 +272,7 @@ export function rythme(cle: CleRoutine, params: Record<string, unknown>): string
   if (cle === 'linkedin') return paramsOf('linkedin', params).declenchement;
   if (cle === 'salesnav') return 'Au clic du pilote, une demande à la fois';
   if (cle === 'question') return 'Dès qu’une question arrive';
+  if (cle === 'objectif') return 'À la demande, depuis les réglages de l’objectif';
   if (cle === 'hebdo') {
     const p = paramsOf('hebdo', params);
     return `${p.jour} à ${p.heure}`;
@@ -307,6 +323,9 @@ export function resume(cle: CleRoutine, params: Record<string, unknown>): string
   }
   if (cle === 'question') {
     return `${rythme(cle, params)} : répond seule à la question purement informative d’Alpes IA et vous en prévient dans l’Inbox ; prépare la réponse, que vous validez, dès qu’elle vous engage.`;
+  }
+  if (cle === 'objectif') {
+    return `${rythme(cle, params)} : propose des taux de passage de l’entonnoir tirés du secteur, avec leurs sources. Un taux que vous avez saisi n’est jamais remplacé.`;
   }
   if (cle === 'marketing') {
     const p = paramsOf('marketing', params);

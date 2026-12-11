@@ -14,6 +14,7 @@ import {
   PARTAGE_OUTILS_LECTURE,
   WISPR_OUTILS_LECTURE,
   CHROME_OUTILS_LECTURE,
+  OUTILS_OBJECTIF,
   type Demande,
 } from './runner.js';
 
@@ -90,6 +91,20 @@ describe('argumentsClaude', () => {
     expect(args).toContain('--chrome');
     const outils = (args[args.indexOf('--allowedTools') + 1] ?? '').split(',');
     expect(outils).toEqual(['mcp__simatis__*', ...CHROME_OUTILS_LECTURE]);
+  });
+
+  it('Taux de l’entonnoir : recherche web, et seuls les outils de l’objectif', async () => {
+    const { args } = await argumentsClaude(
+      demande('estimer-entonnoir', false),
+      'config.json',
+      '/x',
+    );
+    expect(args).toContain('--strict-mcp-config');
+    const outils = (args[args.indexOf('--allowedTools') + 1] ?? '').split(',');
+    expect(outils).toEqual([...OUTILS_OBJECTIF, 'WebSearch', 'WebFetch']);
+    expect(outils).toContain('mcp__simatis__proposer_taux_entonnoir');
+    expect(outils).not.toContain('mcp__simatis__*');
+    expect(args[args.indexOf('--disallowedTools') + 1]).toContain('Bash');
   });
 
   it('les autres routines ne branchent pas Chrome', async () => {

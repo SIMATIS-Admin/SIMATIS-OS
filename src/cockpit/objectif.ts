@@ -56,6 +56,28 @@ export function objectifEffectif(config: Partial<ObjectifActivite> | undefined):
   };
 }
 
+// Étapes de départ qui portent un taux : `signe` est la dernière, elle n'a pas de suivante.
+export const ETAPES_TAUX = ['contact', 'reponse', 'rdv', 'proposition'] as const;
+
+export type TauxPropose = { de: EtapeObjectif; valeur: number; source: string };
+
+// Taux du secteur proposés par Claude, fusionnés dans le réglage : un taux saisi par le pilote est
+// gardé tel quel (son choix prime sur une estimation), les autres deviennent `estime` avec leur
+// source pour que l'écran dise d'où vient le chiffre.
+export function fusionnerTauxEstimes(
+  actuels: ObjectifActivite['taux'],
+  proposes: TauxPropose[],
+): { taux: ObjectifActivite['taux']; ignores: EtapeObjectif[] } {
+  const saisi = (de: EtapeObjectif) => actuels.some((t) => t.de === de && t.origine === 'saisi');
+  const taux = ETAPES_OBJECTIF.flatMap((de): ObjectifActivite['taux'] => {
+    const actuel = actuels.find((t) => t.de === de);
+    const p = proposes.find((x) => x.de === de);
+    if (!p || saisi(de)) return actuel ? [actuel] : [];
+    return [{ de, valeur: p.valeur, origine: 'estime', source: p.source }];
+  });
+  return { taux, ignores: proposes.filter((p) => saisi(p.de)).map((p) => p.de) };
+}
+
 export type AffaireRecurrente = {
   montant: number | null;
   debutEngagement: string | null;
