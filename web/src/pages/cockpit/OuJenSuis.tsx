@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { EtapeCockpit, JourCockpit, TauxCockpit } from '../../api.js';
+import type { EtapeCockpit, JourCockpit, TauxCockpit, TempsEspaceCockpit } from '../../api.js';
 import { ReglagesObjectif } from './ReglagesObjectif.js';
 
 type Donnees = JourCockpit['ouJenSuis'];
@@ -28,6 +28,67 @@ const euros = new Intl.NumberFormat('fr-FR', {
 const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const pourcent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 0 });
 
+const duree = (minutes: number) => {
+  if (minutes < 60) return `${minutes} min`;
+  const reste = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
+};
+const jourCourt = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+
+// Le temps prévu et réalisé de chaque espace : le prévu est la durée des tâches échues dans la
+// période, le réalisé celle des tâches cochées. La barre montre le réalisé sur le prévu.
+function TempsParEspace({ temps }: { temps: Donnees['temps'] }) {
+  const [periode, setPeriode] = useState<'semaine' | 'mois'>('semaine');
+  const p = temps[periode];
+  const part = (e: TempsEspaceCockpit) =>
+    e.prevu > 0 ? Math.min(100, Math.round((e.realise / e.prevu) * 100)) : 0;
+  return (
+    <>
+      <div className="cockpit-jour-temps-tete">
+        <h4 className="cockpit-jour-sous-titre">Temps par espace</h4>
+        <div className="seg" role="group" aria-label="Période du temps">
+          {(['semaine', 'mois'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={periode === k ? 'on' : ''}
+              aria-pressed={periode === k}
+              onClick={() => setPeriode(k)}
+            >
+              {k === 'semaine' ? 'Semaine' : 'Mois'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="muted small cockpit-jour-temps-periode">
+        Du {jourCourt(p.debut)} au {jourCourt(p.fin)}
+      </p>
+      {p.espaces.length === 0 ? (
+        <p className="muted small">Rien de planifié sur cette période.</p>
+      ) : (
+        <ul className="cockpit-jour-temps">
+          {p.espaces.map((e) => (
+            <li key={e.slug}>
+              <span>{e.nom}</span>
+              <div
+                className="cockpit-barre"
+                role="img"
+                aria-label={`${e.nom} : ${duree(e.realise)} faites sur ${duree(e.prevu)} prévues`}
+              >
+                <i style={{ width: `${part(e)}%` }} />
+              </div>
+              <span className="num">
+                {duree(e.realise)} / {duree(e.prevu)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 // « Où j'en suis » : l'objectif du mois, les mandats et le rythme réel face au rythme nécessaire.
 // Le bouton « Réglages » ouvre la fenêtre de l'objectif ; `onReglages` recharge le programme après
 // un enregistrement (rythme, présence du jour selon les noms dans l'agenda).
@@ -42,7 +103,8 @@ export function OuJenSuis({
   mandats: JourCockpit['mandats'];
   onReglages: () => void;
 }) {
-  const { rythme, raison, reel, actifs, objectifMensuel, exceptionnelsDuMois, taux } = donnees;
+  const { rythme, raison, reel, actifs, objectifMensuel, exceptionnelsDuMois, taux, temps } =
+    donnees;
   const [reglages, setReglages] = useState(false);
   const sur = (reel: number, necessaire: number | undefined) =>
     necessaire && necessaire > 0 ? Math.min(100, Math.round((reel / necessaire) * 100)) : 0;
@@ -105,6 +167,7 @@ export function OuJenSuis({
           );
         })}
       </ul>
+      <TempsParEspace temps={temps} />
       <details className="cockpit-jour-replie">
         <summary>Taux de passage et sources</summary>
         <ul className="cockpit-jour-taux">

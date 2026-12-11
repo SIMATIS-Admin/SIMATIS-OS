@@ -127,6 +127,19 @@ function trier(candidats: Candidat[]): Candidat[] {
   });
 }
 
+// Une tâche est une action (courte, regroupée en bloc) ou un vrai travail à placer ; sa durée
+// est celle du CRM, à défaut celle d'usage. La répartition du temps compte pareil.
+export function classerTache(t: Pick<TacheOuverte, 'type' | 'dureeMinutes'>): {
+  action: boolean;
+  minutes: number;
+} {
+  const action =
+    t.type === 'appel' ||
+    t.type === 'email' ||
+    (t.dureeMinutes !== null && t.dureeMinutes < SEUIL_TACHE_MINUTES);
+  return { action, minutes: t.dureeMinutes ?? (action ? DUREE_ACTION_DEFAUT : DUREE_TACHE_DEFAUT) };
+}
+
 export function construireProgramme(e: EntreesProgramme): Programme {
   const debutTravail = zoned(e.jour, e.heures.debut, FUSEAU).getTime();
   const finTravail = zoned(e.jour, e.heures.fin, FUSEAU).getTime();
@@ -170,11 +183,7 @@ export function construireProgramme(e: EntreesProgramme): Programme {
   const taches: Candidat[] = [];
   for (const t of e.taches) {
     if (t.type === 'reunion' || t.type === 'dejeuner') continue;
-    const action =
-      t.type === 'appel' ||
-      t.type === 'email' ||
-      (t.dureeMinutes !== null && t.dureeMinutes < SEUIL_TACHE_MINUTES);
-    const minutes = t.dureeMinutes ?? (action ? DUREE_ACTION_DEFAUT : DUREE_TACHE_DEFAUT);
+    const { action, minutes } = classerTache(t);
     const candidat: Candidat = {
       element: {
         id: `tache:${t.id}`,
