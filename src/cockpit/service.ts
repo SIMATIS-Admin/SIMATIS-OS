@@ -442,9 +442,10 @@ export async function proposerTauxEstimes(
   return r;
 }
 
-// Ce que la routine lit avant d'estimer : réglages, mesures et activité des 180 derniers jours,
-// rythme nécessaire. Des chiffres seulement : ni contact, ni entreprise, ni libellé saisi (les
-// rentrées exceptionnelles, qui peuvent nommer un client, n'entrent pas dans le rythme).
+// Ce que la routine lit avant d'estimer : taux actuels, mesures et activité des 180 derniers jours,
+// rythme nécessaire en nombres. Le modèle peut lire et appeler le web : il ne reçoit ni nom, ni
+// montant en euros (objectif, panier, récurrent), ni la `source` des taux, texte venu du web qui ne
+// doit pas lui revenir.
 export async function contexteObjectif(tx: Tx, propre: Instance, maintenant: Date) {
   const objectif = objectifEffectif(propre.config.objectif);
   const jour = jourDe(maintenant, FUSEAU);
@@ -456,11 +457,8 @@ export async function contexteObjectif(tx: Tx, propre: Instance, maintenant: Dat
   return {
     jours: JOURS_TAUX,
     reglages: {
-      mensuel: objectif.mensuel,
-      dateCible: objectif.dateCible,
       dureeMoyenneMois: objectif.dureeMoyenneMois,
-      panierDefaut: objectif.panierDefaut,
-      taux: objectif.taux,
+      taux: objectif.taux.map(({ de, valeur, origine }) => ({ de, valeur, origine })),
       etapesReglees: {
         rdv: objectif.etapes.rdv !== null,
         proposition: objectif.etapes.proposition !== null,
@@ -468,9 +466,11 @@ export async function contexteObjectif(tx: Tx, propre: Instance, maintenant: Dat
     },
     mesures,
     activite: await rythmeReel(tx, propre, depuis, maintenant),
-    actifs,
+    mandatsActifs: actifs.nombre,
     tauxEffectifs: taux,
-    rythme: calcul.rythme,
+    rythme: calcul.rythme
+      ? { parSemaine: calcul.rythme.parSemaine, entretien: calcul.rythme.entretien }
+      : null,
     ...(calcul.rythme === null ? { raison: calcul.raison } : {}),
   };
 }

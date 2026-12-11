@@ -178,15 +178,19 @@ describe('Cockpit : taux du secteur proposés par Claude', () => {
     const r = await appeler(client, 'contexte_objectif');
     expect(r.erreur).toBe(false);
     expect(r.texte).not.toMatch(/Témoin|Mon activité/);
+    // Le modèle peut lire le web : aucun montant en euros ni texte venu du web ne lui est rendu.
+    expect(r.texte).not.toMatch(/mensuel|panier|montant|recurrent|source|Étude fictive/i);
     const c = r.json<{
-      reglages: { mensuel: number; taux: { de: string; origine: string }[] };
+      reglages: { dureeMoyenneMois: number; taux: { de: string; origine: string }[] };
+      mandatsActifs: number;
       mesures: Record<string, { depart: number; arrivee: number }>;
       activite: { mails: number };
       jours: number;
       rythme: unknown;
     }>();
     expect(c.jours).toBe(180);
-    expect(c.reglages.mensuel).toBe(9000);
+    expect(c.reglages.dureeMoyenneMois).toBe(12);
+    expect(c.mandatsActifs).toBe(0);
     expect(c.reglages.taux.map((x) => x.origine)).toContain('saisi');
     expect(c.mesures.contact).toEqual({ depart: 0, arrivee: 0 });
     expect(c.activite.mails).toBe(0);
