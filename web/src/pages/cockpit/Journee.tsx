@@ -305,7 +305,12 @@ export function Journee({ slug }: { slug: string }) {
             </details>
           )}
         </section>
-        <OuJenSuis donnees={donnees.ouJenSuis} />
+        <OuJenSuis
+          donnees={donnees.ouJenSuis}
+          slug={slug}
+          mandats={mandats}
+          onReglages={() => void charger()}
+        />
       </div>
     </section>
   );

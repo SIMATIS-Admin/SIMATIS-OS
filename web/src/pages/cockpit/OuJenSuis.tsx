@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { EtapeCockpit, JourCockpit, TauxCockpit } from '../../api.js';
+import { ReglagesObjectif } from './ReglagesObjectif.js';
 
 type Donnees = JourCockpit['ouJenSuis'];
 
@@ -27,11 +29,38 @@ const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const pourcent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 0 });
 
 // « Où j'en suis » : l'objectif du mois, les mandats et le rythme réel face au rythme nécessaire.
-export function OuJenSuis({ donnees }: { donnees: Donnees }) {
+// Le bouton « Réglages » ouvre la fenêtre de l'objectif ; `onReglages` recharge le programme après
+// un enregistrement (rythme, présence du jour selon les noms dans l'agenda).
+export function OuJenSuis({
+  donnees,
+  slug,
+  mandats,
+  onReglages,
+}: {
+  donnees: Donnees;
+  slug: string;
+  mandats: JourCockpit['mandats'];
+  onReglages: () => void;
+}) {
   const { rythme, raison, reel, actifs, objectifMensuel, exceptionnelsDuMois, taux } = donnees;
+  const [reglages, setReglages] = useState(false);
   return (
     <section className="cockpit-jour-bilan" aria-label="Où j'en suis">
-      <h3>Où j&apos;en suis</h3>
+      <div className="cockpit-jour-bilan-tete">
+        <h3>Où j&apos;en suis</h3>
+        <button className="btn sm" onClick={() => setReglages(true)}>
+          Réglages
+        </button>
+      </div>
+      {reglages && (
+        <ReglagesObjectif
+          slug={slug}
+          mandats={mandats}
+          tauxEffectifs={taux}
+          onFermer={() => setReglages(false)}
+          onEnregistre={onReglages}
+        />
+      )}
       <dl className="cockpit-jour-chiffres">
         <div>
           <dt>Récurrent du mois</dt>

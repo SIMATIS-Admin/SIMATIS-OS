@@ -4500,3 +4500,30 @@ export const marquerSeance = (slug: string, jour: string, cle: CleSeanceCockpit,
 export const marquerTacheFaite = (slug: string, id: string) =>
   sendJson<unknown>('POST', inst(slug, `taches/${encodeURIComponent(id)}/fait`), {});
 // --- Fin du bloc Cockpit : programme du jour ---
+
+// --- Cockpit : réglages de l'objectif (routes de src/cockpit/routes.ts) ---
+// Miroir de ObjectifActivite (src/cockpit/objectif.ts). Les taux sont des fractions (0,2 = 20 %).
+export type ObjectifCockpit = {
+  mensuel: number;
+  // AAAA-MM-JJ, ou vide tant qu'aucune date n'est fixée.
+  dateCible: string;
+  dureeMoyenneMois: number;
+  panierDefaut: number;
+  taux: { de: EtapeCockpit; valeur: number; origine: 'estime' | 'saisi'; source?: string }[];
+  // Identifiants d'étapes du pipeline de Mon activité.
+  etapes: { rdv: string | null; proposition: string | null };
+  tempsUnitaire: { mail: number; demande: number; publication: number };
+  heures: { debut: string; fin: string };
+  // mois : AAAA-MM.
+  exceptionnels: { mois: string; montant: number; libelle: string }[];
+};
+const cockpitObjectif = (slug: string) => inst(slug, 'cockpit/objectif');
+export const fetchObjectifCockpit = (slug: string) =>
+  getJson<ObjectifCockpit>(cockpitObjectif(slug));
+// Remplace l'objectif en entier : toujours envoyer l'objectif complet tel que chargé et modifié.
+export const saveObjectifCockpit = (slug: string, objectif: ObjectifCockpit) =>
+  sendJson<ObjectifCockpit>('PUT', cockpitObjectif(slug), objectif);
+// Nom vide : le mandat n'a plus de nom propre dans l'agenda (le serveur retire le réglage).
+export const saveNomsAgendaCockpit = (slug: string, noms: { slug: string; nom: string }[]) =>
+  sendJson<JourCockpit['mandats']>('PUT', inst(slug, 'cockpit/noms-agenda'), { noms });
+// --- Fin du bloc Cockpit : réglages de l'objectif ---

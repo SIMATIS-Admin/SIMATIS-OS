@@ -680,12 +680,67 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.cockpit-jour-bilan-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.cockpit-jour-bilan .cockpit-jour-bilan-tete h3 {
+  margin: 0;
+}
+/* Fenêtre des réglages de l'objectif : une rubrique par fieldset. */
+.cockpit-reglages fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.cockpit-reglages legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.cockpit-reglages .grid {
+  gap: 0 18px;
+}
+.cockpit-reglages-taux {
+  margin-bottom: 12px;
+}
+.cockpit-reglages-taux .field {
+  margin-bottom: 4px;
+}
+.cockpit-reglages-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.cockpit-reglages-exceptionnels {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.cockpit-reglages-exceptionnels li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: end;
+}
+.cockpit-reglages-exceptionnels li .btn {
+  margin-bottom: 12px;
+}
 @media (max-width: 820px) {
   .cockpit-jour-colonnes {
     grid-template-columns: 1fr;
   }
   .cockpit-jour-entete .btn {
     margin-left: 0;
+  }
+  .cockpit-reglages-exceptionnels li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 .cockpit-commercial {

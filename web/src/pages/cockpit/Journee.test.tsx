@@ -10,6 +10,8 @@ const api = vi.hoisted(() => ({
   marquerSeance: vi.fn(),
   marquerTacheFaite: vi.fn(),
   marquerSujetTraite: vi.fn(),
+  fetchObjectifCockpit: vi.fn(),
+  fetchPipeline: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 
@@ -76,6 +78,16 @@ describe('Journee', () => {
   afterEach(() => {
     cleanup();
     vi.resetAllMocks();
+  });
+
+  it("« Réglages » ouvre la fenêtre de l'objectif", async () => {
+    api.fetchJourCockpit.mockResolvedValue(jour());
+    api.fetchObjectifCockpit.mockReturnValue(new Promise(() => undefined));
+    api.fetchPipeline.mockReturnValue(new Promise(() => undefined));
+    render(<Journee slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Réglages' }));
+    expect(screen.getByRole('dialog', { name: "Réglages de l'objectif" })).toBeTruthy();
+    expect(api.fetchObjectifCockpit).toHaveBeenCalledWith('simatis');
   });
 
   it("demande le programme du jour de Paris et l'affiche dans l'ordre des heures", async () => {
