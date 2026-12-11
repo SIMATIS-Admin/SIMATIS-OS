@@ -301,4 +301,69 @@ describe("Plan d'action : routes", () => {
       expect(inconnu.statusCode).toBe(404);
     });
   });
+  describe('premier jet', () => {
+    const GET = (u: string) => app().inject({ method: 'GET', url: u });
+    const DELETE = (u: string) => app().inject({ method: 'DELETE', url: u });
+    const atelier = {
+      schema: 'simatis-os/plan-action-brouillon',
+      taches: [
+        {
+          titre: 'Écrire la grille',
+          echeance: '2027-03-31',
+          bloc: 'Méthode',
+          responsable: 'Consultant',
+        },
+      ],
+    };
+
+    it('importe l’export de l’atelier dans un plan vide, puis refuse un second import', async () => {
+      const { id } = await creerPlan();
+      const r = await POST(url('pr-ok', `/${id}/import-atelier`), atelier);
+      expect(r.statusCode).toBe(200);
+      const plan = (await GET(url('pr-ok', `/${id}`))).json<{ chantiers: { titre: string }[] }>();
+      expect(plan.chantiers.map((c) => c.titre)).toEqual(['Méthode']);
+      const encore = await POST(url('pr-ok', `/${id}/import-atelier`), atelier);
+      expect(encore.statusCode).toBe(400);
+      expect(encore.json<{ error: string }>().error).toMatch(/déjà du travail/);
+    });
+
+    it('refuse un fichier qui n’est pas un export de l’atelier', async () => {
+      const { id } = await creerPlan();
+      const r = await POST(url('pr-ok', `/${id}/import-atelier`), { schema: 'autre' });
+      expect(r.statusCode).toBe(400);
+      expect(r.json<{ error: string }>().error).toMatch(/export de l.atelier/);
+    });
+
+    it('demande un premier jet à Claude depuis des notes, puis l’annule', async () => {
+      const { id } = await creerPlan();
+      const sans = await POST(url('pr-ok', `/${id}/brouillon`), { source: 'notes' });
+      expect(sans.statusCode).toBe(400);
+      const mauvais = await POST(url('pr-ok', `/${id}/brouillon`), { source: 'autre' });
+      expect(mauvais.statusCode).toBe(400);
+      const ok = await POST(url('pr-ok', `/${id}/brouillon`), {
+        source: 'notes',
+        texte: 'Notes de réunion fictives.',
+        consigne: 'Sur six mois',
+      });
+      expect(ok.statusCode).toBe(200);
+      const plan = (await GET(url('pr-ok', `/${id}`))).json<{
+        plan: { brouillon: { statut: string } };
+      }>();
+      expect(plan.plan.brouillon.statut).toBe('demandee');
+      expect((await DELETE(url('pr-ok', `/${id}/brouillon`))).statusCode).toBe(200);
+      const apres = (await GET(url('pr-ok', `/${id}`))).json<{ plan: { brouillon: unknown } }>();
+      expect(apres.plan.brouillon).toBeNull();
+    });
+
+    it('plan inconnu ou identifiant invalide : 404', async () => {
+      const inconnu = '00000000-0000-4000-8000-000000000000';
+      expect((await POST(url('pr-ok', `/${inconnu}/import-atelier`), atelier)).statusCode).toBe(
+        404,
+      );
+      expect(
+        (await POST(url('pr-ok', '/x/brouillon'), { source: 'notes', texte: 'a' })).statusCode,
+      ).toBe(404);
+      expect((await DELETE(url('pr-ok', '/x/brouillon'))).statusCode).toBe(404);
+    });
+  });
 });

@@ -119,3 +119,9 @@ export const versionSchema = z.object({ libelle: texte(200).nullish() });
 export const decalageSchema = z.object({ demarrage: jour });
 // Corps de « depuis-commercial » : le plan commercial envoyé, et le démarrage choisi à la signature.
 export const copieSchema = z.object({ planCommercialId: z.uuid(), demarrage: jour.nullish() });
+// Corps de « brouillon » : d'où Claude tire le premier jet. Les notes collées sont plafonnées côté service.
+export const brouillonSchema = z.object({
+  source: z.enum(['diagnostic', 'notes']),
+  texte: z.string().max(60_000).nullish(),
+  consigne: z.string().max(2000).nullish(),
+});
