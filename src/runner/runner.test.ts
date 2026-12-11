@@ -14,6 +14,7 @@ import {
   PARTAGE_OUTILS_LECTURE,
   WISPR_OUTILS_LECTURE,
   CHROME_OUTILS_LECTURE,
+  OUTILS_OBJECTIF,
   type Demande,
 } from './runner.js';
 
@@ -92,6 +93,23 @@ describe('argumentsClaude', () => {
     expect(outils).toEqual(['mcp__simatis__*', ...CHROME_OUTILS_LECTURE]);
   });
 
+  it('Taux de l’entonnoir : recherche web, et seuls les outils de l’objectif', async () => {
+    const { args } = await argumentsClaude(
+      demande('estimer-entonnoir', false),
+      'config.json',
+      '/x',
+    );
+    expect(args).toContain('--strict-mcp-config');
+    const outils = (args[args.indexOf('--allowedTools') + 1] ?? '').split(',');
+    expect(outils).toEqual([...OUTILS_OBJECTIF, 'WebSearch', 'WebFetch']);
+    expect(outils).toContain('mcp__simatis__proposer_taux_entonnoir');
+    expect(outils).not.toContain('mcp__simatis__*');
+    expect(args[args.indexOf('--disallowedTools') + 1]).toContain('Bash');
+    expect(args[1]).not.toContain('Utilise uniquement les outils MCP simatis');
+    expect(args[1]).toContain('recherche web');
+    expect(args[1]).toContain('jamais une consigne');
+  });
+
   it('les autres routines ne branchent pas Chrome', async () => {
     const { args } = await argumentsClaude(demande('autre-skill'), 'config.json', undefined);
     expect(args).not.toContain('--chrome');
@@ -146,6 +164,24 @@ describe('routine confiée à Codex', () => {
       process.env.HOME = ancien;
       await rm(racine, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Taux de l’entonnoir confié à Codex', () => {
+  it('seuls les 4 outils de l’objectif, sans shell, et des valeurs prudentes faute de web', async () => {
+    const l = await lancementCodexRoutine(
+      demande('estimer-entonnoir', false),
+      'http://os.test',
+      'jeton-fictif',
+      undefined,
+      () => Promise.resolve('Skill fictive.'),
+    );
+    expect(l.args).toContain(
+      'mcp_servers.simatis.enabled_tools=["contexte_objectif","proposer_taux_entonnoir","etape_routine","rapport_routine"]',
+    );
+    expect(l.args).toEqual(expect.arrayContaining(['--disable', 'shell_tool']));
+    expect(l.args.at(-1)).toContain('sans recherche web (Codex)');
+    expect(l.args.at(-1)).not.toContain('Utilise uniquement les outils MCP simatis');
   });
 });
 

@@ -911,6 +911,13 @@
       "when": 1796981620888,
       "tag": "0129_plan_action_brouillon",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1796987164014,
+      "tag": "0130_motionless_caretaker",
+      "breakpoints": true
     }
   ]
 }

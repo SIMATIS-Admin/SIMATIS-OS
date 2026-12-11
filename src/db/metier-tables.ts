@@ -69,6 +69,7 @@ import {
   marketingReactions,
   marketingSemainesLancees,
 } from '../marketing/schema.js';
+import { cockpitJours } from '../cockpit/schema.js';
 import {
   planActeurs,
   planActions,
@@ -83,6 +84,7 @@ import {
 // Every business table, children before parents (purge order). Each new business table goes here.
 export const METIER_TABLES = [
   planVersions,
+  cockpitJours,
   planJalons,
   planResponsabilites,
   planActions,

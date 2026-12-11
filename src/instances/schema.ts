@@ -1,4 +1,5 @@
 import { jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { ObjectifActivite } from '../cockpit/objectif.js';
 
 export type InstanceType = 'propre' | 'mandat' | 'prospect';
 
@@ -36,6 +37,12 @@ export type InstanceConfig = {
       probabilite?: number | null;
     }[];
   };
+  // Mandate only: its name in the calendar's « P - <client> x <SIMATIS> » titles, which mark a day
+  // of presence at the client (the cockpit reads them to know the day's mandate).
+  agenda?: { nom: string };
+  // Own activity only: the activity objective the cockpit derives the prospecting rhythm from
+  // (cockpit/objectif.ts); missing fields fall back to OBJECTIF_DEFAUT.
+  objectif?: Partial<ObjectifActivite>;
   // Mandate created from (or linked to) a deal of the own activity.
   origine?: { opportuniteId: string; entrepriseId: string | null };
 };

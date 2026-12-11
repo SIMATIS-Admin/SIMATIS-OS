@@ -13,6 +13,9 @@ vi.mock('./Inbox.js', () => ({ Inbox: ({ slug }: { slug: string }) => <p>Inbox d
 vi.mock('../visio/Enregistrements.js', () => ({
   Enregistrements: ({ slug }: { slug: string }) => <p>Enregistrements de {slug}</p>,
 }));
+vi.mock('./cockpit/Journee.js', () => ({
+  Journee: ({ slug }: { slug: string }) => <p>Journée de {slug}</p>,
+}));
 vi.mock('./AideRelance.js', () => ({
   AideRelance: ({ slug }: { slug: string }) => <p>Aide à la relance de {slug}</p>,
 }));
@@ -85,6 +88,20 @@ describe('Cockpit', () => {
     expect(annonce.getAttribute('aria-atomic')).toBe('true');
     expect(annonce.textContent).toContain('Inbox');
     expect(annonce.textContent).toContain('3 à traiter');
+  });
+
+  it("montre le programme du jour au-dessus de l'Inbox pour Mon activité", async () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    render(<Cockpit slug="simatis" propre />);
+    const journee = screen.getByText('Journée de simatis');
+    const inbox = await screen.findByRole('region', { name: 'Inbox' });
+    expect(journee.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("garde le cockpit d'un mandat sans programme du jour", () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    render(<Cockpit slug="mandat-a" />);
+    expect(screen.queryByText(/Journée de/)).toBeNull();
   });
 
   it('montre les enregistrements de visio dans le cockpit', () => {
