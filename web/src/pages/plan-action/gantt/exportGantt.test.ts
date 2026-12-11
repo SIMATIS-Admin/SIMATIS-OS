@@ -54,6 +54,15 @@ describe('Export PDF du Gantt : le document', () => {
     expect(d.querySelector('h1 b')).toBeNull();
   });
 
+  it('un plan commercial s’imprime en mois M1, M2… ; un plan formel en dates', () => {
+    const c = planGantt();
+    expect(htmlExportGantt(c, AUJOURDHUI_FICTIF, '')).not.toContain('>M1<');
+    c.plan.nature = 'commercial';
+    expect(htmlExportGantt(c, AUJOURDHUI_FICTIF, '')).toContain('>M1<');
+    c.plan.demarrage = null;
+    expect(htmlExportGantt(c, AUJOURDHUI_FICTIF, '')).not.toContain('>M1<');
+  });
+
   it('embarque les feuilles de style données (le dessin en dépend)', () => {
     expect(html()).toContain('<style>.x{}</style>');
   });

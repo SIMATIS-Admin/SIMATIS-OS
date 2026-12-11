@@ -8,6 +8,7 @@ export const planFictif = (): PlanComplet => ({
     entrepriseId: null,
     titre: 'Plan fictif',
     statut: 'brouillon',
+    originePlanId: null,
     demarrage: '2027-01-04',
     createdAt: '2026-12-01T10:00:00Z',
     updatedAt: '2026-12-10T10:00:00Z',

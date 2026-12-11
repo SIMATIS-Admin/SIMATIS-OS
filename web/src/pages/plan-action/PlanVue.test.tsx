@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   ajouterElementPlan: vi.fn(),
   modifierElementPlan: vi.fn(),
   supprimerElementPlan: vi.fn(),
+  fetchVersionsPlan: vi.fn(),
+  figerVersionPlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -26,6 +28,7 @@ describe("Plan d'action : plan ouvert", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.fetchPlan.mockResolvedValue(planFictif());
+    api.fetchVersionsPlan.mockResolvedValue([]);
   });
   afterEach(() => cleanup());
 
@@ -247,6 +250,124 @@ describe("Plan d'action : plan ouvert", () => {
       );
       expect(confirmer).not.toHaveBeenCalled();
       confirmer.mockRestore();
+    });
+  });
+
+  describe('cycle de vie', () => {
+    const commercialEnvoye = () => {
+      const c = planFictif();
+      c.plan.nature = 'commercial';
+      c.plan.statut = 'envoye';
+      return c;
+    };
+    const options = () =>
+      Array.from(screen.getByLabelText('Statut du plan').querySelectorAll('option')).map(
+        (o) => o.textContent,
+      );
+
+    it('propose les statuts qui vont à la nature du plan', async () => {
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(options()).toEqual(['Brouillon', 'Validé', 'Actif', 'Clos']);
+      cleanup();
+      const c = planFictif();
+      c.plan.nature = 'commercial';
+      api.fetchPlan.mockResolvedValue(c);
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(options()).toEqual(['Brouillon', 'Validé', 'Envoyé (figé)']);
+    });
+
+    it('envoyer un plan commercial demande confirmation avant de le figer', async () => {
+      const c = planFictif();
+      c.plan.nature = 'commercial';
+      c.plan.statut = 'valide';
+      api.fetchPlan.mockResolvedValue(c);
+      const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      rendre();
+      const choix = await screen.findByLabelText('Statut du plan');
+      fireEvent.change(choix, { target: { value: 'envoye' } });
+      expect(confirmer).toHaveBeenCalledWith(
+        expect.stringContaining('ne pourra plus être modifié'),
+      );
+      expect(api.modifierPlan).not.toHaveBeenCalled();
+      confirmer.mockReturnValue(true);
+      fireEvent.change(choix, { target: { value: 'envoye' } });
+      await waitFor(() =>
+        expect(api.modifierPlan).toHaveBeenCalledWith('demo', 'p1', { statut: 'envoye' }),
+      );
+      confirmer.mockRestore();
+    });
+
+    it('un plan commercial envoyé est en lecture seule, sauf sa note privée', async () => {
+      api.fetchPlan.mockResolvedValue(commercialEnvoye());
+      rendre();
+      expect(
+        await screen.findByText(
+          'Le plan commercial est envoyé : ce qui a été vendu ne change plus.',
+        ),
+      ).toBeTruthy();
+      const bloque = (el: HTMLElement) => el.matches(':disabled');
+      expect(bloque(screen.getByLabelText('Titre du plan'))).toBe(true);
+      expect(bloque(screen.getByLabelText('Statut du plan'))).toBe(true);
+      expect(bloque(screen.getByLabelText('Démarrage'))).toBe(true);
+      expect(bloque(screen.getAllByLabelText('Titre du chantier')[0]!)).toBe(true);
+      expect(bloque(screen.getByLabelText('Note privée du plan'))).toBe(false);
+    });
+
+    it('sur le Gantt, un plan envoyé ne se glisse pas', async () => {
+      api.fetchPlan.mockResolvedValue(commercialEnvoye());
+      rendre();
+      fireEvent.click(await screen.findByRole('tab', { name: 'Gantt' }));
+      expect(document.querySelector('rect[data-action]')).toBeTruthy();
+      expect(document.querySelector('[data-corps]')).toBeNull();
+    });
+
+    it('liste les versions, la dernière étant la référence', async () => {
+      api.fetchVersionsPlan.mockResolvedValue([
+        { numero: 1, libelle: null, createdAt: '2026-12-11T10:00:00Z', reference: false },
+        {
+          numero: 2,
+          libelle: 'Après la revue',
+          createdAt: '2027-03-01T10:00:00Z',
+          reference: true,
+        },
+      ]);
+      rendre();
+      expect(await screen.findByText('v2')).toBeTruthy();
+      expect(screen.getByText(/Après la revue/)).toBeTruthy();
+      expect(screen.getByText('Référence')).toBeTruthy();
+      expect(screen.getByText('v1')).toBeTruthy();
+    });
+
+    it('fige une nouvelle version d’un plan formel validé, avec son libellé', async () => {
+      const c = planFictif();
+      c.plan.statut = 'valide';
+      api.fetchPlan.mockResolvedValue(c);
+      api.figerVersionPlan.mockResolvedValue({ numero: 2 });
+      rendre();
+      fireEvent.change(await screen.findByLabelText('Libellé de la version'), {
+        target: { value: 'Après la revue' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Figer une nouvelle version' }));
+      await waitFor(() =>
+        expect(api.figerVersionPlan).toHaveBeenCalledWith('demo', 'p1', 'Après la revue'),
+      );
+      await waitFor(() => expect(api.fetchVersionsPlan).toHaveBeenCalledTimes(2));
+    });
+
+    it('pas de bouton de version sur un brouillon ni sur un plan commercial', async () => {
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(screen.queryByRole('button', { name: 'Figer une nouvelle version' })).toBeNull();
+      cleanup();
+      const c = planFictif();
+      c.plan.nature = 'commercial';
+      c.plan.statut = 'valide';
+      api.fetchPlan.mockResolvedValue(c);
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(screen.queryByRole('button', { name: 'Figer une nouvelle version' })).toBeNull();
     });
   });
 });
