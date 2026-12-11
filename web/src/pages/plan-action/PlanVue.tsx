@@ -16,10 +16,11 @@ import { exporterGanttPdf } from './gantt/exportGantt.js';
 import { GanttVue } from './gantt/GanttVue.js';
 import { Champ, ZoneTexte } from './Champs.js';
 import type { Edition } from './edition.js';
-import { NATURES_PLAN, PRIVE, STATUTS_PLAN } from './libelles.js';
+import { MESSAGE_FIGE, NATURES_PLAN, PRIVE, STATUTS_PAR_NATURE, STATUTS_PLAN } from './libelles.js';
 import { PhasesJalons } from './PhasesJalons.js';
 import { Raci } from './Raci.js';
 import { TableauActions } from './TableauActions.js';
+import { Versions } from './Versions.js';
 
 const messageErreur = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -115,6 +116,18 @@ export function PlanVue({
     );
   }
   const { plan } = complet;
+  // Un plan commercial envoyé est « ce qui a été vendu » : plus rien ne s'y modifie.
+  const fige = plan.nature === 'commercial' && plan.statut === 'envoye';
+  const changerStatut = (statut: string) => {
+    if (
+      statut === 'envoye' &&
+      !window.confirm(
+        'Envoyer et figer ce plan commercial ? Il ne pourra plus être modifié : ce sera ce qui a été vendu.',
+      )
+    )
+      return;
+    void sauverPlan({ statut }).catch(() => {});
+  };
 
   return (
     <div className="stack plan-vue">
@@ -123,48 +136,56 @@ export function PlanVue({
       </button>
       {alerte}
 
+      {fige && (
+        <div className="alert plan-fige-bandeau" role="status">
+          {MESSAGE_FIGE}
+        </div>
+      )}
+
       <section className="panel plan-entete">
-        <div className="plan-entete-l">
-          <Champ
-            label="Titre du plan"
-            valeur={plan.titre}
-            onSave={(v) => sauverPlan({ titre: v })}
-          />
-          <span className="small muted">{NATURES_PLAN[plan.nature]}</span>
-        </div>
-        <div className="plan-entete-l">
-          <label htmlFor="pv-statut">Statut</label>
-          <select
-            id="pv-statut"
-            aria-label="Statut du plan"
-            value={plan.statut}
-            onChange={(e) => void sauverPlan({ statut: e.target.value }).catch(() => {})}
-          >
-            {(Object.keys(STATUTS_PLAN) as StatutPlan[]).map((k) => (
-              <option key={k} value={k}>
-                {STATUTS_PLAN[k]}
-              </option>
-            ))}
-          </select>
-          <label htmlFor="pv-demarrage">Démarrage</label>
-          <input
-            id="pv-demarrage"
-            className="input"
-            type="date"
-            value={plan.demarrage ?? ''}
-            onChange={(e) => void changerDemarrage(e.target.value)}
-          />
-          <label className="plan-confirme">
+        <fieldset className="plan-fige" disabled={fige}>
+          <div className="plan-entete-l">
+            <Champ
+              label="Titre du plan"
+              valeur={plan.titre}
+              onSave={(v) => sauverPlan({ titre: v })}
+            />
+            <span className="small muted">{NATURES_PLAN[plan.nature]}</span>
+          </div>
+          <div className="plan-entete-l">
+            <label htmlFor="pv-statut">Statut</label>
+            <select
+              id="pv-statut"
+              aria-label="Statut du plan"
+              value={plan.statut}
+              onChange={(e) => changerStatut(e.target.value)}
+            >
+              {STATUTS_PAR_NATURE[plan.nature].map((k: StatutPlan) => (
+                <option key={k} value={k}>
+                  {STATUTS_PLAN[k]}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="pv-demarrage">Démarrage</label>
             <input
-              type="checkbox"
-              checked={plan.demarrageConfirme}
-              onChange={(e) =>
-                void sauverPlan({ demarrageConfirme: e.target.checked }).catch(() => {})
-              }
-            />{' '}
-            Démarrage confirmé
-          </label>
-        </div>
+              id="pv-demarrage"
+              className="input"
+              type="date"
+              value={plan.demarrage ?? ''}
+              onChange={(e) => void changerDemarrage(e.target.value)}
+            />
+            <label className="plan-confirme">
+              <input
+                type="checkbox"
+                checked={plan.demarrageConfirme}
+                onChange={(e) =>
+                  void sauverPlan({ demarrageConfirme: e.target.checked }).catch(() => {})
+                }
+              />{' '}
+              Démarrage confirmé
+            </label>
+          </div>
+        </fieldset>
         <div className="plan-note-plan">
           <label htmlFor="pv-note">Note privée du plan</label>
           <span className="small muted">{PRIVE}</span>
@@ -175,6 +196,14 @@ export function PlanVue({
           />
         </div>
       </section>
+
+      <Versions
+        slug={slug}
+        id={id}
+        nature={plan.nature}
+        statut={plan.statut}
+        onErreur={setErreur}
+      />
 
       <div className="plan-onglets" role="tablist" aria-label="Vue du plan">
         {(
@@ -198,11 +227,11 @@ export function PlanVue({
       </div>
 
       {onglet === 'tableau' && (
-        <>
+        <fieldset className="plan-fige" disabled={fige}>
           <Acteurs acteurs={complet.acteurs} edition={edition} />
           <PhasesJalons complet={complet} edition={edition} />
           <TableauActions complet={complet} edition={edition} />
-        </>
+        </fieldset>
       )}
       {onglet === 'gantt' && (
         <section className="panel plan-bloc">
@@ -234,7 +263,9 @@ export function PlanVue({
                 return suivant;
               })
             }
-            onModifier={(actionId, patch) => edition.sauver('actions', actionId, patch)}
+            onModifier={
+              fige ? undefined : (actionId, patch) => edition.sauver('actions', actionId, patch)
+            }
           />
         </section>
       )}

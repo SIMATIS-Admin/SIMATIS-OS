@@ -12,9 +12,16 @@ import type {
 export const STATUTS_PLAN: Record<StatutPlan, string> = {
   brouillon: 'Brouillon',
   valide: 'Validé',
+  envoye: 'Envoyé (figé)',
   actif: 'Actif',
   clos: 'Clos',
 };
+// Les statuts que chaque nature de plan peut prendre (le serveur contrôle aussi les passages).
+export const STATUTS_PAR_NATURE: Record<NaturePlan, StatutPlan[]> = {
+  commercial: ['brouillon', 'valide', 'envoye'],
+  formel: ['brouillon', 'valide', 'actif', 'clos'],
+};
+export const MESSAGE_FIGE = 'Le plan commercial est envoyé : ce qui a été vendu ne change plus.';
 export const NATURES_PLAN: Record<NaturePlan, string> = {
   commercial: 'Plan commercial',
   formel: 'Plan formel',

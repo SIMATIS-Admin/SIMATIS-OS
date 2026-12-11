@@ -10,6 +10,8 @@ const api = vi.hoisted(() => ({
   creerPlan: vi.fn(),
   creerPlanExemple: vi.fn(),
   supprimerPlan: vi.fn(),
+  fetchPlansCommerciaux: vi.fn(),
+  creerPlanFormel: vi.fn(),
 }));
 vi.mock('../api.js', () => api);
 // Le plan ouvert a ses propres tests : ici seuls comptent ce que l'accueil lui passe et le retour.
@@ -34,6 +36,7 @@ const plan = (n: number, extra: Partial<PlanListe> = {}): PlanListe => ({
   nbActions: 11,
   createdAt: '2026-12-01T10:00:00Z',
   updatedAt: '2026-12-10T10:00:00Z',
+  originePlanId: null,
   ...extra,
 });
 const charger = (plans: PlanListe[] = [plan(1)], entreprises: Entreprise[] = []) => {
@@ -42,7 +45,10 @@ const charger = (plans: PlanListe[] = [plan(1)], entreprises: Entreprise[] = [])
 };
 
 describe("Plan d'action : accueil", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.fetchPlansCommerciaux.mockResolvedValue([]);
+  });
   afterEach(() => cleanup());
 
   it("affiche « Aucun plan d'action pour l'instant. » sans plan", async () => {
@@ -144,5 +150,83 @@ describe("Plan d'action : accueil", () => {
     charger();
     render(<PlanAction slug="demo" instanceType="mandat" ouvrir="p1" />);
     expect(await screen.findByText('Vue plan p1')).toBeTruthy();
+  });
+
+  describe('depuis le plan commercial', () => {
+    const commercial = (extra = {}) => ({
+      id: 'c1',
+      titre: 'Plan commercial fictif',
+      demarrage: '2027-01-04',
+      statut: 'envoye',
+      nbChantiers: 2,
+      nbActions: 6,
+      dejaCopie: false,
+      ...extra,
+    });
+
+    it('dans un mandat, propose de créer le plan formel et l’ouvre', async () => {
+      charger([]);
+      api.fetchPlansCommerciaux.mockResolvedValue([commercial()]);
+      api.creerPlanFormel.mockResolvedValue({ id: 'f1' });
+      render(<PlanAction slug="demo" instanceType="mandat" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Depuis le plan commercial' }));
+      expect(screen.getByText(/Plan commercial fictif/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('Démarrage à la signature'), {
+        target: { value: '2027-02-01' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Créer le plan formel' }));
+      await waitFor(() =>
+        expect(api.creerPlanFormel).toHaveBeenCalledWith('demo', {
+          planCommercialId: 'c1',
+          demarrage: '2027-02-01',
+        }),
+      );
+      expect(await screen.findByText('Vue plan f1')).toBeTruthy();
+    });
+
+    it('sans démarrage choisi, le démarrage du plan commercial est gardé', async () => {
+      charger([]);
+      api.fetchPlansCommerciaux.mockResolvedValue([commercial()]);
+      api.creerPlanFormel.mockResolvedValue({ id: 'f1' });
+      render(<PlanAction slug="demo" instanceType="mandat" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Depuis le plan commercial' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Créer le plan formel' }));
+      await waitFor(() =>
+        expect(api.creerPlanFormel).toHaveBeenCalledWith('demo', { planCommercialId: 'c1' }),
+      );
+    });
+
+    it('un refus du serveur reste affiché dans la fenêtre', async () => {
+      charger([]);
+      api.fetchPlansCommerciaux.mockResolvedValue([commercial()]);
+      api.creerPlanFormel.mockRejectedValue(
+        new Error('Ce plan commercial a déjà donné un plan formel.'),
+      );
+      render(<PlanAction slug="demo" instanceType="mandat" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Depuis le plan commercial' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Créer le plan formel' }));
+      expect(
+        await screen.findByText('Ce plan commercial a déjà donné un plan formel.'),
+      ).toBeTruthy();
+    });
+
+    it('pas de bouton quand aucun plan commercial n’attend, ou qu’il est déjà copié', async () => {
+      charger([]);
+      render(<PlanAction slug="demo" instanceType="mandat" />);
+      await screen.findByText('Aucun plan d’action pour l’instant.');
+      expect(screen.queryByRole('button', { name: 'Depuis le plan commercial' })).toBeNull();
+      cleanup();
+      api.fetchPlansCommerciaux.mockResolvedValue([commercial({ dejaCopie: true })]);
+      render(<PlanAction slug="demo" instanceType="mandat" />);
+      await screen.findByText('Aucun plan d’action pour l’instant.');
+      expect(screen.queryByRole('button', { name: 'Depuis le plan commercial' })).toBeNull();
+    });
+
+    it('dans l’espace de Marc, ne cherche pas de plan commercial à copier', async () => {
+      charger([]);
+      render(<PlanAction slug="demo" instanceType="propre" />);
+      await screen.findByText('Aucun plan d’action pour l’instant.');
+      expect(api.fetchPlansCommerciaux).not.toHaveBeenCalled();
+    });
   });
 });
