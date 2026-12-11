@@ -85,7 +85,8 @@ export async function creerVersion(
   const complet = await chargerPlan(tx, instanceId, planId);
   const contenu = {
     ...complet,
-    plan: { ...complet.plan, notePrivee: undefined },
+    // Ni la note privée, ni les échanges avec Claude ne font partie de ce qui est figé.
+    plan: { ...complet.plan, notePrivee: undefined, conversation: undefined, brouillon: undefined },
     actions: complet.actions.map((a) => ({ ...a, notePrivee: undefined })),
   };
   const [dernier] = await tx
@@ -125,6 +126,7 @@ export async function listPlans(db: Executor, instance: Instance): Promise<PlanL
         statut: plansAction.statut,
         originePlanId: plansAction.originePlanId,
         brouillon: plansAction.brouillon,
+        conversation: plansAction.conversation,
         entrepriseNom: entreprises.nom,
         nbChantiers: sql<number>`(select count(*)::int from ${planChantiers} where ${planChantiers.planId} = ${plansAction.id})`,
         nbActions: sql<number>`(select count(*)::int from ${planActions} where ${planActions.planId} = ${plansAction.id})`,
