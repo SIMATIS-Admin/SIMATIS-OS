@@ -34,6 +34,8 @@ const plan = (n: number, extra: Partial<PlanListe> = {}): PlanListe => ({
   demarrage: '2027-01-04',
   nbChantiers: 3,
   nbActions: 11,
+  nbRetards: 0,
+  prochainJalon: null,
   createdAt: '2026-12-01T10:00:00Z',
   updatedAt: '2026-12-10T10:00:00Z',
   originePlanId: null,
@@ -57,6 +59,20 @@ describe("Plan d'action : accueil", () => {
     charger([]);
     render(<PlanAction slug="demo" instanceType="mandat" />);
     expect(await screen.findByText('Aucun plan d’action pour l’instant.')).toBeTruthy();
+  });
+
+  it('la liste signale les retards et le prochain jalon, rien quand tout est à l’heure', async () => {
+    charger([
+      plan(1, { nbRetards: 2, prochainJalon: { libelle: 'Revue fictive', date: '2027-04-01' } }),
+      plan(2),
+    ]);
+    render(<PlanAction slug="demo" instanceType="mandat" />);
+    const ligne1 = (await screen.findByText('Plan fictif 1')).closest('li') as HTMLElement;
+    expect(within(ligne1).getByText(/2 en retard/)).toBeTruthy();
+    expect(within(ligne1).getByText(/Revue fictive/)).toBeTruthy();
+    expect(within(ligne1).getByText(/01\/04\/2027/)).toBeTruthy();
+    const ligne2 = screen.getByText('Plan fictif 2').closest('li') as HTMLElement;
+    expect(within(ligne2).queryByText(/en retard/)).toBeNull();
   });
 
   it('liste un plan avec sa nature, son statut, ses compteurs et la pastille Bêta', async () => {

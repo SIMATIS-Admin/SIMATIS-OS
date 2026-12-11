@@ -140,7 +140,7 @@ export function segmentsAction(
 
 // Calculé, jamais saisi : la fin est passée et l'action n'est ni faite ni abandonnée.
 export const enRetard = (a: PlanActionDetail, aujourdhui: string): boolean =>
-  !!a.fin && a.fin < aujourdhui && !TERMINEES.includes(a.statut);
+  !!a.fin && a.fin < aujourdhui && !a.continue && !TERMINEES.includes(a.statut);
 
 // Les nouvelles dates d'une barre glissée de `delta` jours, sans jamais mettre la fin avant le début.
 export function glisser(

@@ -4,6 +4,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { planVersions, plansAction } from './schema.js';
 import { creerVersion, PlanIntrouvable, PlanInvalide, verifier } from './service.js';
+import { tracer } from './trace.js';
 
 export type VersionResume = {
   numero: number;
@@ -87,6 +88,12 @@ export async function figerVersion(
       throw new PlanInvalide('Validez le plan avant de figer une version.');
     if (plan.statut === 'clos')
       throw new PlanInvalide('Le plan est clos : plus de nouvelle version.');
-    return { numero: await creerVersion(tx, instance.id, planId, libelle) };
+    const numero = await creerVersion(tx, instance.id, planId, libelle);
+    await tracer(
+      tx,
+      planId,
+      () => `Version ${numero} figée${libelle?.trim() ? ` : ${libelle.trim()}` : ''}`,
+    );
+    return { numero };
   });
 }

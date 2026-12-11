@@ -74,6 +74,7 @@ import {
   planActeurs,
   planActions,
   planChantiers,
+  planHistorique,
   planJalons,
   planPhases,
   planResponsabilites,
@@ -83,6 +84,7 @@ import {
 
 // Every business table, children before parents (purge order). Each new business table goes here.
 export const METIER_TABLES = [
+  planHistorique,
   planVersions,
   cockpitJours,
   planJalons,

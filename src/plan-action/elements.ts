@@ -31,6 +31,13 @@ import {
   plansAction,
 } from './schema.js';
 import { estFige, MESSAGE_FIGE } from './cycle.js';
+import {
+  decrireAjout,
+  decrireModification,
+  decrireSuppression,
+  nomElement,
+  tracer,
+} from './trace.js';
 import { PlanIntrouvable, PlanInvalide, toucherPlan, verifier } from './service.js';
 
 export class ElementIntrouvable extends Error {
@@ -40,6 +47,8 @@ export class ElementIntrouvable extends Error {
 }
 
 type Valeurs = Record<string, unknown>;
+// `raison` : pourquoi on change (la demande de Marc à Claude), gardée avec l'entrée d'historique.
+type Options = { raison?: string | null | undefined };
 
 // Les six tables ont toutes `id` et `updated_at` : la modification et la suppression sont les mêmes.
 // Ce qui change d'un genre à l'autre (règles, appartenance au plan) est traité genre par genre.
@@ -134,6 +143,7 @@ export async function ajouterElement(
   planId: string,
   genre: GenreElement,
   valeurs: unknown,
+  options: Options = {},
 ): Promise<{ id: string }> {
   verifier(instance);
   return withInstance(db, instance.id, async (tx) => {
@@ -241,8 +251,18 @@ export async function ajouterElement(
         break;
       }
     }
+    const id = ligne[0]!.id;
+    await tracer(
+      tx,
+      planId,
+      async () => {
+        const cree = await trouver(tx, planId, genre, id);
+        return cree ? decrireAjout(genre, await nomElement(tx, genre, cree)) : null;
+      },
+      options,
+    );
     await toucherPlan(tx, planId);
-    return { id: ligne[0]!.id };
+    return { id };
   });
 }
 
@@ -277,6 +297,7 @@ export async function modifierElement(
   genre: GenreElement,
   elementId: string,
   patch: unknown,
+  options: Options = {},
 ): Promise<{ id: string }> {
   verifier(instance);
   return withInstance(db, instance.id, async (tx) => {
@@ -330,6 +351,12 @@ export async function modifierElement(
       .update(table)
       .set({ ...donnees, updatedAt: new Date() })
       .where(eq(table.id, elementId));
+    await tracer(
+      tx,
+      planId,
+      async () => decrireModification(genre, await nomElement(tx, genre, actuel), actuel, donnees),
+      options,
+    );
     await toucherPlan(tx, planId);
     return { id: elementId };
   });
@@ -341,11 +368,13 @@ export async function supprimerElement(
   planId: string,
   genre: GenreElement,
   elementId: string,
+  options: Options = {},
 ): Promise<void> {
   verifier(instance);
   await withInstance(db, instance.id, async (tx) => {
     await exigerPlan(tx, instance, planId);
-    if (!(await trouver(tx, planId, genre, elementId))) throw new ElementIntrouvable();
+    const existant = await trouver(tx, planId, genre, elementId);
+    if (!existant) throw new ElementIntrouvable();
     if (genre === 'chantiers') {
       const [action] = await tx
         .select({ id: planActions.id })
@@ -356,6 +385,12 @@ export async function supprimerElement(
     }
     const table = tableDe(genre);
     await tx.delete(table).where(eq(table.id, elementId));
+    await tracer(
+      tx,
+      planId,
+      async () => decrireSuppression(genre, await nomElement(tx, genre, existant)),
+      options,
+    );
     await toucherPlan(tx, planId);
   });
 }
