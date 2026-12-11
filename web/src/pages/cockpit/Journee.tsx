@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   choisirMandatDuJour,
   fetchJourCockpit,
@@ -35,7 +35,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // Le programme du jour de Mon activité : le mandat du jour, les éléments placés heure par heure,
 // ce qui reste à placer ou déborde, et « Où j'en suis » à côté.
-export function Journee({ slug }: { slug: string }) {
+// `rail` : ce qui s'affiche sous « Où j'en suis » dans la colonne de droite (raccourcis du cockpit).
+export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
   // Le jour du cockpit est celui de Paris, quel que soit le fuseau du navigateur.
   const [jour] = useState(() => jourParis(new Date().toISOString()));
   const [donnees, setDonnees] = useState<JourCockpit | null>(null);
@@ -45,6 +46,12 @@ export function Journee({ slug }: { slug: string }) {
   // Le serveur retire à la lecture les tâches faites ; ceci ne sert que si la relecture qui suit
   // une case cochée échoue, pour que la case ne revienne pas décochée à l'écran.
   const [faits, setFaits] = useState<Set<string>>(() => new Set());
+  // Relue chaque minute : la ligne en cours dans la frise suit l'heure sans recharger le programme.
+  const [maintenant, setMaintenant] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setMaintenant(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   const charger = useCallback(
     () => fetchJourCockpit(slug, jour).then(setDonnees, (e: unknown) => setErreur(message(e))),
@@ -115,6 +122,18 @@ export function Journee({ slug }: { slug: string }) {
       setDonnees(await appel);
     });
 
+  // Le bloc d'actions dont on a besoin maintenant (en cours, sinon le prochain) s'ouvre seul ; les
+  // autres restent repliés sur « N actions à faire ».
+  const blocOuvert = blocs
+    .filter((b) => b.debut && Date.parse(b.debut) + b.minutes * 60_000 > maintenant)
+    .sort((x, y) => (x.debut ?? '').localeCompare(y.debut ?? ''))[0];
+  // L'élément dont le créneau contient l'heure actuelle (la ligne mise en évidence dans la frise).
+  const enCoursDe = (e: ElementProgramme) => {
+    if (!e.debut) return false;
+    const debut = new Date(e.debut).getTime();
+    return debut <= maintenant && maintenant < debut + e.minutes * 60_000;
+  };
+
   const caseTravail = (e: ElementProgramme) => {
     const fait = faits.has(e.id);
     return (
@@ -144,11 +163,19 @@ export function Journee({ slug }: { slug: string }) {
     );
     if (e.genre === 'bloc') {
       const actions = actionsDe(e);
+      const restantes = actions.filter((a) => !faits.has(a.id)).length;
       return (
-        <li key={e.id} className="cockpit-jour-element bloc">
+        <li key={e.id} className={`cockpit-jour-element bloc${enCoursDe(e) ? ' maintenant' : ''}`}>
           {heure}
-          <div className="cockpit-jour-corps">
-            <strong>Actions ({duree(e.minutes)})</strong>
+          <details className="cockpit-jour-corps" open={e.id === blocOuvert?.id || undefined}>
+            <summary>
+              <strong>Actions · {duree(e.minutes)}</strong>
+              <span className="muted small">
+                {actions.length === 0
+                  ? 'aucune action'
+                  : `${restantes} action${restantes > 1 ? 's' : ''} à faire`}
+              </span>
+            </summary>
             {actions.length > 0 && (
               <ul className="cockpit-jour-actions">
                 {actions.map((a) => (
@@ -160,7 +187,7 @@ export function Journee({ slug }: { slug: string }) {
                 ))}
               </ul>
             )}
-          </div>
+          </details>
         </li>
       );
     }
@@ -168,11 +195,14 @@ export function Journee({ slug }: { slug: string }) {
       const cle = estCleSeance(e.source.id) ? e.source.id : null;
       const faite = cle !== null && seancesFaites.includes(cle);
       return (
-        <li key={e.id} className={`cockpit-jour-element seance${faite ? ' fait' : ''}`}>
+        <li
+          key={e.id}
+          className={`cockpit-jour-element seance${faite ? ' fait' : ''}${enCoursDe(e) ? ' maintenant' : ''}`}
+        >
           {heure}
           <div className="cockpit-jour-corps">
             <span>
-              {e.titre} <span className="muted">{duree(e.minutes)}</span>
+              {e.titre} <span className="muted nowrap">{duree(e.minutes)}</span>
             </span>
             {cle && e.objectif !== undefined && (
               <span className="muted small">
@@ -199,14 +229,17 @@ export function Journee({ slug }: { slug: string }) {
     }
     const fait = faits.has(e.id);
     return (
-      <li key={e.id} className={`cockpit-jour-element ${e.genre}${fait ? ' fait' : ''}`}>
+      <li
+        key={e.id}
+        className={`cockpit-jour-element ${e.genre}${fait ? ' fait' : ''}${enCoursDe(e) ? ' maintenant' : ''}`}
+      >
         {heure}
         <div className="cockpit-jour-corps">
           <span>
-            {e.titre} <span className="muted">{duree(e.minutes)}</span>
+            {e.titre} <span className="muted nowrap">{duree(e.minutes)}</span>
           </span>
           <span className="cockpit-jour-etiquettes">
-            {e.genre === 'rdv' && <span className="badge">agenda</span>}
+            {e.genre === 'rdv' && <span className="badge">fixe</span>}
             {etiquettes(e)}
           </span>
         </div>
@@ -220,6 +253,25 @@ export function Journee({ slug }: { slug: string }) {
   return (
     <section className="cockpit-jour" aria-label="Programme du jour">
       <header className="cockpit-jour-entete">
+        <div className="cockpit-jour-titre">
+          <h2 className="cockpit-date">
+            {new Date().toLocaleDateString('fr-FR', {
+              timeZone: 'Europe/Paris',
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+            })}
+          </h2>
+          <p>
+            {nomEspace(programme.espaceDuJour)}
+            {dapresAgenda && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span>d&apos;après l&apos;agenda</span>
+              </>
+            )}
+          </p>
+        </div>
         <label>
           <span>Mandat du jour</span>
           <select
@@ -239,7 +291,6 @@ export function Journee({ slug }: { slug: string }) {
             ))}
           </select>
         </label>
-        {dapresAgenda && <span className="muted small">d&apos;après l&apos;agenda</span>}
         <button
           type="button"
           className="btn sm"
@@ -280,7 +331,7 @@ export function Journee({ slug }: { slug: string }) {
       <div className="cockpit-jour-colonnes">
         <section className="cockpit-jour-programme" aria-label="Programme">
           <h3>
-            Programme <span className="muted small">{duree(prevu)} prévues</span>
+            Ma journée <span className="muted small">{duree(prevu)} prévues</span>
           </h3>
           {rangees.length === 0 ? (
             <p className="muted">Rien de prévu aujourd&apos;hui.</p>
@@ -311,12 +362,15 @@ export function Journee({ slug }: { slug: string }) {
             </details>
           )}
         </section>
-        <OuJenSuis
-          donnees={donnees.ouJenSuis}
-          slug={slug}
-          mandats={mandats}
-          onReglages={() => void charger()}
-        />
+        <div className="cockpit-jour-rail">
+          <OuJenSuis
+            donnees={donnees.ouJenSuis}
+            slug={slug}
+            mandats={mandats}
+            onReglages={() => void charger()}
+          />
+          {rail}
+        </div>
       </div>
     </section>
   );
