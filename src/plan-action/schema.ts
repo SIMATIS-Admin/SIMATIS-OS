@@ -2,6 +2,7 @@ import {
   type AnyPgColumn,
   boolean,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -271,7 +272,20 @@ export const planHistorique = pgTable(
 
 export const STATUTS_REVUE = ['preparee', 'tenue'] as const;
 // L'état du plan au moment où la revue a été préparée, et ce qui a changé depuis la revue précédente.
-export type PreparationRevue = { suivi: Suivi; changements: string[] };
+export type PreparationRevue = {
+  suivi: Suivi;
+  changements: string[];
+  // Absent des revues préparées avant les indicateurs.
+  indicateurs?: {
+    libelle: string;
+    unite: 'nombre' | 'euros' | 'pourcent';
+    valeur: number | null;
+    cible: number | null;
+    tendance: 'hausse' | 'baisse' | 'stable' | null;
+    favorable: boolean | null;
+    progression: number | null;
+  }[];
+};
 
 // Une revue : on la prépare (instantané lisible), on la tient (compte rendu), puis ses décisions
 // s'appliquent au plan par la conversation de modification.
@@ -321,6 +335,73 @@ export const planDatesContrat = pgTable(
 );
 
 export type PlanDateContrat = typeof planDatesContrat.$inferSelect;
+export const MESURES_INDICATEUR = [
+  'rdv',
+  'opportunites_creees',
+  'commandes_signees',
+  'activites',
+  'opportunites_chaudes',
+  'pipeline',
+  'avancement_plan',
+  'manuelle',
+] as const;
+export type MesureIndicateur = (typeof MESURES_INDICATEUR)[number];
+export const UNITES_INDICATEUR = ['nombre', 'euros', 'pourcent'] as const;
+export const SENS_INDICATEUR = ['hausse', 'baisse'] as const;
+
+// Ce que le plan suit : une mesure du catalogue (relevée toute seule sur le CRM de l'espace) ou une
+// saisie manuelle. `cible` et `valeurDepart` sont facultatives : la courbe se lit sans.
+export const planIndicateurs = pgTable(
+  'plan_indicateurs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    libelle: text('libelle').notNull(),
+    mesure: text('mesure', { enum: MESURES_INDICATEUR }).notNull(),
+    unite: text('unite', { enum: UNITES_INDICATEUR }).notNull().default('nombre'),
+    frequence: text('frequence', { enum: ['semaine', 'mois', 'trimestre'] })
+      .notNull()
+      .default('mois'),
+    // Hausse souhaitée (rendez-vous, signatures) ou baisse souhaitée (retards, délais).
+    sens: text('sens', { enum: SENS_INDICATEUR }).notNull().default('hausse'),
+    cible: doublePrecision('cible'),
+    valeurDepart: doublePrecision('valeur_depart'),
+    // Premier jour suivi : les mesures de période se rattrapent depuis ce jour.
+    debut: date('debut', { mode: 'string' }).notNull(),
+  },
+  (t) => [
+    index('plan_indicateurs_instance_idx').on(t.instanceId),
+    index('plan_indicateurs_plan_idx').on(t.planId, t.createdAt),
+    instanceIsolation('plan_indicateurs'),
+  ],
+);
+
+// Une valeur par indicateur et par période (identifiée par son premier jour). `origine` dit si la
+// valeur vient du CRM ou d'une saisie ; une saisie n'est jamais écrasée par le relevé automatique.
+export const planReleves = pgTable(
+  'plan_releves',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    indicateurId: uuid('indicateur_id')
+      .notNull()
+      .references(() => planIndicateurs.id, { onDelete: 'cascade' }),
+    periode: date('periode', { mode: 'string' }).notNull(),
+    valeur: doublePrecision('valeur').notNull(),
+    origine: text('origine', { enum: ['auto', 'manuel'] }).notNull(),
+  },
+  (t) => [
+    index('plan_releves_instance_idx').on(t.instanceId),
+    uniqueIndex('plan_releves_periode_idx').on(t.indicateurId, t.periode),
+    instanceIsolation('plan_releves'),
+  ],
+);
+
+export type PlanIndicateur = typeof planIndicateurs.$inferSelect;
+export type PlanReleve = typeof planReleves.$inferSelect;
 export type PlanAction = typeof plansAction.$inferSelect;
 export type PlanRevue = typeof planRevues.$inferSelect;
 export type PlanHistorique = typeof planHistorique.$inferSelect;

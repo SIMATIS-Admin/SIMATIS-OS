@@ -23,6 +23,7 @@ import { registerCerveauRoutes } from './cerveau/routes.js';
 import { registerRunnerApi } from './routines/runner-api.js';
 import { registerAtelierRoutes } from './atelier/routes.js';
 import { registerPlanActionRoutes } from './plan-action/routes.js';
+import { releverTous } from './plan-action/indicateurs.js';
 import { registerCockpitRoutes } from './cockpit/routes.js';
 import { preparerJourneesDuMatin } from './cockpit/service.js';
 import { preparerSemaineDuVendredi } from './cockpit/semaine-service.js';
@@ -161,6 +162,26 @@ export function buildApp({
   });
   app.addHook('onClose', () => {
     clearInterval(timerArchiveIA);
+    return Promise.resolve();
+  });
+
+  // Indicateurs du plan d'action : relevé des mesures de chaque plan validé ou actif.
+  let timerIndicateurs: ReturnType<typeof setInterval> | undefined;
+  let indicateursEnCours = false;
+  app.addHook('onListen', () => {
+    timerIndicateurs = setInterval(() => {
+      if (indicateursEnCours) return;
+      indicateursEnCours = true;
+      void releverTous(db, new Date(), (err) => app.log.error(err, 'Relevé des indicateurs'))
+        .catch((err: unknown) => app.log.error(err, 'Relevé des indicateurs'))
+        .finally(() => {
+          indicateursEnCours = false;
+        });
+    }, 30 * 60_000);
+    return Promise.resolve();
+  });
+  app.addHook('onClose', () => {
+    clearInterval(timerIndicateurs);
     return Promise.resolve();
   });
 

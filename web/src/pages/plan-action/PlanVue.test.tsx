@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   fetchDatesContrat: vi.fn(),
   ajouterDateContrat: vi.fn(),
   supprimerDateContrat: vi.fn(),
+  fetchIndicateursPlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -54,6 +55,7 @@ describe("Plan d'action : plan ouvert", () => {
     api.fetchRevuesPlan.mockResolvedValue([]);
     api.fetchTachesPlan.mockResolvedValue({});
     api.fetchDatesContrat.mockResolvedValue([]);
+    api.fetchIndicateursPlan.mockResolvedValue({ catalogue: [], indicateurs: [] });
   });
   afterEach(() => cleanup());
 
@@ -70,6 +72,23 @@ describe("Plan d'action : plan ouvert", () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Revues' }));
     expect(await screen.findByText(/Les revues se tiennent pendant le suivi/)).toBeTruthy();
     expect(api.fetchRevuesPlan).toHaveBeenCalledWith('demo', 'p1');
+  });
+
+  it('l’onglet Indicateurs existe pour un plan formel et manque à un plan commercial', async () => {
+    const c = planFictif();
+    c.plan.nature = 'formel';
+    api.fetchPlan.mockResolvedValue(c);
+    rendre();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Indicateurs' }));
+    expect(await screen.findByText('Aucun indicateur pour l’instant.')).toBeTruthy();
+    expect(api.fetchIndicateursPlan).toHaveBeenCalledWith('demo', 'p1');
+    cleanup();
+    const commercial = planFictif();
+    commercial.plan.nature = 'commercial';
+    api.fetchPlan.mockResolvedValue(commercial);
+    rendre();
+    await screen.findByRole('tab', { name: 'Revues' });
+    expect(screen.queryByRole('tab', { name: 'Indicateurs' })).toBeNull();
   });
 
   it('cocher « Jalon atteint » écrit le jour ; le décocher le vide', async () => {

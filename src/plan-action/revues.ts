@@ -3,6 +3,7 @@ import type { Executor, Tx } from '../db.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { ajouterQuestion } from './conversation.js';
+import { indicateursDuPlan } from './indicateurs.js';
 import { planHistorique, planJalons, planRevues, plansAction, type PlanRevue } from './schema.js';
 import { chargerPlan, PlanIntrouvable, PlanInvalide, verifier } from './service.js';
 import { aujourdhuiParis, calculerSuivi } from './suivi.js';
@@ -54,8 +55,8 @@ export async function listerRevues(
 }
 
 // Prépare une revue : l'état du plan tel qu'il est maintenant (retards, jalons) et ce qui a changé
-// depuis la revue précédente, lu dans l'historique. « Propositions en attente » et « indicateurs »
-// s'y ajouteront avec les lots 5 et 6.
+// depuis la revue précédente, lu dans l'historique, et la valeur de chaque indicateur. « Propositions
+// en attente » s'y ajoutera avec le lot 6.
 export async function preparerRevue(
   db: Executor,
   instance: Instance,
@@ -91,6 +92,15 @@ export async function preparerRevue(
       .orderBy(desc(planHistorique.createdAt), desc(planHistorique.id))
       .limit(MAX_CHANGEMENTS);
     const suivi = calculerSuivi(await chargerPlan(tx, instance.id, planId), aujourdhuiParis());
+    const indicateurs = (await indicateursDuPlan(tx, planId, aujourdhuiParis())).map((i) => ({
+      libelle: i.libelle,
+      unite: i.unite,
+      valeur: i.derniere?.valeur ?? null,
+      cible: i.cible,
+      tendance: i.tendance,
+      favorable: i.favorable,
+      progression: i.progression,
+    }));
 
     const [revue] = await tx
       .insert(planRevues)
@@ -99,7 +109,7 @@ export async function preparerRevue(
         planId,
         jalonId: jalon?.id ?? null,
         date: entree.date ?? jalon?.date ?? aujourdhuiParis(),
-        preparation: { suivi, changements: changements.map((c) => c.resume) },
+        preparation: { suivi, changements: changements.map((c) => c.resume), indicateurs },
       })
       .returning();
     return revue!;

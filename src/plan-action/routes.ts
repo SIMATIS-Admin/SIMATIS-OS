@@ -60,6 +60,17 @@ import {
   modifierDateContrat,
   supprimerDateContrat,
 } from './contrat.js';
+import {
+  creerIndicateur,
+  IndicateurIntrouvable,
+  listerIndicateurs,
+  modifierIndicateur,
+  releverPlan,
+  saisirReleve,
+  supprimerIndicateur,
+  supprimerReleve,
+} from './indicateurs.js';
+import { CATALOGUE } from './mesures-plan.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,7 +81,8 @@ const erreur = (e: unknown, reply: FastifyReply) => {
     e instanceof PlanIntrouvable ||
     e instanceof ElementIntrouvable ||
     e instanceof RevueIntrouvable ||
-    e instanceof DateContratIntrouvable
+    e instanceof DateContratIntrouvable ||
+    e instanceof IndicateurIntrouvable
   )
     return reply.code(404).send({ error: e.message });
   if (e instanceof PlanInvalide || e instanceof EntrepriseIntrouvable)
@@ -90,6 +102,8 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       messageId: string;
       revueId: string;
       dateId: string;
+      indId: string;
+      periode: string;
     };
     Body: unknown;
   };
@@ -310,6 +324,81 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       if (!UUID.test(id)) return planInconnu(reply);
       if (!UUID.test(dateId)) return introuvable(reply, 'Date du contrat introuvable dans ce plan');
       await supprimerDateContrat(db, instance, id, dateId);
+      return { ok: true };
+    }),
+  );
+
+  // Indicateurs : mesures du catalogue relevées sur le CRM de l'espace, ou saisies à la main.
+  const JOUR = /^\d{4}-\d{2}-\d{2}$/;
+  const sansIndicateur = (reply: FastifyReply) =>
+    introuvable(reply, 'Indicateur introuvable dans ce plan');
+  const catalogue = () =>
+    Object.entries(CATALOGUE).map(([mesure, fiche]) => ({ mesure, ...fiche }));
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/indicateurs',
+    surInstance(async (instance, request, reply) => {
+      if (!UUID.test(request.params.id)) return planInconnu(reply);
+      return {
+        catalogue: catalogue(),
+        indicateurs: await listerIndicateurs(db, instance, request.params.id),
+      };
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/indicateurs',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? creerIndicateur(db, instance, request.params.id, request.body ?? {})
+        : planInconnu(reply),
+    ),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/indicateurs/relever',
+    surInstance(async (instance, request, reply) => {
+      if (!UUID.test(request.params.id)) return planInconnu(reply);
+      await releverPlan(db, instance, request.params.id);
+      return {
+        catalogue: catalogue(),
+        indicateurs: await listerIndicateurs(db, instance, request.params.id),
+      };
+    }),
+  );
+  app.patch<Rt>(
+    '/api/i/:slug/plans-action/:id/indicateurs/:indId',
+    surInstance((instance, request, reply) => {
+      const { id, indId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(indId)) return sansIndicateur(reply);
+      return modifierIndicateur(db, instance, id, indId, request.body ?? {});
+    }),
+  );
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/indicateurs/:indId',
+    surInstance(async (instance, request, reply) => {
+      const { id, indId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(indId)) return sansIndicateur(reply);
+      await supprimerIndicateur(db, instance, id, indId);
+      return { ok: true };
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/indicateurs/:indId/releves',
+    surInstance((instance, request, reply) => {
+      const { id, indId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(indId)) return sansIndicateur(reply);
+      return saisirReleve(db, instance, id, indId, request.body ?? {});
+    }),
+  );
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/indicateurs/:indId/releves/:periode',
+    surInstance(async (instance, request, reply) => {
+      const { id, indId, periode } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(indId)) return sansIndicateur(reply);
+      if (!JOUR.test(periode)) return introuvable(reply, 'Relevé introuvable pour cette période');
+      await supprimerReleve(db, instance, id, indId, periode);
       return { ok: true };
     }),
   );
