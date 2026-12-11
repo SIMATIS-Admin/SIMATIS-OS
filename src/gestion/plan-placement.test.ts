@@ -91,7 +91,9 @@ describe('placerDepense', () => {
     expect(p.candidats.map((c) => c.moisPremier)).toEqual(
       Array.from({ length: 10 }, (_, i) => mois(i + 1)),
     );
-    expect(placer(Array(12).fill(100)).candidats.map((c) => c.moisPremier)).toEqual(['2027-01']);
+    expect(
+      placer(Array.from({ length: 12 }, () => 100)).candidats.map((c) => c.moisPremier),
+    ).toEqual(['2027-01']);
   });
 
   it('sans trésorerie de départ, aucun verdict : on n’invente pas un solde', () => {
