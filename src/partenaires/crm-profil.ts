@@ -259,7 +259,13 @@ async function lireBrut(
       }));
     }
     case 'tache':
-      return (await tx.select().from(taches).where(ou(taches))).map((r) => ({
+      // Une tâche interne (découpage d'un plan d'action) reste dans l'OS de Marc.
+      return (
+        await tx
+          .select()
+          .from(taches)
+          .where(and(ou(taches), eq(taches.interne, false)))
+      ).map((r) => ({
         id: r.id,
         source: r.source,
         modifieLe: r.updatedAt,
@@ -369,6 +375,7 @@ export async function idsPartageables(
         objet === 'rendez_vous'
           ? and(eq(rendezVous.statut, 'rdv'), isNotNull(rendezVous.debut))
           : undefined,
+        objet === 'tache' ? eq(taches.interne, false) : undefined,
       ),
     );
   return new Set(lignes.map((l) => l.id));
