@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TacheDeAction } from '../../api.js';
 import { planFictif } from './fixture.js';
 import { TableauActions } from './TableauActions.js';
 
@@ -9,8 +10,10 @@ const edition = () => ({
   ajouter: vi.fn().mockResolvedValue(undefined),
   supprimer: vi.fn().mockResolvedValue(undefined),
 });
-const rendre = (e = edition(), aujourdhui?: string) => {
-  render(<TableauActions complet={planFictif()} edition={e} aujourdhui={aujourdhui} />);
+const rendre = (e = edition(), aujourdhui?: string, taches?: Record<string, TacheDeAction[]>) => {
+  render(
+    <TableauActions complet={planFictif()} edition={e} aujourdhui={aujourdhui} taches={taches} />,
+  );
   return e;
 };
 const ligne = (ref: string) => screen.getByText(ref).closest('tr') as HTMLElement;
@@ -131,5 +134,39 @@ describe("Plan d'action : tableau des actions", () => {
     fireEvent.change(champ, { target: { value: 'note fictive' } });
     fireEvent.blur(champ);
     expect(e.sauver).toHaveBeenCalledWith('actions', 'a1', { notePrivee: 'note fictive' });
+  });
+
+  const tache = (id: string, titre: string, fait: boolean, echeance: string | null = null) => ({
+    id,
+    titre,
+    echeance,
+    dureeMinutes: null,
+    fait,
+  });
+
+  it('une action avec des tâches liées affiche « 1/2 tâches » ; les autres rien', () => {
+    rendre(edition(), undefined, {
+      a1: [tache('t1', 'Préparer', true), tache('t2', 'Envoyer', false)],
+    });
+    expect(within(ligne('1.1')).getByRole('button', { name: /1\/2 tâches/ })).toBeTruthy();
+    expect(within(ligne('1.2')).queryByRole('button', { name: /tâche/ })).toBeNull();
+  });
+
+  it('cliquer sur l’indicateur déplie la liste (titre, échéance, fait) sans rien modifier', () => {
+    const e = rendre(edition(), undefined, {
+      a1: [
+        tache('t1', 'Préparer', true),
+        tache('t2', 'Envoyer', false, '2027-02-02T09:00:00.000Z'),
+      ],
+    });
+    expect(screen.queryByText('Envoyer')).toBeNull();
+    fireEvent.click(within(ligne('1.1')).getByRole('button', { name: /1\/2 tâches/ }));
+    const liste = screen.getByRole('list', { name: 'Tâches liées à l’action 1.1' });
+    expect(within(liste).getByText('Préparer').closest('li')?.className).toContain('fait');
+    expect(within(liste).getByText('Envoyer').closest('li')?.textContent).toContain('02/02/2027');
+    expect(within(liste).getByText('Envoyer').closest('li')?.className).not.toContain('fait');
+    expect(e.sauver).not.toHaveBeenCalled();
+    fireEvent.click(within(ligne('1.1')).getByRole('button', { name: /1\/2 tâches/ }));
+    expect(screen.queryByText('Envoyer')).toBeNull();
   });
 });

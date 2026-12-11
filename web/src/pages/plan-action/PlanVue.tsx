@@ -3,11 +3,13 @@ import {
   ajouterElementPlan,
   decalerPlan,
   fetchPlan,
+  fetchTachesPlan,
   modifierElementPlan,
   modifierPlan,
   supprimerElementPlan,
   type PlanComplet,
   type StatutPlan,
+  type TacheDeAction,
 } from '../../api.js';
 import { Acteurs } from './Acteurs.js';
 import { BarreGantt } from './gantt/BarreGantt.js';
@@ -51,7 +53,12 @@ export function PlanVue({
   const [relatif, setRelatif] = useState(false);
   const [replies, setReplies] = useState<ReadonlySet<string>>(new Set());
 
-  const recharger = async () => setComplet(await fetchPlan(slug, id));
+  const [taches, setTaches] = useState<Record<string, TacheDeAction[]>>({});
+  const recharger = async () => {
+    setComplet(await fetchPlan(slug, id));
+    // Les tâches complètent le plan : si leur lecture échoue, le plan reste affiché sans elles.
+    setTaches(await fetchTachesPlan(slug, id).catch(() => ({})));
+  };
   useEffect(() => {
     recharger().catch((e: unknown) => setErreur(messageErreur(e)));
   }, [slug, id]);
@@ -256,7 +263,12 @@ export function PlanVue({
         <fieldset className="plan-fige" disabled={fige}>
           <Acteurs acteurs={complet.acteurs} edition={edition} />
           <PhasesJalons complet={complet} edition={edition} />
-          <TableauActions complet={complet} edition={edition} aujourdhui={aujourdhui} />
+          <TableauActions
+            complet={complet}
+            edition={edition}
+            aujourdhui={aujourdhui}
+            taches={taches}
+          />
         </fieldset>
       )}
       {onglet === 'gantt' && (

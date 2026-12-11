@@ -3193,6 +3193,16 @@ export const fetchSuiviPlan = (slug: string, id: string) =>
   getJson<SuiviPlan>(planUrl(slug, id, '/suivi'));
 export const fetchHistoriquePlan = (slug: string, id: string) =>
   getJson<EntreeHistoriquePlan[]>(planUrl(slug, id, '/historique'));
+// Les tâches liées aux actions d'un plan, par identifiant d'action (le lien se fait depuis le cockpit).
+export type TacheDeAction = {
+  id: string;
+  titre: string;
+  echeance: string | null;
+  dureeMinutes: number | null;
+  fait: boolean;
+};
+export const fetchTachesPlan = (slug: string, id: string) =>
+  getJson<Record<string, TacheDeAction[]>>(planUrl(slug, id, '/taches'));
 export type RevuePlan = {
   id: string;
   jalonId: string | null;
