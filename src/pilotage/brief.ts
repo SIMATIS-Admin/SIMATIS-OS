@@ -10,6 +10,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
+import { avancerActionDeTache } from '../plan-action/taches.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import {
@@ -170,6 +171,7 @@ export async function marquerFait(
       .set({ faitAt: maintenant, updatedAt: maintenant })
       .where(eq(taches.id, tache.id))
       .returning();
+    await avancerActionDeTache(tx, tache);
     await logEvent(tx, {
       acteur: 'pilote',
       action: `Tâche marquée faite : ${tache.titre}${simulation ? ' (simulation : HubSpot inchangé)' : ''}`,
