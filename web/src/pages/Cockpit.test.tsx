@@ -114,6 +114,16 @@ describe('Cockpit', () => {
     expect(document.querySelector('.cockpit-date')?.textContent).toMatch(/\d/);
   });
 
+  it('propose de planifier la semaine depuis Mon activité seulement', async () => {
+    api.fetchCompteurInbox.mockResolvedValue(0);
+    render(<Cockpit slug="simatis" propre />);
+    expect(await screen.findByRole('region', { name: 'Semaine à planifier' })).toBeTruthy();
+    cleanup();
+    render(<Cockpit slug="mandat-a" />);
+    await screen.findByRole('region', { name: 'Inbox' });
+    expect(screen.queryByRole('region', { name: 'Semaine à planifier' })).toBeNull();
+  });
+
   it("garde le cockpit d'un mandat sans programme du jour", () => {
     api.fetchCompteurInbox.mockResolvedValue(0);
     render(<Cockpit slug="mandat-a" />);

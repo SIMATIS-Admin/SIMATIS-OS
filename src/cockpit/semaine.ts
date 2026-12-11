@@ -1,0 +1,162 @@
+// Proposition de semaine du cockpit : quelles actions des plans Marc mène la semaine suivante, et
+// quel jour. Fonctions pures (ni base, ni réseau) : le résultat doit se recalculer à l'identique.
+import { zoned } from '../connecteurs/google/creneaux.js';
+import { decaler } from '../pilotage/realisees.js';
+
+const FUSEAU = 'Europe/Paris';
+const MINUTE = 60_000;
+// Une tâche sans durée connue prend une heure : on ajuste à la validation.
+export const DUREE_TACHE_DEFAUT = 60;
+// Part du temps libre d'un jour que les tâches des plans peuvent prendre : le reste va à la
+// prospection, aux relances et à l'imprévu. Une valeur de départ, à régler avec l'expérience.
+const PART_PLANS = 0.6;
+
+export type ActionAPlanifier = {
+  actionId: string;
+  // Instance du mandat qui porte le plan, et son nom lisible.
+  mandat: string;
+  mandatNom: string;
+  ref: string;
+  titre: string;
+  chantier: string;
+  // Rang de la priorité du chantier (1 = la plus haute), null si le chantier n'en a pas.
+  priorite: number | null;
+  fin: string | null;
+  // Fin passée sans que l'action soit faite.
+  retard: boolean;
+  minutes: number;
+};
+
+export type JourPlanifiable = {
+  jour: string;
+  // Slug de l'espace du jour : un mandat (présence dans l'agenda) ou Mon activité.
+  espace: string;
+  espaceNom: string;
+  capaciteMinutes: number;
+};
+
+export type TacheProposee = {
+  // Une action donne une tâche : l'identifiant de l'action sert d'identifiant à la tâche proposée.
+  id: string;
+  actionId: string;
+  mandat: string;
+  mandatNom: string;
+  ref: string;
+  titre: string;
+  minutes: number;
+  // null : la semaine ne la contient pas (surcharge), elle reste à décider.
+  jour: string | null;
+  retard: boolean;
+  // Renseigné à la validation : la tâche créée dans l'OS.
+  tacheId?: string;
+};
+
+export type PropositionSemaine = {
+  lundi: string;
+  jours: (JourPlanifiable & { prevuMinutes: number })[];
+  taches: TacheProposee[];
+  genereAt: string;
+};
+
+// Le lundi de la semaine qui suit `jour` (toujours dans le futur, même un lundi).
+export function lundiProchain(jour: string): string {
+  const w = new Date(`${jour}T12:00:00Z`).getUTCDay(); // 0 = dimanche
+  return decaler(jour, (8 - w) % 7 || 7);
+}
+
+export const joursOuvres = (lundi: string): string[] =>
+  [0, 1, 2, 3, 4].map((n) => decaler(lundi, n));
+
+// « Priorité 2 », « P1 — urgent » : le premier nombre du texte ; un texte sans nombre n'a pas de rang.
+export function prioriteDe(texte: string | null | undefined): number | null {
+  const n = /\d+/.exec(texte ?? '')?.[0];
+  return n === undefined ? null : Number(n);
+}
+
+// Minutes que les tâches des plans peuvent prendre ce jour : les heures de travail moins les
+// rendez-vous (chevauchements comptés une fois, ce qui dépasse les heures ignoré), puis la part
+// réservée aux plans.
+export function capaciteDuJour(
+  jour: string,
+  heures: { debut: string; fin: string },
+  rendezVous: { debut: Date; fin: Date }[],
+): number {
+  const debut = zoned(jour, heures.debut, FUSEAU).getTime();
+  const fin = zoned(jour, heures.fin, FUSEAU).getTime();
+  const bornes = rendezVous
+    .map((r) => ({ d: Math.max(r.debut.getTime(), debut), f: Math.min(r.fin.getTime(), fin) }))
+    .filter((r) => r.f > r.d)
+    .sort((x, y) => x.d - y.d);
+  let occupe = 0;
+  let courant: { d: number; f: number } | null = null;
+  for (const r of bornes) {
+    if (courant && r.d <= courant.f) courant.f = Math.max(courant.f, r.f);
+    else {
+      if (courant) occupe += courant.f - courant.d;
+      courant = { ...r };
+    }
+  }
+  if (courant) occupe += courant.f - courant.d;
+  const libre = Math.max(0, (fin - debut - occupe) / MINUTE);
+  return Math.floor(libre * PART_PLANS);
+}
+
+// Retards d'abord, puis la priorité du chantier (sans priorité en dernier), puis l'échéance la plus
+// proche (sans échéance en dernier). Le tri est stable : à égalité, l'ordre d'arrivée est gardé.
+function trier(actions: ActionAPlanifier[]): ActionAPlanifier[] {
+  const dernier = Number.MAX_SAFE_INTEGER;
+  return [...actions].sort((x, y) => {
+    if (x.retard !== y.retard) return x.retard ? -1 : 1;
+    const px = x.priorite ?? dernier;
+    const py = y.priorite ?? dernier;
+    if (px !== py) return px - py;
+    if (x.fin !== y.fin) {
+      if (x.fin === null) return 1;
+      if (y.fin === null) return -1;
+      return x.fin < y.fin ? -1 : 1;
+    }
+    return 0;
+  });
+}
+
+export function proposerSemaine(e: {
+  lundi: string;
+  // Slug de Mon activité : ses jours accueillent le travail à distance des tâches des mandats.
+  monActivite: string;
+  jours: JourPlanifiable[];
+  actions: ActionAPlanifier[];
+  maintenant: Date;
+}): PropositionSemaine {
+  const reste = new Map(e.jours.map((j) => [j.jour, j.capaciteMinutes]));
+  const prevu = new Map(e.jours.map((j) => [j.jour, 0]));
+  const taches: TacheProposee[] = [];
+  const premierJour = (minutes: number, espace: string) =>
+    e.jours.find((j) => j.espace === espace && (reste.get(j.jour) ?? 0) >= minutes)?.jour ?? null;
+
+  for (const a of trier(e.actions)) {
+    // D'abord un jour chez ce mandat ; sinon un jour de Mon activité (travail à distance). Jamais
+    // un jour chez un autre mandat : la journée appartient à ce client.
+    const jour = premierJour(a.minutes, a.mandat) ?? premierJour(a.minutes, e.monActivite);
+    if (jour) {
+      reste.set(jour, (reste.get(jour) ?? 0) - a.minutes);
+      prevu.set(jour, (prevu.get(jour) ?? 0) + a.minutes);
+    }
+    taches.push({
+      id: a.actionId,
+      actionId: a.actionId,
+      mandat: a.mandat,
+      mandatNom: a.mandatNom,
+      ref: a.ref,
+      titre: a.titre,
+      minutes: a.minutes,
+      jour,
+      retard: a.retard,
+    });
+  }
+  return {
+    lundi: e.lundi,
+    jours: e.jours.map((j) => ({ ...j, prevuMinutes: prevu.get(j.jour) ?? 0 })),
+    taches,
+    genereAt: e.maintenant.toISOString(),
+  };
+}

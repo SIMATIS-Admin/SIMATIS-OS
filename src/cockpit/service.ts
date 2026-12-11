@@ -85,7 +85,7 @@ const ouvre = (jour: string) => {
   return w >= 1 && w <= 5;
 };
 
-function mandatsDe(liste: Instance[]): MandatCockpit[] {
+export function mandatsDe(liste: Instance[]): MandatCockpit[] {
   return liste
     .filter((i) => i.type === 'mandat')
     .map((i) => ({ slug: i.slug, nom: i.nom, nomAgenda: i.config.agenda?.nom ?? null }));
@@ -93,7 +93,7 @@ function mandatsDe(liste: Instance[]): MandatCockpit[] {
 
 // Espace du jour : le choix du pilote d'abord (un mandat qui a quitté le périmètre est ignoré),
 // sinon la présence lue dans l'agenda, sinon Mon activité.
-function espaceDuJour(
+export function espaceDuJour(
   choisi: string | null,
   presence: Presence,
   mandats: MandatCockpit[],
@@ -139,7 +139,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
   return { taches: lignesTaches, sujets: lignesSujets };
 }
 
-async function lectureLocale(db: Executor, propre: Instance, jour: string) {
+export async function lectureLocale(db: Executor, propre: Instance, jour: string) {
   return withInstance(db, propre.id, async (tx) => {
     const [agenda] = await tx
       .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
