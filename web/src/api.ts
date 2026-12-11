@@ -3913,6 +3913,10 @@ export type PlanGestion = {
   annee: number;
   trajets: TrajetTypeGestion[];
   abonnements: AbonnementFictifGestion[];
+  // Trésorerie au 1er janvier ; null tant qu'elle n'est pas saisie.
+  tresorerieDepartCents: number | null;
+  // Chaque mois, la société rembourse à Marc les frais qu'il a avancés.
+  rembourserAssocie: boolean;
 };
 export type PlanCompletGestion = {
   plan: PlanGestion;
@@ -3974,6 +3978,29 @@ export type EssaiCascade = {
   plan: PlanGestion;
   ajustements: AjustementGestion[];
 };
+export type MoisProjectionGestion = {
+  mois: string;
+  encaisseHtCents: number;
+  fraisSocieteHtCents: number;
+  fraisRemboursesCents: number;
+  netCents: number;
+  urssafCents: number;
+  resteCents: number;
+  tresorerieFinCents: number | null;
+  souSeuil: boolean;
+};
+export type ProjectionAnneeGestion = {
+  annee: number;
+  seuilCents: number | null;
+  mois: MoisProjectionGestion[];
+  resultatCents: number;
+  impotCents: number;
+  tresorerieFinCents: number | null;
+  tresorerieFinApresIsCents: number | null;
+  soldeDuAssocieCents: number;
+  premierMoisSousSeuil: string | null;
+  avertissements: string[];
+};
 export const fetchPlanRemuneration = (slug: string) =>
   getJson<PlanCompletGestion>(inst(slug, 'gestion/plan'));
 export const savePlanRemuneration = (
@@ -3990,6 +4017,17 @@ export const fetchCascade = (slug: string, mois: string, e: EssaiCascade) =>
     encaisse: e.encaisseCents,
     plan: e.plan,
     ajustements: e.ajustements,
+  });
+export const fetchProjectionAnnee = (
+  slug: string,
+  e: Pick<EssaiCascade, 'netCents' | 'tauxCotisations' | 'minimumAnnuelCents' | 'actif' | 'plan'>,
+) =>
+  sendJson<ProjectionAnneeGestion>('POST', inst(slug, 'gestion/plan/projection'), {
+    net: e.netCents,
+    taux: e.tauxCotisations,
+    minimum: e.minimumAnnuelCents,
+    actif: e.actif,
+    plan: e.plan,
   });
 export const fetchTva = (slug: string, mois: string) =>
   getJson<SuiviTvaGestion>(inst(slug, `gestion/tva?mois=${mois}`));
