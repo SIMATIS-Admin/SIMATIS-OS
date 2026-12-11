@@ -180,7 +180,7 @@ describe('Journee', () => {
     );
     render(<Journee slug="simatis" />);
     const liste = await programme();
-    expect(liste.textContent).toContain('Actions (20 min)');
+    expect(liste.textContent).toContain('Actions · 20 min');
     expect(within(liste).queryByRole('link', { name: /Ouvrir/ })).toBeNull();
     expect(within(liste).queryByRole('checkbox')).toBeNull();
   });
@@ -435,7 +435,7 @@ describe('Journee', () => {
     api.marquerTacheFaite.mockResolvedValue({});
     render(<Journee slug="simatis" />);
     const liste = await programme();
-    const bloc = within(liste).getByText('Actions (20 min)').closest('li')!;
+    const bloc = within(liste).getByText('Actions · 20 min').closest('li')!;
     fireEvent.click(within(bloc).getByRole('checkbox', { name: 'Fait : Relance du mandat' }));
     await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', 'a1'));
     await waitFor(() => expect(api.fetchJourCockpit).toHaveBeenCalledTimes(2));
@@ -487,5 +487,56 @@ describe('Journee', () => {
     expect(
       screen.getByText('Autre présence ce jour : mandat-z — la plus longue a été retenue'),
     ).toBeTruthy();
+  });
+
+  it("met la date et l'espace du jour en tête, et range le rail sous « Où j'en suis »", async () => {
+    api.fetchJourCockpit.mockResolvedValue(jour());
+    render(<Journee slug="simatis" rail={<p>Raccourcis du jour</p>} />);
+    await programme();
+    const entete = screen.getByRole('banner');
+    expect(within(entete).getByRole('heading', { level: 2 }).textContent).toMatch(/\d/);
+    expect(entete.textContent).toContain('Mon activité');
+    const rail = screen.getByText('Raccourcis du jour').parentElement!;
+    expect(rail.contains(screen.getByRole('region', { name: "Où j'en suis" }))).toBe(true);
+  });
+
+  it("ouvre seulement le bloc d'actions en cours ou le prochain, les autres restent repliés", async () => {
+    const dans = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const bloc = (n: number, debut: string, action: string) => [
+      el({
+        id: `bloc:${n}`,
+        genre: 'bloc',
+        titre: "Bloc d'actions",
+        minutes: 20,
+        debut,
+        source: { type: 'seance', id: `bloc-${n}`, slug: 'simatis' },
+      }),
+      el({
+        id: `tache:${n}`,
+        genre: 'action',
+        titre: action,
+        minutes: 5,
+        debut,
+        source: { type: 'tache', id: String(n), slug: 'simatis' },
+      }),
+    ];
+    api.fetchJourCockpit.mockResolvedValue(
+      avec([...bloc(1, dans(-5), 'Action en cours'), ...bloc(2, dans(90), 'Action plus tard')]),
+    );
+    render(<Journee slug="simatis" />);
+    const liste = await programme();
+    const blocs = [...liste.querySelectorAll('details.cockpit-jour-corps')] as HTMLDetailsElement[];
+    expect(blocs.map((b) => b.open)).toEqual([true, false]);
+    expect(blocs[1]?.textContent).toContain('1 action à faire');
+    // La ligne dont le créneau contient l'heure actuelle est mise en évidence.
+    expect(liste.querySelectorAll('.maintenant')).toHaveLength(1);
+  });
+
+  it('dessine l’objectif et le rythme en barres lisibles par un lecteur d’écran', async () => {
+    api.fetchJourCockpit.mockResolvedValue(jour());
+    render(<Journee slug="simatis" />);
+    await programme();
+    expect(screen.getByRole('img', { name: "50 % de l'objectif" })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Contacts : 18 sur 40' })).toBeTruthy();
   });
 });

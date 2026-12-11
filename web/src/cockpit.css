@@ -331,7 +331,7 @@
 
 /* Cockpit : une lecture du jour, des repères, puis les actions. */
 .cockpit {
-  gap: 22px;
+  gap: 16px;
 }
 .cockpit-intro,
 .cockpit-raccourcis,
@@ -402,57 +402,54 @@
 }
 .cockpit .brief-priorite {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 18px;
-  min-height: 106px;
-  padding: 24px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--navy);
-  color: var(--white);
+  gap: 12px;
+  min-height: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+  color: var(--ink);
 }
 .brief-agenda-icone {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: #ffffff14;
-  color: var(--mint);
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--blue-bg);
+  color: var(--navy);
 }
 .brief-agenda-icone svg {
-  width: 23px;
-  height: 23px;
+  width: 16px;
+  height: 16px;
 }
 .cockpit .brief-priorite p {
   margin: 0;
-  color: var(--white);
-  font-size: 20px;
-  font-weight: 500;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
   line-height: 1.4;
 }
 .cockpit .brief-priorite .small {
   display: block;
-  margin-top: 5px;
-  color: #c6dced;
+  margin-top: 2px;
+  color: var(--ink-2);
 }
 .main .cockpit .brief-priorite .btn {
-  background: var(--mint);
-  border-color: var(--mint);
-  color: var(--navy);
+  background: var(--navy);
+  border-color: var(--navy);
+  color: var(--white);
   white-space: normal;
 }
 .main .cockpit .brief-priorite .btn:hover {
-  background: #c2faf0;
-  border-color: #c2faf0;
-}
-.main .cockpit .brief-priorite :focus-visible {
-  outline-color: var(--mint);
+  background: var(--navy-3);
+  border-color: var(--navy-3);
 }
 .cockpit .brief-reperes-titre {
-  margin: 28px 0 12px;
-  font-size: 17px;
+  margin: 12px 0 8px;
+  font-size: 15px;
   font-weight: 600;
 }
 .cockpit .brief-reperes {
@@ -462,16 +459,16 @@
   margin: 0;
   padding: 8px 0;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--white);
 }
 .brief-repere {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 7px;
+  gap: 3px;
   min-width: 0;
-  padding: 16px 24px;
+  padding: 10px 20px;
   color: var(--navy);
   text-decoration: none;
   transition: background 160ms ease;
@@ -483,26 +480,26 @@
   background: var(--surface-hover);
 }
 .brief-repere .v {
-  font: 600 32px/1.1 var(--f-body);
+  font: 600 22px/1.1 var(--f-body);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.035em;
 }
 .brief-repere .l {
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 13px;
 }
 .brief-repere.alerte .v {
   color: var(--amber);
 }
 .cockpit .brief-intermede {
   display: grid;
-  gap: 24px;
-  margin-top: 28px;
+  gap: 16px;
+  margin-top: 16px;
 }
-/* Programme du jour (Mon activité) : le programme à gauche, « Où j'en suis » à droite. */
+/* Programme du jour (Mon activité) : la journée en frise à gauche, le pilotage à droite. */
 .cockpit-jour {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
   max-width: 1240px;
   margin-inline: auto;
@@ -517,35 +514,64 @@
   align-items: center;
   gap: 10px 14px;
 }
+.cockpit-jour-titre {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.cockpit-jour-titre .cockpit-date {
+  font-size: 24px;
+  line-height: 1.15;
+}
+.cockpit-jour-titre .cockpit-date::first-letter {
+  text-transform: uppercase;
+}
+.cockpit-jour-titre p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
 .cockpit-jour-entete label {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
-  font-size: 14px;
-}
-.cockpit-jour-entete .btn {
-  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 13px;
 }
 .cockpit-jour-colonnes {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
+.cockpit-jour-rail {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
 .cockpit-jour-programme,
 .cockpit-jour-bilan {
-  padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--white);
   min-width: 0;
 }
+.cockpit-jour-programme {
+  overflow: hidden;
+}
+.cockpit-jour-bilan {
+  padding: 14px 16px 16px;
+}
 .cockpit-jour-programme h3,
 .cockpit-jour-bilan h3 {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 16px;
   font-weight: 600;
+}
+.cockpit-jour-programme h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 16px 10px;
 }
 .cockpit-jour-liste {
   list-style: none;
@@ -556,25 +582,61 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 8px 0;
+  padding: 10px 16px;
   font-size: 14px;
-}
-.cockpit-jour-element + .cockpit-jour-element {
   border-top: 1px solid var(--line-2);
+}
+.cockpit-jour-element.maintenant {
+  background: var(--blue-bg);
+}
+.cockpit-jour-element.maintenant .cockpit-jour-heure {
+  color: var(--navy);
+  font-weight: 600;
+}
+.cockpit-jour .nowrap {
+  white-space: nowrap;
 }
 .cockpit-jour-heure {
   flex: none;
   width: 44px;
-  color: var(--ink-2);
+  color: var(--ink-3);
   font-family: var(--f-num);
   font-size: 13px;
-  padding-top: 1px;
+  padding-top: 2px;
 }
 .cockpit-jour-corps {
   display: grid;
   gap: 3px;
   flex: 1;
   min-width: 0;
+}
+.cockpit-jour-corps > span:first-child,
+.cockpit-jour-corps > summary strong {
+  font-weight: 600;
+}
+.cockpit-jour-corps > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.cockpit-jour-corps > summary::-webkit-details-marker {
+  display: none;
+}
+.cockpit-jour-corps > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid var(--ink-3);
+  border-bottom: 1.5px solid var(--ink-3);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 160ms ease;
+}
+.cockpit-jour-corps[open] > summary::after {
+  transform: translateY(1px) rotate(-135deg);
 }
 .cockpit-jour-etiquettes {
   display: flex;
@@ -584,12 +646,13 @@
 .cockpit-jour-etiquettes:empty {
   display: none;
 }
-.cockpit-jour-element input[type='checkbox'],
+.cockpit-jour-element > input[type='checkbox'],
 .cockpit-jour-actions input[type='checkbox'] {
   flex: none;
   width: 16px;
   height: 16px;
   margin: 2px 0 0;
+  accent-color: var(--navy);
 }
 .cockpit-jour-element.fait .cockpit-jour-corps > span:first-child,
 .cockpit-jour-actions li.fait > span {
@@ -598,10 +661,10 @@
 }
 .cockpit-jour-actions {
   list-style: none;
-  margin: 4px 0 0;
+  margin: 6px 0 2px;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 .cockpit-jour-actions li {
   display: flex;
@@ -610,66 +673,116 @@
   gap: 8px;
 }
 .cockpit-jour-debord {
-  margin: 10px 0 0;
+  margin: 0;
+  padding: 10px 16px 0;
+  border-top: 1px solid var(--line-2);
   color: var(--amber);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
+.cockpit-jour-programme > p.muted {
+  margin: 0;
+  padding: 10px 16px 14px;
+}
 .cockpit-jour-replie {
-  margin-top: 10px;
-  font-size: 14px;
+  margin: 0;
+  padding: 8px 16px 10px;
+  font-size: 13px;
+}
+.cockpit-jour-element + .cockpit-jour-replie,
+.cockpit-jour-liste + .cockpit-jour-replie {
+  border-top: 1px solid var(--line-2);
+}
+.cockpit-jour-bilan .cockpit-jour-replie {
+  margin-top: 12px;
+  padding: 10px 0 0;
 }
 .cockpit-jour-replie summary {
   cursor: pointer;
   color: var(--ink-2);
   font-weight: 600;
 }
-.cockpit-jour-chiffres {
+.cockpit-jour-replie .cockpit-jour-liste .cockpit-jour-element {
+  padding-inline: 0;
+}
+.cockpit-jour-bilan-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.cockpit-jour-objectif {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.cockpit-jour-objectif strong {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.cockpit-jour-mandats {
+  margin: 8px 0 0;
+}
+.cockpit-barre {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-2);
+  overflow: hidden;
+}
+.cockpit-barre > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--navy);
+}
+.cockpit-jour-raison {
+  margin: 10px 0 0;
+  color: var(--amber);
+  font-size: 13px;
+}
+.cockpit-jour-sous-titre {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.cockpit-jour-rythme {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: grid;
   gap: 8px;
-  margin: 0 0 12px;
+  font-size: 13px;
 }
-.cockpit-jour-chiffres > div {
+.cockpit-jour-rythme li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 10px;
+}
+.cockpit-jour-rythme .num {
+  text-align: right;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.cockpit-jour-taux {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.cockpit-jour-taux li {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 14px;
 }
-.cockpit-jour-chiffres dt {
-  color: var(--ink-2);
-}
-.cockpit-jour-chiffres dd {
-  margin: 0;
-  font-weight: 600;
+.cockpit-jour-taux li > span:last-child {
+  text-align: right;
   font-variant-numeric: tabular-nums;
-}
-.cockpit-jour-raison {
-  margin: 0 0 10px;
-  color: var(--amber);
-  font-size: 14px;
-}
-.cockpit-jour-rythme {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.cockpit-jour-rythme caption {
-  text-align: left;
-  color: var(--ink-2);
-  padding-bottom: 6px;
-}
-.cockpit-jour-rythme th,
-.cockpit-jour-rythme td {
-  text-align: left;
-  padding: 5px 6px 5px 0;
-  border-top: 1px solid var(--line-2);
-  vertical-align: top;
-  font-variant-numeric: tabular-nums;
-}
-.cockpit-jour-rythme thead th {
-  color: var(--ink-3);
-  font-weight: 600;
-  border-top: 0;
 }
 .cockpit-jour-origine {
   font-size: 11px;
@@ -680,15 +793,28 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.cockpit-jour-bilan-tete {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
+/* Raccourcis (Inbox, enregistrements) rangés sous « Objectif du mois » : deux lignes compactes. */
+.cockpit-raccourcis.en-rail {
+  grid-template-columns: 1fr;
+  gap: 8px;
+  max-width: none;
 }
-.cockpit-jour-bilan .cockpit-jour-bilan-tete h3 {
-  margin: 0;
+.cockpit-raccourcis.en-rail .cockpit-bandeau {
+  min-height: 0;
+  padding: 10px 14px;
+  gap: 12px;
+}
+.cockpit-raccourcis.en-rail .cockpit-bandeau-icone {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.cockpit-raccourcis.en-rail .cockpit-bandeau-icone svg {
+  width: 16px;
+  height: 16px;
+}
+.cockpit-raccourcis.en-rail .cockpit-bandeau-texte strong {
+  font-size: 14px;
 }
 /* Fenêtre des réglages de l'objectif : une rubrique par fieldset. */
 .cockpit-reglages fieldset {
@@ -735,9 +861,6 @@
 @media (max-width: 820px) {
   .cockpit-jour-colonnes {
     grid-template-columns: 1fr;
-  }
-  .cockpit-jour-entete .btn {
-    margin-left: 0;
   }
   .cockpit-reglages-exceptionnels li {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
