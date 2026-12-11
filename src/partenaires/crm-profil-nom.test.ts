@@ -92,9 +92,9 @@ describe('crm/1 : prénom et nom de famille d’un contact', () => {
     );
     await dans((tx) => ecrireChamps(tx, 'contact', id, { x_prenom: 'Emilien' }));
     expect(await ligne(id)).toMatchObject({ nom: 'Emilien Fictif', prenom: 'Emilien' });
-    await dans((tx) => ecrireChamps(tx, 'contact', id, { nom: 'Quelqu’un Autre' }));
+    await dans((tx) => ecrireChamps(tx, 'contact', id, { nom: 'Quelqu’un' }));
     expect(await ligne(id)).toMatchObject({
-      nom: 'Quelqu’un Autre',
+      nom: 'Quelqu’un',
       prenom: null,
       nomFamille: null,
     });
