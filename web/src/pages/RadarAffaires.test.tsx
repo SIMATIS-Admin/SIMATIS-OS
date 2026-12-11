@@ -221,6 +221,7 @@ it('« Ajouter au Radar » ouvre le formulaire, propose les origines connues et 
     String(u).endsWith('/pipeline'),
   ).length;
   fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Fictive' } });
+  fireEvent.change(screen.getByLabelText('Montant estimé (€)'), { target: { value: '900' } });
   fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
   await waitFor(() =>
     expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/pipeline')).length).toBe(

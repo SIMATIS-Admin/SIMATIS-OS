@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { creerAffaireContact, fetchRadar, type AffaireRadar, type EtatRadar } from '../api.js';
+import {
+  creerAffaireContact,
+  fetchRadar,
+  type AffaireRadar,
+  type EtatRadar,
+  type ModeFacturation,
+} from '../api.js';
+import { FenetreMontant } from './montant.js';
 import { libelleLecture, useLectureEchanges } from './radar/useLectureEchanges.js';
 
 // `href` : la carte ouvre la fiche (les prospects du CRM en ont une, pas les fiches de la base).
@@ -134,10 +141,19 @@ export function Radar({ slug }: { slug: string }) {
   const [radar, setRadar] = useState<EtatRadar | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // Le montant est estimé par l'OS puis validé ou modifié par le pilote avant la création.
+  const [aCreer, setACreer] = useState<string | null>(null);
   const creerAffaire = (contactId: string) => {
     setInfo(null);
-    creerAffaireContact(slug, contactId).then(
+    setACreer(contactId);
+  };
+  const valider = (
+    contactId: string,
+    saisie: { montant: number; modeFacturation: ModeFacturation },
+  ) =>
+    creerAffaireContact(slug, contactId, saisie).then(
       (r) => {
+        setACreer(null);
         setInfo(
           r.simulation
             ? (r.message ?? 'Simulation : l’écriture réelle est fermée, aucune affaire créée.')
@@ -145,9 +161,11 @@ export function Radar({ slug }: { slug: string }) {
         );
         void recharger();
       },
-      (e: unknown) => setInfo(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => {
+        setACreer(null);
+        setInfo(e instanceof Error ? e.message : String(e));
+      },
     );
-  };
   const recharger = () =>
     fetchRadar(slug).then(
       (r) => setRadar(r),
@@ -198,6 +216,14 @@ export function Radar({ slug }: { slug: string }) {
         <p className="small" role="status">
           {info}
         </p>
+      )}
+      {aCreer && (
+        <FenetreMontant
+          slug={slug}
+          titre="Créer l’affaire"
+          onValider={(saisie) => valider(aCreer, saisie)}
+          onClose={() => setACreer(null)}
+        />
       )}
       <div className="radar-colonnes">
         {etapes(slug, radar, creerAffaire).map((e) => (

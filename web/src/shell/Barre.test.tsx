@@ -13,6 +13,7 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   const method = init?.method ?? 'GET';
   calls.push({ url, method, body: init?.body ? (JSON.parse(init.body) as unknown) : undefined });
   const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
+  if (url.includes('/pipeline/montant-propose')) return json({ montant: 4000 });
   if (url.endsWith('/transfert/droit')) return json({ autorise: droit });
   if (url === '/api/instances')
     return json([
@@ -108,11 +109,15 @@ describe('Barre (recherche globale et ajout rapide)', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Affaire' }));
     const modal = await screen.findByRole('dialog', { name: 'Nouvelle affaire' });
     fireEvent.change(within(modal).getByLabelText('Titre'), { target: { value: 'Audit' } });
+    // Le montant proposé par l'OS est déjà dans le champ ; sans lui, « Créer » reste fermé.
+    await waitFor(() =>
+      expect(within(modal).getByLabelText<HTMLInputElement>('Valeur (€)').value).toBe('4000'),
+    );
     fireEvent.click(within(modal).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({
       url: '/api/i/simatis/opportunites',
-      body: { titre: 'Audit', etape: 'qualification' },
+      body: { titre: 'Audit', etape: 'qualification', montant: 4000 },
     });
     await waitFor(() => expect(location.hash).toBe('#/simatis/fiche/affaire/o9'));
   });

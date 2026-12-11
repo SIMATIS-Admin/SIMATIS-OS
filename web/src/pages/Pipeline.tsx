@@ -17,6 +17,7 @@ import { engagementTermine, montantEur, probabiliteEffective, sommeEur, sommes }
 import { Icon } from '../icons.js';
 import { fusionnerDeux, supprimerEnLot } from './listes/lots.js';
 import { Tableau } from './listes/Tableau.js';
+import { montantSaisi, useMontantPropose } from './montant.js';
 import { Modal } from './Overlay.js';
 import { libelleLecture, useLectureEchanges } from './radar/useLectureEchanges.js';
 import { Tip } from './widgets.js';
@@ -251,7 +252,7 @@ export function Cloture({
 
 type SaisieAffaire = {
   titre: string;
-  montant: number | null;
+  montant: number;
   modeFacturation: 'spot' | 'recurrent';
   dureeEngagementMois: number;
   taciteReconduction: boolean;
@@ -273,8 +274,8 @@ export function NouvelleAffaire({
   onSave: (s: SaisieAffaire) => Promise<void>;
 }) {
   const [titre, setTitre] = useState('');
-  const [montant, setMontant] = useState('');
   const [mode, setMode] = useState<'spot' | 'recurrent'>('spot');
+  const { montant, setMontant } = useMontantPropose(slug, mode);
   const [duree, setDuree] = useState('12');
   const [tacite, setTacite] = useState(true);
   const [echeance, setEcheance] = useState('');
@@ -349,11 +350,11 @@ export function NouvelleAffaire({
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
         <button
           className="btn primary"
-          disabled={!titre.trim()}
+          disabled={!titre.trim() || montantSaisi(montant) === null}
           onClick={() =>
             void onSave({
               titre: titre.trim(),
-              montant: montant ? Math.round(Number(montant)) : null,
+              montant: montantSaisi(montant) ?? 0,
               modeFacturation: mode,
               dureeEngagementMois: Math.min(120, Math.max(1, Math.round(Number(duree)) || 12)),
               taciteReconduction: tacite,
