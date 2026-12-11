@@ -44,10 +44,16 @@ export function OuJenSuis({
 }) {
   const { rythme, raison, reel, actifs, objectifMensuel, exceptionnelsDuMois, taux } = donnees;
   const [reglages, setReglages] = useState(false);
+  const sur = (reel: number, necessaire: number | undefined) =>
+    necessaire && necessaire > 0 ? Math.min(100, Math.round((reel / necessaire) * 100)) : 0;
+  const partRecurrent =
+    objectifMensuel > 0
+      ? Math.min(100, Math.round((actifs.recurrentMensuel / objectifMensuel) * 100))
+      : 0;
   return (
     <section className="cockpit-jour-bilan" aria-label="Où j'en suis">
       <div className="cockpit-jour-bilan-tete">
-        <h3>Où j&apos;en suis</h3>
+        <h3>Objectif du mois</h3>
         <button className="btn sm" onClick={() => setReglages(true)}>
           Réglages
         </button>
@@ -61,63 +67,67 @@ export function OuJenSuis({
           onEnregistre={onReglages}
         />
       )}
-      <dl className="cockpit-jour-chiffres">
-        <div>
-          <dt>Récurrent du mois</dt>
-          <dd>
-            {euros.format(actifs.recurrentMensuel)} / {euros.format(objectifMensuel)}
-          </dd>
-        </div>
-        <div>
-          <dt>Mandats en cours</dt>
-          <dd>
-            {actifs.nombre} / {rythme ? rythme.mandatsNecessaires : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt>Exceptionnels du mois</dt>
-          <dd>{exceptionnelsDuMois > 0 ? euros.format(exceptionnelsDuMois) : 'aucun'}</dd>
-        </div>
-      </dl>
+      <p className="cockpit-jour-objectif">
+        <strong>{euros.format(actifs.recurrentMensuel)}</strong>
+        <span className="muted"> / {euros.format(objectifMensuel)}</span>
+      </p>
+      <div className="cockpit-barre" role="img" aria-label={`${partRecurrent} % de l'objectif`}>
+        <i style={{ width: `${partRecurrent}%` }} />
+      </div>
+      <p className="cockpit-jour-mandats muted small">
+        {actifs.nombre} mandat{actifs.nombre > 1 ? 's' : ''} en cours
+        {rythme ? ` sur ${rythme.mandatsNecessaires} à signer` : ''}
+        {exceptionnelsDuMois > 0 ? ` · ${euros.format(exceptionnelsDuMois)} d'exceptionnels` : ''}
+      </p>
       {rythme === null && raison && <p className="cockpit-jour-raison">{raison}</p>}
       {rythme?.entretien && (
         <p className="muted small">Objectif atteint : le rythme affiché maintient les mandats.</p>
       )}
-      <table className="cockpit-jour-rythme">
-        <caption>Rythme : réel des 7 derniers jours / nécessaire</caption>
-        <thead>
-          <tr>
-            <th scope="col">Étape</th>
-            <th scope="col">Réel / nécessaire</th>
-            <th scope="col">Taux de passage</th>
-          </tr>
-        </thead>
-        <tbody>
+      <h4 className="cockpit-jour-sous-titre">Rythme, 7 derniers jours</h4>
+      <ul className="cockpit-jour-rythme">
+        {ETAPES.map((e) => {
+          const fait = e.reel(reel);
+          const necessaire = rythme ? rythme.parSemaine[e.cle] : undefined;
+          return (
+            <li key={e.cle}>
+              <span>{e.libelle}</span>
+              <div
+                className="cockpit-barre"
+                role="img"
+                aria-label={`${e.libelle} : ${fait} sur ${necessaire === undefined ? 'un objectif non défini' : nombre.format(necessaire)}`}
+              >
+                <i style={{ width: `${sur(fait, necessaire)}%` }} />
+              </div>
+              <span className="num">
+                {fait} / {necessaire === undefined ? '—' : nombre.format(necessaire)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <details className="cockpit-jour-replie">
+        <summary>Taux de passage et sources</summary>
+        <ul className="cockpit-jour-taux">
           {ETAPES.map((e) => {
             const t = taux.find((x) => x.de === e.cle);
             return (
-              <tr key={e.cle}>
-                <th scope="row">{e.libelle}</th>
-                <td>
-                  {e.reel(reel)} / {rythme ? nombre.format(rythme.parSemaine[e.cle]) : '—'}
-                </td>
-                <td>
-                  {t ? (
-                    <>
-                      {pourcent.format(t.valeur)}{' '}
-                      <span className="badge cockpit-jour-origine">{ORIGINES[t.origine]}</span>
-                      {/* Texte venu du web : affiché tel quel, jamais interprété ni cliquable. */}
-                      {t.source && <span className="cockpit-jour-source">{t.source}</span>}
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-              </tr>
+              <li key={e.cle}>
+                <span>{e.libelle}</span>
+                {t ? (
+                  <span>
+                    {pourcent.format(t.valeur)}{' '}
+                    <span className="badge cockpit-jour-origine">{ORIGINES[t.origine]}</span>
+                    {/* Texte venu du web : affiché tel quel, jamais interprété ni cliquable. */}
+                    {t.source && <span className="cockpit-jour-source">{t.source}</span>}
+                  </span>
+                ) : (
+                  <span>—</span>
+                )}
+              </li>
             );
           })}
-        </tbody>
-      </table>
+        </ul>
+      </details>
     </section>
   );
 }
