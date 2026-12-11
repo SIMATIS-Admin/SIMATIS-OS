@@ -10,6 +10,7 @@ import {
   plansAction,
   type PlanAction,
 } from './schema.js';
+import { estFige, MESSAGE_FIGE } from './cycle.js';
 import { PlanIntrouvable, PlanInvalide, verifier } from './service.js';
 
 const JOUR = 864e5;
@@ -32,6 +33,7 @@ export async function decalerPlan(
       .from(plansAction)
       .where(and(eq(plansAction.id, planId), eq(plansAction.instanceId, instance.id)));
     if (!plan) throw new PlanIntrouvable();
+    if (estFige(plan)) throw new PlanInvalide(MESSAGE_FIGE);
     if (!plan.demarrage) throw new PlanInvalide("Le plan n'a pas de date de démarrage");
     const jours = enJours(demarrage) - enJours(plan.demarrage);
     if (jours === 0) return { jours, plan };

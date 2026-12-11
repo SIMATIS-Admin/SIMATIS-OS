@@ -4,6 +4,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { entreprises } from '../crm/schema.js';
 import type { Instance } from '../instances/schema.js';
+import { estFige, MESSAGE_FIGE, messageTransition, transitionPermise } from './cycle.js';
 import type { CreationPlan, PatchPlan } from './saisie.js';
 import {
   planActeurs,
@@ -86,6 +87,7 @@ export async function listPlans(db: Executor, instance: Instance): Promise<PlanL
         demarrage: plansAction.demarrage,
         demarrageConfirme: plansAction.demarrageConfirme,
         statut: plansAction.statut,
+        originePlanId: plansAction.originePlanId,
         entrepriseNom: entreprises.nom,
         nbChantiers: sql<number>`(select count(*)::int from ${planChantiers} where ${planChantiers.planId} = ${plansAction.id})`,
         nbActions: sql<number>`(select count(*)::int from ${planActions} where ${planActions.planId} = ${plansAction.id})`,
@@ -201,6 +203,19 @@ export async function updatePlan(
 ): Promise<PlanAction> {
   verifier(instance);
   return withInstance(db, instance.id, async (tx) => {
+    const [actuel] = await tx
+      .select()
+      .from(plansAction)
+      .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instance.id)));
+    if (!actuel) throw new PlanIntrouvable();
+    // Un plan commercial envoyé ne change plus, sauf sa note privée (elle ne part jamais chez le client).
+    if (estFige(actuel) && Object.keys(patch).some((cle) => cle !== 'notePrivee'))
+      throw new PlanInvalide(MESSAGE_FIGE);
+    if (
+      patch.statut !== undefined &&
+      !transitionPermise(actuel.nature, actuel.statut, patch.statut)
+    )
+      throw new PlanInvalide(messageTransition(actuel.nature, actuel.statut, patch.statut));
     const [ligne] = await tx
       .update(plansAction)
       .set({
