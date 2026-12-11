@@ -3059,6 +3059,22 @@ export type BrouillonPlan = {
   consigne?: string;
   erreur?: string;
 };
+// La conversation de modification : ce que Marc demande, ce que Claude propose.
+export type ChangementPlan = { operation: Record<string, unknown>; resume: string };
+export type MessagePlan = {
+  id: string;
+  de: 'marc' | 'claude';
+  texte: string;
+  creeLe: string;
+  changements?: ChangementPlan[];
+  statut?: 'en_attente' | 'appliquee' | 'ecartee';
+  appliquees?: number[];
+};
+export type ConversationPlan = {
+  messages: MessagePlan[];
+  enCours: { demandeLe: string } | null;
+  erreur?: string;
+};
 export type PlanListe = {
   id: string;
   nature: NaturePlan;
@@ -3068,6 +3084,7 @@ export type PlanListe = {
   statut: StatutPlan;
   originePlanId: string | null;
   brouillon: BrouillonPlan | null;
+  conversation: ConversationPlan | null;
   demarrage: string | null;
   nbChantiers: number;
   nbActions: number;
@@ -3170,6 +3187,27 @@ export const demanderBrouillonPlan = (
 ) => sendJson<BrouillonPlan>('POST', planUrl(slug, id, '/brouillon'), demande);
 export const annulerBrouillonPlan = (slug: string, id: string) =>
   sendJson<{ ok: true }>('DELETE', planUrl(slug, id, '/brouillon'), {});
+export const poserQuestionPlan = (slug: string, id: string, texte: string) =>
+  sendJson<ConversationPlan>('POST', planUrl(slug, id, '/conversation'), { texte });
+export const annulerQuestionPlan = (slug: string, id: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, '/conversation'), {});
+export const appliquerChangementsPlan = (
+  slug: string,
+  id: string,
+  messageId: string,
+  indices?: number[],
+) =>
+  sendJson<{ ok: true }>(
+    'POST',
+    planUrl(slug, id, `/conversation/${encodeURIComponent(messageId)}/appliquer`),
+    indices ? { indices } : {},
+  );
+export const ecarterChangementsPlan = (slug: string, id: string, messageId: string) =>
+  sendJson<{ ok: true }>(
+    'POST',
+    planUrl(slug, id, `/conversation/${encodeURIComponent(messageId)}/ecarter`),
+    {},
+  );
 export type PlanCommercialDisponible = {
   id: string;
   titre: string;

@@ -30,6 +30,22 @@ export type BrouillonDemande = {
   consigne?: string;
   erreur?: string;
 };
+// La conversation de modification : ce que Marc demande, ce que Claude propose, ce qui a été appliqué.
+export type ChangementPropose = { operation: Record<string, unknown>; resume: string };
+export type MessagePlan = {
+  id: string;
+  de: 'marc' | 'claude';
+  texte: string;
+  creeLe: string;
+  changements?: ChangementPropose[];
+  statut?: 'en_attente' | 'appliquee' | 'ecartee';
+  appliquees?: number[];
+};
+export type ConversationPlan = {
+  messages: MessagePlan[];
+  enCours: { demandeLe: string } | null;
+  erreur?: string;
+};
 export const TYPES_JALON = ['jalon', 'revue', 'bilan', 'decision'] as const;
 
 // Un plan d'action : le socle d'une mission (spec du 10 décembre 2026). Le plan commercial vit dans
@@ -54,6 +70,7 @@ export const plansAction = pgTable(
       onDelete: 'set null',
     }),
     brouillon: jsonb('brouillon').$type<BrouillonDemande>(),
+    conversation: jsonb('conversation').$type<ConversationPlan>(),
     // Privé : ne part jamais chez le client.
     notePrivee: text('note_privee'),
   },

@@ -125,3 +125,9 @@ export const brouillonSchema = z.object({
   texte: z.string().max(60_000).nullish(),
   consigne: z.string().max(2000).nullish(),
 });
+// Corps de « conversation » : la modification demandée à Claude, en français.
+export const questionSchema = z.object({ texte: z.string().max(5000) });
+// Corps de « appliquer » : les changements cochés (tous, si rien n'est précisé).
+export const appliquerSchema = z.object({
+  indices: z.array(z.number().int().min(0)).max(12).optional(),
+});
