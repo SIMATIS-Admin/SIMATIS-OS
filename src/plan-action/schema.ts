@@ -272,7 +272,20 @@ export const planHistorique = pgTable(
 
 export const STATUTS_REVUE = ['preparee', 'tenue'] as const;
 // L'état du plan au moment où la revue a été préparée, et ce qui a changé depuis la revue précédente.
-export type PreparationRevue = { suivi: Suivi; changements: string[] };
+export type PreparationRevue = {
+  suivi: Suivi;
+  changements: string[];
+  // Absent des revues préparées avant les indicateurs.
+  indicateurs?: {
+    libelle: string;
+    unite: 'nombre' | 'euros' | 'pourcent';
+    valeur: number | null;
+    cible: number | null;
+    tendance: 'hausse' | 'baisse' | 'stable' | null;
+    favorable: boolean | null;
+    progression: number | null;
+  }[];
+};
 
 // Une revue : on la prépare (instantané lisible), on la tient (compte rendu), puis ses décisions
 // s'appliquent au plan par la conversation de modification.

@@ -131,7 +131,45 @@ function enVue(ind: PlanIndicateur, releves: ReleveLigne[], aujourdhui: string):
   };
 }
 
-// Les indicateurs du plan avec leurs relevés, du plus ancien au plus récent.
+// Les indicateurs du plan avec leurs relevés (du plus ancien au plus récent), dans une transaction
+// déjà ouverte sur l'espace du plan.
+export async function indicateursDuPlan(
+  tx: Tx,
+  planId: string,
+  aujourdhui: string,
+): Promise<IndicateurVue[]> {
+  const indicateurs = await tx
+    .select()
+    .from(planIndicateurs)
+    .where(eq(planIndicateurs.planId, planId))
+    .orderBy(asc(planIndicateurs.createdAt));
+  if (indicateurs.length === 0) return [];
+  const lignes = await tx
+    .select({
+      indicateurId: planReleves.indicateurId,
+      periode: planReleves.periode,
+      valeur: planReleves.valeur,
+      origine: planReleves.origine,
+    })
+    .from(planReleves)
+    .where(
+      inArray(
+        planReleves.indicateurId,
+        indicateurs.map((i) => i.id),
+      ),
+    )
+    .orderBy(asc(planReleves.periode));
+  return indicateurs.map((ind) =>
+    enVue(
+      ind,
+      lignes
+        .filter((l) => l.indicateurId === ind.id)
+        .map((l) => ({ periode: l.periode, valeur: l.valeur, origine: l.origine })),
+      aujourdhui,
+    ),
+  );
+}
+
 export async function listerIndicateurs(
   db: Executor,
   instance: Instance,
@@ -139,37 +177,9 @@ export async function listerIndicateurs(
   maintenant: Date = new Date(),
 ): Promise<IndicateurVue[]> {
   verifier(instance);
-  const aujourdhui = aujourdhuiParis(maintenant);
   return withInstance(db, instance.id, async (tx) => {
     await exigerPlan(tx, instance, planId);
-    const indicateurs = await tx
-      .select()
-      .from(planIndicateurs)
-      .where(eq(planIndicateurs.planId, planId))
-      .orderBy(asc(planIndicateurs.createdAt));
-    if (indicateurs.length === 0) return [];
-    const lignes = await tx
-      .select({
-        indicateurId: planReleves.indicateurId,
-        periode: planReleves.periode,
-        valeur: planReleves.valeur,
-        origine: planReleves.origine,
-      })
-      .from(planReleves)
-      .where(
-        inArray(
-          planReleves.indicateurId,
-          indicateurs.map((i) => i.id),
-        ),
-      )
-      .orderBy(asc(planReleves.periode));
-    return indicateurs.map((ind) =>
-      enVue(
-        ind,
-        lignes.filter((l) => l.indicateurId === ind.id).map(({ indicateurId: _, ...r }) => r),
-        aujourdhui,
-      ),
-    );
+    return indicateursDuPlan(tx, planId, aujourdhuiParis(maintenant));
   });
 }
 

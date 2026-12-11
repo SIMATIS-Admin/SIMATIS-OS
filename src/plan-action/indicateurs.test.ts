@@ -16,6 +16,7 @@ import {
   supprimerIndicateur,
   supprimerReleve,
 } from './indicateurs.js';
+import { preparerRevue } from './revues.js';
 import { planHistorique, planReleves } from './schema.js';
 import {
   createPlan,
@@ -330,6 +331,31 @@ describe("Plan d'action : indicateurs", () => {
     expect(
       await t.owner.db.select().from(planHistorique).where(eq(planHistorique.planId, brouillon)),
     ).toEqual([]);
+  });
+
+  it('la préparation d’une revue reprend la dernière valeur, la cible et la tendance de chaque indicateur', async () => {
+    const planId = await plan();
+    const ind = await creerIndicateur(
+      db(),
+      mandat,
+      planId,
+      { libelle: 'Satisfaction', mesure: 'manuelle', unite: 'pourcent', cible: 90 },
+      MARS,
+    );
+    await saisirReleve(db(), mandat, planId, ind.id, { periode: '2020-01-01', valeur: 50 });
+    await saisirReleve(db(), mandat, planId, ind.id, { periode: '2020-02-01', valeur: 60 });
+    const revue = await preparerRevue(db(), mandat, planId, {});
+    expect(revue.preparation.indicateurs).toEqual([
+      {
+        libelle: 'Satisfaction',
+        unite: 'pourcent',
+        valeur: 60,
+        cible: 90,
+        tendance: 'hausse',
+        favorable: true,
+        progression: 25,
+      },
+    ]);
   });
 
   it('releverTous relève les plans validés ou actifs des espaces qui ont le module, et eux seuls', async () => {
