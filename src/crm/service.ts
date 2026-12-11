@@ -8,6 +8,7 @@ import { withInstance } from '../db/context.js';
 import { logEvent } from '../journal/service.js';
 import { contactEmails, contacts, entreprises, opportunites, taches } from './schema.js';
 import { assurerLiensPrincipaux } from './liens.js';
+import { composerNom, separerNom } from './nom-contact.js';
 import { statutContactSql, statutEntrepriseSql, type StatutCommercial } from './statut.js';
 
 export const likePattern = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -279,7 +280,10 @@ export async function createContact(
   db: Executor,
   instance: Instance,
   input: {
-    nom: string;
+    // Au moins un des trois : un seul champ reste accepté, le nom complet est alors cette valeur.
+    nom?: string;
+    prenom?: string | null;
+    nomFamille?: string | null;
     fonction?: string | null;
     email?: string | null;
     telephone?: string | null;
@@ -288,6 +292,15 @@ export async function createContact(
   },
   deps: CreationDeps,
 ) {
+  const { nom: nomSaisi, prenom: prenomSaisi, nomFamille: familleSaisie, ...autres } = input;
+  const prenomDonne = prenomSaisi?.trim() || null;
+  const familleDonnee = familleSaisie?.trim() || null;
+  const separe = prenomDonne || familleDonnee ? null : nomSaisi ? separerNom(nomSaisi) : null;
+  const prenom = separe?.prenom ?? prenomDonne;
+  const nomFamille = separe?.nomFamille ?? familleDonnee;
+  const nom = prenom || nomFamille ? composerNom(prenom, nomFamille) : nomSaisi?.trim();
+  if (!nom) throw new Error('Nom du contact manquant');
+  const donnees = { ...autres, nom, prenom, nomFamille };
   return withInstance(db, instance.id, async (tx) => {
     if (input.entrepriseId) {
       const [owner] = await tx
@@ -298,13 +311,13 @@ export async function createContact(
         );
       if (!owner) throw new Error('Entreprise inconnue dans cette instance');
     }
-    const crm = await createInCrm(tx, instance, 'contact.create', input, deps);
+    const crm = await createInCrm(tx, instance, 'contact.create', donnees, deps);
     if (crm && 'simulation' in crm) return crm;
     const [row] = await tx
       .insert(contacts)
       .values({
         instanceId: currentInstance,
-        ...input,
+        ...donnees,
         ...(crm ? { source: 'hubspot', sourceId: crm.sourceId } : {}),
       })
       .returning();

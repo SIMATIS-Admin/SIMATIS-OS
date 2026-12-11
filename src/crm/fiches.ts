@@ -388,6 +388,8 @@ export type PatchFiche = {
   debutEngagement?: string | null;
   echeance?: string | null;
   nom?: string;
+  prenom?: string | null;
+  nomFamille?: string | null;
   fonction?: string | null;
   email?: string | null;
   telephone?: string | null;
@@ -416,7 +418,7 @@ const CHAMPS: Record<Kind, (keyof PatchFiche)[]> = {
     'contactId',
     'entrepriseId',
   ],
-  contact: ['nom', 'fonction', 'email', 'telephone', 'entrepriseId'],
+  contact: ['nom', 'prenom', 'nomFamille', 'fonction', 'email', 'telephone', 'entrepriseId'],
   entreprise: ['nom', 'ville', 'domaine', 'taille', 'secteur'],
 };
 

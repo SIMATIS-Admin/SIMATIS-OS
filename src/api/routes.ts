@@ -299,8 +299,10 @@ const entrepriseSchema = z.object({
   taille: z.number().int().min(0).max(1_000_000).nullish(),
   domaine: texte,
 });
-const contactSchema = z.object({
-  nom: z.string().trim().min(1).max(200),
+const contactBase = z.object({
+  nom: z.string().trim().min(1).max(200).optional(),
+  prenom: z.string().trim().max(200).nullish(),
+  nomFamille: z.string().trim().max(200).nullish(),
   fonction: texte,
   email: z
     .email()
@@ -310,6 +312,8 @@ const contactSchema = z.object({
   role: texte,
   entrepriseId: z.uuid().nullish(),
 });
+const unNomAuMoins = (c: { nom?: string; prenom?: string | null; nomFamille?: string | null }) =>
+  Boolean(c.nom || c.prenom || c.nomFamille);
 // Record a new one is created from (a person or deal added from an organisation's page): the new
 // record is linked to it right after its creation.
 const lierASchema = z.object({ kind: z.enum(['affaire', 'contact', 'entreprise']), id: z.uuid() });
@@ -440,8 +444,12 @@ export function registerApi(
   );
   app.post<Create>(
     '/api/i/:slug/contacts',
-    creation(contactSchema.extend({ lierA: lierASchema.optional() }), (i, { lierA, ...input }) =>
-      creeEtLie('contact', lierA, i, () => createContact(db, i, input, connexionDeps)),
+    creation(
+      contactBase
+        .extend({ lierA: lierASchema.optional() })
+        .refine(unNomAuMoins, { message: 'Nom manquant' }),
+      (i, { lierA, ...input }) =>
+        creeEtLie('contact', lierA, i, () => createContact(db, i, input, connexionDeps)),
     ),
   );
 
@@ -1342,6 +1350,8 @@ export function registerApi(
         .enum(['Téléphone', 'LinkedIn', 'E-mail', 'À préciser', 'SalesNav'])
         .nullable(),
       nom: texteCourt.min(1),
+      prenom: texteCourt.nullable(),
+      nomFamille: texteCourt.nullable(),
       montant: z.number().int().min(0).nullable(),
       modeFacturation: z.enum(['spot', 'recurrent']),
       dureeEngagementMois: z.number().int().min(1).max(120),

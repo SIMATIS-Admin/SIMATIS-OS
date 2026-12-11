@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { composerNom, decouperNom } from './nom-contact.js';
+import { composerNom, decouperNom, separerNom } from './nom-contact.js';
 import { contacts } from './schema.js';
 
 describe('decouperNom', () => {
@@ -28,6 +28,22 @@ describe('decouperNom', () => {
   ])('laisse « %s » sans séparation : cas douteux', (nom) => {
     expect(decouperNom(nom)).toBeNull();
   });
+});
+
+// À la création et à la réception, on ne sépare que l'ordre « prénom nom » : le nom complet reste
+// exactement celui qui a été saisi.
+describe('separerNom', () => {
+  it('sépare « Jeanne DUPONT » et garde le nom tel quel', () => {
+    expect(separerNom('Jeanne DUPONT')).toEqual({ prenom: 'Jeanne', nomFamille: 'DUPONT' });
+    expect(separerNom('  Jeanne   DUPONT ')).toEqual({ prenom: 'Jeanne', nomFamille: 'DUPONT' });
+  });
+
+  it.each([['DUPONT Jeanne'], ['Mme Jeanne DUPONT'], ['Jeanne Dupont'], ['Jeanne']])(
+    'ne touche pas à « %s » : le nom complet changerait ou la séparation serait douteuse',
+    (nom) => {
+      expect(separerNom(nom)).toBeNull();
+    },
+  );
 });
 
 describe('composerNom', () => {
