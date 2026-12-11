@@ -35,7 +35,7 @@ describe('Gantt : écart avec la référence', () => {
       {
         actionId: 'a1',
         ref: '1.1',
-        titre: expect.any(String),
+        titre: expect.any(String) as string,
         debutJours: 0,
         finJours: 14,
         reference: { debut: '2027-01-04', fin: '2027-02-26' },
@@ -43,7 +43,7 @@ describe('Gantt : écart avec la référence', () => {
       {
         actionId: 'a4',
         ref: '1.3',
-        titre: expect.any(String),
+        titre: expect.any(String) as string,
         debutJours: -7,
         finJours: 0,
         reference: { debut: '2027-01-11', fin: '2027-06-25' },

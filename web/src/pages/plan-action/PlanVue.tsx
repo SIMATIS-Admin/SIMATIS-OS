@@ -83,7 +83,7 @@ export function PlanVue({
     if (onglet !== 'gantt') return;
     let vivant = true;
     void rechargerContrat();
-    fetchVersionsPlan(slug, id)
+    void fetchVersionsPlan(slug, id)
       .then(async (versions) => {
         const derniere = versions.find((v) => v.reference);
         if (!derniere) return null;
