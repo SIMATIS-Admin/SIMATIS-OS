@@ -30,6 +30,7 @@ import {
   releveSchema,
 } from '../ia/conso/service.js';
 import { registerTranscriptionRunnerRoutes } from '../visio/enregistrement.routes.js';
+import { registerPlanConversationRunnerRoutes } from '../plan-action/conversation.routes.js';
 import { registerPlanBrouillonRunnerRoutes } from '../plan-action/brouillon.routes.js';
 import { registerDevisPreparationRunnerRoutes } from '../conversion/devis-preparation.routes.js';
 import { registerMarketingRunnerRoutes } from '../marketing/retouches.routes.js';
@@ -87,6 +88,7 @@ export function registerRunnerApi(
   registerResumeRunnerRoutes(app, { db, auth });
   registerDevisPreparationRunnerRoutes(app, { db, auth });
   registerPlanBrouillonRunnerRoutes(app, { db, auth });
+  registerPlanConversationRunnerRoutes(app, { db, auth });
   registerMarketingRunnerRoutes(app, { db, auth });
 
   // Journal de consommation IA : relevé des sessions du Mac et lancements de l'exécuteur.

@@ -1,5 +1,6 @@
 import { passerPreparations } from './devis-preparation.js';
 import { passerBrouillons } from './plan-brouillon.js';
+import { passerConversations } from './plan-conversation.js';
 import { claudeEstConnecte, lireStatutClaude, messageArret } from './arret.js';
 import { lancerDictee, passerDictees } from './dictee.js';
 import { passerRetouches } from './marketing-retouches.js';
@@ -636,6 +637,13 @@ export async function tourBrouillonsPlan(opts: RunnerOptions): Promise<number> {
   const api = clientOs(opts);
   if (!(await moteurChoisi(api)).engage) return 0;
   return passerBrouillons(api, opts.claude, lancerClaudeTexte);
+}
+
+// Conversation de modification d'un plan d'action : Claude propose, le pilote applique.
+export async function tourConversationsPlan(opts: RunnerOptions): Promise<number> {
+  const api = clientOs(opts);
+  if (!(await moteurChoisi(api)).engage) return 0;
+  return passerConversations(api, opts.claude, lancerClaudeTexte);
 }
 
 // « Raccourcir », « Plus direct », « Autre proposition » sur une publication Marketing.
@@ -2501,6 +2509,18 @@ function main() {
       });
   };
   setInterval(passeBrouillon, 15_000);
+
+  let occupeConversation = false;
+  const passeConversation = () => {
+    if (occupeConversation) return;
+    occupeConversation = true;
+    tourConversationsPlan(opts)
+      .catch((err: unknown) => console.error('runner :', err instanceof Error ? err.message : err))
+      .finally(() => {
+        occupeConversation = false;
+      });
+  };
+  setInterval(passeConversation, 10_000);
 
   // Le pilote attend la retouche à l'écran.
   let occupeRetouche = false;

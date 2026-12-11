@@ -17,6 +17,10 @@ const api = vi.hoisted(() => ({
   importerAtelierPlan: vi.fn(),
   demanderBrouillonPlan: vi.fn(),
   annulerBrouillonPlan: vi.fn(),
+  poserQuestionPlan: vi.fn(),
+  annulerQuestionPlan: vi.fn(),
+  appliquerChangementsPlan: vi.fn(),
+  ecarterChangementsPlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -410,6 +414,42 @@ describe("Plan d'action : plan ouvert", () => {
         target: { value: 'Notes fictives.' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Demander à Claude' }));
+      await waitFor(() => expect(api.fetchPlan).toHaveBeenCalledTimes(2));
+    });
+  });
+
+  describe('conversation de modification', () => {
+    const titre = 'Demander une modification à Claude';
+
+    it('un plan rempli propose la conversation ; un plan vide ou figé, non', async () => {
+      api.fetchPlan.mockResolvedValue(planFictif());
+      rendre();
+      expect(await screen.findByRole('heading', { name: titre })).toBeTruthy();
+      cleanup();
+      const vide = planFictif();
+      api.fetchPlan.mockResolvedValue({ ...vide, chantiers: [], actions: [], responsabilites: [] });
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(screen.queryByRole('heading', { name: titre })).toBeNull();
+      cleanup();
+      const c = planFictif();
+      api.fetchPlan.mockResolvedValue({
+        ...c,
+        plan: { ...c.plan, nature: 'commercial', statut: 'envoye' },
+      });
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(screen.queryByRole('heading', { name: titre })).toBeNull();
+    });
+
+    it('après l’envoi d’une demande, le plan est relu', async () => {
+      api.fetchPlan.mockResolvedValue(planFictif());
+      api.poserQuestionPlan.mockResolvedValue({});
+      rendre();
+      fireEvent.change(await screen.findByLabelText('Modification souhaitée'), {
+        target: { value: 'Ajoute un chantier' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Envoyer à Claude' }));
       await waitFor(() => expect(api.fetchPlan).toHaveBeenCalledTimes(2));
     });
   });
