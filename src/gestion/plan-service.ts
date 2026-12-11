@@ -17,6 +17,7 @@ import {
   REMUNERATION_PAR_DEFAUT,
   type Remuneration,
 } from './remuneration.js';
+import { projeterAnnee, type ProjectionAnnee } from './plan-projection.js';
 import { occurrencesRevenus } from './revenus.js';
 import { gestionIkTrajets } from './schema.js';
 import { occurrencesDepenses } from './service.js';
@@ -333,4 +334,54 @@ export async function calculerCascade(
       fraisRembourses: rembourses,
     },
   });
+}
+
+// Les douze mois de l'année du plan, chacun calculé comme la cascade du mois : les recettes et dépenses
+// enregistrées, les hypothèses du plan (essayées à l'écran ou enregistrées) et la rémunération réglée. Les
+// simulations de lignes d'un mois ne sortent pas de ce mois.
+export async function calculerProjection(
+  tx: Executor,
+  p: { essai?: RemunerationEssayee; plan?: Plan } = {},
+): Promise<
+  ProjectionAnnee & { annee: number; seuilCents: number | null; avertissements: string[] }
+> {
+  const reglages = await lireReglages(tx);
+  const plan = p.plan ?? reglages.plan;
+  const cascades: Cascade[] = [];
+  for (let i = 1; i <= 12; i++)
+    cascades.push(
+      await calculerCascade(tx, {
+        mois: `${plan.annee}-${String(i).padStart(2, '0')}`,
+        essai: p.essai,
+        plan,
+      }),
+    );
+  // Le seuil en montant est repris tel quel ; le seuil « besoin en fonds de roulement » dépend de la
+  // date du jour et reste l'affaire de l'onglet Trésorerie.
+  const seuilCents = reglages.seuilMode === 'montant' ? reglages.seuilCents : null;
+  const avertissements = [...new Set(cascades.flatMap((c) => c.avertissements))];
+  if (reglages.seuilMode === 'bfr')
+    avertissements.push(
+      "Seuil d'alerte calculé sur le besoin en fonds de roulement : il se lit dans l'onglet Trésorerie.",
+    );
+  if (plan.tresorerieDepartCents == null)
+    avertissements.push(
+      'Trésorerie au 1er janvier non renseignée : aucune trésorerie n’est affirmée.',
+    );
+  avertissements.push(
+    'Trésorerie estimée hors décalages de TVA et de paiement : elle ne remplace pas l’onglet Trésorerie.',
+  );
+  avertissements.push(
+    'Les mensualités d’emprunt sont comptées entières : la part de capital n’est pas une charge, le résultat est sous-estimé.',
+  );
+  return {
+    annee: plan.annee,
+    seuilCents,
+    avertissements,
+    ...projeterAnnee(cascades, {
+      tresorerieDepartCents: plan.tresorerieDepartCents,
+      rembourserAssocie: plan.rembourserAssocie,
+      seuilCents,
+    }),
+  };
 }
