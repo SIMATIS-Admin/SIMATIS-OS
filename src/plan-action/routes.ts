@@ -9,7 +9,13 @@ import {
 } from './elements.js';
 import { decalerPlan } from './decalage.js';
 import { creerPlanExemple } from './exemple.js';
-import { creationPlanSchema, decalageSchema, estGenre, patchPlanSchema } from './saisie.js';
+import {
+  creationPlanSchema,
+  decalageSchema,
+  estGenre,
+  patchPlanSchema,
+  versionSchema,
+} from './saisie.js';
 import {
   createPlan,
   deletePlan,
@@ -21,6 +27,7 @@ import {
   PlanInvalide,
   updatePlan,
 } from './service.js';
+import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,7 +43,7 @@ const erreur = (e: unknown, reply: FastifyReply) => {
 export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Database }): void {
   const { db } = deps;
   type Rt = {
-    Params: { slug: string; id: string; genre: string; elementId: string };
+    Params: { slug: string; id: string; genre: string; elementId: string; numero: string };
     Body: unknown;
   };
 
@@ -123,6 +130,37 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       const parsed = decalageSchema.safeParse(request.body);
       if (!parsed.success) return invalide(reply, 'Date de démarrage invalide');
       return decalerPlan(db, instance, request.params.id, parsed.data.demarrage);
+    }),
+  );
+
+  // Versions figées du plan : la dernière est la référence.
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/versions',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? listerVersions(db, instance, request.params.id)
+        : introuvable(reply, "Plan d'action introuvable dans cet espace"),
+    ),
+  );
+
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/versions/:numero',
+    surInstance((instance, request, reply) => {
+      const numero = Number(request.params.numero);
+      if (!UUID.test(request.params.id) || !Number.isInteger(numero) || numero < 1)
+        return introuvable(reply, 'Version introuvable dans ce plan');
+      return lireVersion(db, instance, request.params.id, numero);
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/versions',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      const parsed = versionSchema.safeParse(request.body ?? {});
+      if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
+      return figerVersion(db, instance, request.params.id, parsed.data.libelle);
     }),
   );
 

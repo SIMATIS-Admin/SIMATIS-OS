@@ -114,4 +114,5 @@ export const jalonCreation = z.object({
 export const jalonPatch = jalonCreation.partial();
 
 // Corps de « décaler » : la nouvelle date de démarrage.
+export const versionSchema = z.object({ libelle: texte(200).nullish() });
 export const decalageSchema = z.object({ demarrage: jour });

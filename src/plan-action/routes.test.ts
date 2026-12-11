@@ -192,4 +192,43 @@ describe("Plan d'action : routes", () => {
       ).toBe(403);
     });
   });
+
+  describe('versions', () => {
+    const PATCH = (u: string, payload: unknown) =>
+      app().inject({ method: 'PATCH', url: u, payload: payload as object });
+    const GET = (u: string) => app().inject({ method: 'GET', url: u });
+
+    it('valider fige la v1 ; GET la liste ; GET /1 renvoie le contenu', async () => {
+      const { id } = await creerPlan();
+      expect((await GET(url('pr-ok', `/${id}/versions`))).json()).toEqual([]);
+      expect((await PATCH(url('pr-ok', `/${id}`), { statut: 'valide' })).statusCode).toBe(200);
+      const liste = (await GET(url('pr-ok', `/${id}/versions`))).json<{ numero: number }[]>();
+      expect(liste.map((v) => v.numero)).toEqual([1]);
+      const v1 = await GET(url('pr-ok', `/${id}/versions/1`));
+      expect(v1.statusCode).toBe(200);
+      expect(v1.json<{ contenu: { plan: { titre: string } } }>().contenu.plan.titre).toBe(
+        'Plan fictif',
+      );
+    });
+
+    it('POST /versions fige une version de plus avec son libellé', async () => {
+      const { id } = await creerPlan();
+      await PATCH(url('pr-ok', `/${id}`), { statut: 'valide' });
+      const r = await POST(url('pr-ok', `/${id}/versions`), { libelle: 'Après la revue' });
+      expect(r.statusCode).toBe(200);
+      expect(r.json<{ numero: number }>().numero).toBe(2);
+    });
+
+    it('refus clairs : brouillon 400, numéro inexistant ou invalide 404, statut interdit 400', async () => {
+      const { id } = await creerPlan();
+      const brouillon = await POST(url('pr-ok', `/${id}/versions`), {});
+      expect(brouillon.statusCode).toBe(400);
+      expect(brouillon.json<{ error: string }>().error).toMatch(/Validez le plan/);
+      expect((await GET(url('pr-ok', `/${id}/versions/7`))).statusCode).toBe(404);
+      expect((await GET(url('pr-ok', `/${id}/versions/abc`))).statusCode).toBe(404);
+      expect((await GET(url('pr-ok', '/pas-un-uuid/versions'))).statusCode).toBe(404);
+      const saut = await PATCH(url('pr-ok', `/${id}`), { statut: 'clos' });
+      expect(saut.statusCode).toBe(400);
+    });
+  });
 });

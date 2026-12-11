@@ -4,7 +4,13 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { entreprises } from '../crm/schema.js';
 import type { Instance } from '../instances/schema.js';
-import { estFige, MESSAGE_FIGE, messageTransition, transitionPermise } from './cycle.js';
+import {
+  estFige,
+  MESSAGE_FIGE,
+  messageTransition,
+  statutQuiFige,
+  transitionPermise,
+} from './cycle.js';
 import type { CreationPlan, PatchPlan } from './saisie.js';
 import {
   planActeurs,
@@ -13,6 +19,7 @@ import {
   planJalons,
   planPhases,
   planResponsabilites,
+  planVersions,
   plansAction,
   type PlanAction,
   type PlanActeur,
@@ -67,6 +74,35 @@ export async function toucherPlan(tx: Tx, planId: string): Promise<void> {
   await tx.update(plansAction).set({ updatedAt: new Date() }).where(eq(plansAction.id, planId));
 }
 
+// Fige le plan tel qu'il est maintenant. Le contenu n'emporte jamais une note privée : une version
+// peut être montrée au client.
+export async function creerVersion(
+  tx: Tx,
+  instanceId: string,
+  planId: string,
+  libelle?: string | null,
+): Promise<number> {
+  const complet = await chargerPlan(tx, instanceId, planId);
+  const contenu = {
+    ...complet,
+    plan: { ...complet.plan, notePrivee: undefined },
+    actions: complet.actions.map((a) => ({ ...a, notePrivee: undefined })),
+  };
+  const [dernier] = await tx
+    .select({ numero: sql<number>`coalesce(max(${planVersions.numero}), 0)::int` })
+    .from(planVersions)
+    .where(eq(planVersions.planId, planId));
+  const numero = (dernier?.numero ?? 0) + 1;
+  await tx.insert(planVersions).values({
+    instanceId,
+    planId,
+    numero,
+    libelle: libelle?.trim() || null,
+    contenu: JSON.parse(JSON.stringify(contenu)) as Record<string, unknown>,
+  });
+  return numero;
+}
+
 export async function listPlans(db: Executor, instance: Instance): Promise<PlanListe[]> {
   verifier(instance);
   return withInstance(db, instance.id, (tx) =>
@@ -99,59 +135,62 @@ export async function listPlans(db: Executor, instance: Instance): Promise<PlanL
   );
 }
 
+// Le plan et tout ce qu'il contient, lu dans une transaction déjà ouverte sur l'espace du plan.
+export async function chargerPlan(tx: Tx, instanceId: string, id: string): Promise<PlanComplet> {
+  const [plan] = await tx
+    .select()
+    .from(plansAction)
+    .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instanceId)));
+  if (!plan) throw new PlanIntrouvable();
+  const [phases, acteurs, chantiers, actions, jalons] = await Promise.all([
+    tx
+      .select()
+      .from(planPhases)
+      .where(eq(planPhases.planId, id))
+      .orderBy(asc(planPhases.ordre), asc(planPhases.debut)),
+    tx
+      .select()
+      .from(planActeurs)
+      .where(eq(planActeurs.planId, id))
+      .orderBy(asc(planActeurs.createdAt)),
+    tx
+      .select()
+      .from(planChantiers)
+      .where(eq(planChantiers.planId, id))
+      .orderBy(asc(planChantiers.ordre), asc(planChantiers.createdAt)),
+    tx
+      .select()
+      .from(planActions)
+      .where(eq(planActions.planId, id))
+      .orderBy(asc(planActions.ordre), asc(planActions.createdAt)),
+    tx
+      .select()
+      .from(planJalons)
+      .where(eq(planJalons.planId, id))
+      .orderBy(asc(planJalons.date), asc(planJalons.createdAt)),
+  ]);
+  const responsabilites = actions.length
+    ? await tx
+        .select()
+        .from(planResponsabilites)
+        .where(
+          inArray(
+            planResponsabilites.actionId,
+            actions.map((a) => a.id),
+          ),
+        )
+        .orderBy(asc(planResponsabilites.createdAt))
+    : [];
+  return { plan, phases, acteurs, chantiers, actions, responsabilites, jalons };
+}
+
 export async function getPlanComplet(
   db: Executor,
   instance: Instance,
   id: string,
 ): Promise<PlanComplet> {
   verifier(instance);
-  return withInstance(db, instance.id, async (tx) => {
-    const [plan] = await tx
-      .select()
-      .from(plansAction)
-      .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instance.id)));
-    if (!plan) throw new PlanIntrouvable();
-    const [phases, acteurs, chantiers, actions, jalons] = await Promise.all([
-      tx
-        .select()
-        .from(planPhases)
-        .where(eq(planPhases.planId, id))
-        .orderBy(asc(planPhases.ordre), asc(planPhases.debut)),
-      tx
-        .select()
-        .from(planActeurs)
-        .where(eq(planActeurs.planId, id))
-        .orderBy(asc(planActeurs.createdAt)),
-      tx
-        .select()
-        .from(planChantiers)
-        .where(eq(planChantiers.planId, id))
-        .orderBy(asc(planChantiers.ordre), asc(planChantiers.createdAt)),
-      tx
-        .select()
-        .from(planActions)
-        .where(eq(planActions.planId, id))
-        .orderBy(asc(planActions.ordre), asc(planActions.createdAt)),
-      tx
-        .select()
-        .from(planJalons)
-        .where(eq(planJalons.planId, id))
-        .orderBy(asc(planJalons.date), asc(planJalons.createdAt)),
-    ]);
-    const responsabilites = actions.length
-      ? await tx
-          .select()
-          .from(planResponsabilites)
-          .where(
-            inArray(
-              planResponsabilites.actionId,
-              actions.map((a) => a.id),
-            ),
-          )
-          .orderBy(asc(planResponsabilites.createdAt))
-      : [];
-    return { plan, phases, acteurs, chantiers, actions, responsabilites, jalons };
-  });
+  return withInstance(db, instance.id, (tx) => chargerPlan(tx, instance.id, id));
 }
 
 export async function createPlan(
@@ -233,6 +272,9 @@ export async function updatePlan(
       .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instance.id)))
       .returning();
     if (!ligne) throw new PlanIntrouvable();
+    // L'entrée dans le statut qui fige (envoi, validation) garde une version : c'est la référence.
+    if (patch.statut === statutQuiFige(actuel.nature) && actuel.statut !== patch.statut)
+      await creerVersion(tx, instance.id, id);
     return ligne;
   });
 }
