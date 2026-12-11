@@ -107,6 +107,7 @@ const planComplet = {
     annee: 2027,
     trajets: [],
     abonnements: [],
+    depensesAPlacer: [],
     tresorerieDepartCents: null,
     rembourserAssocie: true,
   },

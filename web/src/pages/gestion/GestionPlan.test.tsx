@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CascadeMois,
   LigneCascadeGestion,
+  PlacementGestion,
   PlanCompletGestion,
   ProjectionAnneeGestion,
 } from '../../api.js';
@@ -17,6 +18,7 @@ const plan = (surcharge: Partial<PlanCompletGestion> = {}): PlanCompletGestion =
     annee: 2031,
     trajets: [],
     abonnements: [],
+    depensesAPlacer: [],
     tresorerieDepartCents: null,
     rembourserAssocie: true,
   },
@@ -147,17 +149,38 @@ const projection = (surcharge: Partial<ProjectionAnneeGestion> = {}): Projection
   ...surcharge,
 });
 
+// Un mois de début sur douze : les trois premiers passent sous le seuil, le quatrième est le premier qui passe.
+const placement = (id: string, surcharge: Partial<PlacementGestion> = {}): PlacementGestion => ({
+  depenseId: id,
+  tresorerieConnue: true,
+  seuilCents: 50_000,
+  seuilParDefaut: false,
+  baseSousSeuilEn: null,
+  premierMoisQuiPasse: '2031-04',
+  candidats: Array.from({ length: 12 }, (_, i) => ({
+    moisPremier: `2031-${String(i + 1).padStart(2, '0')}`,
+    tresorerieMinCents: i < 3 ? 20_000 : 80_000,
+    moisDuMinimum: '2031-03',
+    margeCents: i < 3 ? -30_000 : 30_000,
+    passe: i >= 3,
+  })),
+  ...surcharge,
+});
+
 type Appel = { url: string; method: string; corps: Record<string, unknown> | undefined };
 let appels: Appel[] = [];
 let donnees = plan();
 let reponseCascade = cascade();
 let reponseProjection = projection();
+// Ce que le serveur répond pour chaque dépense à placer reçue : par défaut, un verdict complet.
+let fabriquerPlacement = (id: string): PlacementGestion => placement(id);
 
 beforeEach(() => {
   appels = [];
   donnees = plan();
   reponseCascade = cascade();
   reponseProjection = projection();
+  fabriquerPlacement = (id) => placement(id);
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string, init?: RequestInit) => {
@@ -170,13 +193,22 @@ beforeEach(() => {
             ? (JSON.parse(init.body) as Record<string, unknown>)
             : undefined,
       });
+      const envoye = appels.at(-1)!.corps as
+        { plan?: { depensesAPlacer?: { id: string }[] } } | undefined;
       const corps = url.includes('/plan/cascade')
         ? reponseCascade
         : url.includes('/plan/projection')
           ? reponseProjection
-          : /gestion\/(revenus|depenses)\//.test(url)
-            ? { ok: true }
-            : donnees;
+          : url.includes('/plan/placement')
+            ? {
+                annee: 2031,
+                placements: (envoye?.plan?.depensesAPlacer ?? []).map((d) =>
+                  fabriquerPlacement(d.id),
+                ),
+              }
+            : /gestion\/(revenus|depenses)\//.test(url)
+              ? { ok: true }
+              : donnees;
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(corps) });
     }),
   );
@@ -192,6 +224,7 @@ afterEach(() => {
 
 const cascades = () => appels.filter((a) => a.url.includes('/plan/cascade'));
 const projections = () => appels.filter((a) => a.url.includes('/plan/projection'));
+const placements = () => appels.filter((a) => a.url.includes('/plan/placement'));
 const derniere = () => cascades().at(-1)!.corps!;
 const envois = () => appels.filter((a) => a.url.endsWith('/gestion/plan') && a.method === 'PUT');
 const ligneDe = (libelle: string) => screen.getByText(libelle).closest('tr')!;
@@ -370,6 +403,7 @@ describe('GestionPlan : déplacements types', () => {
       plan: {
         annee: 2031,
         abonnements: [],
+        depensesAPlacer: [],
         tresorerieDepartCents: null,
         rembourserAssocie: true,
         trajets: [
@@ -566,6 +600,7 @@ describe('GestionPlan : l’année en douze mois', () => {
         annee: 2031,
         trajets: [],
         abonnements: [],
+        depensesAPlacer: [],
         tresorerieDepartCents: 777_000,
         rembourserAssocie: false,
       },
@@ -633,5 +668,238 @@ describe('GestionPlan : l’année en douze mois', () => {
     render(<GestionPlan slug="simatis" />);
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByTestId('compte-perso')).toBeTruthy();
+  });
+});
+
+describe('GestionPlan : quand payer une grosse dépense', () => {
+  const depenseEnregistree = {
+    id: '33333333-3333-4333-8333-333333333333',
+    libelle: 'Dépense fictive',
+    montantHtCents: 90_000,
+    versements: 3,
+    moisPremier: null as string | null,
+  };
+  const ajouter = async () => {
+    render(<GestionPlan slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une dépense à placer' }));
+  };
+  const remplir = (libelle = 'Dépense fictive', montant = '900', versements = '3') => {
+    fireEvent.change(screen.getByLabelText('Libellé de la dépense à placer'), {
+      target: { value: libelle },
+    });
+    fireEvent.change(screen.getByLabelText('Montant HT de la dépense à placer (€)'), {
+      target: { value: montant },
+    });
+    fireEvent.change(screen.getByLabelText('Nombre de versements de la dépense à placer'), {
+      target: { value: versements },
+    });
+  };
+
+  it('propose d’ajouter une dépense, et ne calcule rien tant qu’il n’y en a pas', async () => {
+    render(<GestionPlan slug="simatis" />);
+    expect(
+      await screen.findByRole('heading', { name: '6. Quand payer une grosse dépense ?' }),
+    ).toBeTruthy();
+    await screen.findByTestId('resultat-annuel');
+    expect(screen.getByRole('button', { name: 'Ajouter une dépense à placer' })).toBeTruthy();
+    expect(placements()).toHaveLength(0);
+  });
+
+  it('une dépense incomplète n’est pas envoyée ; complète, elle part dans le plan essayé sans être enregistrée', async () => {
+    await ajouter();
+    await waitFor(() =>
+      expect(projections().at(-1)!.corps!.plan).toMatchObject({ depensesAPlacer: [] }),
+    );
+    expect(placements()).toHaveLength(0);
+    remplir();
+    await waitFor(() => expect(placements().length).toBeGreaterThan(0));
+    expect(placements().at(-1)!.corps!.plan).toMatchObject({
+      depensesAPlacer: [
+        {
+          libelle: 'Dépense fictive',
+          montantHtCents: 90_000,
+          versements: 3,
+          moisPremier: null,
+        },
+      ],
+    });
+    expect(envois()).toHaveLength(0);
+  });
+
+  it('montre le premier mois qui passe et un verdict pour chaque mois de début', async () => {
+    await ajouter();
+    remplir();
+    const verdict = await screen.findByTestId('verdict-placement');
+    expect(verdict.textContent).toMatch(/avril 2031/);
+    const tableau = screen.getByRole('table', {
+      name: 'Mois de début possibles pour Dépense fictive',
+    });
+    expect(within(tableau).getAllByText('Passe sous le seuil')).toHaveLength(3);
+    expect(within(tableau).getAllByText('Passe')).toHaveLength(9);
+    expect(within(tableau).getByText('avril 2031').closest('tr')!.className).toMatch(/g-premier/);
+  });
+
+  it('rappelle le seuil d’alerte réglé, ou le zéro quand il n’y en a pas', async () => {
+    await ajouter();
+    remplir();
+    expect((await screen.findByTestId('seuil-placement')).textContent).toMatch(
+      /seuil d’alerte de 500 €/,
+    );
+    fabriquerPlacement = (id) => placement(id, { seuilCents: 0, seuilParDefaut: true });
+    remplir('Dépense fictive', '901');
+    await waitFor(() =>
+      expect(screen.getByTestId('seuil-placement').textContent).toMatch(/le zéro sert de seuil/),
+    );
+  });
+
+  it('« Placer en avril » met la dépense dans l’année, et l’enregistrement la garde', async () => {
+    await ajouter();
+    remplir();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Placer Dépense fictive en avril 2031' }),
+    );
+    await waitFor(() =>
+      expect(projections().at(-1)!.corps!.plan).toMatchObject({
+        depensesAPlacer: [{ moisPremier: '2031-04' }],
+      }),
+    );
+    expect(await screen.findByText(/Placée en avril 2031/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(envois()).toHaveLength(1));
+    expect(envois()[0]!.corps!.plan).toMatchObject({
+      depensesAPlacer: [
+        {
+          libelle: 'Dépense fictive',
+          montantHtCents: 90_000,
+          versements: 3,
+          moisPremier: '2031-04',
+        },
+      ],
+    });
+  });
+
+  it('« Ne plus compter dans l’année » remet la dépense à placer', async () => {
+    donnees = plan({
+      plan: {
+        ...plan().plan,
+        depensesAPlacer: [{ ...depenseEnregistree, moisPremier: '2031-06' }],
+      },
+    });
+    render(<GestionPlan slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ne plus compter dans l’année' }));
+    await waitFor(() =>
+      expect(projections().at(-1)!.corps!.plan).toMatchObject({
+        depensesAPlacer: [{ moisPremier: null }],
+      }),
+    );
+    expect(screen.queryByText(/Placée en/)).toBeNull();
+  });
+
+  it('reprend une dépense enregistrée avec ses valeurs et son mois', async () => {
+    donnees = plan({
+      plan: {
+        ...plan().plan,
+        depensesAPlacer: [{ ...depenseEnregistree, moisPremier: '2031-06' }],
+      },
+    });
+    render(<GestionPlan slug="simatis" />);
+    expect(
+      (await screen.findByLabelText<HTMLInputElement>('Libellé de la dépense à placer')).value,
+    ).toBe('Dépense fictive');
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Montant HT de la dépense à placer (€)').value,
+    ).toBe('900');
+    expect(
+      screen.getByLabelText<HTMLSelectElement>('Nombre de versements de la dépense à placer').value,
+    ).toBe('3');
+    expect(await screen.findByText(/Placée en juin 2031/)).toBeTruthy();
+  });
+
+  it('sans trésorerie au 1er janvier, dit de la saisir et ne propose aucun mois', async () => {
+    fabriquerPlacement = (id) =>
+      placement(id, { tresorerieConnue: false, candidats: [], premierMoisQuiPasse: null });
+    await ajouter();
+    remplir();
+    expect(await screen.findByText(/Sans trésorerie de départ \(étape 5\)/)).toBeTruthy();
+    expect(screen.queryByRole('table', { name: /Mois de début possibles/ })).toBeNull();
+  });
+
+  it('un seuil déjà franchi sans la dépense : dit qu’aucun mois ne convient et pourquoi', async () => {
+    fabriquerPlacement = (id) =>
+      placement(id, {
+        baseSousSeuilEn: '2031-05',
+        premierMoisQuiPasse: null,
+        candidats: placement(id).candidats.map((c) => ({ ...c, passe: false })),
+      });
+    await ajouter();
+    remplir();
+    const verdict = await screen.findByTestId('verdict-placement');
+    expect(verdict.textContent).toMatch(/Aucun mois ne convient/);
+    expect(verdict.textContent).toMatch(/même sans cette dépense.*mai 2031/i);
+  });
+
+  it('une dépense qui ne passe nulle part : aucun mois ne convient, sans cause cachée', async () => {
+    fabriquerPlacement = (id) =>
+      placement(id, {
+        premierMoisQuiPasse: null,
+        candidats: placement(id).candidats.map((c) => ({ ...c, passe: false })),
+      });
+    await ajouter();
+    remplir();
+    const verdict = await screen.findByTestId('verdict-placement');
+    expect(verdict.textContent).toMatch(/Aucun mois ne convient/);
+    expect(verdict.textContent).not.toMatch(/même sans cette dépense/i);
+  });
+
+  it('« Retirer » enlève la dépense du plan essayé', async () => {
+    await ajouter();
+    remplir();
+    await screen.findByTestId('verdict-placement');
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer la dépense à placer' }));
+    await waitFor(() =>
+      expect(projections().at(-1)!.corps!.plan).toMatchObject({ depensesAPlacer: [] }),
+    );
+    expect(screen.queryByLabelText('Libellé de la dépense à placer')).toBeNull();
+  });
+
+  it('Enregistrer refuse une dépense sans libellé ou sans montant, sans rien envoyer', async () => {
+    await ajouter();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(
+      (await screen.findAllByRole('alert')).some((a) =>
+        /Dépense à placer : indiquez un libellé et un montant HT/.test(a.textContent ?? ''),
+      ),
+    ).toBe(true);
+    expect(envois()).toHaveLength(0);
+    remplir('Dépense fictive', '0');
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(envois()).toHaveLength(0);
+  });
+
+  it('une erreur de calcul s’affiche sans casser le reste du plan', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        url.includes('/plan/placement')
+          ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+          : Promise.resolve({
+              ok: true,
+              status: 200,
+              json: () =>
+                Promise.resolve(
+                  url.includes('/plan/cascade')
+                    ? cascade()
+                    : url.includes('/plan/projection')
+                      ? projection()
+                      : plan(),
+                ),
+            }),
+      ),
+    );
+    await ajouter();
+    remplir();
+    expect(await screen.findByTestId('erreur-placement')).toBeTruthy();
+    expect(screen.getByTestId('compte-perso')).toBeTruthy();
+    expect(screen.getByTestId('resultat-annuel')).toBeTruthy();
   });
 });
