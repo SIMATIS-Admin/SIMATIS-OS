@@ -42,44 +42,55 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
     compter();
   };
 
+  const raccourcis = (
+    <div className={`cockpit-raccourcis${propre ? ' en-rail' : ''}`}>
+      <section className={`cockpit-bandeau ${aTraiter === 0 ? 'vide' : ''}`} aria-label={boite}>
+        <span className="cockpit-bandeau-icone">
+          <Icon name={aTraiter === 0 ? 'check' : 'inbox'} />
+        </span>
+        {/* Zone « status » atomique : le lecteur d'écran annonce « Inbox, 3 à traiter » d'un bloc, sans déplacer le focus. */}
+        <span className="cockpit-bandeau-texte" role="status" aria-atomic="true">
+          <strong>{boite}</strong>
+          <span>
+            {aTraiter === null
+              ? 'Chargement en cours'
+              : aTraiter === 0
+                ? essentiel
+                  ? 'Rien en attente'
+                  : 'Rien à traiter'
+                : `${aTraiter} ${essentiel ? 'en attente' : 'à traiter'}`}
+          </span>
+        </span>
+        <button className="btn sm" onClick={() => setOuvert(true)}>
+          Ouvrir
+        </button>
+      </section>
+      <Enregistrements slug={slug} />
+    </div>
+  );
+
   return (
     <div className="cockpit">
-      <header className="cockpit-intro">
-        <h2 className="cockpit-date">
-          {new Date().toLocaleDateString('fr-FR', {
-            timeZone: 'Europe/Paris',
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-          })}
-        </h2>
-        <p>Votre activité, vos priorités et vos actions du jour.</p>
-      </header>
-      {propre && <Journee slug={slug} />}
-      <div className="cockpit-raccourcis">
-        <section className={`cockpit-bandeau ${aTraiter === 0 ? 'vide' : ''}`} aria-label={boite}>
-          <span className="cockpit-bandeau-icone">
-            <Icon name={aTraiter === 0 ? 'check' : 'inbox'} />
-          </span>
-          {/* Zone « status » atomique : le lecteur d'écran annonce « Inbox, 3 à traiter » d'un bloc, sans déplacer le focus. */}
-          <span className="cockpit-bandeau-texte" role="status" aria-atomic="true">
-            <strong>{boite}</strong>
-            <span>
-              {aTraiter === null
-                ? 'Chargement en cours'
-                : aTraiter === 0
-                  ? essentiel
-                    ? 'Rien en attente'
-                    : 'Rien à traiter'
-                  : `${aTraiter} ${essentiel ? 'en attente' : 'à traiter'}`}
-            </span>
-          </span>
-          <button className="btn sm" onClick={() => setOuvert(true)}>
-            Ouvrir
-          </button>
-        </section>
-        <Enregistrements slug={slug} />
-      </div>
+      {propre ? (
+        // La date, le mandat du jour et les raccourcis (Inbox, enregistrements) vivent avec la
+        // journée : l'essentiel tient dans le premier écran.
+        <Journee slug={slug} rail={raccourcis} />
+      ) : (
+        <>
+          <header className="cockpit-intro">
+            <h2 className="cockpit-date">
+              {new Date().toLocaleDateString('fr-FR', {
+                timeZone: 'Europe/Paris',
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+              })}
+            </h2>
+            <p>Votre activité, vos priorités et vos actions du jour.</p>
+          </header>
+          {raccourcis}
+        </>
+      )}
       <section className="cockpit-brief" aria-label="Brief du jour">
         <Brief slug={slug}>
           <EtatCommercial slug={slug} />
