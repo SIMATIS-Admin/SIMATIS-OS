@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   fetchSemaineCockpit,
   recalculerSemaine,
@@ -91,7 +91,7 @@ function LigneTache({
 
 // Valider la semaine suivante : l'OS propose les tâches des plans d'action et leurs jours, le pilote
 // déplace ce qu'il veut, puis valide. Rien n'existe avant la validation.
-export function SemaineContenu({
+export function Semaine({
   slug,
   onValide,
   onFermer,
@@ -136,13 +136,24 @@ export function SemaineContenu({
     return m;
   }, [taches, choix]);
 
+  const enveloppe = (contenu: ReactNode, pied?: ReactNode) => (
+    <Fenetre
+      titre="Planifier la semaine"
+      sousTitre={jours ? titreSemaine(jours) : undefined}
+      large
+      onFermer={onFermer}
+      pied={pied}
+    >
+      {contenu}
+    </Fenetre>
+  );
   if (erreur && !semaine)
-    return (
+    return enveloppe(
       <p className="sem-erreur" role="alert">
         {erreur}
-      </p>
+      </p>,
     );
-  if (!semaine || !taches || !jours) return <p className="muted">Chargement en cours</p>;
+  if (!semaine || !taches || !jours) return enveloppe(<p className="muted">Chargement en cours</p>);
 
   const deCote = taches.filter((t) => (choix[t.id] ?? null) === null);
   const aCreer = taches.length - deCote.length;
@@ -159,7 +170,7 @@ export function SemaineContenu({
     }
   };
 
-  return (
+  return enveloppe(
     <div className="sem">
       {semaine.agenda === 'erreur' && (
         <p className="sem-avis" role="status">
@@ -265,45 +276,43 @@ export function SemaineContenu({
           {erreur}
         </p>
       )}
-      <footer className="sem-pied">
-        {lecture ? (
-          <button className="btn" onClick={onFermer}>
-            Fermer
+    </div>,
+    <>
+      {lecture ? (
+        <button className="btn" onClick={onFermer}>
+          Fermer
+        </button>
+      ) : (
+        <>
+          <button
+            className="btn"
+            disabled={occupe}
+            onClick={() => void agir(() => recalculerSemaine(slug, semaine.lundi))}
+          >
+            Recalculer
           </button>
-        ) : (
-          <>
-            <button
-              className="btn"
-              disabled={occupe}
-              onClick={() => void agir(() => recalculerSemaine(slug, semaine.lundi))}
-            >
-              Recalculer
-            </button>
-            <button
-              className="btn primary"
-              disabled={occupe}
-              onClick={() =>
-                void agir(
-                  () =>
-                    validerSemaine(
-                      slug,
-                      semaine.lundi,
-                      taches.map((t) => ({ id: t.id, jour: choix[t.id] ?? null })),
-                    ),
-                  onValide,
-                )
-              }
-            >
-              Valider la semaine ({aCreer} {aCreer > 1 ? 'tâches' : 'tâche'})
-            </button>
-          </>
-        )}
-      </footer>
-    </div>
+          <button
+            className="btn primary"
+            disabled={occupe}
+            onClick={() =>
+              void agir(
+                () =>
+                  validerSemaine(
+                    slug,
+                    semaine.lundi,
+                    taches.map((t) => ({ id: t.id, jour: choix[t.id] ?? null })),
+                  ),
+                onValide,
+              )
+            }
+          >
+            Valider la semaine ({aCreer} {aCreer > 1 ? 'tâches' : 'tâche'})
+          </button>
+        </>
+      )}
+    </>,
   );
 }
-
-export const titreDeLaSemaine = titreSemaine;
 
 // Le bandeau du cockpit et la fenêtre de validation de la semaine suivante.
 export function PlanifierSemaine({ slug, onValide }: { slug: string; onValide?: () => void }) {
@@ -323,13 +332,11 @@ export function PlanifierSemaine({ slug, onValide }: { slug: string; onValide?: 
         </button>
       </section>
       {ouvert && (
-        <Fenetre titre="Planifier la semaine" large onFermer={() => setOuvert(false)}>
-          <SemaineContenu
-            slug={slug}
-            {...(onValide ? { onValide } : {})}
-            onFermer={() => setOuvert(false)}
-          />
-        </Fenetre>
+        <Semaine
+          slug={slug}
+          {...(onValide ? { onValide } : {})}
+          onFermer={() => setOuvert(false)}
+        />
       )}
     </>
   );

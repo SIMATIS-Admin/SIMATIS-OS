@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../api.js', () => api);
 
-import { PlanifierSemaine, SemaineContenu } from './Semaine.js';
+import { PlanifierSemaine, Semaine } from './Semaine.js';
 
 const tache = (t: Partial<TacheSemaine> & Pick<TacheSemaine, 'id' | 'titre'>): TacheSemaine => ({
   actionId: t.id,
@@ -76,7 +76,7 @@ const semaine = (
   ...modif,
 });
 
-const rendre = () => render(<SemaineContenu slug="simatis" onFermer={() => undefined} />);
+const rendre = () => render(<Semaine slug="simatis" onFermer={() => undefined} />);
 
 afterEach(() => {
   cleanup();
@@ -133,8 +133,8 @@ describe('Semaine à planifier', () => {
       semaine({ statut: 'validee', valideeLe: '2027-01-15T10:00:00.000Z' }, []),
     );
     const onValide = vi.fn();
-    render(<SemaineContenu slug="simatis" onFermer={() => undefined} onValide={onValide} />);
-    const hors = (await screen.findByRole('region', { name: 'Hors de la semaine' })) as HTMLElement;
+    render(<Semaine slug="simatis" onFermer={() => undefined} onValide={onValide} />);
+    const hors = await screen.findByRole('region', { name: 'Hors de la semaine' });
     expect(within(hors).getByText('Sans place')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Valider la semaine (2 tâches)' })).toBeTruthy();
 
