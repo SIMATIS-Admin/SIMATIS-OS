@@ -1,0 +1,291 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setupTestApp, type TestApp } from '../../test/database.js';
+import { buildApp } from '../app.js';
+import { withInstance } from '../db/context.js';
+import { createInstance } from '../instances/service.js';
+import { mouvementsRemboursementsIk } from './charges-associe.js';
+import { PLAN_VIDE, type Cascade } from './plan.js';
+import type { PlanComplet } from './plan-service.js';
+
+// Données fictives : aucun lieu, client, montant ni barème réels. Mois lointains : le résultat ne dépend
+// pas de la date du jour.
+describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
+  let t: TestApp;
+  let app: ReturnType<typeof buildApp>;
+  const base = '/api/i/plan-propre/gestion';
+  let lieuId = '';
+  let vehiculeId = '';
+  let instId = '';
+
+  beforeAll(async () => {
+    t = await setupTestApp();
+    app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test' });
+    instId = (
+      await createInstance(t.owner.db, {
+        slug: 'plan-propre',
+        nom: 'Mon activité',
+        type: 'propre',
+        config: { modules: ['gestion'] },
+      })
+    ).id;
+    await createInstance(t.owner.db, { slug: 'plan-mandat', nom: 'Mandat', type: 'mandat' });
+  });
+  afterAll(async () => {
+    await app.close();
+    await t.drop();
+  });
+
+  const envoyer = (method: 'POST' | 'PUT', url: string, payload: object) =>
+    app.inject({ method, url: `${base}${url}`, payload });
+  const lire = (url: string) => app.inject({ method: 'GET', url: `${base}${url}` });
+  const cascade = async (query: string) => (await lire(`/plan/cascade?${query}`)).json<Cascade>();
+
+  const remuneration = {
+    actif: true,
+    netMensuelCents: 150_000,
+    tauxCotisations: 45,
+    minimumAnnuelCents: 120_000,
+    paliers: [],
+  };
+  const plan = () => ({
+    annee: 2031,
+    trajets: [
+      {
+        lieuId,
+        allersRetoursParMois: 4,
+        depuis: '2031-03',
+        peageCents: 1_400,
+        refactureHtCents: 8_000,
+      },
+    ],
+    abonnements: [
+      {
+        id: '33333333-3333-4333-8333-333333333333',
+        libelle: 'Abonnement fictif',
+        montantMensuelHtCents: 50_000,
+        depuis: '2031-03',
+      },
+    ],
+  });
+
+  it('refuse hors de « Mon activité » avec le module', async () => {
+    for (const [methode, url] of [
+      ['GET', '/api/i/plan-mandat/gestion/plan'],
+      ['PUT', '/api/i/plan-mandat/gestion/plan'],
+      ['GET', '/api/i/plan-mandat/gestion/plan/cascade?mois=2031-03'],
+    ] as const) {
+      const r = await app.inject({
+        method: methode,
+        url,
+        payload: methode === 'PUT' ? { plan: PLAN_VIDE, remuneration: null } : undefined,
+      });
+      expect(r.statusCode).toBe(403);
+    }
+  });
+
+  it('sur une base vide : plan vide, rien d’enregistré, aucun barème', async () => {
+    const r = (await lire('/plan')).json<PlanComplet>();
+    expect(r).toMatchObject({
+      plan: { annee: 2027, trajets: [], abonnements: [] },
+      remuneration: null,
+      remunerationParDefaut: { tauxCotisations: 45, minimumAnnuelCents: 120_000 },
+      lieux: [],
+      vehicule: null,
+      baremeValide: false,
+    });
+  });
+
+  it('enregistre le plan et la rémunération, les relit, et refuse un corps invalide', async () => {
+    lieuId = (await envoyer('POST', '/ik/lieux', { nom: 'Lieu fictif', distanceKm: 100 })).json<{
+      id: string;
+    }>().id;
+    const mauvais = await envoyer('PUT', '/plan', {
+      plan: { ...plan(), annee: 1999 },
+      remuneration: null,
+    });
+    expect(mauvais.statusCode).toBe(400);
+    expect(
+      (
+        await envoyer('PUT', '/plan', {
+          plan: plan(),
+          remuneration: { ...remuneration, tauxCotisations: 120 },
+        })
+      ).statusCode,
+    ).toBe(400);
+    const ok = await envoyer('PUT', '/plan', { plan: plan(), remuneration });
+    expect(ok.statusCode).toBe(200);
+    const relu = (await lire('/plan')).json<PlanComplet>();
+    expect(relu.plan).toEqual(plan());
+    expect(relu.remuneration).toEqual(remuneration);
+    expect(relu.lieux).toEqual([{ id: lieuId, nom: 'Lieu fictif', distanceKm: 100 }]);
+  });
+
+  it('sans véhicule ni barème validé : IK à zéro avec avertissement, jamais d’erreur', async () => {
+    const c = await cascade('mois=2031-03');
+    expect(c.fraisRembourses.ikCents).toBe(0);
+    expect(c.avertissements.join(' ')).toContain('pas de barème validé');
+    vehiculeId = (
+      await envoyer('POST', '/ik/vehicules', { libelle: 'Voiture', categorie: 'auto' })
+    ).json<{ id: string }>().id;
+    const sansBareme = await cascade('mois=2031-03');
+    expect(sansBareme.fraisRembourses.ikCents).toBe(0);
+    expect(sansBareme.avertissements.join(' ')).toContain('pas de barème validé');
+    expect(Number.isFinite(sansBareme.resteSocieteCents)).toBe(true);
+  });
+
+  const preparerMars = async () => {
+    // Recette certaine retenue ; une hypothèse du même mois ne l'est pas (scénario central).
+    await envoyer('POST', '/revenus', {
+      libelle: 'Recette fictive',
+      montantHtCents: 400_000,
+      tvaCents: 80_000,
+      date: '2031-03-10',
+    });
+    await envoyer('POST', '/revenus', {
+      libelle: 'Hypothèse fictive',
+      montantHtCents: 100_000,
+      date: '2031-03-12',
+      certitude: 'hypothese',
+    });
+    // Dépense de la société, HT = TTC − TVA ; une autre sans TVA est comptée TTC et signalée.
+    await envoyer('POST', '/depenses', {
+      libelle: 'Outil fictif',
+      montantTtcCents: 72_000,
+      tvaCents: 12_000,
+      statut: 'reelle',
+      dateDebut: '2031-03-05',
+    });
+    await envoyer('POST', '/depenses', {
+      libelle: 'Achat sans TVA fictif',
+      montantTtcCents: 10_000,
+      statut: 'reelle',
+      dateDebut: '2031-03-06',
+    });
+    // Dépense avancée par l'associé : un frais remboursé.
+    await envoyer('POST', '/depenses', {
+      libelle: 'Loyer fictif',
+      montantTtcCents: 40_000,
+      statut: 'reelle',
+      dateDebut: '2031-03-01',
+      payeur: 'associe',
+    });
+    // Barème fictif progressif : 0,60 € du km jusqu'à 500 km, puis 0,40 € du km + 100 € de forfait.
+    const b = await envoyer('POST', '/ik/baremes', {
+      annee: 2031,
+      categorie: 'auto',
+      source: 'Barème fictif de test',
+      tranches: [
+        { deKm: 0, jusquaKm: 500, tauxDixMilliemes: 6_000, forfaitCents: 0 },
+        { deKm: 500, jusquaKm: null, tauxDixMilliemes: 4_000, forfaitCents: 10_000 },
+      ],
+    });
+    await envoyer('POST', `/ik/baremes/${b.json<{ id: string }>().id}/valider`, {
+      date: '2031-01-02',
+    });
+  };
+
+  it('cascade du mois : chaque marche vaut la somme attendue', async () => {
+    await preparerMars();
+    const c = await cascade('mois=2031-03');
+    // 400 000 de recette + 50 000 d'abonnement fictif + 4 billets refacturés à 80 €.
+    expect(c.encaisseCalculeHtCents).toBe(482_000);
+    expect(c.encaisseHtCents).toBe(482_000);
+    // 600 € HT d'outil + 100 € sans TVA comptés TTC.
+    expect(c.fraisSocieteHtCents).toBe(70_000);
+    // 4 aller-retours de 100 km : 400 km à 0,60 €.
+    expect(c.fraisRembourses).toEqual({
+      ikCents: 24_000,
+      peagesPrevusCents: 5_600,
+      fraisAvancesCents: 40_000,
+      totalCents: 69_600,
+    });
+    expect(c).toMatchObject({
+      netCents: 150_000,
+      urssafCents: 67_500,
+      resteSocieteCents: 124_900,
+      comptePersoCents: 219_600,
+    });
+    expect(c.avertissements.join(' ')).toContain('sans TVA renseignée');
+    expect(c.avertissements.join(' ')).toContain('Pipe non compté');
+  });
+
+  it('le curseur et l’encaissé forcé recalculent sans rien enregistrer', async () => {
+    const zero = await cascade('mois=2031-03&net=0');
+    expect(zero).toMatchObject({ netCents: 0, urssafCents: 10_000, comptePersoCents: 69_600 });
+    const taux = await cascade('mois=2031-03&net=100000&taux=50');
+    expect(taux.urssafCents).toBe(50_000);
+    const inactive = await cascade('mois=2031-03&actif=0');
+    expect(inactive).toMatchObject({ netCents: 0, urssafCents: 0 });
+    const force = await cascade('mois=2031-03&encaisse=300000');
+    expect(force).toMatchObject({
+      encaisseHtCents: 300_000,
+      encaisseCalculeHtCents: 482_000,
+      resteSocieteCents: 300_000 - 70_000 - 69_600 - 150_000 - 67_500,
+    });
+    // Rien n'a été enregistré.
+    expect((await lire('/plan')).json<PlanComplet>().remuneration).toEqual(remuneration);
+  });
+
+  it('un mois avec trajets réels ne reçoit pas les trajets types, et le cumul du barème suit', async () => {
+    // Avril : un trajet réel de 200 km. Le cumul de l'année repart de mars (400 km types) : 600 km,
+    // tranche 2 ; 34 000 − 24 000 déjà indemnisés = 100 €. Sans le cumul, ce serait 120 €.
+    await envoyer('POST', '/ik/trajets', {
+      vehiculeId,
+      date: '2031-04-02',
+      trajet: 'Domicile à Lieu fictif',
+      commentaire: 'Réunion fictive',
+      kmAllerRetour: 200,
+    });
+    const avril = await cascade('mois=2031-04');
+    expect(avril.fraisRembourses).toMatchObject({ ikCents: 10_000, peagesPrevusCents: 0 });
+    // Pas de billets refacturés non plus : seul l'abonnement fictif entre dans l'encaissé.
+    expect(avril.encaisseCalculeHtCents).toBe(50_000);
+    // Mai revient aux trajets types, avec le cumul d'avril réel : 600 → 1 000 km.
+    const mai = await cascade('mois=2031-05');
+    expect(mai.fraisRembourses).toMatchObject({ ikCents: 16_000, peagesPrevusCents: 5_600 });
+  });
+
+  it('un lieu disparu du plan est signalé, pas deviné', async () => {
+    const orphelin = plan();
+    orphelin.trajets[0]!.lieuId = '44444444-4444-4444-8444-444444444444';
+    await envoyer('PUT', '/plan', { plan: orphelin, remuneration });
+    const c = await cascade('mois=2031-06');
+    expect(c.fraisRembourses.ikCents).toBe(0);
+    expect(c.avertissements.join(' ')).toContain('Lieu introuvable');
+    await envoyer('PUT', '/plan', { plan: plan(), remuneration });
+  });
+
+  it('à défaut du barème de l’année, le dernier barème validé sert, avec un avertissement', async () => {
+    // Le barème 2032 n'existe pas encore : 800 km déjà faits en janvier-février (types), puis 400 km
+    // de mars en tranche 2 : 0,40 € du km + 100 € de forfait, moins ce qui était déjà indemnisé.
+    const c = await cascade('mois=2032-03');
+    expect(c.fraisRembourses.ikCents).toBe(16_000);
+    expect(c.avertissements.join(' ')).toContain('barème 2031');
+    expect(c.avertissements.join(' ')).not.toContain('pas de barème validé');
+    expect((await lire('/plan')).json<PlanComplet>().baremeValide).toBe(true);
+  });
+
+  it('les IK de l’année précédente non remboursées restent dues en janvier', async () => {
+    // Le trajet réel d'avril 2031 n'est pas remboursé : au 10 janvier 2032, il sort encore.
+    const mouvements = await withInstance(t.app.db, instId, (tx) =>
+      mouvementsRemboursementsIk(tx, { aujourdhui: '2032-01-10', fin: '2032-03-31' }),
+    );
+    const avril = mouvements.find((m) => m.ref === `ik:remboursement:2031-04:${vehiculeId}`);
+    expect(avril).toMatchObject({ sens: 'sortie', date: '2032-01-10' });
+    expect(avril!.montantCents).toBeGreaterThan(0);
+  });
+
+  it('refuse un mois ou des montants mal formés', async () => {
+    for (const q of [
+      'mois=2031-13',
+      'mois=mars',
+      '',
+      'mois=2031-03&net=-1',
+      'mois=2031-03&net=100000001',
+      'mois=2031-03&encaisse=abc',
+      'mois=2031-03&taux=101',
+      'mois=2031-03&actif=2',
+    ])
+      expect((await lire(`/plan/cascade?${q}`)).statusCode).toBe(400);
+  });
+});

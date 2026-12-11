@@ -3657,7 +3657,9 @@ export type ReglagesGestion = {
   seuilCents: number | null;
   delaiPaiementJours: number | null;
   scenarios: Record<ScenarioTresorerie, ConfigScenarioTresorerie>;
+  // Lus ici, mais réglés dans l'onglet Plan : les réglages de trésorerie ne les envoient pas.
   remuneration: RemunerationGestion | null;
+  plan: PlanGestion;
 };
 export type ScenarioTresorerie = 'securise' | 'central' | 'ambitieux';
 export type CertitudeTresorerie = 'certaine' | 'probable' | 'hypothese';
@@ -3666,13 +3668,14 @@ export type ConfigScenarioTresorerie = {
   certitudes: CertitudeTresorerie[];
   pipe: 'aucun' | 'pondere' | 'total' | 'chaud';
 };
+// Rémunération du gérant (travailleur non salarié) : un net mensuel, des cotisations en % du net avec un
+// minimum annuel, et des paliers (« dès juillet, 2 000 € »).
 export type RemunerationGestion = {
   actif: boolean;
-  base: 'brut' | 'net' | 'cout';
-  montantCents: number;
-  tauxSalarial: number;
-  tauxPatronal: number;
-  periodicite: 'mensuelle' | 'trimestrielle';
+  netMensuelCents: number;
+  tauxCotisations: number;
+  minimumAnnuelCents: number;
+  paliers: { depuis: string; netMensuelCents: number }[];
 };
 export type MouvementTresorerie = {
   date: string;
@@ -3729,10 +3732,7 @@ export type ProjectionTresorerie = {
   }[];
   pipe: { affaires: AffairePipe[]; decalageMois: number };
   remuneration: {
-    brutCents: number;
     netCents: number;
-    salarialCents: number;
-    patronalCents: number;
     urssafCents: number;
     coutCents: number;
     inclus: boolean;
@@ -3830,8 +3830,78 @@ export const validerImport = (
   );
 export const fetchReglagesGestion = (slug: string) =>
   getJson<ReglagesGestion>(inst(slug, 'gestion/reglages'));
-export const saveReglagesGestion = (slug: string, r: ReglagesGestion) =>
-  sendJson<ReglagesGestion>('PUT', inst(slug, 'gestion/reglages'), r);
+export const saveReglagesGestion = (
+  slug: string,
+  r: Omit<ReglagesGestion, 'remuneration' | 'plan'>,
+) => sendJson<ReglagesGestion>('PUT', inst(slug, 'gestion/reglages'), r);
+
+// Plan de rémunération : hypothèses enregistrées et cascade du mois (voir src/gestion/plan.ts).
+export type TrajetTypeGestion = {
+  lieuId: string;
+  allersRetoursParMois: number;
+  depuis: string;
+  peageCents: number;
+  refactureHtCents: number;
+};
+export type AbonnementFictifGestion = {
+  id: string;
+  libelle: string;
+  montantMensuelHtCents: number;
+  depuis: string;
+};
+export type PlanGestion = {
+  annee: number;
+  trajets: TrajetTypeGestion[];
+  abonnements: AbonnementFictifGestion[];
+};
+export type PlanCompletGestion = {
+  plan: PlanGestion;
+  remuneration: RemunerationGestion | null;
+  remunerationParDefaut: RemunerationGestion;
+  lieux: { id: string; nom: string; distanceKm: number }[];
+  vehicule: { id: string; libelle: string } | null;
+  baremeValide: boolean;
+};
+export type CascadeMois = {
+  mois: string;
+  encaisseCalculeHtCents: number;
+  encaisseHtCents: number;
+  fraisSocieteHtCents: number;
+  fraisRembourses: {
+    ikCents: number;
+    peagesPrevusCents: number;
+    fraisAvancesCents: number;
+    totalCents: number;
+  };
+  netCents: number;
+  urssafCents: number;
+  resteSocieteCents: number;
+  comptePersoCents: number;
+  avertissements: string[];
+};
+// Ce que le curseur essaie sans l'enregistrer.
+export type EssaiCascade = {
+  netCents: number;
+  tauxCotisations: number;
+  minimumAnnuelCents: number;
+  actif: boolean;
+  encaisseCents?: number;
+};
+export const fetchPlanRemuneration = (slug: string) =>
+  getJson<PlanCompletGestion>(inst(slug, 'gestion/plan'));
+export const savePlanRemuneration = (
+  slug: string,
+  corps: { plan: PlanGestion; remuneration: RemunerationGestion | null },
+) => sendJson<PlanCompletGestion>('PUT', inst(slug, 'gestion/plan'), corps);
+export const fetchCascade = (slug: string, mois: string, e: EssaiCascade) =>
+  getJson<CascadeMois>(
+    inst(
+      slug,
+      `gestion/plan/cascade?mois=${mois}&net=${e.netCents}&taux=${e.tauxCotisations}` +
+        `&minimum=${e.minimumAnnuelCents}&actif=${e.actif ? 1 : 0}` +
+        (e.encaisseCents == null ? '' : `&encaisse=${e.encaisseCents}`),
+    ),
+  );
 export const fetchTva = (slug: string, mois: string) =>
   getJson<SuiviTvaGestion>(inst(slug, `gestion/tva?mois=${mois}`));
 export const saveTva = (

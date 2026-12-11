@@ -1,24 +1,29 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
+import { withInstance } from '../db/context.js';
 import { createInstance } from '../instances/service.js';
-import { ajouterMois, type Projection } from './tresorerie.js';
+import { PLAN_VIDE } from './plan.js';
+import { ajouterMois, ecrirePlan, SCENARIOS_PAR_DEFAUT, type Projection } from './tresorerie.js';
 import type { SuiviTva } from './tva.js';
 
 describe('Routes Gestion — trésorerie, réglages et TVA', () => {
   let t: TestApp;
   let app: ReturnType<typeof buildApp>;
+  let instId = '';
   const base = '/api/i/tre-propre/gestion';
 
   beforeAll(async () => {
     t = await setupTestApp();
     app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test' });
-    await createInstance(t.owner.db, {
-      slug: 'tre-propre',
-      nom: 'Mon activité',
-      type: 'propre',
-      config: { modules: ['gestion'] },
-    });
+    instId = (
+      await createInstance(t.owner.db, {
+        slug: 'tre-propre',
+        nom: 'Mon activité',
+        type: 'propre',
+        config: { modules: ['gestion'] },
+      })
+    ).id;
     await createInstance(t.owner.db, { slug: 'tre-mandat', nom: 'Mandat', type: 'mandat' });
   });
   afterAll(async () => {
@@ -129,7 +134,21 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
       .flatMap((x) => x.mouvements)
       .filter((m) => m.sens === 'sortie');
     expect(sorties.length).toBeGreaterThan(0);
-    expect(sorties.every((m) => m.libelle === 'Outil fictif')).toBe(true);
+    // Hors TVA à reverser (la recette certaine porte 600 € de TVA) et remboursement du loyer à
+    // l'associé, seul l'outil de la société sort.
+    expect(
+      sorties
+        .filter((m) => !m.ref.startsWith('tva:') && !m.ref.startsWith('remboursement:'))
+        .every((m) => m.libelle === 'Outil fictif'),
+    ).toBe(true);
+    const loyers = sorties.filter((m) => m.ref.startsWith('remboursement:depense:'));
+    expect(loyers.length).toBeGreaterThan(0);
+    expect(
+      loyers.every((m) => m.montantCents === 40_000 && m.libelle.includes('Loyer fictif')),
+    ).toBe(true);
+    expect(sorties.filter((m) => m.ref.startsWith('tva:')).map((m) => m.montantCents)).toEqual([
+      60_000,
+    ]);
     expect(securise!.periodes.at(-1)!.soldeFinCents).not.toBeNull();
   });
 
@@ -235,19 +254,135 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
     );
   });
 
-  describe('rémunération', () => {
+  describe('TVA à reverser', () => {
+    const mouvementsDe = (p: Projection, prefixe: string, scenario = 1) =>
+      p.scenarios[scenario]!.periodes.flatMap((x) => x.mouvements).filter((m) =>
+        m.ref.startsWith(prefixe),
+      );
+
+    it('sort la TVA collectée moins la déductible le 20 du mois suivant, et la signale estimée', async () => {
+      await reglages({ soldeCents: 0, soldeDate: '2000-01-01', soldeSource: 'relevé fictif' });
+      const aujourdhui = (await projection()).aujourdhui;
+      const mois = ajouterMois(aujourdhui, 3).slice(0, 7);
+      await json('POST', '/revenus', {
+        libelle: 'Vente à TVA fictive',
+        montantHtCents: 700_000,
+        tvaCents: 140_000,
+        date: `${mois}-10`,
+      });
+      await json('POST', '/depenses', {
+        libelle: 'Achat à TVA fictif',
+        montantTtcCents: 120_000,
+        tvaCents: 20_000,
+        statut: 'prevue',
+        dateDebut: `${mois}-12`,
+      });
+      const p = await projection('horizon=12');
+      const tva = mouvementsDe(p, `tva:${mois}`);
+      expect(tva).toHaveLength(1);
+      expect(tva[0]).toMatchObject({
+        date: `${ajouterMois(`${mois}-01`, 1).slice(0, 7)}-20`,
+        sens: 'sortie',
+        montantCents: 120_000,
+        estime: true,
+      });
+      expect(p.avertissements.join(' ')).toContain('TVA à reverser estimée');
+    });
+
+    it('le scénario sécurisé ne reverse pas la TVA d’une recette hypothétique', async () => {
+      const aujourdhui = (await projection()).aujourdhui;
+      const mois = ajouterMois(aujourdhui, 5).slice(0, 7);
+      await json('POST', '/revenus', {
+        libelle: 'Hypothèse à TVA fictive',
+        montantHtCents: 500_000,
+        tvaCents: 100_000,
+        date: `${mois}-10`,
+        certitude: 'hypothese',
+      });
+      const p = await projection('horizon=12');
+      expect(mouvementsDe(p, `tva:${mois}`, 0)).toHaveLength(0);
+      expect(mouvementsDe(p, `tva:${mois}`, 2).map((m) => m.montantCents)).toEqual([100_000]);
+    });
+  });
+
+  describe('IK à rembourser à l’associé', () => {
+    const iksDe = (p: Projection) =>
+      p.scenarios[1]!.periodes.flatMap((x) => x.mouvements).filter((m) =>
+        m.ref.startsWith('ik:remboursement:'),
+      );
+    let mois = '';
+    let finMois = '';
+    let vehiculeId = '';
+
+    it('sans barème validé, aucune IK n’est inventée', async () => {
+      const aujourdhui = (await projection()).aujourdhui;
+      mois = aujourdhui.slice(0, 7);
+      const [a, m] = mois.split('-').map(Number) as [number, number];
+      finMois = `${mois}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}`;
+      vehiculeId = (
+        await json('POST', '/ik/vehicules', { libelle: 'Voiture', categorie: 'auto' })
+      ).json<{ id: string }>().id;
+      expect(
+        (
+          await json('POST', '/ik/trajets', {
+            vehiculeId,
+            date: `${mois}-02`,
+            trajet: 'Domicile à Lieu fictif',
+            commentaire: 'Réunion fictive',
+            kmAllerRetour: 80,
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(iksDe(await projection('horizon=3'))).toHaveLength(0);
+    });
+
+    it('avec un barème validé, les IK non remboursées sortent en fin de mois', async () => {
+      const b = await json('POST', '/ik/baremes', {
+        annee: Number(mois.slice(0, 4)),
+        categorie: 'auto',
+        source: 'Barème fictif de test',
+        tranches: [{ deKm: 0, jusquaKm: null, tauxDixMilliemes: 5_000, forfaitCents: 0 }],
+      });
+      await json('POST', `/ik/baremes/${b.json<{ id: string }>().id}/valider`, {
+        date: `${mois}-01`,
+      });
+      const ik = iksDe(await projection('horizon=3'));
+      expect(ik).toHaveLength(1);
+      expect(ik[0]).toMatchObject({
+        sens: 'sortie',
+        montantCents: 4_000,
+        ref: `ik:remboursement:${mois}:${vehiculeId}`,
+        estime: true,
+      });
+      expect(ik[0]!.date >= (await projection()).aujourdhui).toBe(true);
+      expect(ik[0]!.date <= finMois).toBe(true);
+    });
+
+    it('une IK déjà remboursée ne sort plus', async () => {
+      await t.owner.pool.query(
+        `update gestion_ik_trajets set statut = 'rembourse' where instance_id = $1`,
+        [instId],
+      );
+      expect(iksDe(await projection('horizon=3'))).toHaveLength(0);
+    });
+  });
+
+  describe('rémunération du gérant', () => {
     const sortiesSalaire = (p: Projection) =>
       p.scenarios[1]!.periodes.flatMap((x) => x.mouvements).filter((m) =>
         m.ref.startsWith('remuneration:'),
       );
-    const salaire = {
+    const gerant = {
       actif: true,
-      base: 'brut',
-      montantCents: 400_000,
-      tauxSalarial: 20,
-      tauxPatronal: 40,
-      periodicite: 'mensuelle',
+      netMensuelCents: 150_000,
+      tauxCotisations: 45,
+      minimumAnnuelCents: 120_000,
+      paliers: [],
     };
+    const enregistrer = (remuneration: object | null) =>
+      withInstance(t.app.db, instId, (tx) =>
+        ecrirePlan(tx, instId, { plan: PLAN_VIDE, remuneration: remuneration as never }),
+      );
 
     it('sans réglage, aucune rémunération n’est projetée', async () => {
       await reglages({});
@@ -257,23 +392,22 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
     });
 
     it('projette le net et les cotisations, et se retire avec remuneration=0', async () => {
-      await reglages({ remuneration: salaire });
+      await enregistrer(gerant);
       const p = await projection('horizon=6');
-      expect(p.remuneration).toMatchObject({
-        brutCents: 400_000,
-        netCents: 320_000,
-        urssafCents: 240_000,
-        coutCents: 560_000,
+      expect(p.remuneration).toEqual({
+        netCents: 150_000,
+        urssafCents: 67_500,
+        coutCents: 217_500,
         inclus: true,
       });
       const m = sortiesSalaire(p);
       expect(
         m
           .filter((x) => x.ref.startsWith('remuneration:net'))
-          .every((x) => x.montantCents === 320_000),
+          .every((x) => x.montantCents === 150_000),
       ).toBe(true);
       expect(
-        m.some((x) => x.ref.startsWith('remuneration:urssaf') && x.montantCents === 240_000),
+        m.some((x) => x.ref.startsWith('remuneration:urssaf') && x.montantCents === 67_500),
       ).toBe(true);
       // Les trois scénarios portent la même rémunération.
       expect(
@@ -284,19 +418,56 @@ describe('Routes Gestion — trésorerie, réglages et TVA', () => {
       const sans = await projection('horizon=6&remuneration=0');
       expect(sortiesSalaire(sans)).toHaveLength(0);
       expect(sans.remuneration).toMatchObject({ inclus: false });
-      await reglages({});
     });
 
-    it('refuse une rémunération incohérente', async () => {
-      expect((await reglages({ remuneration: { ...salaire, tauxSalarial: 120 } })).statusCode).toBe(
-        400,
+    it('les réglages de trésorerie ne touchent ni la rémunération ni le plan', async () => {
+      await enregistrer(gerant);
+      expect(
+        (await reglages({ seuilMode: 'aucun', remuneration: null, plan: {} })).statusCode,
+      ).toBe(200);
+      const p = await projection('horizon=6');
+      expect(p.remuneration).toMatchObject({ netCents: 150_000 });
+      expect(p.reglages.plan).toEqual(PLAN_VIDE);
+    });
+
+    it('un ancien réglage au format salarié se lit comme absent, sans toucher aux scénarios', async () => {
+      const scenarios = {
+        securise: { certitudes: ['certaine'], pipe: 'aucun' },
+        central: { certitudes: ['certaine'], pipe: 'aucun' },
+        ambitieux: { certitudes: ['certaine', 'probable', 'hypothese'], pipe: 'total' },
+      };
+      await t.owner.pool.query(
+        `update gestion_reglages set modele = $1::jsonb where instance_id = $2`,
+        [
+          JSON.stringify({
+            scenarios,
+            remuneration: {
+              actif: true,
+              base: 'brut',
+              montantCents: 400_000,
+              tauxSalarial: 20,
+              tauxPatronal: 40,
+              periodicite: 'mensuelle',
+            },
+          }),
+          instId,
+        ],
       );
-      expect((await reglages({ remuneration: { ...salaire, montantCents: 0 } })).statusCode).toBe(
-        400,
+      const p = await projection('horizon=3');
+      expect(p.remuneration).toBeNull();
+      expect(p.reglages.scenarios).toEqual(scenarios);
+      expect(p.reglages.plan).toEqual(PLAN_VIDE);
+    });
+
+    it('un modèle illisible retombe sur les réglages d’origine', async () => {
+      await t.owner.pool.query(
+        `update gestion_reglages set modele = '"n importe quoi"'::jsonb where instance_id = $1`,
+        [instId],
       );
-      expect((await reglages({ remuneration: { ...salaire, base: 'autre' } })).statusCode).toBe(
-        400,
-      );
+      const p = await projection('horizon=3');
+      expect(p.remuneration).toBeNull();
+      expect(p.reglages.scenarios).toEqual(SCENARIOS_PAR_DEFAUT);
+      await reglages({});
     });
   });
 

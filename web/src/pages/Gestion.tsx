@@ -34,6 +34,7 @@ import { fusionnerMouvements, type FiltreMouvement, type Mouvement } from './ges
 import { Factures } from './gestion/Factures.js';
 import { GestionImport } from './gestion/GestionImport.js';
 import { GestionPipe, VerdictBandeau } from './gestion/GestionPipe.js';
+import { GestionPlan } from './gestion/GestionPlan.js';
 import { Mouvements } from './gestion/Mouvements.js';
 import { verdictProjection } from './gestion/verdict.js';
 import { GestionTresorerie, type ParamsTresorerie } from './GestionTresorerie.js';
@@ -41,9 +42,10 @@ import { GestionIk } from './GestionIk.js';
 import { GestionTva } from './GestionTva.js';
 import { GestionRevenuTiroir, TYPES_REVENU, type CibleRevenu } from './GestionRevenuTiroir.js';
 
-type Onglet = 'pilotage' | 'mouvements' | 'factures' | 'importer' | 'tva';
+type Onglet = 'pilotage' | 'plan' | 'mouvements' | 'factures' | 'importer' | 'tva';
 const ONGLETS: [Onglet, string][] = [
   ['pilotage', 'Pilotage'],
+  ['plan', 'Plan'],
   ['mouvements', 'Mouvements'],
   ['factures', 'Factures'],
   ['importer', 'Importer'],
@@ -559,6 +561,7 @@ export function Gestion({
           {revenusParMandat}
         </>
       )}
+      {onglet === 'plan' && <GestionPlan slug={slug} />}
       {onglet === 'mouvements' && (
         <Mouvements
           key={filtreMouvement}
