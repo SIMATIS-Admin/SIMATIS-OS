@@ -3919,14 +3919,41 @@ export type CascadeMois = {
   resteSocieteCents: number;
   comptePersoCents: number;
   avertissements: string[];
+  detail: {
+    recettes: LigneCascadeGestion[];
+    fraisSociete: LigneCascadeGestion[];
+    fraisRembourses: LigneCascadeGestion[];
+  };
 };
-// Ce que le curseur essaie sans l'enregistrer.
+// Une ligne de la cascade : `origine` renseignée = elle existe dans Gestion (`cle` : revenu:<id> ou
+// depense:<id>), sinon elle vient du plan.
+export type LigneCascadeGestion = {
+  cle: string;
+  libelle: string;
+  detail: string | null;
+  nature: 'ik' | 'peage' | 'avance' | null;
+  montantCents: number;
+  montantInitialCents: number;
+  ajuste: 'modifie' | 'exclu' | null;
+  origine: {
+    kind: 'revenu' | 'depense';
+    id: string;
+    type: string | null;
+    recurrente: boolean;
+    tvaCents: number | null;
+  } | null;
+};
+// Simulation d'une ligne : un autre montant, ou la ligne mise de côté.
+export type AjustementGestion = { cle: string; exclu?: boolean; montantCents?: number };
+// Ce que Marc essaie à l'écran sans l'enregistrer.
 export type EssaiCascade = {
   netCents: number;
   tauxCotisations: number;
   minimumAnnuelCents: number;
   actif: boolean;
   encaisseCents?: number;
+  plan: PlanGestion;
+  ajustements: AjustementGestion[];
 };
 export const fetchPlanRemuneration = (slug: string) =>
   getJson<PlanCompletGestion>(inst(slug, 'gestion/plan'));
@@ -3935,14 +3962,16 @@ export const savePlanRemuneration = (
   corps: { plan: PlanGestion; remuneration: RemunerationGestion | null },
 ) => sendJson<PlanCompletGestion>('PUT', inst(slug, 'gestion/plan'), corps);
 export const fetchCascade = (slug: string, mois: string, e: EssaiCascade) =>
-  getJson<CascadeMois>(
-    inst(
-      slug,
-      `gestion/plan/cascade?mois=${mois}&net=${e.netCents}&taux=${e.tauxCotisations}` +
-        `&minimum=${e.minimumAnnuelCents}&actif=${e.actif ? 1 : 0}` +
-        (e.encaisseCents == null ? '' : `&encaisse=${e.encaisseCents}`),
-    ),
-  );
+  sendJson<CascadeMois>('POST', inst(slug, 'gestion/plan/cascade'), {
+    mois,
+    net: e.netCents,
+    taux: e.tauxCotisations,
+    minimum: e.minimumAnnuelCents,
+    actif: e.actif,
+    encaisse: e.encaisseCents,
+    plan: e.plan,
+    ajustements: e.ajustements,
+  });
 export const fetchTva = (slug: string, mois: string) =>
   getJson<SuiviTvaGestion>(inst(slug, `gestion/tva?mois=${mois}`));
 export const saveTva = (

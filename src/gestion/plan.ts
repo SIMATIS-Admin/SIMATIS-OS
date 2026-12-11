@@ -46,6 +46,56 @@ export function ikTrajetsTypes(
   return indemnitesParTrajet(tranches, kmAvant, kms).reduce((t, x) => t + x.indemniteCents, 0);
 }
 
+// Une ligne de la cascade : ce que Marc voit, peut simuler (montant, exclusion) ou, quand elle vient de
+// Gestion, appliquer dans Gestion. `cle` est stable : `revenu:<id>` et `depense:<id>` pour Gestion,
+// `plan:...` pour ce que le plan ajoute.
+export type LigneCascade = {
+  cle: string;
+  libelle: string;
+  detail: string | null;
+  // 'ik', 'peage' et 'avance' répartissent les frais remboursés.
+  nature: 'ik' | 'peage' | 'avance' | null;
+  // Montant retenu (0 si la ligne est exclue) et montant d'origine, avant la simulation.
+  montantCents: number;
+  montantInitialCents: number;
+  ajuste: 'modifie' | 'exclu' | null;
+  // Présent seulement pour une ligne qui existe dans Gestion. `tvaCents` : TVA d'une dépense, pour
+  // reporter un montant hors taxes dans Gestion.
+  origine: {
+    kind: 'revenu' | 'depense';
+    id: string;
+    type: string | null;
+    recurrente: boolean;
+    tvaCents: number | null;
+  } | null;
+};
+export type DetailCascade = {
+  recettes: LigneCascade[];
+  fraisSociete: LigneCascade[];
+  fraisRembourses: LigneCascade[];
+};
+export const DETAIL_VIDE: DetailCascade = { recettes: [], fraisSociete: [], fraisRembourses: [] };
+
+// Simulation d'une ligne : un autre montant, ou la ligne mise de côté.
+export const ajustementSchema = z.object({
+  cle: z.string().min(1).max(120),
+  exclu: z.boolean().optional(),
+  montantCents: z.number().int().min(0).max(100_000_000_00).optional(),
+});
+export type Ajustement = z.infer<typeof ajustementSchema>;
+
+export function ajusterLigne(
+  l: Omit<LigneCascade, 'montantInitialCents' | 'ajuste'>,
+  ajustements: Ajustement[],
+): LigneCascade {
+  const a = ajustements.find((x) => x.cle === l.cle);
+  const initial = l.montantCents;
+  if (a?.exclu) return { ...l, montantCents: 0, montantInitialCents: initial, ajuste: 'exclu' };
+  if (a?.montantCents !== undefined && a.montantCents !== initial)
+    return { ...l, montantCents: a.montantCents, montantInitialCents: initial, ajuste: 'modifie' };
+  return { ...l, montantInitialCents: initial, ajuste: null };
+}
+
 export type Cascade = {
   mois: string;
   // Recettes réelles retenues + abonnements « si je signe » + billets refacturés des trajets types.
@@ -66,6 +116,8 @@ export type Cascade = {
   // Ce qui arrive sur le compte perso : la rémunération nette et les frais remboursés.
   comptePersoCents: number;
   avertissements: string[];
+  // Le détail ligne par ligne, d'où viennent les totaux ci-dessus.
+  detail: DetailCascade;
 };
 
 export function cascade(e: {
@@ -79,6 +131,7 @@ export function cascade(e: {
   netCents: number;
   urssafCents: number;
   avertissements: string[];
+  detail: DetailCascade;
 }): Cascade {
   const encaisseHtCents = e.encaisseForceCents ?? e.encaisseCalculeHtCents;
   const totalCents = e.ikCents + e.peagesPrevusCents + e.fraisAvancesCents;
@@ -99,5 +152,6 @@ export function cascade(e: {
       encaisseHtCents - e.fraisSocieteHtCents - totalCents - e.netCents - e.urssafCents,
     comptePersoCents: e.netCents + totalCents,
     avertissements: e.avertissements,
+    detail: e.detail,
   };
 }

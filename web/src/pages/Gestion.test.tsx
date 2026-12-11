@@ -127,6 +127,7 @@ const cascadePlan = {
   resteSocieteCents: 0,
   comptePersoCents: 0,
   avertissements: [],
+  detail: { recettes: [], fraisSociete: [], fraisRembourses: [] },
 };
 
 const mandats = [{ slug: 'mandat-test', nom: 'Mandat test' }];

@@ -2,7 +2,15 @@ import { and, eq, gte, isNull, lte } from 'drizzle-orm';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { lireConfigIk } from './ik.js';
-import { cascade, ikTrajetsTypes, type Cascade, type Plan } from './plan.js';
+import {
+  ajusterLigne,
+  cascade,
+  ikTrajetsTypes,
+  type Ajustement,
+  type Cascade,
+  type LigneCascade,
+  type Plan,
+} from './plan.js';
 import {
   cotisationsPourNet,
   netDuMois,
@@ -30,6 +38,8 @@ const dernierJour = (mois: string) => {
   const [a, m] = mois.split('-').map(Number) as [number, number];
   return `${mois}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
+const euros = (cents: number) =>
+  `${(cents / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} €`;
 const somme = <T>(l: T[], f: (x: T) => number) => l.reduce((t, x) => t + f(x), 0);
 
 async function contexteIk(tx: Executor, annee: number) {
@@ -76,11 +86,23 @@ export type RemunerationEssayee = {
 // type, et le cumul annuel du barème compte les kilomètres types des mois précédents sans trajet réel.
 export async function calculerCascade(
   tx: Executor,
-  p: { mois: string; encaisseForceCents?: number; essai?: RemunerationEssayee },
+  p: {
+    mois: string;
+    encaisseForceCents?: number;
+    essai?: RemunerationEssayee;
+    // Un plan essayé à l'écran remplace le plan enregistré, sans l'écraser.
+    plan?: Plan;
+    // Lignes de Gestion ou du plan que Marc exclut ou change pour simuler.
+    ajustements?: Ajustement[];
+  },
 ): Promise<Cascade> {
   const { mois } = p;
   const reglages = await lireReglages(tx);
-  const { plan, remuneration } = reglages;
+  const { remuneration } = reglages;
+  const plan = p.plan ?? reglages.plan;
+  const ajustements = p.ajustements ?? [];
+  const ligne = (l: Omit<LigneCascade, 'montantInitialCents' | 'ajuste'>) =>
+    ajusterLigne(l, ajustements);
   const annee = Number(mois.slice(0, 4));
   const numeroMois = Number(mois.slice(5));
   const avertissements: string[] = [];
@@ -97,10 +119,57 @@ export async function calculerCascade(
     avertissements.push(
       `${sansTva} dépense(s) de la société sans TVA renseignée : comptée(s) toutes taxes comprises.`,
     );
-  const fraisAvancesCents = somme(
-    depenses.filter((o) => o.payeur === 'associe'),
-    (o) => o.montantTtcCents,
+  const lignesRecettes = recettes.map((o) =>
+    ligne({
+      cle: `revenu:${o.revenuId}`,
+      libelle: o.libelle,
+      detail: o.recurrente ? `${o.type}, récurrente` : o.type,
+      nature: null,
+      montantCents: o.montantHtCents,
+      origine: {
+        kind: 'revenu',
+        id: o.revenuId,
+        type: o.type,
+        recurrente: o.recurrente,
+        tvaCents: null,
+      },
+    }),
   );
+  const lignesFraisSociete = societe.map((o) =>
+    ligne({
+      cle: `depense:${o.depenseId}`,
+      libelle: o.libelle,
+      detail:
+        o.tvaCents == null ? 'sans TVA renseignée, comptée toutes taxes comprises' : o.categorie,
+      nature: null,
+      montantCents: o.montantTtcCents - (o.tvaCents ?? 0),
+      origine: {
+        kind: 'depense',
+        id: o.depenseId,
+        type: o.categorie,
+        recurrente: o.recurrente,
+        tvaCents: o.tvaCents,
+      },
+    }),
+  );
+  const lignesAvances = depenses
+    .filter((o) => o.payeur === 'associe')
+    .map((o) =>
+      ligne({
+        cle: `depense:${o.depenseId}`,
+        libelle: o.libelle,
+        detail: 'avancé par vous, remboursé toutes taxes comprises',
+        nature: 'avance',
+        montantCents: o.montantTtcCents,
+        origine: {
+          kind: 'depense',
+          id: o.depenseId,
+          type: o.categorie,
+          recurrente: o.recurrente,
+          tvaCents: o.tvaCents,
+        },
+      }),
+    );
 
   const { config, vehicule, tranches, anneeBareme } = await contexteIk(tx, annee);
   const lieux = new Map(config.lieux.map((l) => [l.id, l]));
@@ -136,38 +205,90 @@ export async function calculerCascade(
   const lieuxManquants = typesCeMois.filter((x) => !lieux.has(x.lieuId));
   if (lieuxManquants.length && reelsCeMois.length === 0)
     avertissements.push('Lieu introuvable pour un trajet type du plan : trajet ignoré.');
-  let ikCents = 0;
-  let peagesPrevusCents = 0;
-  let billetsCents = 0;
+  const lignesPlanRecettes: LigneCascade[] = [];
+  const lignesIk: LigneCascade[] = [];
+  const lignesPeages: LigneCascade[] = [];
+  const planLigne = (
+    cle: string,
+    libelle: string,
+    detail: string | null,
+    montantCents: number,
+    nature: LigneCascade['nature'],
+  ) => ligne({ cle, libelle, detail, nature, montantCents, origine: null });
   if (reelsCeMois.length > 0) {
-    if (tranches)
-      ikCents = ikTrajetsTypes(
-        tranches,
-        kmAvant,
-        reelsCeMois.map((t) => ({ km: t.km, nb: 1 })),
-      );
+    const kmReels = reelsCeMois.map((t) => t.km);
+    lignesIk.push(
+      planLigne(
+        'plan:ik:reels',
+        'IK : trajets saisis',
+        `${reelsCeMois.length} trajet(s), ${somme(kmReels, (k) => k)} km${tranches ? '' : ' (pas de barème validé)'}`,
+        tranches
+          ? ikTrajetsTypes(
+              tranches,
+              kmAvant,
+              kmReels.map((km) => ({ km, nb: 1 })),
+            )
+          : 0,
+        'ik',
+      ),
+    );
   } else {
-    const connus = typesCeMois.filter((x) => lieux.has(x.lieuId));
-    peagesPrevusCents = somme(connus, (x) => x.peageCents * x.allersRetoursParMois);
-    billetsCents = somme(connus, (x) => x.refactureHtCents * x.allersRetoursParMois);
-    if (tranches)
-      ikCents = ikTrajetsTypes(
-        tranches,
-        kmAvant,
-        connus.map((x) => ({ km: lieux.get(x.lieuId)!.distanceKm, nb: x.allersRetoursParMois })),
+    let cumul = kmAvant;
+    typesCeMois.forEach((x, i) => {
+      const lieu = lieux.get(x.lieuId);
+      if (!lieu) return;
+      const km = lieu.distanceKm;
+      const trajets = `${x.allersRetoursParMois} aller-retour${x.allersRetoursParMois > 1 ? 's' : ''}`;
+      lignesIk.push(
+        planLigne(
+          `plan:ik:${i}`,
+          `IK : ${lieu.nom}`,
+          `${trajets} × ${km} km = ${km * x.allersRetoursParMois} km${tranches ? '' : ' (pas de barème validé)'}`,
+          tranches ? ikTrajetsTypes(tranches, cumul, [{ km, nb: x.allersRetoursParMois }]) : 0,
+          'ik',
+        ),
       );
+      cumul += km * x.allersRetoursParMois;
+      if (x.peageCents > 0)
+        lignesPeages.push(
+          planLigne(
+            `plan:peage:${i}`,
+            `Péages : ${lieu.nom}`,
+            `${trajets} × ${euros(x.peageCents)}`,
+            x.peageCents * x.allersRetoursParMois,
+            'peage',
+          ),
+        );
+      if (x.refactureHtCents > 0)
+        lignesPlanRecettes.push(
+          planLigne(
+            `plan:forfait:${i}`,
+            `Forfait de déplacement : ${lieu.nom}`,
+            `${trajets} × ${euros(x.refactureHtCents)}`,
+            x.refactureHtCents * x.allersRetoursParMois,
+            null,
+          ),
+        );
+    });
   }
+  if ((reelsCeMois.length > 0 || typesCeMois.length > 0) && !tranches)
+    avertissements.push('Aucun véhicule ou pas de barème validé : IK non estimées.');
   if (tranches && anneeBareme !== annee && (reelsCeMois.length > 0 || typesCeMois.length > 0))
     avertissements.push(
       `Pas de barème validé pour ${annee} : le barème ${anneeBareme} sert d'estimation.`,
     );
-  if ((reelsCeMois.length > 0 || typesCeMois.length > 0) && !tranches)
-    avertissements.push('Aucun véhicule ou pas de barème validé : IK non estimées.');
 
-  const abonnementsCents = somme(
-    plan.abonnements.filter((a) => a.depuis <= mois),
-    (a) => a.montantMensuelHtCents,
-  );
+  const lignesAbonnements = plan.abonnements
+    .filter((a) => a.depuis <= mois)
+    .map((a) =>
+      planLigne(
+        `plan:abonnement:${a.id}`,
+        a.libelle,
+        'hypothèse du plan',
+        a.montantMensuelHtCents,
+        null,
+      ),
+    );
 
   // Sans rémunération enregistrée ni essai, le gérant ne se verse rien.
   const essai = p.essai ?? {};
@@ -188,17 +309,28 @@ export async function calculerCascade(
   avertissements.push(
     'Pipe non compté : les abonnements « si je signe » le remplacent ; billets refacturés des trajets réels non comptés.',
   );
+  const recettesDetail = [...lignesRecettes, ...lignesAbonnements, ...lignesPlanRecettes];
+  const rembourses = [...lignesIk, ...lignesPeages, ...lignesAvances];
+  const parNature = (n: LigneCascade['nature']) =>
+    somme(
+      rembourses.filter((l) => l.nature === n),
+      (l) => l.montantCents,
+    );
   return cascade({
     mois,
-    encaisseCalculeHtCents:
-      somme(recettes, (o) => o.montantHtCents) + abonnementsCents + billetsCents,
+    encaisseCalculeHtCents: somme(recettesDetail, (l) => l.montantCents),
     encaisseForceCents: p.encaisseForceCents ?? null,
-    fraisSocieteHtCents: somme(societe, (o) => o.montantTtcCents - (o.tvaCents ?? 0)),
-    ikCents,
-    peagesPrevusCents,
-    fraisAvancesCents,
+    fraisSocieteHtCents: somme(lignesFraisSociete, (l) => l.montantCents),
+    ikCents: parNature('ik'),
+    peagesPrevusCents: parNature('peage'),
+    fraisAvancesCents: parNature('avance'),
     netCents,
     urssafCents,
     avertissements,
+    detail: {
+      recettes: recettesDetail,
+      fraisSociete: lignesFraisSociete,
+      fraisRembourses: rembourses,
+    },
   });
 }

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cascade, ikTrajetsTypes, PLAN_VIDE, planSchema, trajetTypeSchema } from './plan.js';
+import {
+  ajusterLigne,
+  ajustementSchema,
+  cascade,
+  DETAIL_VIDE,
+  ikTrajetsTypes,
+  PLAN_VIDE,
+  planSchema,
+  trajetTypeSchema,
+} from './plan.js';
 
 // Données fictives : aucun lieu, montant ni client réels.
 const lieuId = '11111111-1111-4111-8111-111111111111';
@@ -84,6 +93,7 @@ describe('cascade', () => {
     netCents: 150_000,
     urssafCents: 67_500,
     avertissements: ['Un avertissement fictif'],
+    detail: DETAIL_VIDE,
   };
 
   it('retranche les frais, la rémunération et les cotisations ; le compte perso reçoit net + frais remboursés', () => {
@@ -103,6 +113,7 @@ describe('cascade', () => {
       resteSocieteCents: 103_500,
       comptePersoCents: 269_000,
       avertissements: ['Un avertissement fictif'],
+      detail: DETAIL_VIDE,
     });
   });
 
@@ -116,5 +127,56 @@ describe('cascade', () => {
 
   it('un encaissé forcé à zéro reste un encaissé forcé', () => {
     expect(cascade({ ...entree, encaisseForceCents: 0 }).encaisseHtCents).toBe(0);
+  });
+});
+
+describe('ajusterLigne', () => {
+  const ligne = {
+    cle: 'revenu:abc',
+    libelle: 'Abonnement fictif',
+    detail: 'abonnement, chaque mois',
+    nature: null,
+    montantCents: 50_000,
+    origine: {
+      kind: 'revenu' as const,
+      id: 'abc',
+      type: 'abonnement',
+      recurrente: true,
+      tvaCents: null,
+    },
+  };
+
+  it('sans ajustement, la ligne garde son montant', () => {
+    expect(ajusterLigne(ligne, [])).toMatchObject({
+      montantCents: 50_000,
+      montantInitialCents: 50_000,
+      ajuste: null,
+    });
+  });
+
+  it('un autre montant remplace celui de la ligne et garde l’initial', () => {
+    expect(ajusterLigne(ligne, [{ cle: 'revenu:abc', montantCents: 30_000 }])).toMatchObject({
+      montantCents: 30_000,
+      montantInitialCents: 50_000,
+      ajuste: 'modifie',
+    });
+  });
+
+  it('une ligne exclue compte zéro mais reste visible, et l’exclusion l’emporte', () => {
+    expect(
+      ajusterLigne(ligne, [{ cle: 'revenu:abc', exclu: true, montantCents: 30_000 }]),
+    ).toMatchObject({ montantCents: 0, montantInitialCents: 50_000, ajuste: 'exclu' });
+  });
+
+  it('ignore les ajustements d’autres lignes', () => {
+    expect(ajusterLigne(ligne, [{ cle: 'revenu:autre', exclu: true }]).ajuste).toBeNull();
+  });
+});
+
+describe('ajustementSchema', () => {
+  it('refuse un montant négatif ou décimal', () => {
+    expect(ajustementSchema.safeParse({ cle: 'a', montantCents: -1 }).success).toBe(false);
+    expect(ajustementSchema.safeParse({ cle: 'a', montantCents: 1.5 }).success).toBe(false);
+    expect(ajustementSchema.safeParse({ cle: 'a', exclu: true }).success).toBe(true);
   });
 });
