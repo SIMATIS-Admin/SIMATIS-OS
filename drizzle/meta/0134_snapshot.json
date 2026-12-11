@@ -1,5 +1,5 @@
 {
-  "id": "e4607424-a306-4b2d-8e74-2b8e5e6a7d73",
+  "id": "c3f73a4f-6f9d-487e-985b-f9324b27948b",
   "prevId": "64b41449-2e87-4eed-838b-0964e9db0b3f",
   "version": "7",
   "dialect": "postgresql",
@@ -5653,6 +5653,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "interne": {
+          "name": "interne",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "plan_action_id": {
+          "name": "plan_action_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -5667,6 +5680,21 @@
             },
             {
               "expression": "echeance",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "taches_plan_action_idx": {
+          "name": "taches_plan_action_idx",
+          "columns": [
+            {
+              "expression": "plan_action_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -13810,190 +13838,6 @@
       "policies": {
         "plan_responsabilites_instance_isolation": {
           "name": "plan_responsabilites_instance_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "public"
-          ],
-          "using": "instance_id = nullif(current_setting('app.instance_id', true), '')::uuid",
-          "withCheck": "instance_id = nullif(current_setting('app.instance_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.plan_revues": {
-      "name": "plan_revues",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "instance_id": {
-          "name": "instance_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'natif'"
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "plan_id": {
-          "name": "plan_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "jalon_id": {
-          "name": "jalon_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "date": {
-          "name": "date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "statut": {
-          "name": "statut",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'preparee'"
-        },
-        "preparation": {
-          "name": "preparation",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "compte_rendu": {
-          "name": "compte_rendu",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tenue_le": {
-          "name": "tenue_le",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "plan_revues_instance_idx": {
-          "name": "plan_revues_instance_idx",
-          "columns": [
-            {
-              "expression": "instance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "plan_revues_plan_idx": {
-          "name": "plan_revues_plan_idx",
-          "columns": [
-            {
-              "expression": "plan_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "plan_revues_instance_id_instances_id_fk": {
-          "name": "plan_revues_instance_id_instances_id_fk",
-          "tableFrom": "plan_revues",
-          "tableTo": "instances",
-          "columnsFrom": [
-            "instance_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "plan_revues_plan_id_plans_action_id_fk": {
-          "name": "plan_revues_plan_id_plans_action_id_fk",
-          "tableFrom": "plan_revues",
-          "tableTo": "plans_action",
-          "columnsFrom": [
-            "plan_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "plan_revues_jalon_id_plan_jalons_id_fk": {
-          "name": "plan_revues_jalon_id_plan_jalons_id_fk",
-          "tableFrom": "plan_revues",
-          "tableTo": "plan_jalons",
-          "columnsFrom": [
-            "jalon_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "plan_revues_instance_isolation": {
-          "name": "plan_revues_instance_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
