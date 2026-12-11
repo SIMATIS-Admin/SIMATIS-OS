@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { planFictif } from './fixture.js';
+import { planFictif, planGantt } from './fixture.js';
 import { PlanVue } from './PlanVue.js';
 
 class ApiErreur extends Error {}
@@ -25,6 +25,10 @@ const api = vi.hoisted(() => ({
   fetchHistoriquePlan: vi.fn(),
   fetchRevuesPlan: vi.fn(),
   fetchTachesPlan: vi.fn(),
+  fetchVersionPlan: vi.fn(),
+  fetchDatesContrat: vi.fn(),
+  ajouterDateContrat: vi.fn(),
+  supprimerDateContrat: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -49,6 +53,7 @@ describe("Plan d'action : plan ouvert", () => {
     api.fetchHistoriquePlan.mockResolvedValue([]);
     api.fetchRevuesPlan.mockResolvedValue([]);
     api.fetchTachesPlan.mockResolvedValue({});
+    api.fetchDatesContrat.mockResolvedValue([]);
   });
   afterEach(() => cleanup());
 
@@ -224,6 +229,72 @@ describe("Plan d'action : plan ouvert", () => {
       expect(document.querySelectorAll('rect[data-action]')).toHaveLength(0);
       fireEvent.click(screen.getByRole('button', { name: 'Tout déplier' }));
       expect(document.querySelectorAll('rect[data-action]').length).toBeGreaterThan(0);
+    });
+
+    it('le bouton « Écart avec la référence » n’existe que s’il y a une version figée', async () => {
+      await ouvrirGantt();
+      await screen.findByText('Dates du contrat');
+      expect(screen.queryByRole('button', { name: 'Écart avec la référence' })).toBeNull();
+      expect(api.fetchVersionPlan).not.toHaveBeenCalled();
+    });
+
+    it('montre les fantômes et la liste des écarts avec la dernière version figée', async () => {
+      const reference = planGantt();
+      reference.actions.find((a) => a.id === 'a1')!.fin = '2027-02-12';
+      api.fetchPlan.mockResolvedValue(planGantt());
+      api.fetchVersionsPlan.mockResolvedValue([
+        { numero: 1, libelle: null, createdAt: '2027-01-01T10:00:00Z', reference: false },
+        { numero: 2, libelle: null, createdAt: '2027-01-10T10:00:00Z', reference: true },
+      ]);
+      api.fetchVersionPlan.mockResolvedValue({ numero: 2, libelle: null, contenu: reference });
+      await ouvrirGantt();
+      const bouton = await screen.findByRole('button', { name: 'Écart avec la référence' });
+      expect(api.fetchVersionPlan).toHaveBeenCalledWith('demo', 'p1', 2);
+      expect(document.querySelector('rect[data-fantome]')).toBeNull();
+      fireEvent.click(bouton);
+      expect(document.querySelector('rect[data-fantome="a1"]')).toBeTruthy();
+      expect(screen.getByText(/Référence v2 : 1 action décalée/)).toBeTruthy();
+      expect(screen.getByText(/1\.1 .* fin \+14 j/)).toBeTruthy();
+      fireEvent.click(bouton);
+      expect(document.querySelector('rect[data-fantome]')).toBeNull();
+    });
+
+    it('dit quand le plan est identique à sa référence', async () => {
+      api.fetchPlan.mockResolvedValue(planGantt());
+      api.fetchVersionsPlan.mockResolvedValue([
+        { numero: 1, libelle: null, createdAt: '2027-01-01T10:00:00Z', reference: true },
+      ]);
+      api.fetchVersionPlan.mockResolvedValue({ numero: 1, libelle: null, contenu: planGantt() });
+      await ouvrirGantt();
+      fireEvent.click(await screen.findByRole('button', { name: 'Écart avec la référence' }));
+      expect(screen.getByText('Aucun écart avec la référence v1.')).toBeTruthy();
+    });
+
+    it('un échec de lecture de la référence ou du contrat laisse le Gantt affiché', async () => {
+      api.fetchVersionsPlan.mockRejectedValue(new Error('indisponible'));
+      api.fetchDatesContrat.mockRejectedValue(new Error('indisponible'));
+      await ouvrirGantt();
+      expect(document.querySelector('svg.gt')).toBeTruthy();
+      expect(await screen.findByText('Dates du contrat')).toBeTruthy();
+    });
+
+    it('les dates du contrat apparaissent sur le Gantt et se relisent après un ajout', async () => {
+      api.fetchPlan.mockResolvedValue(planGantt());
+      api.fetchDatesContrat
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([
+          { id: 'd1', date: '2027-03-01', libelle: 'Livraison au contrat', actionId: null },
+        ]);
+      api.ajouterDateContrat.mockResolvedValue({ id: 'd1' });
+      await ouvrirGantt();
+      fireEvent.change(await screen.findByLabelText('Libellé de la date du contrat'), {
+        target: { value: 'Livraison au contrat' },
+      });
+      fireEvent.change(screen.getByLabelText('Date du contrat'), {
+        target: { value: '2027-03-01' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Ajouter la date' }));
+      await waitFor(() => expect(document.querySelector('[data-contrat="d1"]')).toBeTruthy());
     });
 
     it('« Exporter en PDF » lance l’export du plan ; un échec s’affiche', async () => {

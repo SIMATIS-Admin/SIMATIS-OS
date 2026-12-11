@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 import {
   ajouterElementPlan,
   decalerPlan,
+  fetchDatesContrat,
   fetchPlan,
   fetchTachesPlan,
+  fetchVersionPlan,
+  fetchVersionsPlan,
   modifierElementPlan,
   modifierPlan,
   supprimerElementPlan,
+  type DateContratPlan,
   type PlanComplet,
   type StatutPlan,
   type TacheDeAction,
@@ -14,9 +18,12 @@ import {
 import { Acteurs } from './Acteurs.js';
 import { BarreGantt } from './gantt/BarreGantt.js';
 import type { Zoom } from './gantt/calcul.js';
+import { EcartReference } from './gantt/EcartReference.js';
+import { ecartReference } from './gantt/ecart.js';
 import { exporterGanttPdf } from './gantt/exportGantt.js';
 import { GanttVue } from './gantt/GanttVue.js';
 import { Champ, ZoneTexte } from './Champs.js';
+import { Contrat } from './Contrat.js';
 import type { Edition } from './edition.js';
 import { MESSAGE_FIGE, NATURES_PLAN, PRIVE, STATUTS_PAR_NATURE, STATUTS_PLAN } from './libelles.js';
 import { PhasesJalons } from './PhasesJalons.js';
@@ -62,6 +69,35 @@ export function PlanVue({
   useEffect(() => {
     recharger().catch((e: unknown) => setErreur(messageErreur(e)));
   }, [slug, id]);
+
+  // La référence (dernière version figée) et les dates du contrat ne servent qu'au Gantt : on les lit
+  // à son ouverture, et un échec les laisse de côté sans cacher le diagramme.
+  const [reference, setReference] = useState<{ numero: number; complet: PlanComplet } | null>(null);
+  const [ecartActif, setEcartActif] = useState(false);
+  const [contrat, setContrat] = useState<DateContratPlan[]>([]);
+  const rechargerContrat = () =>
+    fetchDatesContrat(slug, id)
+      .then(setContrat)
+      .catch(() => setContrat([]));
+  useEffect(() => {
+    if (onglet !== 'gantt') return;
+    let vivant = true;
+    void rechargerContrat();
+    fetchVersionsPlan(slug, id)
+      .then(async (versions) => {
+        const derniere = versions.find((v) => v.reference);
+        if (!derniere) return null;
+        const v = await fetchVersionPlan(slug, id, derniere.numero);
+        return { numero: v.numero, complet: v.contenu };
+      })
+      .catch(() => null)
+      .then((r) => {
+        if (vivant) setReference(r);
+      });
+    return () => {
+      vivant = false;
+    };
+  }, [onglet, slug, id]);
 
   const titre = complet?.plan.titre ?? null;
   useEffect(() => {
@@ -281,6 +317,11 @@ export function PlanVue({
             avecDemarrage={!!plan.demarrage}
             onToutReplier={() => setReplies(new Set(complet.chantiers.map((c) => c.id)))}
             onToutDeplier={() => setReplies(new Set())}
+            ecart={
+              reference
+                ? { actif: ecartActif, onBasculer: () => setEcartActif((a) => !a) }
+                : undefined
+            }
             onExporter={() =>
               void exporterGanttPdf(complet, aujourdhui).catch((e: unknown) =>
                 setErreur(messageErreur(e)),
@@ -293,6 +334,8 @@ export function PlanVue({
             zoom={zoom}
             relatif={relatif && !!plan.demarrage}
             replies={replies}
+            reference={ecartActif ? (reference?.complet ?? null) : null}
+            contrat={contrat}
             onBasculer={(chantierId) =>
               setReplies((r) => {
                 const suivant = new Set(r);
@@ -305,7 +348,23 @@ export function PlanVue({
               fige ? undefined : (actionId, patch) => edition.sauver('actions', actionId, patch)
             }
           />
+          {ecartActif && reference && (
+            <EcartReference
+              numero={reference.numero}
+              ecart={ecartReference(complet, reference.complet)}
+            />
+          )}
         </section>
+      )}
+      {onglet === 'gantt' && (
+        <Contrat
+          slug={slug}
+          id={id}
+          complet={complet}
+          dates={contrat}
+          onChange={() => void rechargerContrat()}
+          onErreur={setErreur}
+        />
       )}
       {onglet === 'raci' && <Raci complet={complet} />}
       {onglet === 'revues' && (

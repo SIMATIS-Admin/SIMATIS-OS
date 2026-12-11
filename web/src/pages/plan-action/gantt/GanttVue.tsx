@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PlanActionDetail, PlanComplet } from '../../../api.js';
+import type { DateContratPlan, PlanActionDetail, PlanComplet } from '../../../api.js';
 import {
   bornes,
   enRetard,
@@ -12,6 +12,7 @@ import {
   segmentsAction,
   type Zoom,
 } from './calcul.js';
+import { depassementsContrat, ecartReference } from './ecart.js';
 
 export const LABEL_W = 300;
 const ROW_H = 28;
@@ -27,6 +28,15 @@ type Geste = { id: string; mode: Mode; startX: number; delta: number };
 
 const coupe = (texte: string, max: number) =>
   texte.length > max ? `${texte.slice(0, max - 1)}…` : texte;
+const signe = (n: number) => (n > 0 ? `+${n}` : String(n));
+const titreFantome = (e: {
+  ref: string;
+  titre: string;
+  finJours: number;
+  debutJours: number;
+  reference: { debut: string; fin: string };
+}) =>
+  `Référence : ${e.ref} ${e.titre} — du ${jourFr(e.reference.debut)} au ${jourFr(e.reference.fin)} (fin ${signe(e.finJours)} j)`;
 const jourFr = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 // Le diagramme : un seul <svg> (libellés à gauche, temps à droite). Sans `onModifier`, c'est une vue
@@ -37,6 +47,8 @@ export function GanttVue({
   zoom,
   relatif,
   replies,
+  reference,
+  contrat,
   onBasculer,
   onModifier,
 }: {
@@ -45,13 +57,24 @@ export function GanttVue({
   zoom: Zoom;
   relatif: boolean;
   replies: ReadonlySet<string>;
+  // Le contenu de la version de référence : les actions décalées en gardent un fantôme.
+  reference?: PlanComplet | null | undefined;
+  contrat?: DateContratPlan[] | undefined;
   onBasculer?: ((chantierId: string) => void) | undefined;
   onModifier?: ((id: string, patch: Patch) => Promise<void>) | undefined;
 }) {
   const px = PX_PAR_JOUR[zoom];
-  const b = bornes(complet, aujourdhui);
+  const ecart = ecartReference(complet, reference ?? null);
+  const fantomes = new Map(ecart.decalees.map((e) => [e.actionId, e]));
+  const depassements = new Map(
+    depassementsContrat(complet, contrat ?? []).map((d) => [d.dateId, d]),
+  );
+  const b = bornes(complet, aujourdhui, [
+    ...ecart.decalees.flatMap((e) => [e.reference.debut, e.reference.fin]),
+    ...(contrat ?? []).map((d) => d.date),
+  ]);
   const grad = graduations(b, zoom, complet.plan.demarrage, relatif);
-  const lignes = lignesGantt(complet, replies);
+  const lignes = lignesGantt(complet, replies, contrat ?? []);
   const largeur = LABEL_W + (b.fin - b.debut + 1) * px;
   const hautEntete = HEAD_MOIS + (zoom === 'semaine' ? HEAD_SEMAINE : 0) + HEAD_PHASES;
   const hauteur = hautEntete + lignes.length * ROW_H;
@@ -274,6 +297,38 @@ export function GanttVue({
                   </text>
                 </g>
               );
+            if (l.type === 'titre-contrat')
+              return (
+                <g key="titre-contrat">
+                  {fond}
+                  <text className="gt-texte-chantier" x={26} y={y + 18}>
+                    Dates du contrat
+                  </text>
+                </g>
+              );
+            if (l.type === 'contrat') {
+              const cx = x(jourIndex(l.date.date)) + px / 2;
+              const cy = y + ROW_H / 2;
+              const depasse = depassements.get(l.date.id);
+              return (
+                <g key={`k-${l.date.id}`}>
+                  {fond}
+                  <text className="gt-texte-action" x={26} y={y + 18}>
+                    {coupe(l.date.libelle, 42)}
+                  </text>
+                  <polygon
+                    data-contrat={l.date.id}
+                    className={depasse ? 'gt-contrat gt-contrat-depasse' : 'gt-contrat'}
+                    points={`${cx},${cy - 8} ${cx + 8},${cy} ${cx},${cy + 8} ${cx - 8},${cy}`}
+                  >
+                    <title>{`${l.date.libelle} — ${jourFr(l.date.date)}${depasse ? ` — ${depasse.ref} dépasse de ${depasse.jours} j` : ''}`}</title>
+                  </polygon>
+                  <text className="gt-texte-date" x={cx + 13} y={y + 18}>
+                    {jourFr(l.date.date)}
+                  </text>
+                </g>
+              );
+            }
             if (l.type === 'jalon') {
               const cx = x(jourIndex(l.jalon.date)) + px / 2;
               const cy = y + ROW_H / 2;
@@ -318,6 +373,24 @@ export function GanttVue({
                 >
                   {coupe(l.action.titre, 38 - Math.floor(indent / 6))}
                 </text>
+                {fantomes.has(l.action.id) && (
+                  <rect
+                    data-fantome={l.action.id}
+                    className="gt-fantome"
+                    x={x(jourIndex(fantomes.get(l.action.id)!.reference.debut))}
+                    y={yBarre}
+                    width={
+                      (jourIndex(fantomes.get(l.action.id)!.reference.fin) -
+                        jourIndex(fantomes.get(l.action.id)!.reference.debut) +
+                        1) *
+                      px
+                    }
+                    height={hBarre}
+                    rx={3}
+                  >
+                    <title>{titreFantome(fantomes.get(l.action.id)!)}</title>
+                  </rect>
+                )}
                 {segments.map((s) => (
                   <rect
                     key={s.debut}
@@ -355,6 +428,25 @@ export function GanttVue({
                     fill="url(#gt-hachure)"
                   />
                 )}
+                {[...depassements.values()]
+                  .filter((d) => d.actionId === l.action.id)
+                  .map((d) => {
+                    const date = (contrat ?? []).find((c) => c.id === d.dateId)!;
+                    const dx = x(jourIndex(date.date)) + px;
+                    return (
+                      <line
+                        key={d.dateId}
+                        data-depassement={l.action.id}
+                        className="gt-depassement"
+                        x1={dx}
+                        x2={dx}
+                        y1={y + 2}
+                        y2={y + ROW_H - 2}
+                      >
+                        <title>{`${l.action.ref} dépasse de ${d.jours} j la date du contrat « ${date.libelle} » (${jourFr(date.date)})`}</title>
+                      </line>
+                    );
+                  })}
                 {modifiable && segments.length > 0 && (
                   <>
                     <rect

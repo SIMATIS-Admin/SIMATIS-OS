@@ -182,3 +182,48 @@ describe('Gantt : glisser', () => {
     expect(document.querySelector('[data-placer]')).toBeNull();
   });
 });
+
+describe('Gantt : écart avec la référence et dates du contrat', () => {
+  afterEach(() => cleanup());
+
+  const referenceAvecA1Tot = () => {
+    const ref = planGantt();
+    ref.actions.find((a) => a.id === 'a1')!.fin = '2027-02-12';
+    return ref;
+  };
+
+  it('dessine un fantôme à la place de la référence pour l’action décalée seulement', () => {
+    rendre({ reference: referenceAvecA1Tot() });
+    const f = document.querySelector('rect[data-fantome="a1"]')!;
+    expect(f).toBeTruthy();
+    expect(Number(f.getAttribute('x'))).toBe(xDuJour('2027-01-04'));
+    expect(Number(f.getAttribute('width'))).toBe(
+      (jourIndex('2027-02-12') - jourIndex('2027-01-04') + 1) * PX_PAR_JOUR.mois,
+    );
+    expect(f.querySelector('title')?.textContent).toContain('Référence');
+    expect(f.querySelector('title')?.textContent).toContain('+14 j');
+    expect(document.querySelector('rect[data-fantome="a4"]')).toBeNull();
+  });
+
+  it('sans référence, aucun fantôme', () => {
+    rendre();
+    expect(document.querySelector('rect[data-fantome]')).toBeNull();
+  });
+
+  it('dessine les dates du contrat et signale l’action qui les dépasse', () => {
+    rendre({
+      contrat: [
+        { id: 'd1', date: '2027-02-12', libelle: 'Livraison au contrat', actionId: 'a1' },
+        { id: 'd2', date: '2027-06-30', libelle: 'Fin de phase', actionId: null },
+      ],
+    });
+    expect(screen.getByText('Dates du contrat')).toBeTruthy();
+    expect(screen.getByText('Livraison au contrat')).toBeTruthy();
+    expect(document.querySelector('[data-contrat="d1"]')).toBeTruthy();
+    expect(document.querySelector('[data-contrat="d2"]')).toBeTruthy();
+    const depasse = document.querySelector('[data-depassement="a1"]')!;
+    expect(depasse).toBeTruthy();
+    expect(depasse.querySelector('title')?.textContent).toContain('dépasse de 14 j');
+    expect(document.querySelector('[data-depassement="a4"]')).toBeNull();
+  });
+});

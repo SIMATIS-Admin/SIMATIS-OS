@@ -390,6 +390,24 @@ tr.sous-action td {
   stroke: #fff;
   stroke-width: 1;
 }
+.gt-fantome {
+  fill: none;
+  stroke: var(--muted, #6b7785);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.gt-contrat {
+  fill: #fff;
+  stroke: #3d4f66;
+  stroke-width: 2;
+}
+.gt-contrat-depasse {
+  stroke: #c0392b;
+}
+.gt-depassement {
+  stroke: #c0392b;
+  stroke-width: 3;
+}
 .gt-grille {
   stroke: var(--line);
   stroke-width: 1;
@@ -492,6 +510,35 @@ tr.sous-action td {
 }
 .plan-versions-ajout .input {
   flex: 1;
+}
+
+.plan-contrat-ajout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.plan-contrat-ajout .input {
+  flex: 1;
+  min-width: 160px;
+}
+.plan-contrat li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.plan-contrat li .btn {
+  margin-left: auto;
+}
+.plan-depassement {
+  color: #c0392b;
+  font-weight: 600;
+}
+.plan-ecart {
+  margin-top: 10px;
 }
 
 .plan-premier-jet-choix {
