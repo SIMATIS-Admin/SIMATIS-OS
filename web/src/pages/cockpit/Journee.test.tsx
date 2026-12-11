@@ -290,7 +290,7 @@ describe('Journee', () => {
     render(<Journee slug="simatis" />);
     expect(
       await screen.findByText(
-        'Agenda indisponible : programme sans rendez-vous, réessayez plus tard (Réorganiser)',
+        'Agenda indisponible : les rendez-vous peuvent manquer. Réessayez avec Réorganiser.',
       ),
     ).toBeTruthy();
   });
@@ -468,5 +468,24 @@ describe('Journee', () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('signale chaque autre présence du jour, avec le nom du mandat', async () => {
+    api.fetchJourCockpit.mockResolvedValue(
+      jour({
+        programme: { ...jour().programme, espaceDuJour: 'mandat-b' },
+        presence: { slug: 'mandat-b', inconnus: [], autres: ['mandat-a', 'mandat-z'] },
+      }),
+    );
+    render(<Journee slug="simatis" />);
+    expect(
+      await screen.findByText(
+        'Autre présence ce jour : Mandat Alpha — la plus longue a été retenue',
+      ),
+    ).toBeTruthy();
+    // Un slug absent de la liste des mandats s'affiche tel quel.
+    expect(
+      screen.getByText('Autre présence ce jour : mandat-z — la plus longue a été retenue'),
+    ).toBeTruthy();
   });
 });

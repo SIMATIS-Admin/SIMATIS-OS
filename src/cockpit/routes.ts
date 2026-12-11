@@ -6,7 +6,7 @@ import type { Database } from '../db.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
-import { ETAPES_OBJECTIF } from './objectif.js';
+import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
 import {
   choisirMandat,
   CLES_SEANCE,
@@ -20,8 +20,12 @@ import {
   type CockpitDeps,
 } from './service.js';
 
-const jourValide = (v: string) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T12:00:00Z`).toISOString().startsWith(v);
+// Un mois 13 ou un jour 32 donne une date invalide : `toISOString` lèverait une erreur (500).
+const jourValide = (v: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+};
 const zJour = z.string().refine(jourValide, 'Date attendue au format AAAA-MM-JJ');
 const zHeure = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure attendue au format HH:MM');
 const zMontant = z.number().int().min(0);
@@ -40,7 +44,7 @@ const objectifSchema = z
             de: z.enum(ETAPES_OBJECTIF),
             valeur: z.number().min(0).max(1),
             origine: z.enum(['estime', 'saisi']),
-            source: z.string().max(500).optional(),
+            source: z.string().max(SOURCE_TAUX_MAX).optional(),
           })
           .strict(),
       )

@@ -436,6 +436,8 @@ describe('Routes du cockpit', () => {
 
   it('agenda en erreur : programme montré avec l’avertissement, jamais enregistré ; retenté ensuite', async () => {
     const jour = '2027-01-14';
+    // Le jour même : un jour à venir ne s'enregistre jamais à la lecture.
+    horloge = new Date('2027-01-14T07:00:00Z');
     evenementsGoogle = [
       {
         id: 'rdv-retrouve',
@@ -667,5 +669,48 @@ describe('Routes du cockpit', () => {
     const taux = body.ouJenSuis.taux;
     expect(taux.find((x) => x.de === 'rdv')?.source).toBe('Ordre de grandeur fictif');
     expect(taux.find((x) => x.de === 'contact')?.source).toBeUndefined();
+  });
+
+  it('objectif : une source de 1000 caractères est acceptée et relue', async () => {
+    const longue = 'x'.repeat(1000);
+    const avec = {
+      ...objectif,
+      taux: objectif.taux.map((x) => (x.de === 'rdv' ? { ...x, source: longue } : x)),
+    };
+    const ok = await envoyer('PUT', 'cockpit-propre', 'objectif', avec);
+    expect(ok.status).toBe(200);
+    const lu = (await get('cockpit-propre', 'objectif')).body as unknown as ObjectifActivite;
+    expect(lu.taux.find((x) => x.de === 'rdv')?.source).toBe(longue);
+    const trop = {
+      ...objectif,
+      taux: objectif.taux.map((x) => (x.de === 'rdv' ? { ...x, source: `${longue}x` } : x)),
+    };
+    expect((await envoyer('PUT', 'cockpit-propre', 'objectif', trop)).status).toBe(400);
+  });
+
+  it('date impossible (mois 13, jour 32) : 400, pas 500', async () => {
+    expect((await get('cockpit-propre', 'jour?jour=2026-13-01')).status).toBe(400);
+    expect((await get('cockpit-propre', 'jour?jour=2026-01-32')).status).toBe(400);
+    expect((await get('cockpit-propre', 'jour?jour=2026-00-10')).status).toBe(400);
+    for (const jour of ['2026-13-01', '2026-01-32']) {
+      expect((await envoyer('POST', 'cockpit-propre', 'jour/reorganiser', { jour })).status).toBe(
+        400,
+      );
+    }
+  });
+
+  it('un jour à venir est montré mais jamais enregistré à la lecture', async () => {
+    horloge = new Date('2027-01-19T08:00:00Z');
+    const demain = '2027-01-20';
+    const avant = await lireJour(t.app.db, propre, demain);
+    const r = await get('cockpit-propre', `jour?jour=${demain}`);
+    expect(r.status).toBe(200);
+    expect(r.body.programme.jour).toBe(demain);
+    expect((await lireJour(t.app.db, propre, demain))?.programme ?? null).toEqual(
+      avant?.programme ?? null,
+    );
+    const lundi = '2027-01-25';
+    await get('cockpit-propre', `jour?jour=${lundi}`);
+    expect((await lireJour(t.app.db, propre, lundi))?.programme ?? null).toBeNull();
   });
 });

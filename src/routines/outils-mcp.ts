@@ -4,7 +4,7 @@ import { creneauxLibres, zoned, type CreneauxOptions } from '../connecteurs/goog
 import { freeBusy } from '../connecteurs/google/google.js';
 import { MESSAGERIES, messagerieDe } from '../connecteurs/messagerie.js';
 import { connexions, type Kind } from '../connexions/schema.js';
-import { ETAPES_TAUX } from '../cockpit/objectif.js';
+import { ETAPES_TAUX, SOURCE_TAUX_MAX } from '../cockpit/objectif.js';
 import { contexteObjectif, proposerTauxEstimes } from '../cockpit/service.js';
 import { classementAffaire } from '../crm/echanges.js';
 import { INACTIVITE_DEFAUT, rdvDeLAffaire } from '../crm/pipeline.js';
@@ -471,7 +471,7 @@ registerTool({
           de: z.enum(ETAPES_TAUX),
           // 0 est refusé : le rythme divise par chaque taux (calculerRythme le rejette aussi).
           valeur: z.number().gt(0).max(1),
-          source: z.string().trim().min(1).max(1000),
+          source: z.string().trim().min(1).max(SOURCE_TAUX_MAX),
         }),
       )
       .length(ETAPES_TAUX.length)

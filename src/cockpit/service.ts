@@ -328,6 +328,9 @@ function nouveaux(enregistre: Programme, frais: Programme) {
 // (avec l'avertissement) mais jamais enregistré, pour que l'appel suivant relise Google. Un agenda
 // non connecté est un état stable : ce programme-là s'enregistre.
 const enregistrable = (a: Assemblage) => a.agenda !== 'erreur';
+// Un jour à venir n'est jamais enregistré à la lecture : la préparation du matin de ce jour-là
+// trouverait un programme déjà là et ne le referait pas avec les données du jour.
+const aVenir = (jour: string, maintenant: Date) => jour > jourDe(maintenant, FUSEAU);
 
 // Le programme enregistré du jour, calculé et enregistré s'il manque.
 export async function jourDuCockpit(
@@ -348,7 +351,9 @@ export async function jourDuCockpit(
     };
     return reponse(a, programme, ligne.seancesFaites);
   }
-  if (!enregistrable(a)) return reponse(a, frais, ligne?.seancesFaites ?? []);
+  if (!enregistrable(a) || aVenir(jour, maintenant)) {
+    return reponse(a, frais, ligne?.seancesFaites ?? []);
+  }
   const ecrit = await ecrireJour(db, propre, jour, { programme: frais });
   return reponse(a, frais, ecrit.seancesFaites);
 }

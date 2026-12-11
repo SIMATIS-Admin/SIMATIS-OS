@@ -42,7 +42,8 @@ export function Journee({ slug }: { slug: string }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
-  // Le programme enregistré garde les tâches cochées : l'écran retient celles qu'on vient de faire.
+  // Le serveur retire à la lecture les tâches faites ; ceci ne sert que si la relecture qui suit
+  // une case cochée échoue, pour que la case ne revienne pas décochée à l'écran.
   const [faits, setFaits] = useState<Set<string>>(() => new Set());
 
   const charger = useCallback(
@@ -252,7 +253,7 @@ export function Journee({ slug }: { slug: string }) {
 
       {agenda === 'erreur' && (
         <p className="alert amber" role="alert">
-          Agenda indisponible : programme sans rendez-vous, réessayez plus tard (Réorganiser)
+          Agenda indisponible : les rendez-vous peuvent manquer. Réessayez avec Réorganiser.
         </p>
       )}
       {agenda === 'non_configure' && (
@@ -263,6 +264,11 @@ export function Journee({ slug }: { slug: string }) {
       {presence.inconnus.map((nom) => (
         <p key={nom} className="alert amber" role="status">
           {`Invitation « P - ${nom} » : aucun mandat de ce nom — à renseigner dans les réglages`}
+        </p>
+      ))}
+      {presence.autres.map((autre) => (
+        <p key={autre} className="alert amber" role="status">
+          {`Autre présence ce jour : ${nomEspace(autre)} — la plus longue a été retenue`}
         </p>
       ))}
       {erreurAction && (

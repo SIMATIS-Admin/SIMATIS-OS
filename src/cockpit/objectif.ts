@@ -8,6 +8,11 @@ export type EtapeObjectif = (typeof ETAPES_OBJECTIF)[number];
 
 export type OrigineTaux = 'estime' | 'saisi' | 'mesure';
 
+// Longueur maximale de la source d'un taux estimé : la même pour l'outil de la routine et pour
+// l'écran des réglages, qui renvoie la source telle qu'il l'a lue (sinon chaque enregistrement
+// d'une longue estimation serait refusé).
+export const SOURCE_TAUX_MAX = 1000;
+
 export type ObjectifActivite = {
   // Récurrent mensuel visé, en euros. Seul le récurrent des mandats compte : les rentrées
   // exceptionnelles s'affichent à côté (`exceptionnels`) sans jamais entrer dans le rythme.
