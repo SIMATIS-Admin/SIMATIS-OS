@@ -6,6 +6,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
 import { estFige, MESSAGE_FIGE } from './cycle.js';
+import { decrireModification, nomElement, tracer } from './trace.js';
 import { planActions, plansAction } from './schema.js';
 import { PlanInvalide, toucherPlan, verifier } from './service.js';
 
@@ -56,7 +57,10 @@ async function exigerAction(tx: Tx, actionId: string) {
 export async function avancerAction(tx: Tx, actionId: string): Promise<void> {
   const [action] = await tx
     .select({
+      ref: planActions.ref,
+      titre: planActions.titre,
       statut: planActions.statut,
+      avancement: planActions.avancement,
       planId: planActions.planId,
       nature: plansAction.nature,
       statutPlan: plansAction.statut,
@@ -87,6 +91,20 @@ export async function avancerAction(tx: Tx, actionId: string): Promise<void> {
     .set({ statut, avancement })
     .where(and(eq(planActions.instanceId, currentInstance), eq(planActions.id, actionId)));
   await toucherPlan(tx, action.planId);
+  // Seule la progression d'une action est tracée (et seulement si le plan est validé ou actif).
+  if (statut !== action.statut || avancement !== action.avancement)
+    await tracer(
+      tx,
+      action.planId,
+      async () =>
+        decrireModification(
+          'actions',
+          await nomElement(tx, 'actions', action),
+          { statut: action.statut, avancement: action.avancement },
+          { statut, avancement },
+        ),
+      { raison: 'Tâches cochées ou décochées' },
+    );
 }
 
 // Appelé par tout endroit qui coche ou décoche une tâche.

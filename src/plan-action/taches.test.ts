@@ -9,6 +9,7 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance, setModule } from '../instances/service.js';
 import { marquerFait } from '../pilotage/brief.js';
 import { ajouterElement } from './elements.js';
+import { listerHistorique } from './historique.js';
 import { createPlan, getPlanComplet, PlanInvalide } from './service.js';
 import { planActions, plansAction } from './schema.js';
 import { creerTacheLiee, delierTache, lierTache, tachesDeAction } from './taches.js';
@@ -229,5 +230,22 @@ describe("Plan d'action : tâches liées aux actions", () => {
     await expect(lierTache(db(), mandat, etrangere.id, actionId)).rejects.toBeInstanceOf(
       PlanInvalide,
     );
+  });
+
+  it('inscrit la progression à l’historique d’un plan validé, pas d’un brouillon', async () => {
+    const brouillon = await planFictif();
+    const t1 = await creerTacheLiee(db(), mandat, brouillon.actionId, { titre: 'Brouillon' });
+    await updateTache(db(), mandat, t1.id, { fait: true }, deps);
+    expect(await listerHistorique(db(), mandat, brouillon.planId)).toHaveLength(0);
+
+    const valide = await planFictif();
+    await withInstance(db(), mandat.id, (tx) =>
+      tx.update(plansAction).set({ statut: 'valide' }).where(eq(plansAction.id, valide.planId)),
+    );
+    const t2 = await creerTacheLiee(db(), mandat, valide.actionId, { titre: 'Validé' });
+    await updateTache(db(), mandat, t2.id, { fait: true }, deps);
+    const historique = await listerHistorique(db(), mandat, valide.planId);
+    expect(historique[0]).toMatchObject({ raison: 'Tâches cochées ou décochées' });
+    expect(historique[0]?.resume).toContain('statut à venir → faite');
   });
 });
