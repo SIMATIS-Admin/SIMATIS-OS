@@ -237,6 +237,8 @@ export const planJalons = pgTable(
     // Supprimer l'action ne supprime pas le jalon : il garde sa date et perd son rattachement.
     actionId: uuid('action_id').references(() => planActions.id, { onDelete: 'set null' }),
     description: text('description'),
+    // Le jour où le jalon a été coché atteint ; vide = pas encore. Un jalon passé et vide est manqué.
+    atteintLe: date('atteint_le', { mode: 'string' }),
   },
   (t) => [
     index('plan_jalons_instance_idx').on(t.instanceId),
@@ -245,7 +247,29 @@ export const planJalons = pgTable(
   ],
 );
 
+// Ce qui a changé dans un plan validé ou actif : qui, quand, quoi et pourquoi. Le résumé est écrit
+// pour être lu tel quel et ne cite jamais une note privée.
+export const planHistorique = pgTable(
+  'plan_historique',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    acteur: text('acteur').notNull().default('marc'),
+    resume: text('resume').notNull(),
+    raison: text('raison'),
+  },
+  (t) => [
+    index('plan_historique_instance_idx').on(t.instanceId),
+    index('plan_historique_plan_idx').on(t.planId, t.createdAt),
+    instanceIsolation('plan_historique'),
+  ],
+);
+
 export type PlanAction = typeof plansAction.$inferSelect;
+export type PlanHistorique = typeof planHistorique.$inferSelect;
 export type PlanVersion = typeof planVersions.$inferSelect;
 export type PlanPhase = typeof planPhases.$inferSelect;
 export type PlanActeur = typeof planActeurs.$inferSelect;
