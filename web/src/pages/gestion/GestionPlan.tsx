@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   fetchCascade,
-  fetchPlan,
-  savePlan,
+  fetchPlanRemuneration,
+  savePlanRemuneration,
   type CascadeMois,
   type PlanCompletGestion,
 } from '../../api.js';
@@ -74,7 +74,7 @@ export function GestionPlan({ slug }: { slug: string }) {
 
   useEffect(() => {
     let courant = true;
-    fetchPlan(slug)
+    fetchPlanRemuneration(slug)
       .then((d) => {
         if (!courant) return;
         appliquer(d);
@@ -175,7 +175,7 @@ export function GestionPlan({ slug }: { slug: string }) {
             paliers: donnees.remuneration?.paliers ?? [],
           };
     try {
-      const d = await savePlan(slug, {
+      const d = await savePlanRemuneration(slug, {
         plan: { annee: donnees.plan.annee, trajets: lignesTrajets, abonnements: lignesAbonnements },
         remuneration,
       });

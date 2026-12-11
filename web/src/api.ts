@@ -3887,8 +3887,9 @@ export type EssaiCascade = {
   actif: boolean;
   encaisseCents?: number;
 };
-export const fetchPlan = (slug: string) => getJson<PlanCompletGestion>(inst(slug, 'gestion/plan'));
-export const savePlan = (
+export const fetchPlanRemuneration = (slug: string) =>
+  getJson<PlanCompletGestion>(inst(slug, 'gestion/plan'));
+export const savePlanRemuneration = (
   slug: string,
   corps: { plan: PlanGestion; remuneration: RemunerationGestion | null },
 ) => sendJson<PlanCompletGestion>('PUT', inst(slug, 'gestion/plan'), corps);
