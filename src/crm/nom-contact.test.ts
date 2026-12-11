@@ -28,6 +28,12 @@ describe('decouperNom', () => {
     ['Le Roux'],
     ['contact@exemple.fr'],
     ['Service 2'],
+    // Pas des personnes : boîtes génériques, services, sociétés, mot répété.
+    ['Votre urssaf'],
+    ['Groupe Exemple'],
+    ['Accueil Mairie'],
+    ['Équipe Fictive'],
+    ['Annonce Annonce'],
     ['DUPONT'],
     ['Jean Pierre DUPONT'],
     ['Jeanne DUPONT MARTIN'],
