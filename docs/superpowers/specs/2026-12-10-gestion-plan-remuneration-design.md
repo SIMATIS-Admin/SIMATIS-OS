@@ -231,3 +231,12 @@ Chaque livraison arrive avec ses tests (moteur pur testé sur données fictives,
 - Comment reconnaître le loyer parmi les dépenses (catégorie, libellé, lien au compte d'associé) :
   choisir une règle explicite et la tester.
 - Le dessin exact de la cascade et de la courbe, dans le style existant.
+
+## Livraison 2 : choix de construction (11/12/2026, à vérifier par Marc)
+
+- **Même moteur que le mois.** Chaque mois de l'année du plan est calculé par la cascade du mois ; la projection les met bout à bout (`POST /gestion/plan/projection`, plan et rémunération essayés comme pour la cascade). Un seul calcul pour le mois et l'année.
+- **Trésorerie de pilotage, pas de seconde trésorerie.** Départ au 1er janvier (champ du plan, vide tant qu'il n'est pas saisi : aucun solde inventé) puis cumul du « reste du mois » ; hors décalages de TVA et de paiement, l'écran le dit et renvoie à l'onglet Trésorerie. Seuil d'alerte repris tel quel s'il est en montant ; le seuil sur le besoin en fonds de roulement reste dans l'onglet Trésorerie.
+- **Remboursement du compte d'associé** : case enregistrée avec le plan. Décochée, les frais avancés restent dans la société et le solde dû à Marc s'affiche ; le résultat ne change pas.
+- **Résultat et impôt** : somme des « reste du mois » ; impôt de 15 % jusqu'à 42 500 € puis 25 %, nul si déficit, provisionné pour mai de l'année suivante et déduit de la trésorerie de fin d'année.
+- **Hors de cette livraison** : lignes ponctuelles (impôt 2026 à payer…), paliers de rémunération à l'écran (le modèle les porte déjà), année du plan réglable ; la livraison 3 (« quand payer cette dépense ») reste à faire. Le curseur de rémunération est plat sur les douze mois tant qu'il est essayé.
+

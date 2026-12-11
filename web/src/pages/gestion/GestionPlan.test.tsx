@@ -1,14 +1,25 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CascadeMois, LigneCascadeGestion, PlanCompletGestion } from '../../api.js';
+import type {
+  CascadeMois,
+  LigneCascadeGestion,
+  PlanCompletGestion,
+  ProjectionAnneeGestion,
+} from '../../api.js';
 import { GestionPlan } from './GestionPlan.js';
 
 // Données fictives : aucun lieu, montant ni client réels.
 const lieuId = '11111111-1111-4111-8111-111111111111';
 const autreLieuId = '22222222-2222-4222-8222-222222222222';
 const plan = (surcharge: Partial<PlanCompletGestion> = {}): PlanCompletGestion => ({
-  plan: { annee: 2031, trajets: [], abonnements: [] },
+  plan: {
+    annee: 2031,
+    trajets: [],
+    abonnements: [],
+    tresorerieDepartCents: null,
+    rembourserAssocie: true,
+  },
   remuneration: {
     actif: true,
     netMensuelCents: 150_000,
@@ -111,15 +122,42 @@ const cascade = (surcharge: Partial<CascadeMois> = {}): CascadeMois => ({
   ...surcharge,
 });
 
+// Douze mois à 1 030 € de reste : 12 360 € de résultat, 1 854 € d'impôt (données fictives).
+const projection = (surcharge: Partial<ProjectionAnneeGestion> = {}): ProjectionAnneeGestion => ({
+  annee: 2031,
+  seuilCents: null,
+  mois: Array.from({ length: 12 }, (_, i) => ({
+    mois: `2031-${String(i + 1).padStart(2, '0')}`,
+    encaisseHtCents: 500_000,
+    fraisSocieteHtCents: 60_000,
+    fraisRemboursesCents: 119_000,
+    netCents: 150_000,
+    urssafCents: 68_000,
+    resteCents: 103_000,
+    tresorerieFinCents: null,
+    souSeuil: false,
+  })),
+  resultatCents: 1_236_000,
+  impotCents: 185_400,
+  tresorerieFinCents: null,
+  tresorerieFinApresIsCents: null,
+  soldeDuAssocieCents: 0,
+  premierMoisSousSeuil: null,
+  avertissements: ['Trésorerie estimée : avertissement fictif de projection.'],
+  ...surcharge,
+});
+
 type Appel = { url: string; method: string; corps: Record<string, unknown> | undefined };
 let appels: Appel[] = [];
 let donnees = plan();
 let reponseCascade = cascade();
+let reponseProjection = projection();
 
 beforeEach(() => {
   appels = [];
   donnees = plan();
   reponseCascade = cascade();
+  reponseProjection = projection();
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string, init?: RequestInit) => {
@@ -134,9 +172,11 @@ beforeEach(() => {
       });
       const corps = url.includes('/plan/cascade')
         ? reponseCascade
-        : /gestion\/(revenus|depenses)\//.test(url)
-          ? { ok: true }
-          : donnees;
+        : url.includes('/plan/projection')
+          ? reponseProjection
+          : /gestion\/(revenus|depenses)\//.test(url)
+            ? { ok: true }
+            : donnees;
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(corps) });
     }),
   );
@@ -151,6 +191,7 @@ afterEach(() => {
 });
 
 const cascades = () => appels.filter((a) => a.url.includes('/plan/cascade'));
+const projections = () => appels.filter((a) => a.url.includes('/plan/projection'));
 const derniere = () => cascades().at(-1)!.corps!;
 const envois = () => appels.filter((a) => a.url.endsWith('/gestion/plan') && a.method === 'PUT');
 const ligneDe = (libelle: string) => screen.getByText(libelle).closest('tr')!;
@@ -329,6 +370,8 @@ describe('GestionPlan : déplacements types', () => {
       plan: {
         annee: 2031,
         abonnements: [],
+        tresorerieDepartCents: null,
+        rembourserAssocie: true,
         trajets: [
           {
             lieuId: autreLieuId,
@@ -439,5 +482,156 @@ describe('GestionPlan : rémunération et enregistrement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(envois()).toHaveLength(0);
+  });
+});
+
+describe('GestionPlan : l’année en douze mois', () => {
+  it('présente le résultat, l’impôt à mettre de côté et un tableau de douze mois', async () => {
+    render(<GestionPlan slug="simatis" />);
+    expect(await screen.findByRole('heading', { name: /5\. Votre année 2031/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('resultat-annuel')).toBeTruthy());
+    expect(screen.getByTestId('resultat-annuel').textContent).toMatch(/12\s?360 €/);
+    expect(screen.getByTestId('impot-annuel').textContent).toMatch(/1\s?854 €/);
+    expect(screen.getByText(/mai 2032/)).toBeTruthy();
+    const tableau = screen.getByRole('table', { name: 'Les douze mois de 2031' });
+    // En-tête, douze mois, total.
+    expect(within(tableau).getAllByRole('row')).toHaveLength(14);
+    expect(within(tableau).getByText('janvier 2031')).toBeTruthy();
+    expect(within(tableau).getByText('décembre 2031')).toBeTruthy();
+    expect(screen.getByText(/avertissement fictif de projection/)).toBeTruthy();
+  });
+
+  it('envoie la rémunération essayée et le plan, sans encaissé forcé ni lignes simulées', async () => {
+    render(<GestionPlan slug="simatis" />);
+    await waitFor(() => expect(projections().length).toBeGreaterThan(0));
+    fireEvent.change(screen.getByLabelText('Rémunération nette mensuelle (€)'), {
+      target: { value: '1800' },
+    });
+    await waitFor(() => expect(projections().at(-1)!.corps).toMatchObject({ net: 180_000 }));
+    const corps = projections().at(-1)!.corps!;
+    expect(corps.encaisse).toBeUndefined();
+    expect(corps.ajustements).toBeUndefined();
+    expect(corps.mois).toBeUndefined();
+  });
+
+  it('sans trésorerie au 1er janvier, n’affirme aucun solde et ne trace pas de courbe', async () => {
+    render(<GestionPlan slug="simatis" />);
+    await screen.findByTestId('resultat-annuel');
+    expect(screen.getByText(/Renseignez la trésorerie au 1er janvier/)).toBeTruthy();
+    expect(screen.queryByRole('img', { name: /Trésorerie de fin de mois/ })).toBeNull();
+  });
+
+  it('la trésorerie au 1er janvier part dans le plan essayé et s’enregistre', async () => {
+    render(<GestionPlan slug="simatis" />);
+    fireEvent.change(await screen.findByLabelText('Trésorerie au 1er janvier (€)'), {
+      target: { value: '10 000' },
+    });
+    await waitFor(() =>
+      expect(projections().at(-1)!.corps!.plan).toMatchObject({ tresorerieDepartCents: 1_000_000 }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(envois()).toHaveLength(1));
+    expect(envois()[0]!.corps!.plan).toMatchObject({ tresorerieDepartCents: 1_000_000 });
+  });
+
+  it('une trésorerie négative est permise ; un texte invalide bloque l’enregistrement', async () => {
+    render(<GestionPlan slug="simatis" />);
+    const champ = await screen.findByLabelText('Trésorerie au 1er janvier (€)');
+    fireEvent.change(champ, { target: { value: '-2500' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(envois()).toHaveLength(1));
+    expect(envois()[0]!.corps!.plan).toMatchObject({ tresorerieDepartCents: -250_000 });
+    fireEvent.change(champ, { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(envois()).toHaveLength(1);
+  });
+
+  it('décocher « Je me fais rembourser chaque mois » l’envoie dans le plan et l’enregistre', async () => {
+    render(<GestionPlan slug="simatis" />);
+    const case_ = await screen.findByLabelText(/Je me fais rembourser mes frais chaque mois/);
+    expect((case_ as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(case_);
+    await waitFor(() =>
+      expect(projections().at(-1)!.corps!.plan).toMatchObject({ rembourserAssocie: false }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(envois()).toHaveLength(1));
+    expect(envois()[0]!.corps!.plan).toMatchObject({ rembourserAssocie: false });
+  });
+
+  it('reprend le solde de départ et le remboursement enregistrés', async () => {
+    donnees = plan({
+      plan: {
+        annee: 2031,
+        trajets: [],
+        abonnements: [],
+        tresorerieDepartCents: 777_000,
+        rembourserAssocie: false,
+      },
+    });
+    render(<GestionPlan slug="simatis" />);
+    const champ = await screen.findByLabelText<HTMLInputElement>('Trésorerie au 1er janvier (€)');
+    expect(champ.value).toBe('7770');
+    expect(
+      screen.getByLabelText<HTMLInputElement>(/Je me fais rembourser mes frais chaque mois/)
+        .checked,
+    ).toBe(false);
+  });
+
+  it('avec un solde de départ : trésorerie par mois, courbe, impôt déduit, dette envers vous', async () => {
+    reponseProjection = projection({
+      mois: projection().mois.map((m, i) => ({
+        ...m,
+        tresorerieFinCents: 1_000_000 + (i + 1) * 103_000,
+      })),
+      tresorerieFinCents: 2_236_000,
+      tresorerieFinApresIsCents: 2_050_600,
+      soldeDuAssocieCents: 1_428_000,
+    });
+    render(<GestionPlan slug="simatis" />);
+    await screen.findByTestId('resultat-annuel');
+    expect(screen.getByTestId('tresorerie-fin-annee').textContent).toMatch(/22\s?360 €/);
+    expect(screen.getByTestId('tresorerie-apres-impot').textContent).toMatch(/20\s?506 €/);
+    expect(screen.getByTestId('solde-du-associe').textContent).toMatch(/14\s?280 €/);
+    expect(screen.getByRole('img', { name: /Trésorerie de fin de mois/ })).toBeTruthy();
+    expect(screen.queryByText(/Renseignez la trésorerie au 1er janvier/)).toBeNull();
+  });
+
+  it('nomme les mois sous le seuil d’alerte et le premier d’entre eux', async () => {
+    const base = projection().mois;
+    reponseProjection = projection({
+      seuilCents: 300_000,
+      mois: base.map((m, i) => ({
+        ...m,
+        tresorerieFinCents: 250_000,
+        souSeuil: i === 2 || i === 3,
+      })),
+      tresorerieFinCents: 250_000,
+      tresorerieFinApresIsCents: 100_000,
+      premierMoisSousSeuil: '2031-03',
+    });
+    render(<GestionPlan slug="simatis" />);
+    await screen.findByTestId('resultat-annuel');
+    expect(screen.getByText(/passe sous le seuil d’alerte dès mars 2031/)).toBeTruthy();
+    expect(screen.getAllByText('Sous le seuil')).toHaveLength(2);
+  });
+
+  it('une erreur de projection s’affiche sans casser la cascade du mois', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        url.includes('/plan/projection')
+          ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+          : Promise.resolve({
+              ok: true,
+              status: 200,
+              json: () => Promise.resolve(url.includes('/plan/cascade') ? cascade() : plan()),
+            }),
+      ),
+    );
+    render(<GestionPlan slug="simatis" />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByTestId('compte-perso')).toBeTruthy();
   });
 });

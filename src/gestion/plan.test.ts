@@ -39,6 +39,19 @@ describe('planSchema', () => {
     ).toBe(true);
   });
 
+  it('un plan enregistré avant ces réglages reste lisible : départ inconnu, remboursement chaque mois', () => {
+    const ancien = planSchema.parse({ annee: 2027, trajets: [], abonnements: [] });
+    expect(ancien.tresorerieDepartCents).toBeNull();
+    expect(ancien.rembourserAssocie).toBe(true);
+  });
+
+  it('accepte une trésorerie de départ, même négative, et refuse une valeur non entière', () => {
+    const base = { annee: 2027, trajets: [], abonnements: [] };
+    expect(planSchema.safeParse({ ...base, tresorerieDepartCents: -250_000 }).success).toBe(true);
+    expect(planSchema.safeParse({ ...base, tresorerieDepartCents: 1.5 }).success).toBe(false);
+    expect(planSchema.safeParse({ ...base, rembourserAssocie: 'oui' }).success).toBe(false);
+  });
+
   it('refuse un nombre d’aller-retours nul, un lieu qui n’est pas un identifiant, un mois impossible', () => {
     expect(trajetTypeSchema.safeParse({ ...trajet, allersRetoursParMois: 0 }).success).toBe(false);
     expect(trajetTypeSchema.safeParse({ ...trajet, lieuId: 'lieu-invalide' }).success).toBe(false);
