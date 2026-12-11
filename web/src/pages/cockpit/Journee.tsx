@@ -6,6 +6,7 @@ import {
   marquerSujetTraite,
   marquerTacheFaite,
   reorganiserJour,
+  reporterTacheDuJour,
   type CleSeanceCockpit,
   type ElementProgramme,
   type JourCockpit,
@@ -13,6 +14,7 @@ import {
 import { Icon } from '../../icons.js';
 import { heureParis, jourParis } from '../taches/creneaux.js';
 import { OuJenSuis } from './OuJenSuis.js';
+import { Semaine } from './Semaine.js';
 
 // Valeur du sélecteur qui force Mon activité, quel que soit l'agenda (voir src/cockpit/service.ts).
 const MON_ACTIVITE = 'mon-activite';
@@ -31,6 +33,13 @@ const duree = (minutes: number) => {
   const reste = minutes % 60;
   return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
 };
+// Le jour ouvré qui suit `jour`, en toutes lettres (« lundi ») : ce que le bouton Reporter annonce.
+const jourOuvreSuivant = (jour: string) => {
+  const d = new Date(`${jour}T12:00:00Z`);
+  do d.setUTCDate(d.getUTCDate() + 1);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  return d.toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long' });
+};
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // Le programme du jour de Mon activité : le mandat du jour, les éléments placés heure par heure,
@@ -43,6 +52,8 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
+  // Lundi de la semaine dont la fenêtre de validation est ouverte.
+  const [semaineOuverte, setSemaineOuverte] = useState<string | null>(null);
   // Le serveur retire à la lecture les tâches faites ; ceci ne sert que si la relecture qui suit
   // une case cochée échoue, pour que la case ne revienne pas décochée à l'écran.
   const [faits, setFaits] = useState<Set<string>>(() => new Set());
@@ -157,7 +168,7 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
     </>
   );
 
-  const ligne = (e: ElementProgramme, avecHeure: boolean) => {
+  const ligne = (e: ElementProgramme, avecHeure: boolean, reportable = false) => {
     const heure = avecHeure && (
       <span className="cockpit-jour-heure">{e.debut ? heureParis(e.debut) : '—'}</span>
     );
@@ -243,6 +254,17 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
             {etiquettes(e)}
           </span>
         </div>
+        {reportable && e.source.type === 'tache' && (
+          <button
+            type="button"
+            className="btn sm"
+            disabled={enCours}
+            aria-label={`Reporter : ${e.titre}`}
+            onClick={() => remplacer(reporterTacheDuJour(slug, jour, e.source.slug, e.source.id))}
+          >
+            Reporter à {jourOuvreSuivant(jour)}
+          </button>
+        )}
         {e.genre !== 'rdv' && caseTravail(e)}
       </li>
     );
@@ -322,6 +344,34 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
           {`Autre présence ce jour : ${nomEspace(autre)} — la plus longue a été retenue`}
         </p>
       ))}
+      {donnees.semaineAValider && (
+        <p className="alert blue cockpit-jour-rappel" role="status">
+          <span>
+            La semaine du{' '}
+            {new Date(`${donnees.semaineAValider}T12:00:00Z`).toLocaleDateString('fr-FR', {
+              timeZone: 'UTC',
+              day: 'numeric',
+              month: 'long',
+            })}{' '}
+            n&apos;est pas validée.
+          </span>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setSemaineOuverte(donnees.semaineAValider ?? null)}
+          >
+            Valider la semaine
+          </button>
+        </p>
+      )}
+      {semaineOuverte && (
+        <Semaine
+          slug={slug}
+          lundi={semaineOuverte}
+          onValide={() => void charger()}
+          onFermer={() => setSemaineOuverte(null)}
+        />
+      )}
       {erreurAction && (
         <p className="alert amber" role="alert">
           {erreurAction}
@@ -357,7 +407,7 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
             <details className="cockpit-jour-replie">
               <summary>Débordement ({nDebord})</summary>
               <ul className="cockpit-jour-liste">
-                {programme.debordement.map((e) => ligne(e, false))}
+                {programme.debordement.map((e) => ligne(e, false, true))}
               </ul>
             </details>
           )}

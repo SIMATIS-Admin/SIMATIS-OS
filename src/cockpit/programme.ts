@@ -16,6 +16,9 @@ export type TacheOuverte = {
   type: 'appel' | 'email' | 'tache' | 'reunion' | 'echeance' | 'dejeuner';
   echeance: Date | null;
   dureeMinutes: number | null;
+  // Tâche créée par la validation de la semaine (liée à une action d'un plan) : Marc l'a choisie
+  // pour ce jour, elle passe avant le reste.
+  planifiee?: boolean;
 };
 
 // Les consommateurs distinguent les éléments par `genre`, jamais par `source.type` : un bloc
@@ -101,12 +104,18 @@ function premierCreneau(
   return t + duree <= fin ? t : null;
 }
 
-type Candidat = { element: Element; echeance: number | null; duJour: boolean };
+type Candidat = {
+  element: Element;
+  echeance: number | null;
+  duJour: boolean;
+  planifiee?: boolean;
+};
 
-// Retards d'abord, puis l'espace du jour (on est chez ce mandat), puis l'échéance la plus proche
+// Les tâches validées à la semaine d'abord, puis les retards, puis l'espace du jour (on est chez ce mandat), puis l'échéance la plus proche
 // (sans échéance en dernier). Le tri est stable : à égalité, l'ordre d'arrivée est gardé.
 function trier(candidats: Candidat[]): Candidat[] {
   return [...candidats].sort((x, y) => {
+    if (!!x.planifiee !== !!y.planifiee) return x.planifiee ? -1 : 1;
     if (x.element.retard !== y.element.retard) return x.element.retard ? -1 : 1;
     if (x.duJour !== y.duJour) return x.duJour ? -1 : 1;
     if (x.echeance !== y.echeance) {
@@ -179,6 +188,7 @@ export function construireProgramme(e: EntreesProgramme): Programme {
       },
       echeance: t.echeance?.getTime() ?? null,
       duJour: chezMandat && t.slug === e.espaceDuJour,
+      ...(t.planifiee ? { planifiee: true } : {}),
     };
     (action ? actions : taches).push(candidat);
   }
