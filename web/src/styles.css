@@ -10048,3 +10048,54 @@ button.recherche-carte:hover,
 .g-plan-actions {
   flex-wrap: wrap;
 }
+
+.g-annuel p {
+  margin: 4px 0;
+  font-size: 15px;
+}
+.g-courbe {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  margin: 10px 0;
+}
+.g-courbe-zero {
+  stroke: var(--line-2);
+  stroke-dasharray: 4 3;
+}
+.g-courbe-seuil {
+  stroke: var(--red);
+  stroke-dasharray: 2 3;
+}
+.g-courbe-ligne {
+  stroke: var(--navy-3);
+  stroke-width: 2;
+}
+.g-courbe-point {
+  fill: var(--navy-3);
+}
+.g-courbe-point.rouge {
+  fill: var(--red);
+}
+.g-table-defile {
+  overflow-x: auto;
+}
+.g-annee th,
+.g-annee td {
+  padding: 6px;
+  font-size: 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-2);
+  white-space: nowrap;
+}
+.g-annee th.num,
+.g-annee td.num {
+  text-align: right;
+}
+.g-annee tfoot th,
+.g-annee tfoot td {
+  font-weight: 600;
+}
+.g-annee tr.g-sous-seuil td {
+  background: var(--red-bg);
+}

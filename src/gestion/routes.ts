@@ -61,7 +61,7 @@ import {
 } from './tresorerie.js';
 import { type Hypothese } from './pipe.js';
 import { ajustementSchema, planSchema } from './plan.js';
-import { calculerCascade, lirePlanComplet } from './plan-service.js';
+import { calculerCascade, calculerProjection, lirePlanComplet } from './plan-service.js';
 import { remunerationSchema } from './remuneration.js';
 import {
   archiverRevenu,
@@ -567,6 +567,34 @@ export function registerGestionRoutes(app: FastifyInstance, deps: { db: Database
           },
           plan: q.data.plan,
           ajustements: q.data.ajustements,
+        }),
+      );
+    },
+  );
+
+  // La projection des douze mois de l'année du plan : mêmes essais de rémunération et même plan essayé
+  // que la cascade du mois, sans l'encaissé forcé ni les lignes simulées, qui ne valent que pour un mois.
+  const projectionAnneeSchema = z.object({
+    net: centimes.optional(),
+    taux: z.number().min(0).max(100).optional(),
+    minimum: centimes.optional(),
+    actif: z.boolean().optional(),
+    plan: planSchema.optional(),
+  });
+  app.post<{ Params: { slug: string } }>(
+    '/api/i/:slug/gestion/plan/projection',
+    async (request, reply) => {
+      const q = projectionAnneeSchema.safeParse(request.body ?? {});
+      if (!q.success) return invalide(reply);
+      return dansGestion(request.params.slug, reply, (tx) =>
+        calculerProjection(tx, {
+          essai: {
+            netCents: q.data.net,
+            tauxCotisations: q.data.taux,
+            minimumAnnuelCents: q.data.minimum,
+            actif: q.data.actif,
+          },
+          plan: q.data.plan,
         }),
       );
     },

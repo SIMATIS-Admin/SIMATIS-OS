@@ -6,6 +6,7 @@ import { createInstance } from '../instances/service.js';
 import { mouvementsRemboursementsIk } from './charges-associe.js';
 import { PLAN_VIDE, type Cascade } from './plan.js';
 import type { PlanComplet } from './plan-service.js';
+import type { ProjectionAnnee } from './plan-projection.js';
 
 // Données fictives : aucun lieu, client, montant ni barème réels. Mois lointains : le résultat ne dépend
 // pas de la date du jour.
@@ -65,6 +66,8 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
   };
   const plan = () => ({
     annee: 2031,
+    tresorerieDepartCents: null as number | null,
+    rembourserAssocie: true,
     trajets: [
       {
         lieuId,
@@ -89,6 +92,7 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
       ['GET', '/api/i/plan-mandat/gestion/plan'],
       ['PUT', '/api/i/plan-mandat/gestion/plan'],
       ['POST', '/api/i/plan-mandat/gestion/plan/cascade'],
+      ['POST', '/api/i/plan-mandat/gestion/plan/projection'],
     ] as const) {
       const r = await app.inject({
         method: methode,
@@ -373,6 +377,70 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
     const avril = mouvements.find((m) => m.ref === `ik:remboursement:2031-04:${vehiculeId}`);
     expect(avril).toMatchObject({ sens: 'sortie', date: '2032-01-10' });
     expect(avril!.montantCents).toBeGreaterThan(0);
+  });
+
+  const projeter = (corps: object = {}) =>
+    app.inject({ method: 'POST', url: `${base}/plan/projection`, payload: corps });
+
+  it('la projection de l’année reprend, mois par mois, la cascade du mois', async () => {
+    const r = await projeter();
+    expect(r.statusCode).toBe(200);
+    const p = r.json<ProjectionAnnee>();
+    expect(p.mois.map((m) => m.mois)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `2031-${String(i + 1).padStart(2, '0')}`),
+    );
+    for (const m of p.mois) {
+      const c = await cascade(`mois=${m.mois}`);
+      expect(m).toMatchObject({
+        encaisseHtCents: c.encaisseHtCents,
+        fraisSocieteHtCents: c.fraisSocieteHtCents,
+        fraisRemboursesCents: c.fraisRembourses.totalCents,
+        netCents: c.netCents,
+        urssafCents: c.urssafCents,
+        resteCents: c.resteSocieteCents,
+      });
+    }
+    expect(p.resultatCents).toBe(p.mois.reduce((t, m) => t + m.resteCents, 0));
+    expect(p.impotCents).toBe(p.resultatCents > 0 ? Math.round(p.resultatCents * 0.15) : 0);
+    // Aucun solde de départ enregistré : pas de trésorerie inventée.
+    expect(p.tresorerieFinCents).toBeNull();
+    expect(p.soldeDuAssocieCents).toBe(0);
+  });
+
+  it('la projection reçoit un plan essayé : solde de départ et remboursement, sans rien enregistrer', async () => {
+    const essai = { ...plan(), tresorerieDepartCents: 1_000_000, rembourserAssocie: false };
+    const p = (await projeter({ plan: essai })).json<ProjectionAnnee>();
+    const rembourses = p.mois.reduce((t, m) => t + m.fraisRemboursesCents, 0);
+    expect(p.soldeDuAssocieCents).toBe(rembourses);
+    expect(p.tresorerieFinCents).toBe(1_000_000 + p.resultatCents + rembourses);
+    expect(p.tresorerieFinApresIsCents).toBe(p.tresorerieFinCents! - p.impotCents);
+    expect((await lire('/plan')).json<PlanComplet>().plan).toEqual(plan());
+  });
+
+  it('la projection suit le curseur de rémunération sans l’enregistrer', async () => {
+    const zero = (await projeter({ net: 0 })).json<ProjectionAnnee>();
+    expect(zero.mois.every((m) => m.netCents === 0)).toBe(true);
+    const defaut = (await projeter()).json<ProjectionAnnee>();
+    expect(defaut.mois[0]!.netCents).toBe(150_000);
+  });
+
+  it('enregistre et relit le solde de départ et le remboursement du plan', async () => {
+    const nouveau = { ...plan(), tresorerieDepartCents: 777_000, rembourserAssocie: false };
+    await envoyer('PUT', '/plan', { plan: nouveau, remuneration });
+    expect((await lire('/plan')).json<PlanComplet>().plan).toEqual(nouveau);
+    const p = (await projeter()).json<ProjectionAnnee>();
+    expect(p.soldeDuAssocieCents).toBeGreaterThan(0);
+    await envoyer('PUT', '/plan', { plan: plan(), remuneration });
+  });
+
+  it('refuse une projection mal formée', async () => {
+    for (const corps of [
+      { net: -1 },
+      { taux: 101 },
+      { actif: 2 },
+      { plan: { annee: 2031, trajets: [], abonnements: [], tresorerieDepartCents: 'abc' } },
+    ])
+      expect((await projeter(corps)).statusCode).toBe(400);
   });
 
   it('refuse un mois ou des montants mal formés', async () => {

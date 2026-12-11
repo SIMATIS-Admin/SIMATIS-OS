@@ -103,7 +103,13 @@ const suiviTva = {
   ],
 };
 const planComplet = {
-  plan: { annee: 2027, trajets: [], abonnements: [] },
+  plan: {
+    annee: 2027,
+    trajets: [],
+    abonnements: [],
+    tresorerieDepartCents: null,
+    rembourserAssocie: true,
+  },
   remuneration: null,
   remunerationParDefaut: {
     actif: true,

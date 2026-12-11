@@ -29,10 +29,28 @@ export const planSchema = z.object({
   annee: z.number().int().min(2026).max(2100),
   trajets: z.array(trajetTypeSchema).max(10),
   abonnements: z.array(abonnementFictifSchema).max(30),
+  // Trésorerie au 1er janvier de l'année du plan ; null tant qu'elle n'est pas saisie (provisoire jusqu'à
+  // la clôture de l'exercice précédent).
+  tresorerieDepartCents: z
+    .number()
+    .int()
+    .min(-100_000_000_00)
+    .max(100_000_000_00)
+    .nullable()
+    .default(null),
+  // Chaque mois, la société rembourse à Marc les frais qu'il a avancés. À false, l'argent reste dans la
+  // société et un solde dû à Marc se constitue.
+  rembourserAssocie: z.boolean().default(true),
 });
 export type Plan = z.infer<typeof planSchema>;
 
-export const PLAN_VIDE: Plan = { annee: 2027, trajets: [], abonnements: [] };
+export const PLAN_VIDE: Plan = {
+  annee: 2027,
+  trajets: [],
+  abonnements: [],
+  tresorerieDepartCents: null,
+  rembourserAssocie: true,
+};
 
 // Indemnité kilométrique d'un mois de trajets types : `nb` aller-retours de `km` chacun, calculés trajet
 // après trajet sur le cumul annuel (`kmAvant` = kilomètres déjà faits dans l'année), car le barème est

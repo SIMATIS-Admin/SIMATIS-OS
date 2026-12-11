@@ -14,6 +14,7 @@ import {
   type PlanGestion,
 } from '../../api.js';
 import { aujourdhui, eurCents, libelleMois } from '../../gestion.js';
+import { GestionPlanAnnee } from './GestionPlanAnnee.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // « 1 800 » ou « 12,5 » → centimes ; contrairement à `versCents`, zéro est un montant valide.
@@ -23,6 +24,12 @@ const centimes = (saisie: string): number | null => {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
 };
 const euros = (cents: number) => String(cents / 100).replace('.', ',');
+// Montant qui peut être négatif (la trésorerie au 1er janvier) ; vide = pas de solde saisi. `undefined` : invalide.
+const montantRelatif = (saisie: string): number | null | undefined => {
+  if (!saisie.trim()) return null;
+  const n = Number(saisie.replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? Math.round(n * 100) : undefined;
+};
 const nombre = (saisie: string): number | null => {
   const n = Number(saisie.replace(',', '.'));
   return saisie.trim() && Number.isFinite(n) ? n : null;
@@ -58,6 +65,8 @@ export function GestionPlan({ slug }: { slug: string }) {
   const [deplacements, setDeplacements] = useState<Record<string, Deplacement>>({});
   const [hypotheses, setHypotheses] = useState<Hypothese[]>([]);
   const [encaisse, setEncaisse] = useState('');
+  const [tresorerieDepart, setTresorerieDepart] = useState('');
+  const [rembourser, setRembourser] = useState(true);
   const [ajustements, setAjustements] = useState<AjustementGestion[]>([]);
   const [brouillons, setBrouillons] = useState<Record<string, string>>({});
   const [cascade, setCascade] = useState<CascadeMois | null>(null);
@@ -68,6 +77,10 @@ export function GestionPlan({ slug }: { slug: string }) {
     setDonnees(d);
     setSaisie(saisieDe(d));
     const debut = `${d.plan.annee}-01`;
+    setTresorerieDepart(
+      d.plan.tresorerieDepartCents == null ? '' : euros(d.plan.tresorerieDepartCents),
+    );
+    setRembourser(d.plan.rembourserAssocie);
     setDeplacements(
       Object.fromEntries(
         d.lieux.map((l) => {
@@ -145,7 +158,16 @@ export function GestionPlan({ slug }: { slug: string }) {
         depuis: h.depuis,
       });
     }
-    return { annee: donnees!.plan.annee, trajets, abonnements };
+    const depart = montantRelatif(tresorerieDepart);
+    if (depart === undefined && strict)
+      return 'Trésorerie au 1er janvier : indiquez un montant (un solde négatif est permis).';
+    return {
+      annee: donnees!.plan.annee,
+      trajets,
+      abonnements,
+      tresorerieDepartCents: depart ?? null,
+      rembourserAssocie: rembourser,
+    };
   };
 
   // Chaque calcul porte un numéro : une réponse dépassée par une plus récente est jetée.
@@ -179,7 +201,19 @@ export function GestionPlan({ slug }: { slug: string }) {
     }, 200);
     return () => clearTimeout(minuteur);
     // planSaisi lit donnees, deplacements et hypotheses : ils sont dans les dépendances.
-  }, [slug, donnees, mois, saisie, encaisse, deplacements, hypotheses, ajustements, version]);
+  }, [
+    slug,
+    donnees,
+    mois,
+    saisie,
+    encaisse,
+    deplacements,
+    hypotheses,
+    ajustements,
+    version,
+    tresorerieDepart,
+    rembourser,
+  ]);
 
   const enregistrer = async () => {
     if (!donnees) return;
@@ -286,6 +320,20 @@ export function GestionPlan({ slug }: { slug: string }) {
     setEnregistre(false);
   };
   const netEuros = Math.max(0, Math.min(5000, Number(saisie.net.replace(',', '.')) || 0));
+  const netProj = centimes(saisie.net);
+  const minimumProj = centimes(saisie.minimum);
+  const tauxProj = nombre(saisie.taux);
+  const entreeProjection =
+    netProj == null || minimumProj == null || tauxProj == null || tauxProj < 0 || tauxProj > 100
+      ? null
+      : {
+          netCents: netProj,
+          tauxCotisations: tauxProj,
+          minimumAnnuelCents: minimumProj,
+          // Comme la cascade du mois : la projection montre ce qui est saisi, la case ne règle que la trésorerie.
+          actif: true,
+          plan: planSaisi(false) as PlanGestion,
+        };
   const premier = `${donnees.plan.annee}-01`;
   const dernier = `${donnees.plan.annee}-12`;
 
@@ -670,6 +718,22 @@ export function GestionPlan({ slug }: { slug: string }) {
               </ul>
             </div>
           </div>
+          <GestionPlanAnnee
+            slug={slug}
+            annee={donnees.plan.annee}
+            entree={entreeProjection}
+            version={version}
+            tresorerieDepart={tresorerieDepart}
+            onTresorerieDepart={(v) => {
+              setTresorerieDepart(v);
+              setEnregistre(false);
+            }}
+            rembourser={rembourser}
+            onRembourser={(v) => {
+              setRembourser(v);
+              setEnregistre(false);
+            }}
+          />
         </div>
       )}
       <div className="g-plan-actions">
