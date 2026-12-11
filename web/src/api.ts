@@ -4479,6 +4479,8 @@ export type JourCockpit = {
   };
   seancesFaites: CleSeanceCockpit[];
   mandats: { slug: string; nom: string; nomAgenda: string | null }[];
+  // Choix forcé par le pilote (`mon-activite` ou un slug de mandat) ; null = l'agenda décide.
+  mandatChoisi: string | null;
 };
 const cockpitJour = (slug: string, path = '') => inst(slug, `cockpit/jour${path}`);
 export const fetchJourCockpit = (slug: string, jour: string) =>

@@ -137,7 +137,13 @@ export function mandatsActifs(
   return { nombre, recurrentMensuel, panier: nombre > 0 ? recurrentMensuel / nombre : null };
 }
 
-export type TauxEffectif = { de: EtapeObjectif; valeur: number; origine: OrigineTaux };
+// `source` : d'où vient un taux estimé (texte venu du web), pour que le pilote le voie à l'écran.
+export type TauxEffectif = {
+  de: EtapeObjectif;
+  valeur: number;
+  origine: OrigineTaux;
+  source?: string;
+};
 
 // Taux de chaque étape : mesuré dès que l'étape de départ a assez d'éléments, sinon la valeur
 // saisie ou, à défaut, l'estimation. Une étape sans taux réglé ni mesure est absente du résultat.
@@ -152,7 +158,13 @@ export function tauxEffectifs(
     return { de, valeur: Math.min(1, m.arrivee / m.depart), origine: 'mesure' };
   };
   const regles = objectif.taux.map(
-    (t) => mesure(t.de) ?? { de: t.de, valeur: t.valeur, origine: t.origine },
+    (t): TauxEffectif =>
+      mesure(t.de) ?? {
+        de: t.de,
+        valeur: t.valeur,
+        origine: t.origine,
+        ...(t.source ? { source: t.source } : {}),
+      },
   );
   const sansReglage = ETAPES_OBJECTIF.filter((e) => !objectif.taux.some((t) => t.de === e))
     .map(mesure)

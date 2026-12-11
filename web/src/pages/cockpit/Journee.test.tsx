@@ -61,6 +61,7 @@ const jour = (modif: Partial<JourCockpit> = {}): JourCockpit => ({
   },
   seancesFaites: [],
   mandats: [{ slug: 'mandat-a', nom: 'Mandat Alpha', nomAgenda: null }],
+  mandatChoisi: null,
   ...modif,
 });
 
@@ -334,5 +335,126 @@ describe('Journee', () => {
     expect(bloc.querySelector('b')).toBeNull();
     // Contacts réels = mails + demandes.
     expect(bloc.textContent).toContain('18 / 40');
+  });
+
+  it("ne dit pas « d'après l'agenda » quand le pilote a forcé le même mandat", async () => {
+    api.fetchJourCockpit.mockResolvedValue(
+      jour({
+        programme: { ...jour().programme, espaceDuJour: 'mandat-a' },
+        presence: { slug: 'mandat-a', inconnus: [], autres: [] },
+        mandatChoisi: 'mandat-a',
+      }),
+    );
+    render(<Journee slug="simatis" />);
+    await programme();
+    expect(screen.queryByText("d'après l'agenda")).toBeNull();
+  });
+
+  it("« Selon l'agenda » annule le choix forcé (slug null)", async () => {
+    api.fetchJourCockpit.mockResolvedValue(jour({ mandatChoisi: 'mon-activite' }));
+    api.choisirMandatDuJour.mockResolvedValue(jour());
+    render(<Journee slug="simatis" />);
+    const choix = await screen.findByRole('combobox', { name: 'Mandat du jour' });
+    fireEvent.change(choix, { target: { value: '' } });
+    await waitFor(() =>
+      expect(api.choisirMandatDuJour).toHaveBeenCalledWith('simatis', aujourdhui, null),
+    );
+  });
+
+  it('le total prévu ne compte pas deux fois les actions du bloc', async () => {
+    const debut = '2026-12-11T07:30:00Z';
+    api.fetchJourCockpit.mockResolvedValue(
+      avec([
+        el({
+          id: 'bloc:1',
+          genre: 'bloc',
+          titre: "Bloc d'actions",
+          minutes: 20,
+          debut,
+          source: { type: 'seance', id: 'bloc-1', slug: 'simatis' },
+        }),
+        el({ id: 'tache:a1', genre: 'action', titre: 'Appel A', minutes: 10, debut }),
+        el({ id: 'tache:a2', genre: 'action', titre: 'Appel B', minutes: 10, debut }),
+        el({
+          id: 'tache:t1',
+          genre: 'tache',
+          titre: 'Dossier',
+          minutes: 60,
+          debut: '2026-12-11T09:00:00Z',
+        }),
+      ]),
+    );
+    render(<Journee slug="simatis" />);
+    const liste = await programme();
+    expect(liste.textContent).toContain('1 h 20 prévues');
+  });
+
+  it("coche chaque action d'un bloc dans son propre espace", async () => {
+    const debut = '2026-12-11T07:30:00Z';
+    api.fetchJourCockpit.mockResolvedValue(
+      avec([
+        el({
+          id: 'bloc:1',
+          genre: 'bloc',
+          titre: "Bloc d'actions",
+          minutes: 20,
+          debut,
+          source: { type: 'seance', id: 'bloc-1', slug: 'simatis' },
+        }),
+        el({
+          id: 'tache:a1',
+          genre: 'action',
+          titre: 'Relance du mandat',
+          minutes: 5,
+          debut,
+          espace: 'mandat-a',
+          source: { type: 'tache', id: 'a1', slug: 'mandat-a' },
+        }),
+        el({
+          id: 'tache:a2',
+          genre: 'action',
+          titre: 'Relance maison',
+          minutes: 5,
+          debut,
+          source: { type: 'tache', id: 'a2', slug: 'simatis' },
+        }),
+      ]),
+    );
+    api.marquerTacheFaite.mockResolvedValue({});
+    render(<Journee slug="simatis" />);
+    const liste = await programme();
+    const bloc = within(liste).getByText('Actions (20 min)').closest('li')!;
+    fireEvent.click(within(bloc).getByRole('checkbox', { name: 'Fait : Relance du mandat' }));
+    await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', 'a1'));
+    await waitFor(() => expect(api.fetchJourCockpit).toHaveBeenCalledTimes(2));
+    fireEvent.click(within(bloc).getByRole('checkbox', { name: 'Fait : Relance maison' }));
+    await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('simatis', 'a2'));
+  });
+
+  it('dit que la case est cochée quand seul le rechargement échoue', async () => {
+    api.fetchJourCockpit.mockResolvedValueOnce(
+      avec([
+        el({ id: 'tache:t1', genre: 'tache', titre: 'Relire', debut: '2026-12-11T09:00:00Z' }),
+      ]),
+    );
+    api.fetchJourCockpit.mockRejectedValueOnce(new Error('hors ligne'));
+    api.marquerTacheFaite.mockResolvedValue({});
+    render(<Journee slug="simatis" />);
+    await programme();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Relire' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Case cochée, mais l'écran n'a pas pu se recharger",
+    );
+  });
+
+  it("montre une notice neutre quand l'agenda n'est pas connecté", async () => {
+    api.fetchJourCockpit.mockResolvedValue(jour({ agenda: 'non_configure' }));
+    render(<Journee slug="simatis" />);
+    expect(
+      await screen.findByText(
+        'Agenda non connecté : le programme ne contient pas les rendez-vous.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

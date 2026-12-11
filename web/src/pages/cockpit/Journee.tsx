@@ -16,13 +16,15 @@ import { OuJenSuis } from './OuJenSuis.js';
 
 // Valeur du sélecteur qui force Mon activité, quel que soit l'agenda (voir src/cockpit/service.ts).
 const MON_ACTIVITE = 'mon-activite';
+// Option qui annule un choix forcé : l'agenda redécide (`slug: null` côté serveur).
+const SELON_AGENDA = '';
 
 const UNITES: Record<CleSeanceCockpit, [string, string]> = {
   mails: ['mail', 'mails'],
   salesnav: ['demande', 'demandes'],
   marketing: ['envoi', 'envois'],
 };
-const estCleSeance = (id: string): id is CleSeanceCockpit => id in UNITES;
+const estCleSeance = (id: string): id is CleSeanceCockpit => Object.hasOwn(UNITES, id);
 
 const duree = (minutes: number) => {
   if (minutes < 60) return `${minutes} min`;
@@ -71,11 +73,13 @@ export function Journee({ slug }: { slug: string }) {
     );
   }
 
-  const { programme, presence, agenda, mandats, seancesFaites } = donnees;
+  const { programme, presence, agenda, mandats, seancesFaites, mandatChoisi } = donnees;
   const nomEspace = (espace: string) =>
     espace === slug ? 'Mon activité' : (mandats.find((m) => m.slug === espace)?.nom ?? espace);
   const choix = programme.espaceDuJour === slug ? MON_ACTIVITE : programme.espaceDuJour;
-  const dapresAgenda = presence.slug !== null && presence.slug === programme.espaceDuJour;
+  // Seulement quand personne n'a forcé le choix : sinon c'est le pilote qui a décidé, pas l'agenda.
+  const dapresAgenda =
+    mandatChoisi === null && presence.slug !== null && presence.slug === programme.espaceDuJour;
 
   // Le temps d'une action est déjà compté dans son bloc : on ne l'additionne pas deux fois.
   const prevu = programme.elements
@@ -94,7 +98,11 @@ export function Journee({ slug }: { slug: string }) {
       if (e.source.type === 'sujet') await marquerSujetTraite(e.source.slug, e.source.id);
       else await marquerTacheFaite(e.source.slug, e.source.id);
       setFaits((f) => new Set(f).add(e.id));
-      setDonnees(await fetchJourCockpit(slug, jour));
+      // La case est cochée côté serveur : un échec de la relecture ne doit pas laisser croire le
+      // contraire.
+      const relu = await fetchJourCockpit(slug, jour).catch(() => null);
+      if (relu) setDonnees(relu);
+      else setErreurAction("Case cochée, mais l'écran n'a pas pu se recharger");
     });
   const cocherSeance = (cle: CleSeanceCockpit, fait: boolean) =>
     agir(async () => {
@@ -216,8 +224,12 @@ export function Journee({ slug }: { slug: string }) {
           <select
             value={choix}
             disabled={enCours}
-            onChange={(ev) => remplacer(choisirMandatDuJour(slug, jour, ev.target.value))}
+            onChange={(ev) => {
+              const v = ev.target.value;
+              remplacer(choisirMandatDuJour(slug, jour, v === SELON_AGENDA ? null : v));
+            }}
           >
+            <option value={SELON_AGENDA}>Selon l&apos;agenda</option>
             <option value={MON_ACTIVITE}>Mon activité</option>
             {mandats.map((m) => (
               <option key={m.slug} value={m.slug}>

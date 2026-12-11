@@ -116,6 +116,23 @@ describe('tauxEffectifs', () => {
     expect(t[1]).toEqual({ de: 'reponse', valeur: 0.4, origine: 'estime' });
   });
 
+  it("garde la source d'un taux réglé, pas celle d'un taux mesuré", () => {
+    const avecSource = objectif({
+      taux: [
+        { de: 'contact', valeur: 0.5, origine: 'estime', source: 'Étude fictive' },
+        { de: 'reponse', valeur: 0.4, origine: 'estime', source: 'Autre étude fictive' },
+      ],
+    });
+    const t = tauxEffectifs(avecSource, { reponse: { depart: 10, arrivee: 5 } });
+    expect(t[0]).toEqual({
+      de: 'contact',
+      valeur: 0.5,
+      origine: 'estime',
+      source: 'Étude fictive',
+    });
+    expect(t[1]).toEqual({ de: 'reponse', valeur: 0.5, origine: 'mesure' });
+  });
+
   it('mesure aussi une étape sans taux réglé', () => {
     const t = tauxEffectifs(base, { rdv: { depart: 10, arrivee: 5 } });
     expect(t).toContainEqual({ de: 'rdv', valeur: 0.5, origine: 'mesure' });

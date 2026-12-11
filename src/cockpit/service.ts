@@ -36,6 +36,7 @@ import {
   construireProgramme,
   seancesDuJour,
   type CleSeance,
+  type Element,
   type EntreesProgramme,
   type Programme,
 } from './programme.js';
@@ -75,6 +76,8 @@ export type JourDuCockpit = {
   };
   seancesFaites: CleSeance[];
   mandats: MandatCockpit[];
+  // Choix forcé par le pilote (`mon-activite` ou un slug de mandat) ; null = l'agenda décide.
+  mandatChoisi: string | null;
 };
 
 const ouvre = (jour: string) => {
@@ -252,6 +255,7 @@ async function assembler(
   const mois = jour.slice(0, 7);
   return {
     entrees,
+    mandatChoisi,
     presence,
     agenda: lecture.etat,
     mandats,
@@ -282,7 +286,27 @@ const reponse = (
   ouJenSuis: a.ouJenSuis,
   seancesFaites,
   mandats: a.mandats,
+  mandatChoisi: a.mandatChoisi,
 });
+
+// Éléments venus d'une tâche ou d'un sujet : ils sortent du programme une fois faits ou traités.
+const travailCrm = (e: Element) => e.source.type === 'tache' || e.source.type === 'sujet';
+
+// Le programme enregistré, sans les tâches faites ni les sujets traités depuis son calcul : le
+// calcul frais ne lit que ce qui est encore ouvert. Rendez-vous, séances et blocs restent tels
+// quels (la durée d'un bloc reste celle de l'enregistrement). Filtré à la lecture, jamais réécrit.
+function sansTravailFini(enregistre: Programme, frais: Programme): Programme {
+  const ouverts = new Set(
+    [...frais.elements, ...frais.debordement, ...frais.aPlacer].filter(travailCrm).map((e) => e.id),
+  );
+  const garder = (e: Element) => !travailCrm(e) || ouverts.has(e.id);
+  return {
+    ...enregistre,
+    elements: enregistre.elements.filter(garder),
+    aPlacer: enregistre.aPlacer.filter(garder),
+    debordement: enregistre.debordement.filter(garder),
+  };
+}
 
 // Tâches et sujets arrivés depuis le calcul du programme enregistré : ils vont dans « À placer »
 // sans déplacer ce qui est prévu. Le placement frais sert seulement à les classer (tâche ou action).
@@ -317,9 +341,10 @@ export async function jourDuCockpit(
   const a = await assembler(db, propre, deps, jour, maintenant, ligne?.mandatChoisi ?? null);
   const frais = construireProgramme(a.entrees);
   if (ligne?.programme) {
+    const restant = sansTravailFini(ligne.programme, frais);
     const programme = {
-      ...ligne.programme,
-      aPlacer: [...ligne.programme.aPlacer, ...nouveaux(ligne.programme, frais)],
+      ...restant,
+      aPlacer: [...restant.aPlacer, ...nouveaux(ligne.programme, frais)],
     };
     return reponse(a, programme, ligne.seancesFaites);
   }
@@ -467,7 +492,8 @@ export async function contexteObjectif(tx: Tx, propre: Instance, maintenant: Dat
     mesures,
     activite: await rythmeReel(tx, propre, depuis, maintenant),
     mandatsActifs: actifs.nombre,
-    tauxEffectifs: taux,
+    // Sans `source` : texte venu du web, il ne doit pas revenir au modèle.
+    tauxEffectifs: taux.map(({ de, valeur, origine }) => ({ de, valeur, origine })),
     rythme: calcul.rythme
       ? { parSemaine: calcul.rythme.parSemaine, entretien: calcul.rythme.entretien }
       : null,

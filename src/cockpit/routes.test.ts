@@ -17,7 +17,7 @@ import { writeGoogleAppSecret } from '../secrets.js';
 import type { ObjectifActivite } from './objectif.js';
 import type { Element, Programme } from './programme.js';
 import { registerCockpitRoutes } from './routes.js';
-import { lireJour } from './jours.js';
+import { ecrireJour, lireJour } from './jours.js';
 import { cockpitJours } from './schema.js';
 import { preparerJourneesDuMatin } from './service.js';
 
@@ -29,9 +29,15 @@ type Jour = {
   programme: Programme;
   presence: { slug: string | null; inconnus: string[] };
   agenda: 'ok' | 'non_configure' | 'erreur';
-  ouJenSuis: { rythme: unknown; raison?: string; objectifMensuel: number };
+  ouJenSuis: {
+    rythme: unknown;
+    raison?: string;
+    objectifMensuel: number;
+    taux: { de: string; source?: string }[];
+  };
   seancesFaites: string[];
   mandats: { slug: string; nom: string }[];
+  mandatChoisi: string | null;
 };
 
 const tous = (p: Programme): Element[] => [...p.elements, ...p.debordement, ...p.aPlacer];
@@ -521,5 +527,145 @@ describe('Routes du cockpit', () => {
     } finally {
       await complete.close();
     }
+  });
+
+  it('tâche faite et sujet traité : retirés du programme enregistré à la lecture, le reste demeure', async () => {
+    const jeudi = '2027-01-14';
+    horloge = new Date('2027-01-14T07:00:00Z');
+    const [faite, ouverte] = await withInstance(t.owner.db, propre.id, (tx) =>
+      tx
+        .insert(taches)
+        .values(
+          ['Tâche faite fictive', 'Tâche ouverte fictive'].map((titre) => ({
+            instanceId: propre.id,
+            source: 'os' as const,
+            sourceId: titre,
+            titre,
+            canal: 'tache' as const,
+            type: 'tache' as const,
+            echeance: new Date('2027-01-14T10:00:00Z'),
+            dureeMinutes: 60,
+          })),
+        )
+        .returning({ id: taches.id }),
+    );
+    const [sujet] = await withInstance(t.owner.db, propre.id, (tx) =>
+      tx
+        .insert(sujets)
+        .values({
+          instanceId: propre.id,
+          source: 'os',
+          sourceId: 'sujet-traite-fictif',
+          type: 'mail_a_repondre',
+          titre: 'Sujet traité fictif',
+          origine: 'messagerie',
+        })
+        .returning({ id: sujets.id }),
+    );
+    const base = {
+      espace: 'cockpit-propre',
+      minutes: 30,
+      retard: false,
+    };
+    const debut = '2027-01-14T08:00:00.000Z';
+    const elementTache = (id: string, titre: string): Element => ({
+      ...base,
+      id: `tache:${id}`,
+      genre: 'tache',
+      titre,
+      debut: '2027-01-14T10:00:00.000Z',
+      source: { type: 'tache', id, slug: 'cockpit-propre' },
+    });
+    const programme: Programme = {
+      jour: jeudi,
+      espaceDuJour: 'cockpit-propre',
+      elements: [
+        {
+          ...base,
+          id: 'evenement:rdv-fictif',
+          genre: 'rdv',
+          titre: 'Rendez-vous fictif',
+          debut: '2027-01-14T09:00:00.000Z',
+          source: { type: 'evenement', id: 'rdv-fictif', slug: 'cockpit-propre' },
+        },
+        {
+          ...base,
+          id: 'bloc:1',
+          genre: 'bloc',
+          titre: "Bloc d'actions",
+          minutes: 20,
+          debut,
+          source: { type: 'seance', id: 'bloc-1', slug: 'cockpit-propre' },
+        },
+        {
+          ...base,
+          id: `sujet:${sujet!.id}`,
+          genre: 'action',
+          titre: 'Sujet traité fictif',
+          minutes: 5,
+          debut,
+          source: { type: 'sujet', id: sujet!.id, slug: 'cockpit-propre' },
+        },
+        elementTache(faite!.id, 'Tâche faite fictive'),
+        elementTache(ouverte!.id, 'Tâche ouverte fictive'),
+        {
+          ...base,
+          id: 'seance:cockpit-propre:mails',
+          genre: 'seance',
+          titre: 'Mails de prospection',
+          debut: '2027-01-14T13:00:00.000Z',
+          source: { type: 'seance', id: 'mails', slug: 'cockpit-propre' },
+          objectif: 4,
+          ecran: '#/cockpit-propre/prospection',
+        },
+      ],
+      aPlacer: [{ ...elementTache(faite!.id, 'Tâche faite fictive'), debut: null }],
+      debordement: [{ ...elementTache(faite!.id, 'Tâche faite fictive'), debut: null }],
+      genereAt: '2027-01-14T06:45:00.000Z',
+    };
+    await ecrireJour(t.app.db, propre, jeudi, { programme });
+    await withInstance(t.owner.db, propre.id, async (tx) => {
+      await tx.update(taches).set({ faitAt: horloge }).where(eq(taches.id, faite!.id));
+      await tx.update(sujets).set({ statut: 'traite' }).where(eq(sujets.id, sujet!.id));
+    });
+
+    const { body } = await get('cockpit-propre', `jour?jour=${jeudi}`);
+    expect(body.programme.elements.map((e) => e.id)).toEqual([
+      'evenement:rdv-fictif',
+      'bloc:1',
+      `tache:${ouverte!.id}`,
+      'seance:cockpit-propre:mails',
+    ]);
+    const ids = tous(body.programme).map((e) => e.id);
+    expect(ids).not.toContain(`tache:${faite!.id}`);
+    expect(ids).not.toContain(`sujet:${sujet!.id}`);
+    // Filtré à la lecture seulement : l'enregistrement n'est pas réécrit.
+    expect((await lireJour(t.app.db, propre, jeudi))?.programme).toEqual(programme);
+  });
+
+  it('choix du mandat du jour : renvoyé dans la réponse, annulable pour revenir à l’agenda', async () => {
+    const vendredi = '2027-01-15';
+    expect((await get('cockpit-propre', `jour?jour=${vendredi}`)).body.mandatChoisi).toBeNull();
+    const force = await envoyer('POST', 'cockpit-propre', 'jour/mandat', {
+      jour: vendredi,
+      slug: 'cockpit-mandat',
+    });
+    expect(force.body.mandatChoisi).toBe('cockpit-mandat');
+    expect((await get('cockpit-propre', `jour?jour=${vendredi}`)).body.mandatChoisi).toBe(
+      'cockpit-mandat',
+    );
+    const annule = await envoyer('POST', 'cockpit-propre', 'jour/mandat', {
+      jour: vendredi,
+      slug: null,
+    });
+    expect(annule.status).toBe(200);
+    expect(annule.body.mandatChoisi).toBeNull();
+  });
+
+  it('un taux estimé enregistré avec sa source est renvoyé avec elle', async () => {
+    const { body } = await get('cockpit-propre', 'jour?jour=2027-01-18');
+    const taux = body.ouJenSuis.taux;
+    expect(taux.find((x) => x.de === 'rdv')?.source).toBe('Ordre de grandeur fictif');
+    expect(taux.find((x) => x.de === 'contact')?.source).toBeUndefined();
   });
 });
