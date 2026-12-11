@@ -366,4 +366,50 @@ describe("Plan d'action : routes", () => {
       expect((await DELETE(url('pr-ok', '/x/brouillon'))).statusCode).toBe(404);
     });
   });
+  describe('conversation de modification', () => {
+    const GET = (u: string) => app().inject({ method: 'GET', url: u });
+    const DELETE = (u: string) => app().inject({ method: 'DELETE', url: u });
+    const rempli = async () => {
+      const { id } = await creerPlan();
+      await POST(url('pr-ok', `/${id}/chantiers`), { titre: 'Chantier fictif' });
+      return id;
+    };
+
+    it('une demande part vers Claude, puis s’annule ; texte vide : 400', async () => {
+      const id = await rempli();
+      const vide = await POST(url('pr-ok', `/${id}/conversation`), { texte: ' ' });
+      expect(vide.statusCode).toBe(400);
+      const ok = await POST(url('pr-ok', `/${id}/conversation`), {
+        texte: 'Ajoute un chantier Suivi',
+      });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json<{ enCours: unknown }>().enCours).not.toBeNull();
+      const double = await POST(url('pr-ok', `/${id}/conversation`), { texte: 'Autre' });
+      expect(double.statusCode).toBe(400);
+      expect(double.json<{ error: string }>().error).toMatch(/Claude répond encore/);
+      expect((await DELETE(url('pr-ok', `/${id}/conversation`))).statusCode).toBe(200);
+      const plan = (await GET(url('pr-ok', `/${id}`))).json<{
+        plan: { conversation: { enCours: unknown } };
+      }>();
+      expect(plan.plan.conversation.enCours).toBeNull();
+    });
+
+    it('appliquer et écarter : codes de refus clairs', async () => {
+      const id = await rempli();
+      const inconnu = '00000000-0000-4000-8000-000000000000';
+      const a = await POST(url('pr-ok', `/${id}/conversation/${inconnu}/appliquer`), {});
+      expect(a.statusCode).toBe(400);
+      expect(a.json<{ error: string }>().error).toMatch(/Message introuvable/);
+      const e = await POST(url('pr-ok', `/${id}/conversation/${inconnu}/ecarter`), {});
+      expect(e.statusCode).toBe(400);
+      expect((await POST(url('pr-ok', `/${id}/conversation/x/appliquer`), {})).statusCode).toBe(
+        404,
+      );
+      expect((await POST(url('pr-ok', `/x/conversation`), { texte: 'a' })).statusCode).toBe(404);
+      const mauvais = await POST(url('pr-ok', `/${id}/conversation/${inconnu}/appliquer`), {
+        indices: 'x',
+      });
+      expect(mauvais.statusCode).toBe(400);
+    });
+  });
 });
