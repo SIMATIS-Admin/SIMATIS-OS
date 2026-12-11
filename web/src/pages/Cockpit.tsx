@@ -5,6 +5,7 @@ import { Enregistrements } from '../visio/Enregistrements.js';
 import { AideRelance } from './AideRelance.js';
 import { Brief } from './Brief.js';
 import { Journee } from './cockpit/Journee.js';
+import { PlanifierSemaine } from './cockpit/Semaine.js';
 import { EtatCommercial } from './EtatCommercial.js';
 import { Fenetre } from './Fenetre.js';
 import { Inbox } from './Inbox.js';
@@ -65,6 +66,7 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
           Ouvrir
         </button>
       </section>
+      {propre && <PlanifierSemaine slug={slug} />}
       <Enregistrements slug={slug} />
     </div>
   );

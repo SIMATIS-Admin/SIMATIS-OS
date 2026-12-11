@@ -4588,6 +4588,51 @@ export const marquerTacheFaite = (slug: string, id: string) =>
   sendJson<unknown>('POST', inst(slug, `taches/${encodeURIComponent(id)}/fait`), {});
 // --- Fin du bloc Cockpit : programme du jour ---
 
+// --- Cockpit : semaine à planifier (routes de src/cockpit/routes.ts) ---
+// Miroir de PropositionSemaine (src/cockpit/semaine.ts) et SemaineDuCockpit (semaine-service.ts).
+export type TacheSemaine = {
+  id: string;
+  actionId: string;
+  mandat: string;
+  mandatNom: string;
+  ref: string;
+  titre: string;
+  minutes: number;
+  // null : la tâche ne tient pas dans la semaine (surcharge).
+  jour: string | null;
+  retard: boolean;
+  tacheId?: string;
+};
+export type JourSemaine = {
+  jour: string;
+  espace: string;
+  espaceNom: string;
+  capaciteMinutes: number;
+  prevuMinutes: number;
+};
+export type SemaineCockpit = {
+  lundi: string;
+  statut: 'proposee' | 'validee';
+  proposition: { lundi: string; jours: JourSemaine[]; taches: TacheSemaine[]; genereAt: string };
+  agenda: 'ok' | 'non_configure' | 'erreur';
+  valideeLe: string | null;
+};
+const cockpitSemaine = (slug: string, path = '') => inst(slug, `cockpit/semaine${path}`);
+// Sans `lundi`, la semaine qui suit celle d'aujourd'hui.
+export const fetchSemaineCockpit = (slug: string, lundi?: string) =>
+  getJson<SemaineCockpit>(
+    `${cockpitSemaine(slug)}${lundi ? `?lundi=${encodeURIComponent(lundi)}` : ''}`,
+  );
+export const recalculerSemaine = (slug: string, lundi: string) =>
+  sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/recalculer'), { lundi });
+// `taches` : le jour final de chaque tâche (null = laissée de côté).
+export const validerSemaine = (
+  slug: string,
+  lundi: string,
+  taches: { id: string; jour: string | null }[],
+) => sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/valider'), { lundi, taches });
+// --- Fin du bloc Cockpit : semaine à planifier ---
+
 // --- Cockpit : réglages de l'objectif (routes de src/cockpit/routes.ts) ---
 // Miroir de ObjectifActivite (src/cockpit/objectif.ts). Les taux sont des fractions (0,2 = 20 %).
 export type ObjectifCockpit = {

@@ -25,6 +25,7 @@ import { registerAtelierRoutes } from './atelier/routes.js';
 import { registerPlanActionRoutes } from './plan-action/routes.js';
 import { registerCockpitRoutes } from './cockpit/routes.js';
 import { preparerJourneesDuMatin } from './cockpit/service.js';
+import { preparerSemaineDuVendredi } from './cockpit/semaine-service.js';
 import { registerPassationRoutes } from './diagnostic/passation-routes.js';
 import { registerVmaRoutes } from './vma/routes.js';
 import { registerGestionRoutes } from './gestion/routes.js';
@@ -217,6 +218,14 @@ export function buildApp({
         new Date(),
         (err, slug) => app.log.error(err, `Programme du jour du cockpit (${slug})`),
       )
+        .then(() =>
+          preparerSemaineDuVendredi(
+            db,
+            { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
+            new Date(),
+            (err, slug) => app.log.error(err, `Semaine du cockpit (${slug})`),
+          ),
+        )
         .catch((err: unknown) => app.log.error(err, 'Programme du jour du cockpit'))
         .finally(() => {
           cockpitEnCours = false;

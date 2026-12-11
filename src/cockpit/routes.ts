@@ -7,6 +7,8 @@ import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
+import { lundiProchain } from './semaine.js';
+import { semaineDuCockpit, validerSemaine } from './semaine-service.js';
 import {
   choisirMandat,
   CLES_SEANCE,
@@ -77,6 +79,13 @@ const objectifSchema = z
   .strict();
 
 const jourSchema = z.object({ jour: zJour });
+const estLundi = (v: string) => jourValide(v) && new Date(`${v}T12:00:00Z`).getUTCDay() === 1;
+const zLundi = z.string().refine(estLundi, 'Un lundi est attendu, au format AAAA-MM-JJ');
+const lundiSchema = z.object({ lundi: zLundi });
+const validationSchema = z.object({
+  lundi: zLundi,
+  taches: z.array(z.object({ id: z.string().max(80), jour: zJour.nullable() })).max(500),
+});
 const mandatSchema = z.object({ jour: zJour, slug: z.string().max(80).nullable() });
 const seanceSchema = z.object({ jour: zJour, fait: z.boolean() });
 const nomsSchema = z.object({
@@ -101,7 +110,7 @@ export function registerCockpitRoutes(
   };
   type Rt = {
     Params: { slug: string; cle: string };
-    Querystring: { jour?: string };
+    Querystring: { jour?: string; lundi?: string };
     Body: unknown;
   };
 
@@ -157,6 +166,36 @@ export function registerCockpitRoutes(
       const p = seanceSchema.safeParse(request.body);
       if (!p.success) return invalide(reply, p.error.issues[0]?.message);
       return marquerSeance(db, instance, p.data.jour, cle, p.data.fait);
+    }),
+  );
+
+  // La semaine à planifier (par défaut la suivante) : la proposition du vendredi, ou la semaine validée.
+  app.get<Rt>(
+    '/api/i/:slug/cockpit/semaine',
+    surPropre((instance, request, reply) => {
+      const maintenant = horloge();
+      const lundi = request.query.lundi ?? lundiProchain(jourDe(maintenant));
+      if (!estLundi(lundi)) return invalide(reply, 'Un lundi est attendu, au format AAAA-MM-JJ');
+      return semaineDuCockpit(db, instance, cockpitDeps, lundi, maintenant);
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/semaine/recalculer',
+    surPropre((instance, request, reply) => {
+      const p = lundiSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      const maintenant = horloge();
+      return semaineDuCockpit(db, instance, cockpitDeps, p.data.lundi, maintenant, true);
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/semaine/valider',
+    surPropre((instance, request, reply) => {
+      const p = validationSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return validerSemaine(db, instance, p.data.lundi, p.data.taches, horloge());
     }),
   );
 
