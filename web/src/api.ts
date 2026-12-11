@@ -3208,7 +3208,19 @@ export type RevuePlan = {
   jalonId: string | null;
   date: string;
   statut: 'preparee' | 'tenue';
-  preparation: { suivi: SuiviPlan; changements: string[] };
+  preparation: {
+    suivi: SuiviPlan;
+    changements: string[];
+    indicateurs?: {
+      libelle: string;
+      unite: UniteIndicateur;
+      valeur: number | null;
+      cible: number | null;
+      tendance: 'hausse' | 'baisse' | 'stable' | null;
+      favorable: boolean | null;
+      progression: number | null;
+    }[];
+  };
   compteRendu: string | null;
   tenueLe: string | null;
   createdAt: string;
@@ -3246,6 +3258,91 @@ export const fetchVersionsPlan = (slug: string, id: string) =>
 export type VersionPlanContenu = { numero: number; libelle: string | null; contenu: PlanComplet };
 export const fetchVersionPlan = (slug: string, id: string, numero: number) =>
   getJson<VersionPlanContenu>(planUrl(slug, id, `/versions/${numero}`));
+
+export type UniteIndicateur = 'nombre' | 'euros' | 'pourcent';
+export type FrequenceIndicateur = 'semaine' | 'mois' | 'trimestre';
+export type MesureIndicateur =
+  | 'rdv'
+  | 'opportunites_creees'
+  | 'commandes_signees'
+  | 'activites'
+  | 'opportunites_chaudes'
+  | 'pipeline'
+  | 'avancement_plan'
+  | 'manuelle';
+export type FicheMesure = {
+  mesure: Exclude<MesureIndicateur, 'manuelle'>;
+  libelle: string;
+  unite: UniteIndicateur;
+  nature: 'periode' | 'instant';
+  description: string;
+};
+export type ReleveIndicateur = { periode: string; valeur: number; origine: 'auto' | 'manuel' };
+export type IndicateurPlan = {
+  id: string;
+  libelle: string;
+  mesure: MesureIndicateur;
+  unite: UniteIndicateur;
+  frequence: FrequenceIndicateur;
+  sens: 'hausse' | 'baisse';
+  cible: number | null;
+  valeurDepart: number | null;
+  debut: string;
+  releves: ReleveIndicateur[];
+  derniere: { periode: string; valeur: number } | null;
+  tendance: 'hausse' | 'baisse' | 'stable' | null;
+  favorable: boolean | null;
+  progression: number | null;
+};
+export type IndicateursPlan = { catalogue: FicheMesure[]; indicateurs: IndicateurPlan[] };
+export const fetchIndicateursPlan = (slug: string, id: string) =>
+  getJson<IndicateursPlan>(planUrl(slug, id, '/indicateurs'));
+export const releverIndicateursPlan = (slug: string, id: string) =>
+  sendJson<IndicateursPlan>('POST', planUrl(slug, id, '/indicateurs/relever'), {});
+export const creerIndicateurPlan = (
+  slug: string,
+  id: string,
+  valeurs: {
+    libelle: string;
+    mesure: MesureIndicateur;
+    unite?: UniteIndicateur;
+    frequence?: FrequenceIndicateur;
+    sens?: 'hausse' | 'baisse';
+    cible?: number | null;
+    valeurDepart?: number | null;
+  },
+) => sendJson<IndicateurPlan>('POST', planUrl(slug, id, '/indicateurs'), valeurs);
+export const modifierIndicateurPlan = (
+  slug: string,
+  id: string,
+  indId: string,
+  patch: {
+    libelle?: string;
+    sens?: 'hausse' | 'baisse';
+    cible?: number | null;
+    valeurDepart?: number | null;
+  },
+) => sendJson<IndicateurPlan>('PATCH', planUrl(slug, id, `/indicateurs/${indId}`), patch);
+export const supprimerIndicateurPlan = (slug: string, id: string, indId: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, `/indicateurs/${indId}`), {});
+export const saisirReleveIndicateur = (
+  slug: string,
+  id: string,
+  indId: string,
+  valeurs: { periode: string; valeur: number },
+) =>
+  sendJson<ReleveIndicateur>('POST', planUrl(slug, id, `/indicateurs/${indId}/releves`), valeurs);
+export const supprimerReleveIndicateur = (
+  slug: string,
+  id: string,
+  indId: string,
+  periode: string,
+) =>
+  sendJson<{ ok: true }>(
+    'DELETE',
+    planUrl(slug, id, `/indicateurs/${indId}/releves/${periode}`),
+    {},
+  );
 
 export type DateContratPlan = {
   id: string;

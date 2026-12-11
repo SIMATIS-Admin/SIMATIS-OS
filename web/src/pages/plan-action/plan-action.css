@@ -666,3 +666,101 @@ tr.sous-action td {
   text-decoration: line-through;
   color: var(--ink-3);
 }
+
+.plan-indicateurs {
+  display: grid;
+  gap: 12px;
+}
+.plan-indicateur h4 {
+  margin: 0;
+}
+.plan-ind-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plan-ind-chiffres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 6px 0;
+}
+.plan-ind-valeur {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--navy);
+}
+.plan-ind-tendance {
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.plan-ind-tendance.bon {
+  color: var(--teal);
+  border-color: var(--teal);
+}
+.plan-ind-tendance.mauvais {
+  color: var(--red);
+  border-color: var(--red);
+  background: var(--red-bg);
+}
+.plan-ind-courbe {
+  display: block;
+  max-width: 480px;
+  height: 110px;
+}
+.plan-ind-trait {
+  stroke: var(--navy);
+  stroke-width: 2;
+}
+.plan-ind-point {
+  fill: var(--navy);
+}
+.plan-ind-point.manuel {
+  fill: #fff;
+  stroke: var(--navy);
+  stroke-width: 2;
+}
+.plan-ind-cible {
+  stroke: var(--teal);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.plan-ind-reglages,
+.plan-ind-champs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 8px 0;
+}
+.plan-ind-reglages label,
+.plan-ind-champs label {
+  display: grid;
+  gap: 2px;
+}
+.plan-ind-reglages .input {
+  width: 110px;
+}
+.plan-ind-releves {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.plan-ind-saisi {
+  margin: 0 8px;
+  color: var(--ink-3);
+}
+.plan-ind-saisie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.plan-ind-saisie .input {
+  width: 140px;
+}

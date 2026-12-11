@@ -10,6 +10,7 @@ import {
   type RevuePlan,
   type StatutPlan,
 } from '../../api.js';
+import { texteTendance, texteValeur } from './calcul-indicateurs.js';
 import { avancement, jour, retard } from './formats.js';
 
 const messageErreur = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -112,7 +113,7 @@ export function Revues({
 
       {revues.map((r) => {
         const tenue = r.statut === 'tenue';
-        const { suivi, changements } = r.preparation;
+        const { suivi, changements, indicateurs = [] } = r.preparation;
         return (
           <section key={r.id} className="panel plan-bloc plan-revue">
             <header className="plan-bloc-t">
@@ -139,6 +140,23 @@ export function Revues({
                   </li>
                 ))}
               </ul>
+            )}
+            {indicateurs.length > 0 && (
+              <>
+                <h4>Indicateurs</h4>
+                <ul className="plan-liste-suivi">
+                  {indicateurs.map((i) => {
+                    const t = texteTendance(i.tendance, i.favorable);
+                    return (
+                      <li key={i.libelle}>
+                        {`${i.libelle} : ${texteValeur(i.valeur, i.unite)}`}
+                        {i.cible !== null && ` (cible ${texteValeur(i.cible, i.unite)})`}
+                        {t && ` — ${t.texte.toLowerCase()}`}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
             <h4>Depuis la dernière revue</h4>
             {changements.length === 0 ? (

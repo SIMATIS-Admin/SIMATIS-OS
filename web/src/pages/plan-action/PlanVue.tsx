@@ -28,6 +28,7 @@ import type { Edition } from './edition.js';
 import { MESSAGE_FIGE, NATURES_PLAN, PRIVE, STATUTS_PAR_NATURE, STATUTS_PLAN } from './libelles.js';
 import { PhasesJalons } from './PhasesJalons.js';
 import { Raci } from './Raci.js';
+import { Indicateurs } from './Indicateurs.js';
 import { Revues } from './Revues.js';
 import { Suivi } from './Suivi.js';
 import { TableauActions } from './TableauActions.js';
@@ -53,9 +54,9 @@ export function PlanVue({
 }) {
   const [complet, setComplet] = useState<PlanComplet | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [onglet, setOnglet] = useState<'tableau' | 'gantt' | 'raci' | 'suivi' | 'revues'>(
-    'tableau',
-  );
+  const [onglet, setOnglet] = useState<
+    'tableau' | 'gantt' | 'raci' | 'suivi' | 'revues' | 'indicateurs'
+  >('tableau');
   const [zoom, setZoom] = useState<Zoom>('mois');
   const [relatif, setRelatif] = useState(false);
   const [replies, setReplies] = useState<ReadonlySet<string>>(new Set());
@@ -282,6 +283,8 @@ export function PlanVue({
             ['raci', 'RACI'],
             ['suivi', 'Suivi'],
             ['revues', 'Revues'],
+            // Seul un plan formel suit des indicateurs.
+            ...(plan.nature === 'formel' ? ([['indicateurs', 'Indicateurs']] as const) : []),
           ] as const
         ).map(([cle, libelle]) => (
           <button
@@ -379,6 +382,9 @@ export function PlanVue({
           onChange={() => void recharger().catch((e: unknown) => setErreur(messageErreur(e)))}
           onErreur={setErreur}
         />
+      )}
+      {onglet === 'indicateurs' && plan.nature === 'formel' && (
+        <Indicateurs slug={slug} id={id} statut={plan.statut} onErreur={setErreur} />
       )}
       {onglet === 'suivi' && (
         <Suivi
