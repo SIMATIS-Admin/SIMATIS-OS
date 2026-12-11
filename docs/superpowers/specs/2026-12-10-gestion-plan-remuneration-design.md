@@ -240,3 +240,12 @@ Chaque livraison arrive avec ses tests (moteur pur testé sur données fictives,
 - **Résultat et impôt** : somme des « reste du mois » ; impôt de 15 % jusqu'à 42 500 € puis 25 %, nul si déficit, provisionné pour mai de l'année suivante et déduit de la trésorerie de fin d'année.
 - **Hors de cette livraison** : lignes ponctuelles (impôt 2026 à payer…), paliers de rémunération à l'écran (le modèle les porte déjà), année du plan réglable ; la livraison 3 (« quand payer cette dépense ») reste à faire. Le curseur de rémunération est plat sur les douze mois tant qu'il est essayé.
 
+## Livraison 3 : choix de construction (11/12/2026, à vérifier par Marc)
+
+- **Une question, un panneau.** L'étape 6 « Quand payer une grosse dépense ? » : pour chaque dépense (libellé, montant hors taxes, 1 à 12 versements), chaque mois de début possible reçoit la trésorerie la plus basse de l'année et un verdict « Passe » ou « Passe sous le seuil » ; le premier mois qui passe est mis en avant. `POST /gestion/plan/placement`, mêmes essais que la projection.
+- **Jugée sur l'année sans elle.** Le verdict d'une dépense se calcule sur la projection de l'année sans cette dépense (mais avec les autres déjà placées) : le mois qu'elle a déjà reçu ne change pas son verdict. Calcul pur dans `plan-placement.ts`, testé contre la projection réelle (le verdict d'un mois est exactement ce que montre « Votre année » une fois la dépense placée là).
+- **Versements consécutifs, mensuels.** Le dernier versement absorbe les centimes de reste. Seuls les mois où tous les versements tiennent dans l'année du plan sont proposés ; au-delà, la projection ne dit plus rien.
+- **Placer ou seulement questionner.** Une dépense sans mois choisi ne pèse sur rien. « Placer » l'ajoute aux frais de la société de « Votre année » (versement par mois, résultat et impôt compris) et l'enregistrement du plan la garde. Elle n'entre pas dans l'onglet Trésorerie.
+- **Hors taxes, comme les abonnements.** La projection ne suit pas la TVA : elle est comptée en hors taxes. Sans seuil d'alerte réglé en montant, le zéro sert de seuil et l'écran le dit. Sans trésorerie au 1er janvier, aucun verdict : l'écran renvoie à l'étape 5.
+- **Stockage sans migration** : `depensesAPlacer` dans le plan (10 au plus), valeur par défaut vide pour les anciens plans.
+- **Hors de cette livraison** : un versement qui déborde sur l'année suivante, un étalement autre que mensuel, la TVA de ces dépenses, leur effet sur l'onglet Trésorerie.

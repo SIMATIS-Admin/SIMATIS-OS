@@ -25,10 +25,23 @@ export const abonnementFictifSchema = z.object({
 });
 export type AbonnementFictif = z.infer<typeof abonnementFictifSchema>;
 
+// Une grosse dépense dont Marc cherche le bon moment : payée en 1 à 12 mensualités consécutives, à partir du
+// mois choisi. Tant que `moisPremier` est vide elle n'est pas placée et ne pèse pas sur l'année. Montant hors
+// taxes, comme les abonnements : la projection ne suit pas la TVA.
+export const depenseAPlacerSchema = z.object({
+  id: z.uuid(),
+  libelle: z.string().trim().min(1).max(120),
+  montantHtCents: z.number().int().min(1).max(100_000_000),
+  versements: z.number().int().min(1).max(12),
+  moisPremier: mois.nullable(),
+});
+export type DepenseAPlacer = z.infer<typeof depenseAPlacerSchema>;
+
 export const planSchema = z.object({
   annee: z.number().int().min(2026).max(2100),
   trajets: z.array(trajetTypeSchema).max(10),
   abonnements: z.array(abonnementFictifSchema).max(30),
+  depensesAPlacer: z.array(depenseAPlacerSchema).max(10).default([]),
   // Trésorerie au 1er janvier de l'année du plan ; null tant qu'elle n'est pas saisie (provisoire jusqu'à
   // la clôture de l'exercice précédent).
   tresorerieDepartCents: z
@@ -48,6 +61,7 @@ export const PLAN_VIDE: Plan = {
   annee: 2027,
   trajets: [],
   abonnements: [],
+  depensesAPlacer: [],
   tresorerieDepartCents: null,
   rembourserAssocie: true,
 };

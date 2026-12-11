@@ -6,6 +6,7 @@ import { createInstance } from '../instances/service.js';
 import { mouvementsRemboursementsIk } from './charges-associe.js';
 import { PLAN_VIDE, type Cascade } from './plan.js';
 import type { PlanComplet } from './plan-service.js';
+import type { Placement } from './plan-placement.js';
 import type { ProjectionAnnee } from './plan-projection.js';
 
 // Données fictives : aucun lieu, client, montant ni barème réels. Mois lointains : le résultat ne dépend
@@ -68,6 +69,7 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
     annee: 2031,
     tresorerieDepartCents: null as number | null,
     rembourserAssocie: true,
+    depensesAPlacer: [],
     trajets: [
       {
         lieuId,
@@ -93,6 +95,7 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
       ['PUT', '/api/i/plan-mandat/gestion/plan'],
       ['POST', '/api/i/plan-mandat/gestion/plan/cascade'],
       ['POST', '/api/i/plan-mandat/gestion/plan/projection'],
+      ['POST', '/api/i/plan-mandat/gestion/plan/placement'],
     ] as const) {
       const r = await app.inject({
         method: methode,
@@ -441,6 +444,129 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
       { plan: { annee: 2031, trajets: [], abonnements: [], tresorerieDepartCents: 'abc' } },
     ])
       expect((await projeter(corps)).statusCode).toBe(400);
+  });
+
+  // Une dépense fictive de 900 € HT, payable en 1 à 12 fois.
+  const grosse = (v: Partial<{ versements: number; moisPremier: string | null }> = {}) => ({
+    id: '44444444-4444-4444-8444-444444444444',
+    libelle: 'Dépense fictive',
+    montantHtCents: 90_000,
+    versements: 1,
+    moisPremier: null as string | null,
+    ...v,
+  });
+  const avecDepense = (d: ReturnType<typeof grosse>, depart: number | null = 1_000_000) => ({
+    ...plan(),
+    tresorerieDepartCents: depart,
+    depensesAPlacer: [d],
+  });
+
+  it('une dépense placée en trois fois ajoute un versement par mois dans les frais de la société', async () => {
+    const essai = avecDepense(grosse({ versements: 3, moisPremier: '2031-05' }));
+    const avant = await cascadeCorps({ mois: '2031-04', plan: essai });
+    const mai = await cascadeCorps({ mois: '2031-05', plan: essai });
+    const juillet = await cascadeCorps({ mois: '2031-07', plan: essai });
+    const aout = await cascadeCorps({ mois: '2031-08', plan: essai });
+    const ligne = (c: Cascade) =>
+      c.detail.fraisSociete.find((l) => l.cle.startsWith('plan:depense:'));
+    expect(ligne(avant)).toBeUndefined();
+    expect(ligne(aout)).toBeUndefined();
+    expect(ligne(mai)).toMatchObject({ libelle: 'Dépense fictive', montantCents: 30_000 });
+    expect(ligne(mai)!.detail).toContain('versement 1 sur 3');
+    expect(ligne(juillet)).toMatchObject({ montantCents: 30_000 });
+    const sans = await cascadeCorps({ mois: '2031-05', plan: plan() });
+    expect(mai.fraisSocieteHtCents).toBe(sans.fraisSocieteHtCents + 30_000);
+    expect(mai.resteSocieteCents).toBe(sans.resteSocieteCents - 30_000);
+  });
+
+  it('une dépense pas encore placée ne pèse sur aucun mois', async () => {
+    const essai = avecDepense(grosse());
+    const p = (await projeter({ plan: essai })).json<ProjectionAnnee>();
+    const sans = (await projeter({ plan: plan() })).json<ProjectionAnnee>();
+    expect(p.resultatCents).toBe(sans.resultatCents);
+  });
+
+  it('la projection de l’année compte la dépense placée, en une fois ou en plusieurs', async () => {
+    const sans = (await projeter({ plan: plan() })).json<ProjectionAnnee>();
+    for (const versements of [1, 4]) {
+      const p = (
+        await projeter({ plan: avecDepense(grosse({ versements, moisPremier: '2031-06' })) })
+      ).json<ProjectionAnnee>();
+      expect(p.resultatCents).toBe(sans.resultatCents - 90_000);
+    }
+  });
+
+  const placer = (corps: object) =>
+    app.inject({ method: 'POST', url: `${base}/plan/placement`, payload: corps });
+  const placements = async (corps: object) =>
+    (await placer(corps)).json<{ annee: number; placements: Placement[] }>();
+
+  it('propose chaque mois de début et un verdict par mois, cohérent avec la projection', async () => {
+    const d = grosse({ versements: 3 });
+    const { annee, placements: p } = await placements({ plan: avecDepense(d) });
+    expect(annee).toBe(2031);
+    expect(p).toHaveLength(1);
+    expect(p[0]!.depenseId).toBe(d.id);
+    expect(p[0]!.tresorerieConnue).toBe(true);
+    // Trois versements : on peut commencer de janvier à octobre.
+    expect(p[0]!.candidats.map((c) => c.moisPremier)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `2031-${String(i + 1).padStart(2, '0')}`),
+    );
+    // Le verdict d'un mois est ce que la projection montre quand on y place vraiment la dépense.
+    for (const c of [p[0]!.candidats[0]!, p[0]!.candidats[5]!, p[0]!.candidats[9]!]) {
+      const reel = (
+        await projeter({ plan: avecDepense({ ...d, moisPremier: c.moisPremier }) })
+      ).json<ProjectionAnnee>();
+      const creux = Math.min(...reel.mois.map((m) => m.tresorerieFinCents!));
+      expect(c.tresorerieMinCents).toBe(creux);
+    }
+  });
+
+  it('le verdict ne dépend pas du mois déjà choisi pour la dépense', async () => {
+    const libre = await placements({ plan: avecDepense(grosse({ versements: 2 })) });
+    const placee = await placements({
+      plan: avecDepense(grosse({ versements: 2, moisPremier: '2031-09' })),
+    });
+    expect(placee.placements[0]!.candidats).toEqual(libre.placements[0]!.candidats);
+  });
+
+  it('une autre dépense déjà placée pèse sur le verdict de la première', async () => {
+    const autre = {
+      ...grosse({ moisPremier: '2031-02' }),
+      id: '55555555-5555-4555-8555-555555555555',
+      libelle: 'Autre dépense',
+      montantHtCents: 400_000,
+    };
+    const seule = await placements({ plan: avecDepense(grosse()) });
+    const deux = await placements({
+      plan: { ...avecDepense(grosse()), depensesAPlacer: [grosse(), autre] },
+    });
+    expect(deux.placements).toHaveLength(2);
+    expect(deux.placements[0]!.candidats[0]!.tresorerieMinCents).toBeLessThan(
+      seule.placements[0]!.candidats[0]!.tresorerieMinCents,
+    );
+  });
+
+  it('sans trésorerie au 1er janvier, aucun verdict n’est affirmé', async () => {
+    const { placements: p } = await placements({ plan: avecDepense(grosse(), null) });
+    expect(p[0]).toMatchObject({
+      tresorerieConnue: false,
+      candidats: [],
+      premierMoisQuiPasse: null,
+    });
+  });
+
+  it('sans dépense à placer, rien à proposer', async () => {
+    expect((await placements({ plan: plan() })).placements).toEqual([]);
+  });
+
+  it('refuse un placement mal formé', async () => {
+    for (const corps of [
+      { net: -1 },
+      { plan: { ...plan(), depensesAPlacer: [{ ...grosse(), versements: 13 }] } },
+      { plan: { ...plan(), depensesAPlacer: [{ ...grosse(), montantHtCents: 0 }] } },
+    ])
+      expect((await placer(corps)).statusCode).toBe(400);
   });
 
   it('refuse un mois ou des montants mal formés', async () => {
