@@ -85,7 +85,16 @@ const zLundi = z.string().refine(estLundi, 'Un lundi est attendu, au format AAAA
 const lundiSchema = z.object({ lundi: zLundi });
 const validationSchema = z.object({
   lundi: zLundi,
-  taches: z.array(z.object({ id: z.string().max(80), jour: zJour.nullable() })).max(500),
+  taches: z
+    .array(
+      z.object({
+        id: z.string().max(80),
+        jour: zJour.nullable(),
+        // Durée choisie par le pilote ; absente, celle de la proposition est gardée.
+        minutes: z.number().int().min(5).max(480).optional(),
+      }),
+    )
+    .max(500),
 });
 const mandatSchema = z.object({ jour: zJour, slug: z.string().max(80).nullable() });
 const reportSchema = z.object({

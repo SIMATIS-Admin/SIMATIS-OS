@@ -4664,11 +4664,11 @@ export const fetchSemaineCockpit = (slug: string, lundi?: string) =>
   );
 export const recalculerSemaine = (slug: string, lundi: string) =>
   sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/recalculer'), { lundi });
-// `taches` : le jour final de chaque tâche (null = laissée de côté).
+// `taches` : le jour final de chaque tâche (null = laissée de côté) et sa durée si elle a changé.
 export const validerSemaine = (
   slug: string,
   lundi: string,
-  taches: { id: string; jour: string | null }[],
+  taches: { id: string; jour: string | null; minutes?: number }[],
 ) => sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/valider'), { lundi, taches });
 // --- Fin du bloc Cockpit : semaine à planifier ---
 

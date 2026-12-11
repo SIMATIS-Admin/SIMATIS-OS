@@ -89,6 +89,9 @@ function ReportClient({ tache, lundi }: { tache: TacheSemaine; lundi: string }) 
   );
 }
 
+// Les durées proposées au choix ; une durée hors liste (celle de la proposition) reste sélectionnable.
+const DUREES = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
+
 const LIBELLE_NON_PLACE = 'Laisser de côté';
 
 // Le choix de chaque tâche : son jour dans la semaine, ou null (laissée de côté). Il part de la
@@ -101,16 +104,20 @@ function LigneTache({
   tache,
   jours,
   valeur,
+  minutes,
   lecture,
   plusieursMandats,
   onChange,
+  onDuree,
 }: {
   tache: TacheSemaine;
   jours: JourSemaine[];
   valeur: string | null;
+  minutes: number;
   lecture: boolean;
   plusieursMandats: boolean;
   onChange: (jour: string | null) => void;
+  onDuree: (minutes: number) => void;
 }) {
   return (
     <li className="sem-tache">
@@ -119,26 +126,44 @@ function LigneTache({
           <span className="muted">{tache.ref}</span> {tache.titre}
         </span>
         <span className="muted sem-tache-meta">
-          {plusieursMandats && <>{tache.mandatNom} · </>}
-          {duree(tache.minutes)}
-          {tache.retard && <span className="sem-retard"> · en retard</span>}
+          {[plusieursMandats ? tache.mandatNom : null, lecture ? duree(minutes) : null]
+            .filter(Boolean)
+            .join(' · ')}
+          {tache.retard && (
+            <span className="sem-retard">{plusieursMandats || lecture ? ' · ' : ''}en retard</span>
+          )}
         </span>
       </span>
       {lecture ? (
         <span className="muted">{tache.tacheId ? 'Tâche créée' : 'Laissée de côté'}</span>
       ) : (
-        <select
-          aria-label={`Jour de la tâche : ${tache.titre}`}
-          value={valeur ?? ''}
-          onChange={(e) => onChange(e.target.value || null)}
-        >
-          {jours.map((j) => (
-            <option key={j.jour} value={j.jour}>
-              {formater(j.jour, { weekday: 'long', day: 'numeric' })}
-            </option>
-          ))}
-          <option value="">{LIBELLE_NON_PLACE}</option>
-        </select>
+        <span className="sem-tache-controles">
+          <select
+            aria-label={`Durée de la tâche : ${tache.titre}`}
+            value={minutes}
+            onChange={(e) => onDuree(Number(e.target.value))}
+          >
+            {(DUREES.includes(minutes) ? DUREES : [...DUREES, minutes].sort((x, y) => x - y)).map(
+              (d) => (
+                <option key={d} value={d}>
+                  {duree(d)}
+                </option>
+              ),
+            )}
+          </select>
+          <select
+            aria-label={`Jour de la tâche : ${tache.titre}`}
+            value={valeur ?? ''}
+            onChange={(e) => onChange(e.target.value || null)}
+          >
+            {jours.map((j) => (
+              <option key={j.jour} value={j.jour}>
+                {formater(j.jour, { weekday: 'long', day: 'numeric' })}
+              </option>
+            ))}
+            <option value="">{LIBELLE_NON_PLACE}</option>
+          </select>
+        </span>
       )}
     </li>
   );
@@ -160,12 +185,15 @@ export function Semaine({
 }) {
   const [semaine, setSemaine] = useState<SemaineCockpit | null>(null);
   const [choix, setChoix] = useState<Choix>({});
+  // Les durées changées par le pilote ; les autres gardent celle de la proposition.
+  const [durees, setDurees] = useState<Record<string, number>>({});
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
 
   const afficher = useCallback((s: SemaineCockpit) => {
     setSemaine(s);
     setChoix(choixInitial(s));
+    setDurees({});
   }, []);
 
   useEffect(() => {
@@ -193,6 +221,7 @@ export function Semaine({
     }
     return m;
   }, [taches, choix]);
+  const minutesDe = (t: TacheSemaine) => durees[t.id] ?? t.minutes;
 
   const enveloppe = (contenu: ReactNode, pied?: ReactNode) => (
     <Fenetre
@@ -259,7 +288,7 @@ export function Semaine({
       <ol className="sem-jours">
         {jours.map((j) => {
           const dujour = parJour.get(j.jour) ?? [];
-          const prevu = dujour.reduce((s, t) => s + t.minutes, 0);
+          const prevu = dujour.reduce((s, t) => s + minutesDe(t), 0);
           const trop = prevu > j.capaciteMinutes;
           const part =
             j.capaciteMinutes > 0
@@ -292,9 +321,11 @@ export function Semaine({
                       tache={t}
                       jours={jours}
                       valeur={choix[t.id] ?? null}
+                      minutes={minutesDe(t)}
                       lecture={!!lecture}
                       plusieursMandats={plusieursMandats}
                       onChange={(v) => setChoix((c) => ({ ...c, [t.id]: v }))}
+                      onDuree={(m) => setDurees((d) => ({ ...d, [t.id]: m }))}
                     />
                   ))}
                 </ul>
@@ -321,9 +352,11 @@ export function Semaine({
                   tache={t}
                   jours={jours}
                   valeur={null}
+                  minutes={minutesDe(t)}
                   lecture={!!lecture}
                   plusieursMandats={plusieursMandats}
                   onChange={(v) => setChoix((c) => ({ ...c, [t.id]: v }))}
+                  onDuree={(m) => setDurees((d) => ({ ...d, [t.id]: m }))}
                 />
                 <li className="sem-tache-report">
                   <ReportClient tache={t} lundi={semaine.lundi} />
@@ -362,7 +395,11 @@ export function Semaine({
                   validerSemaine(
                     slug,
                     semaine.lundi,
-                    taches.map((t) => ({ id: t.id, jour: choix[t.id] ?? null })),
+                    taches.map((t) => ({
+                      id: t.id,
+                      jour: choix[t.id] ?? null,
+                      ...(durees[t.id] ? { minutes: durees[t.id] } : {}),
+                    })),
                   ),
                 onValide,
               )

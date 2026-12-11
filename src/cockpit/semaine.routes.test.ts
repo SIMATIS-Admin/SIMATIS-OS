@@ -310,6 +310,36 @@ describe('Semaine du cockpit : proposition et validation', () => {
     expect(portees).toHaveLength(1);
   });
 
+  it('la durée choisie à la validation devient celle de la tâche créée, et une durée absurde est refusée', async () => {
+    const lundi = '2027-02-01';
+    // L'action est libérée : la tâche que la validation de la semaine précédente lui avait donnée
+    // est supprimée.
+    await withInstance(t.owner.db, mandat.id, (tx) =>
+      tx.delete(taches).where(eq(taches.planActionId, ids['Sous-action']!)),
+    );
+    const { body } = await api('GET', 'sem-propre', `semaine?lundi=${lundi}`);
+    const proposee = body.proposition.taches.find((x) => x.actionId === ids['Sous-action']);
+    expect(proposee?.minutes).toBe(60);
+    for (const minutes of [0, 3, 481, 1.5]) {
+      const refus = await api('POST', 'sem-propre', 'semaine/valider', {
+        lundi,
+        taches: [{ id: ids['Sous-action']!, jour: '2027-02-02', minutes }],
+      });
+      expect(refus.status).toBe(400);
+    }
+    const { status, body: valide } = await api('POST', 'sem-propre', 'semaine/valider', {
+      lundi,
+      taches: [{ id: ids['Sous-action']!, jour: '2027-02-02', minutes: 90 }],
+    });
+    expect(status).toBe(200);
+    const placee = valide.proposition.taches.find((x) => x.actionId === ids['Sous-action']);
+    expect(placee).toMatchObject({ jour: '2027-02-02', minutes: 90 });
+    const [ligne] = await withInstance(t.owner.db, mandat.id, (tx) =>
+      tx.select().from(taches).where(eq(taches.id, placee!.tacheId!)),
+    );
+    expect(ligne?.dureeMinutes).toBe(90);
+  });
+
   it('le vendredi, la minuterie prépare la semaine suivante une seule fois ; pas les autres jours', async () => {
     const deps = { secretsDir, realWrites: false, fetch: googleFetch };
     await t.owner.db.delete(cockpitSemaines);

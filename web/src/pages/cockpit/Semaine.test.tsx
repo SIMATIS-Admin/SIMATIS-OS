@@ -153,6 +153,34 @@ describe('Semaine à planifier', () => {
     ]);
   });
 
+  it('une durée changée recalcule la charge du jour et part à la validation, les autres gardent la leur', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine({}, [
+        tache({ id: 'a', titre: 'Première' }),
+        tache({ id: 'b', titre: 'Seconde', jour: '2027-01-19', minutes: 90 }),
+      ]),
+    );
+    api.validerSemaine.mockResolvedValue(
+      semaine({ statut: 'validee', valideeLe: '2027-01-15T10:00:00.000Z' }, []),
+    );
+    render(<Semaine slug="simatis" onFermer={() => undefined} onValide={() => undefined} />);
+    await screen.findByText('Seconde');
+    expect(screen.getByText('1 h sur 2 h')).toBeTruthy();
+    // Une durée proposée hors de la liste (1 h 30) reste choisie telle quelle.
+    const duree = screen.getByLabelText<HTMLSelectElement>('Durée de la tâche : Seconde');
+    expect(duree.value).toBe('90');
+    fireEvent.change(screen.getByLabelText('Durée de la tâche : Première'), {
+      target: { value: '180' },
+    });
+    expect(screen.getByText('3 h sur 2 h · trop chargé')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Valider la semaine (2 tâches)' }));
+    await waitFor(() => expect(api.validerSemaine).toHaveBeenCalled());
+    expect(api.validerSemaine).toHaveBeenCalledWith('simatis', '2027-01-18', [
+      { id: 'a', jour: '2027-01-18', minutes: 180 },
+      { id: 'b', jour: '2027-01-19' },
+    ]);
+  });
+
   it('une semaine validée se lit sans pouvoir être modifiée', async () => {
     api.fetchSemaineCockpit.mockResolvedValue(
       semaine({ statut: 'validee', valideeLe: '2027-01-15T10:00:00.000Z' }, [
