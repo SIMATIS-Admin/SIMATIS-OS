@@ -203,7 +203,14 @@ export function rendrePlanTexte(c: PlanComplet): string {
 
 const TERMINEES = ['faite', 'abandonnee'];
 
-async function appliquerUne(tx: Tx, instance: Instance, planId: string, o: Op): Promise<void> {
+async function appliquerUne(
+  tx: Tx,
+  instance: Instance,
+  planId: string,
+  o: Op,
+  raison?: string,
+): Promise<void> {
+  const pourquoi = { raison };
   const c = await chargerPlan(tx, instance.id, planId);
   switch (o.op) {
     case 'decaler': {
@@ -224,51 +231,81 @@ async function appliquerUne(tx: Tx, instance: Instance, planId: string, o: Op): 
         if (a.debut) patch.debut = decalerDate(a.debut, mois, jours);
         if (a.fin) patch.fin = decalerDate(a.fin, mois, jours);
         if (Object.keys(patch).length > 0)
-          await modifierElement(tx, instance, planId, 'actions', a.id, patch);
+          await modifierElement(tx, instance, planId, 'actions', a.id, patch, pourquoi);
       }
       const ids = new Set(cibles.map((a) => a.id));
       for (const j of c.jalons.filter((x) => x.actionId && ids.has(x.actionId)))
-        await modifierElement(tx, instance, planId, 'jalons', j.id, {
-          date: decalerDate(j.date, mois, jours),
-        });
+        await modifierElement(
+          tx,
+          instance,
+          planId,
+          'jalons',
+          j.id,
+          {
+            date: decalerDate(j.date, mois, jours),
+          },
+          pourquoi,
+        );
       return;
     }
     case 'ajouter_chantier':
-      await ajouterElement(tx, instance, planId, 'chantiers', { titre: o.titre });
+      await ajouterElement(tx, instance, planId, 'chantiers', { titre: o.titre }, pourquoi);
       return;
     case 'ajouter_action': {
       const lien = o.parent
         ? { parentId: trouverAction(c, o.parent).id }
         : { chantierId: trouverChantier(c, o.chantier!).id };
-      await ajouterElement(tx, instance, planId, 'actions', {
-        ...lien,
-        titre: o.titre,
-        ...(o.livrable ? { livrable: o.livrable } : {}),
-        ...(o.debut ? { debut: o.debut } : {}),
-        ...(o.fin ? { fin: o.fin } : {}),
-        ...(o.continue !== undefined ? { continue: o.continue } : {}),
-      });
+      await ajouterElement(
+        tx,
+        instance,
+        planId,
+        'actions',
+        {
+          ...lien,
+          titre: o.titre,
+          ...(o.livrable ? { livrable: o.livrable } : {}),
+          ...(o.debut ? { debut: o.debut } : {}),
+          ...(o.fin ? { fin: o.fin } : {}),
+          ...(o.continue !== undefined ? { continue: o.continue } : {}),
+        },
+        pourquoi,
+      );
       return;
     }
     case 'modifier_action': {
       const { ref, ...patch } = { ...o, op: undefined };
-      await modifierElement(tx, instance, planId, 'actions', trouverAction(c, ref).id, patch);
+      await modifierElement(
+        tx,
+        instance,
+        planId,
+        'actions',
+        trouverAction(c, ref).id,
+        patch,
+        pourquoi,
+      );
       return;
     }
     case 'supprimer_action': {
       const a = trouverAction(c, o.ref);
       if (c.actions.some((x) => x.parentId === a.id))
         throw new PlanInvalide(`L’action ${o.ref} a des sous-actions : supprimez-les d’abord.`);
-      await supprimerElement(tx, instance, planId, 'actions', a.id);
+      await supprimerElement(tx, instance, planId, 'actions', a.id, pourquoi);
       return;
     }
     case 'ajouter_jalon':
-      await ajouterElement(tx, instance, planId, 'jalons', {
-        libelle: o.libelle,
-        date: o.date,
-        ...(o.type ? { type: o.type } : {}),
-        ...(o.action ? { actionId: trouverAction(c, o.action).id } : {}),
-      });
+      await ajouterElement(
+        tx,
+        instance,
+        planId,
+        'jalons',
+        {
+          libelle: o.libelle,
+          date: o.date,
+          ...(o.type ? { type: o.type } : {}),
+          ...(o.action ? { actionId: trouverAction(c, o.action).id } : {}),
+        },
+        pourquoi,
+      );
       return;
     case 'supprimer_jalon': {
       const trouves = c.jalons.filter(
@@ -278,17 +315,24 @@ async function appliquerUne(tx: Tx, instance: Instance, planId: string, o: Op): 
       if (trouves.length === 0) throw new PlanInvalide(`Jalon « ${o.libelle} » introuvable.`);
       if (trouves.length > 1)
         throw new PlanInvalide(`Plusieurs jalons « ${o.libelle} » : précisez la date.`);
-      await supprimerElement(tx, instance, planId, 'jalons', trouves[0]!.id);
+      await supprimerElement(tx, instance, planId, 'jalons', trouves[0]!.id, pourquoi);
       return;
     }
     case 'assigner': {
       const acteur = c.acteurs.find((a) => a.libelle.toLowerCase() === o.acteur.toLowerCase());
       if (!acteur) throw new PlanInvalide(`Acteur « ${o.acteur} » introuvable dans le plan.`);
-      await ajouterElement(tx, instance, planId, 'responsabilites', {
-        actionId: trouverAction(c, o.action).id,
-        acteurId: acteur.id,
-        role: o.role,
-      });
+      await ajouterElement(
+        tx,
+        instance,
+        planId,
+        'responsabilites',
+        {
+          actionId: trouverAction(c, o.action).id,
+          acteurId: acteur.id,
+          role: o.role,
+        },
+        pourquoi,
+      );
       return;
     }
   }
@@ -301,9 +345,10 @@ export async function appliquerOperations(
   instance: Instance,
   planId: string,
   ops: Op[],
+  raison?: string,
 ): Promise<void> {
   verifier(instance);
   await withInstance(db, instance.id, async (tx) => {
-    for (const o of ops) await appliquerUne(tx, instance, planId, o);
+    for (const o of ops) await appliquerUne(tx, instance, planId, o, raison);
   });
 }

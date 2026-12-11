@@ -12,6 +12,7 @@ import {
 } from './schema.js';
 import { estFige, MESSAGE_FIGE } from './cycle.js';
 import { PlanIntrouvable, PlanInvalide, verifier } from './service.js';
+import { decrireDecalage, tracer } from './trace.js';
 
 const JOUR = 864e5;
 const TERMINEES = ['faite', 'abandonnee'] as const;
@@ -90,6 +91,7 @@ export async function decalerPlan(
       .set({ demarrage, updatedAt: new Date() })
       .where(eq(plansAction.id, planId))
       .returning();
+    await tracer(tx, planId, () => decrireDecalage(jours, plan.demarrage!, demarrage));
     return { jours, plan: misAJour! };
   });
 }

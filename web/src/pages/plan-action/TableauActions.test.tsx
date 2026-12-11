@@ -9,8 +9,8 @@ const edition = () => ({
   ajouter: vi.fn().mockResolvedValue(undefined),
   supprimer: vi.fn().mockResolvedValue(undefined),
 });
-const rendre = (e = edition()) => {
-  render(<TableauActions complet={planFictif()} edition={e} />);
+const rendre = (e = edition(), aujourdhui?: string) => {
+  render(<TableauActions complet={planFictif()} edition={e} aujourdhui={aujourdhui} />);
   return e;
 };
 const ligne = (ref: string) => screen.getByText(ref).closest('tr') as HTMLElement;
@@ -28,6 +28,17 @@ describe("Plan d'action : tableau des actions", () => {
     expect(ligne('1.1').getAttribute('data-niveau')).toBe('1');
     expect(ligne('1.1.1').getAttribute('data-niveau')).toBe('2');
     expect(screen.getByDisplayValue('Chantier fictif')).toBeTruthy();
+  });
+
+  it('une action dont la fin est passée et non faite porte « En retard » ; sinon rien', () => {
+    rendre(edition(), '2027-03-01');
+    expect(within(ligne('1.1')).getByText('En retard')).toBeTruthy();
+    expect(within(ligne('1.2')).queryByText('En retard')).toBeNull();
+  });
+
+  it('sans date du jour, aucune mention de retard', () => {
+    rendre();
+    expect(screen.queryByText('En retard')).toBeNull();
   });
 
   it('modifier le titre d’une action puis quitter le champ enregistre ce seul champ', () => {
