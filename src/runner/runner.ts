@@ -1,4 +1,5 @@
 import { passerPreparations } from './devis-preparation.js';
+import { passerBrouillons } from './plan-brouillon.js';
 import { claudeEstConnecte, lireStatutClaude, messageArret } from './arret.js';
 import { lancerDictee, passerDictees } from './dictee.js';
 import { passerRetouches } from './marketing-retouches.js';
@@ -628,6 +629,13 @@ export async function tourPreparationsDevis(opts: RunnerOptions): Promise<number
   const api = clientOs(opts);
   if (!(await moteurChoisi(api)).engage) return 0;
   return passerPreparations(api, opts.claude, lancerClaudeTexte);
+}
+
+// « Rédiger avec Claude » sur un plan d'action vide : premier jet, relu par le pilote.
+export async function tourBrouillonsPlan(opts: RunnerOptions): Promise<number> {
+  const api = clientOs(opts);
+  if (!(await moteurChoisi(api)).engage) return 0;
+  return passerBrouillons(api, opts.claude, lancerClaudeTexte);
 }
 
 // « Raccourcir », « Plus direct », « Autre proposition » sur une publication Marketing.
@@ -2481,6 +2489,18 @@ function main() {
       });
   };
   setInterval(passePreparation, 15_000);
+
+  let occupeBrouillon = false;
+  const passeBrouillon = () => {
+    if (occupeBrouillon) return;
+    occupeBrouillon = true;
+    tourBrouillonsPlan(opts)
+      .catch((err: unknown) => console.error('runner :', err instanceof Error ? err.message : err))
+      .finally(() => {
+        occupeBrouillon = false;
+      });
+  };
+  setInterval(passeBrouillon, 15_000);
 
   // Le pilote attend la retouche à l'écran.
   let occupeRetouche = false;

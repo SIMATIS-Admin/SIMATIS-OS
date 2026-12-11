@@ -3045,6 +3045,15 @@ export type TypeJalonPlan = 'jalon' | 'revue' | 'bilan' | 'decision';
 export type GenreElement =
   'phases' | 'acteurs' | 'chantiers' | 'actions' | 'responsabilites' | 'jalons';
 
+// Le premier jet demandé à Claude : en attente, ou refusé avec son message.
+export type BrouillonPlan = {
+  statut: 'demandee' | 'echec';
+  source: 'diagnostic' | 'notes';
+  demandeLe: string;
+  texte?: string;
+  consigne?: string;
+  erreur?: string;
+};
 export type PlanListe = {
   id: string;
   nature: NaturePlan;
@@ -3053,6 +3062,7 @@ export type PlanListe = {
   titre: string;
   statut: StatutPlan;
   originePlanId: string | null;
+  brouillon: BrouillonPlan | null;
   demarrage: string | null;
   nbChantiers: number;
   nbActions: number;
@@ -3146,6 +3156,15 @@ export const fetchVersionsPlan = (slug: string, id: string) =>
   getJson<VersionPlan[]>(planUrl(slug, id, '/versions'));
 export const figerVersionPlan = (slug: string, id: string, libelle?: string) =>
   sendJson<{ numero: number }>('POST', planUrl(slug, id, '/versions'), libelle ? { libelle } : {});
+export const importerAtelierPlan = (slug: string, id: string, atelier: unknown) =>
+  sendJson<{ ok: true }>('POST', planUrl(slug, id, '/import-atelier'), atelier);
+export const demanderBrouillonPlan = (
+  slug: string,
+  id: string,
+  demande: { source: 'diagnostic' | 'notes'; texte?: string; consigne?: string },
+) => sendJson<BrouillonPlan>('POST', planUrl(slug, id, '/brouillon'), demande);
+export const annulerBrouillonPlan = (slug: string, id: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, '/brouillon'), {});
 export type PlanCommercialDisponible = {
   id: string;
   titre: string;

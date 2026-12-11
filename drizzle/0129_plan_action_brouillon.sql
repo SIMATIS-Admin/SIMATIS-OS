@@ -1,0 +1,1 @@
+ALTER TABLE "plans_action" ADD COLUMN "brouillon" jsonb;

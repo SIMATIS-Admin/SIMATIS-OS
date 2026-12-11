@@ -1,5 +1,5 @@
 {
-  "id": "91507df9-86c6-41d0-bc8b-93dc88b6ecc5",
+  "id": "c194db52-c4d4-4c87-80d3-78d44edb63c3",
   "prevId": "4ab33104-f85d-432b-8266-bc9d07e4b3a0",
   "version": "7",
   "dialect": "postgresql",
@@ -2000,137 +2000,6 @@
       "policies": {
         "base_vivante_instance_isolation": {
           "name": "base_vivante_instance_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "public"
-          ],
-          "using": "instance_id = nullif(current_setting('app.instance_id', true), '')::uuid",
-          "withCheck": "instance_id = nullif(current_setting('app.instance_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.cockpit_jours": {
-      "name": "cockpit_jours",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "instance_id": {
-          "name": "instance_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'natif'"
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "jour": {
-          "name": "jour",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mandat_choisi": {
-          "name": "mandat_choisi",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "programme": {
-          "name": "programme",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seances_faites": {
-          "name": "seances_faites",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "genere_at": {
-          "name": "genere_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "cockpit_jours_jour_idx": {
-          "name": "cockpit_jours_jour_idx",
-          "columns": [
-            {
-              "expression": "instance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "jour",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "cockpit_jours_instance_id_instances_id_fk": {
-          "name": "cockpit_jours_instance_id_instances_id_fk",
-          "tableFrom": "cockpit_jours",
-          "tableTo": "instances",
-          "columnsFrom": [
-            "instance_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "cockpit_jours_instance_isolation": {
-          "name": "cockpit_jours_instance_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
@@ -13901,6 +13770,12 @@
         "origine_plan_id": {
           "name": "origine_plan_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "brouillon": {
+          "name": "brouillon",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
