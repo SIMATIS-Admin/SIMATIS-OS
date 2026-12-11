@@ -410,7 +410,10 @@ describe('Partenaires : suivi commercial partagé (profil crm/1)', () => {
         .from(contacts)
         .where(and(eq(contacts.instanceId, client.id), eq(contacts.nom, 'Paul Fictif'))),
     );
+    // « Paul Fictif » est séparé à l'arrivée, sans que cela reparte chez Alpes OS (voir ci-dessous).
     expect(paul).toMatchObject({
+      prenom: 'Paul',
+      nomFamille: 'Fictif',
       entrepriseId: ids.E1,
       source: `partenaire:${(await connexion()).connexionId}`,
       sourceId: contactAlpes,

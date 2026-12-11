@@ -12,13 +12,22 @@ describe('decouperNom', () => {
     ['DUPONT Jeanne', 'Jeanne', 'DUPONT'],
     ['Mme Jeanne DUPONT', 'Jeanne', 'DUPONT'],
     ['  Jeanne   DUPONT ', 'Jeanne', 'DUPONT'],
+    // Deux mots sans majuscules : l'ordre français « prénom nom » fait foi.
+    ['Jeanne Dupont', 'Jeanne', 'Dupont'],
+    ['Mme Jeanne Dupont', 'Jeanne', 'Dupont'],
+    ['Hélène  Morvan', 'Hélène', 'Morvan'],
   ])('sépare « %s » sans doute possible', (nom, prenom, nomFamille) => {
     expect(decouperNom(nom)).toEqual({ prenom, nomFamille });
   });
 
   it.each([
-    ['Jeanne Dupont'],
     ['Jeanne'],
+    ['JEAN DUPONT'],
+    ['Jean Pierre Dupont'],
+    ['De Gaulle'],
+    ['Le Roux'],
+    ['contact@exemple.fr'],
+    ['Service 2'],
     ['DUPONT'],
     ['Jean Pierre DUPONT'],
     ['Jeanne DUPONT MARTIN'],
@@ -38,7 +47,12 @@ describe('separerNom', () => {
     expect(separerNom('  Jeanne   DUPONT ')).toEqual({ prenom: 'Jeanne', nomFamille: 'DUPONT' });
   });
 
-  it.each([['DUPONT Jeanne'], ['Mme Jeanne DUPONT'], ['Jeanne Dupont'], ['Jeanne']])(
+  it('sépare « Jeanne Dupont » d’office et garde le nom tel quel', () => {
+    expect(separerNom('Jeanne Dupont')).toEqual({ prenom: 'Jeanne', nomFamille: 'Dupont' });
+    expect(separerNom('  Hélène   Morvan ')).toEqual({ prenom: 'Hélène', nomFamille: 'Morvan' });
+  });
+
+  it.each([['DUPONT Jeanne'], ['Mme Jeanne DUPONT'], ['De Gaulle'], ['Jeanne']])(
     'ne touche pas à « %s » : le nom complet changerait ou la séparation serait douteuse',
     (nom) => {
       expect(separerNom(nom)).toBeNull();
