@@ -1,0 +1,200 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SemaineCockpit, TacheSemaine } from '../../api.js';
+
+const api = vi.hoisted(() => ({
+  fetchSemaineCockpit: vi.fn(),
+  recalculerSemaine: vi.fn(),
+  validerSemaine: vi.fn(),
+}));
+vi.mock('../../api.js', () => api);
+
+import { PlanifierSemaine, SemaineContenu } from './Semaine.js';
+
+const tache = (t: Partial<TacheSemaine> & Pick<TacheSemaine, 'id' | 'titre'>): TacheSemaine => ({
+  actionId: t.id,
+  mandat: 'mandat-a',
+  mandatNom: 'Mandat A',
+  ref: '1.1',
+  minutes: 60,
+  jour: '2027-01-18',
+  retard: false,
+  ...t,
+});
+
+const semaine = (
+  modif: Partial<SemaineCockpit> = {},
+  taches: TacheSemaine[] = [],
+): SemaineCockpit => ({
+  lundi: '2027-01-18',
+  statut: 'proposee',
+  agenda: 'ok',
+  valideeLe: null,
+  proposition: {
+    lundi: '2027-01-18',
+    genereAt: '2027-01-15T09:00:00.000Z',
+    jours: [
+      {
+        jour: '2027-01-18',
+        espace: 'mandat-a',
+        espaceNom: 'Mandat A',
+        capaciteMinutes: 120,
+        prevuMinutes: 0,
+      },
+      {
+        jour: '2027-01-19',
+        espace: 'simatis',
+        espaceNom: 'Mon activité',
+        capaciteMinutes: 300,
+        prevuMinutes: 0,
+      },
+      {
+        jour: '2027-01-20',
+        espace: 'simatis',
+        espaceNom: 'Mon activité',
+        capaciteMinutes: 300,
+        prevuMinutes: 0,
+      },
+      {
+        jour: '2027-01-21',
+        espace: 'simatis',
+        espaceNom: 'Mon activité',
+        capaciteMinutes: 300,
+        prevuMinutes: 0,
+      },
+      {
+        jour: '2027-01-22',
+        espace: 'simatis',
+        espaceNom: 'Mon activité',
+        capaciteMinutes: 300,
+        prevuMinutes: 0,
+      },
+    ],
+    taches,
+  },
+  ...modif,
+});
+
+const rendre = () => render(<SemaineContenu slug="simatis" onFermer={() => undefined} />);
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+describe('Semaine à planifier', () => {
+  it('affiche chaque jour avec son espace et sa charge, et les tâches sous leur jour', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine({}, [
+        tache({ id: 'a', titre: 'Préparer l’atelier' }),
+        tache({ id: 'b', titre: 'Écrire la note', jour: '2027-01-19', minutes: 90 }),
+      ]),
+    );
+    rendre();
+    const lundi = (await screen.findByRole('heading', { name: 'lundi 18 janvier' })).closest('li')!;
+    expect(within(lundi).getByText('Mandat A')).toBeTruthy();
+    expect(within(lundi).getByText('1 h sur 2 h')).toBeTruthy();
+    expect(within(lundi).getByText('Préparer l’atelier')).toBeTruthy();
+    const mardi = screen.getByRole('heading', { name: 'mardi 19 janvier' }).closest('li')!;
+    expect(within(mardi).getByText('Écrire la note')).toBeTruthy();
+    expect(within(mardi).getByText('1 h 30 sur 5 h')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Valider la semaine (2 tâches)' })).toBeTruthy();
+  });
+
+  it('signale un jour trop chargé quand on y déplace une tâche, et le retire quand on la remet', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine({}, [
+        tache({ id: 'a', titre: 'Première' }),
+        tache({ id: 'b', titre: 'Seconde', jour: '2027-01-19', minutes: 90 }),
+      ]),
+    );
+    rendre();
+    await screen.findByText('Seconde');
+    expect(screen.queryByText(/trop chargé/)).toBeNull();
+    // La ligne change de jour, donc de nœud : on la retrouve à chaque fois.
+    const choix = () => screen.getByLabelText('Jour de la tâche : Seconde');
+    // Lundi : 1 h + 1 h 30 sur 2 h disponibles.
+    fireEvent.change(choix(), { target: { value: '2027-01-18' } });
+    expect(screen.getByText('2 h 30 sur 2 h · trop chargé')).toBeTruthy();
+    fireEvent.change(choix(), { target: { value: '2027-01-19' } });
+    expect(screen.queryByText(/trop chargé/)).toBeNull();
+  });
+
+  it('range à part les tâches sans place et les envoie à la validation avec leur jour final', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine({}, [
+        tache({ id: 'a', titre: 'Placée' }),
+        tache({ id: 'b', titre: 'Sans place', jour: null }),
+        tache({ id: 'c', titre: 'À écarter', jour: '2027-01-19' }),
+      ]),
+    );
+    api.validerSemaine.mockResolvedValue(
+      semaine({ statut: 'validee', valideeLe: '2027-01-15T10:00:00.000Z' }, []),
+    );
+    const onValide = vi.fn();
+    render(<SemaineContenu slug="simatis" onFermer={() => undefined} onValide={onValide} />);
+    const hors = (await screen.findByRole('region', { name: 'Hors de la semaine' })) as HTMLElement;
+    expect(within(hors).getByText('Sans place')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Valider la semaine (2 tâches)' })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Jour de la tâche : Sans place'), {
+      target: { value: '2027-01-20' },
+    });
+    fireEvent.change(screen.getByLabelText('Jour de la tâche : À écarter'), {
+      target: { value: '' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Valider la semaine (2 tâches)' }));
+    await waitFor(() => expect(onValide).toHaveBeenCalled());
+    expect(api.validerSemaine).toHaveBeenCalledWith('simatis', '2027-01-18', [
+      { id: 'a', jour: '2027-01-18' },
+      { id: 'b', jour: '2027-01-20' },
+      { id: 'c', jour: null },
+    ]);
+  });
+
+  it('une semaine validée se lit sans pouvoir être modifiée', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine({ statut: 'validee', valideeLe: '2027-01-15T10:00:00.000Z' }, [
+        tache({ id: 'a', titre: 'Faite et créée', tacheId: 't1' }),
+        tache({ id: 'b', titre: 'Laissée', jour: null }),
+      ]),
+    );
+    rendre();
+    expect(await screen.findByText(/Semaine validée le 15 janvier/)).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Valider la semaine/ })).toBeNull();
+    expect(screen.getByText('Tâche créée')).toBeTruthy();
+    expect(screen.getByText('Laissée de côté')).toBeTruthy();
+  });
+
+  it('recalcule la proposition à la demande', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(semaine({}, [tache({ id: 'a', titre: 'Avant' })]));
+    api.recalculerSemaine.mockResolvedValue(semaine({}, [tache({ id: 'z', titre: 'Après' })]));
+    rendre();
+    await screen.findByText('Avant');
+    fireEvent.click(screen.getByRole('button', { name: 'Recalculer' }));
+    expect(await screen.findByText('Après')).toBeTruthy();
+    expect(api.recalculerSemaine).toHaveBeenCalledWith('simatis', '2027-01-18');
+  });
+
+  it('dit pourquoi la semaine est vide, avertit d’un agenda illisible, montre une erreur', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(semaine({ agenda: 'erreur' }, []));
+    rendre();
+    expect(await screen.findByText(/Aucune action de plan à placer/)).toBeTruthy();
+    expect(screen.getByText(/L’agenda n’a pas pu être lu/)).toBeTruthy();
+    cleanup();
+    api.fetchSemaineCockpit.mockRejectedValue(new Error('Serveur indisponible'));
+    rendre();
+    expect((await screen.findByRole('alert')).textContent).toBe('Serveur indisponible');
+  });
+
+  it('le bandeau n’appelle le serveur qu’à l’ouverture de la fenêtre', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(semaine({}, []));
+    render(<PlanifierSemaine slug="simatis" />);
+    expect(api.fetchSemaineCockpit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Planifier' }));
+    expect(await screen.findByRole('dialog', { name: 'Planifier la semaine' })).toBeTruthy();
+    expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis');
+  });
+});
