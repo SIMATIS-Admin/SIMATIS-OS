@@ -40,6 +40,8 @@ import {
   PlanInvalide,
   updatePlan,
 } from './service.js';
+import { listerHistorique } from './historique.js';
+import { aujourdhuiParis, calculerSuivi } from './suivi.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -166,6 +168,25 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       if (!parsed.success) return invalide(reply, 'Date de démarrage invalide');
       return decalerPlan(db, instance, request.params.id, parsed.data.demarrage);
     }),
+  );
+
+  // Le suivi (retards, jalons, avancement) est calculé à la lecture, jamais stocké.
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/suivi',
+    surInstance(async (instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? calculerSuivi(await getPlanComplet(db, instance, request.params.id), aujourdhuiParis())
+        : introuvable(reply, "Plan d'action introuvable dans cet espace"),
+    ),
+  );
+
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/historique',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? listerHistorique(db, instance, request.params.id)
+        : introuvable(reply, "Plan d'action introuvable dans cet espace"),
+    ),
   );
 
   // Versions figées du plan : la dernière est la référence.

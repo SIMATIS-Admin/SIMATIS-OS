@@ -12,6 +12,8 @@ import {
   transitionPermise,
 } from './cycle.js';
 import type { CreationPlan, PatchPlan } from './saisie.js';
+import { aujourdhuiParis } from './suivi.js';
+import { decrirePlan, statutLibelle, tracer } from './trace.js';
 import {
   planActeurs,
   planActions,
@@ -48,6 +50,9 @@ export type PlanListe = Omit<PlanAction, 'notePrivee'> & {
   entrepriseNom: string | null;
   nbChantiers: number;
   nbActions: number;
+  // Accueil du module : ce qui est en retard, et le prochain jalon à venir.
+  nbRetards: number;
+  prochainJalon: { libelle: string; date: string } | null;
 };
 
 export type PlanComplet = {
@@ -106,6 +111,7 @@ export async function creerVersion(
 
 export async function listPlans(db: Executor, instance: Instance): Promise<PlanListe[]> {
   verifier(instance);
+  const aujourdhui = aujourdhuiParis();
   return withInstance(db, instance.id, (tx) =>
     tx
       .select({
@@ -130,6 +136,12 @@ export async function listPlans(db: Executor, instance: Instance): Promise<PlanL
         entrepriseNom: entreprises.nom,
         nbChantiers: sql<number>`(select count(*)::int from ${planChantiers} where ${planChantiers.planId} = ${plansAction.id})`,
         nbActions: sql<number>`(select count(*)::int from ${planActions} where ${planActions.planId} = ${plansAction.id})`,
+        // Même règle que le suivi du plan : fin passée, ni faite ni abandonnée, pas une activité continue.
+        nbRetards: sql<number>`(select count(*)::int from ${planActions} where ${planActions.planId} = ${plansAction.id} and ${planActions.fin} < ${aujourdhui} and not ${planActions.continue} and ${planActions.statut} not in ('faite', 'abandonnee'))`,
+        prochainJalon: sql<{
+          libelle: string;
+          date: string;
+        } | null>`(select json_build_object('libelle', j.libelle, 'date', j.date) from ${planJalons} j where j.plan_id = ${plansAction.id} and j.atteint_le is null and j.date >= ${aujourdhui} order by j.date, j.libelle limit 1)`,
       })
       .from(plansAction)
       .leftJoin(entreprises, eq(entreprises.id, plansAction.entrepriseId))
@@ -276,8 +288,21 @@ export async function updatePlan(
       .returning();
     if (!ligne) throw new PlanIntrouvable();
     // L'entrée dans le statut qui fige (envoi, validation) garde une version : c'est la référence.
-    if (patch.statut === statutQuiFige(actuel.nature) && actuel.statut !== patch.statut)
-      await creerVersion(tx, instance.id, id);
+    // Le changement de statut est toujours tracé, même quand le plan sort du brouillon à cet instant.
+    await tracer(tx, id, () => decrirePlan(actuel, patch));
+    if (patch.statut !== undefined && patch.statut !== actuel.statut)
+      await tracer(
+        tx,
+        id,
+        () => `Statut du plan : ${statutLibelle(actuel.statut)} → ${statutLibelle(patch.statut!)}`,
+        { force: true },
+      );
+    if (patch.statut === statutQuiFige(actuel.nature) && actuel.statut !== patch.statut) {
+      const numero = await creerVersion(tx, instance.id, id);
+      await tracer(tx, id, () => `Plan ${statutLibelle(patch.statut!)} : version ${numero} figée`, {
+        force: true,
+      });
+    }
     return ligne;
   });
 }

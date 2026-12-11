@@ -215,11 +215,18 @@ export async function appliquerMessage(
     if (choisis.some((i) => !Number.isInteger(i) || i < 0 || i >= changements.length))
       throw new PlanInvalide('Changement inconnu.');
     const ordonnes = [...new Set(choisis)].sort((a, b) => a - b);
+    // La raison : la dernière demande de Marc avant cette proposition.
+    const rang = conversation.messages.findIndex((m) => m.id === messageId);
+    const demande = conversation.messages
+      .slice(0, rang)
+      .reverse()
+      .find((m) => m.de === 'marc');
     await appliquerOperations(
       tx,
       instance,
       planId,
       ordonnes.map((i) => operationSchema.parse(changements[i]!.operation)),
+      demande?.texte,
     );
     await enregistrer(
       tx,
