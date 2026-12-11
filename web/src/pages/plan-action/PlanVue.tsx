@@ -88,6 +88,8 @@ export function PlanVue({
         const derniere = versions.find((v) => v.reference);
         if (!derniere) return null;
         const v = await fetchVersionPlan(slug, id, derniere.numero);
+        // Un contenu qui n'a pas la forme d'un plan ne sert à rien : on s'en passe plutôt que d'échouer.
+        if (!Array.isArray(v.contenu?.actions)) return null;
         return { numero: v.numero, complet: v.contenu };
       })
       .catch(() => null)

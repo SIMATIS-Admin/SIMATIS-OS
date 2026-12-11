@@ -270,6 +270,17 @@ describe("Plan d'action : plan ouvert", () => {
       expect(screen.getByText('Aucun écart avec la référence v1.')).toBeTruthy();
     });
 
+    it('une version dont le contenu n’a pas la forme d’un plan n’ajoute pas de bouton', async () => {
+      api.fetchVersionsPlan.mockResolvedValue([
+        { numero: 1, libelle: null, createdAt: '2027-01-01T10:00:00Z', reference: true },
+      ]);
+      api.fetchVersionPlan.mockResolvedValue({ numero: 1, libelle: null, contenu: {} });
+      await ouvrirGantt();
+      await waitFor(() => expect(api.fetchVersionPlan).toHaveBeenCalled());
+      expect(await screen.findByText('Dates du contrat')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Écart avec la référence' })).toBeNull();
+    });
+
     it('un échec de lecture de la référence ou du contrat laisse le Gantt affiché', async () => {
       api.fetchVersionsPlan.mockRejectedValue(new Error('indisponible'));
       api.fetchDatesContrat.mockRejectedValue(new Error('indisponible'));
