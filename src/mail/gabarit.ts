@@ -33,8 +33,8 @@ export const echapper = (s: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const CIVILITES = /^(m\.|mme|mlle|monsieur|madame|mademoiselle|dr|pr)\.?$/i;
-const enMajuscules = (m: string) => m.length > 1 && m === m.toUpperCase() && m !== m.toLowerCase();
+export const CIVILITES = /^(m\.|mme|mlle|monsieur|madame|mademoiselle|dr|pr)\.?$/i;
+export const enMajuscules = (m: string) => m.length > 1 && m === m.toUpperCase() && m !== m.toLowerCase();
 
 // Les mails saluent par le prénom seul. Le nom de famille est souvent saisi en majuscules, avant ou
 // après le prénom (« Jeanne DUPONT », « DUPONT Jeanne ») : on garde le premier mot qui ne l'est pas.
