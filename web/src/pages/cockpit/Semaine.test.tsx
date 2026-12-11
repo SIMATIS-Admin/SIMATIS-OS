@@ -214,8 +214,10 @@ describe('Semaine à planifier', () => {
     const zone = screen.getByLabelText<HTMLTextAreaElement>(
       'Message de report : Valider le discours',
     );
-    expect(zone.value).toContain('« Valider le discours » (réf. 1.3), prévue pour le 22 janvier,');
-    expect(zone.value).toContain('la semaine du 18 janvier au 22 janvier');
+    expect(zone.value).toContain(
+      '« Valider le discours » (réf. 1.3) la semaine du 18 au 22 janvier.',
+    );
+    expect(zone.value).toContain('Elle était prévue pour le 22 janvier : je vous propose');
     expect(zone.value).toContain('décaler à la semaine du 25 janvier');
     fireEvent.change(zone, { target: { value: 'Texte relu' } });
     fireEvent.click(screen.getByRole('button', { name: 'Copier' }));

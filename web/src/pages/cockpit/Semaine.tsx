@@ -43,14 +43,16 @@ const decaler = (jour: string, n: number) => {
 // Le message qui propose au client de décaler une action de son plan. L'OS ne l'envoie jamais :
 // Marc le relit, l'ajuste et l'envoie lui-même.
 function messageDeReport(t: TacheSemaine, lundi: string) {
-  const cette = `${formater(lundi, { day: 'numeric', month: 'long' })} au ${formater(decaler(lundi, 4), { day: 'numeric', month: 'long' })}`;
+  const vendredi = decaler(lundi, 4);
+  const memeMois = lundi.slice(5, 7) === vendredi.slice(5, 7);
+  const cette = `${formater(lundi, memeMois ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} au ${formater(vendredi, { day: 'numeric', month: 'long' })}`;
   const prevue = t.fin
-    ? `, prévue pour le ${formater(t.fin, { day: 'numeric', month: 'long' })},`
-    : '';
+    ? ` Elle était prévue pour le ${formater(t.fin, { day: 'numeric', month: 'long' })} : je`
+    : ' Je';
   return [
     'Bonjour,',
     '',
-    `Je ne pourrai pas mener l’action « ${t.titre} » (réf. ${t.ref})${prevue} la semaine du ${cette}. Je vous propose de la décaler à la semaine du ${formater(decaler(lundi, 7), { day: 'numeric', month: 'long' })}. Dites-moi si cela vous convient.`,
+    `Je ne pourrai pas mener l’action « ${t.titre} » (réf. ${t.ref}) la semaine du ${cette}.${prevue} vous propose de la décaler à la semaine du ${formater(decaler(lundi, 7), { day: 'numeric', month: 'long' })}. Dites-moi si cela vous convient.`,
     '',
     'Bien cordialement',
   ].join('\n');
