@@ -1,0 +1,300 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  choisirMandatDuJour,
+  fetchJourCockpit,
+  marquerSeance,
+  marquerSujetTraite,
+  marquerTacheFaite,
+  reorganiserJour,
+  type CleSeanceCockpit,
+  type ElementProgramme,
+  type JourCockpit,
+} from '../../api.js';
+import { Icon } from '../../icons.js';
+import { heureParis, jourParis } from '../taches/creneaux.js';
+import { OuJenSuis } from './OuJenSuis.js';
+
+// Valeur du sélecteur qui force Mon activité, quel que soit l'agenda (voir src/cockpit/service.ts).
+const MON_ACTIVITE = 'mon-activite';
+
+const UNITES: Record<CleSeanceCockpit, [string, string]> = {
+  mails: ['mail', 'mails'],
+  salesnav: ['demande', 'demandes'],
+  marketing: ['envoi', 'envois'],
+};
+const estCleSeance = (id: string): id is CleSeanceCockpit => id in UNITES;
+
+const duree = (minutes: number) => {
+  if (minutes < 60) return `${minutes} min`;
+  const reste = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
+};
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// Le programme du jour de Mon activité : le mandat du jour, les éléments placés heure par heure,
+// ce qui reste à placer ou déborde, et « Où j'en suis » à côté.
+export function Journee({ slug }: { slug: string }) {
+  // Le jour du cockpit est celui de Paris, quel que soit le fuseau du navigateur.
+  const [jour] = useState(() => jourParis(new Date().toISOString()));
+  const [donnees, setDonnees] = useState<JourCockpit | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, setEnCours] = useState(false);
+  const [erreurAction, setErreurAction] = useState<string | null>(null);
+  // Le programme enregistré garde les tâches cochées : l'écran retient celles qu'on vient de faire.
+  const [faits, setFaits] = useState<Set<string>>(() => new Set());
+
+  const charger = useCallback(
+    () => fetchJourCockpit(slug, jour).then(setDonnees, (e: unknown) => setErreur(message(e))),
+    [slug, jour],
+  );
+  useEffect(() => {
+    void charger();
+  }, [charger]);
+
+  const agir = (action: () => Promise<void>) => {
+    setEnCours(true);
+    setErreurAction(null);
+    action()
+      .catch((e: unknown) => setErreurAction(message(e)))
+      .finally(() => setEnCours(false));
+  };
+
+  if (!donnees) {
+    return erreur ? (
+      <p className="alert amber" role="alert">
+        Programme du jour indisponible : {erreur}
+      </p>
+    ) : (
+      <p className="muted" role="status">
+        Chargement du programme du jour
+      </p>
+    );
+  }
+
+  const { programme, presence, agenda, mandats, seancesFaites } = donnees;
+  const nomEspace = (espace: string) =>
+    espace === slug ? 'Mon activité' : (mandats.find((m) => m.slug === espace)?.nom ?? espace);
+  const choix = programme.espaceDuJour === slug ? MON_ACTIVITE : programme.espaceDuJour;
+  const dapresAgenda = presence.slug !== null && presence.slug === programme.espaceDuJour;
+
+  // Le temps d'une action est déjà compté dans son bloc : on ne l'additionne pas deux fois.
+  const prevu = programme.elements
+    .filter((e) => e.genre !== 'action')
+    .reduce((s, e) => s + e.minutes, 0);
+  const actionsDe = (bloc: ElementProgramme) =>
+    programme.elements.filter((e) => e.genre === 'action' && e.debut === bloc.debut);
+  const blocs = programme.elements.filter((e) => e.genre === 'bloc');
+  const rangees = [...programme.elements]
+    .filter((e) => e.genre !== 'action' || !blocs.some((b) => b.debut === e.debut))
+    .sort((x, y) => (x.debut ?? '').localeCompare(y.debut ?? ''));
+
+  const cocherTravail = (e: ElementProgramme) =>
+    agir(async () => {
+      // Chaque tâche ou sujet se coche dans son propre espace, pas dans Mon activité.
+      if (e.source.type === 'sujet') await marquerSujetTraite(e.source.slug, e.source.id);
+      else await marquerTacheFaite(e.source.slug, e.source.id);
+      setFaits((f) => new Set(f).add(e.id));
+      setDonnees(await fetchJourCockpit(slug, jour));
+    });
+  const cocherSeance = (cle: CleSeanceCockpit, fait: boolean) =>
+    agir(async () => {
+      const r = await marquerSeance(slug, jour, cle, fait);
+      setDonnees((d) => (d ? { ...d, seancesFaites: r.seancesFaites } : d));
+    });
+  const remplacer = (appel: Promise<JourCockpit>) =>
+    agir(async () => {
+      setDonnees(await appel);
+    });
+
+  const caseTravail = (e: ElementProgramme) => {
+    const fait = faits.has(e.id);
+    return (
+      <input
+        type="checkbox"
+        aria-label={`Fait : ${e.titre}`}
+        checked={fait}
+        // La route ne sait que marquer fait : une tâche cochée ne se décoche pas d'ici.
+        disabled={enCours || fait}
+        onChange={() => cocherTravail(e)}
+      />
+    );
+  };
+
+  const etiquettes = (e: ElementProgramme) => (
+    <>
+      {e.espace !== programme.espaceDuJour && (
+        <span className="badge blue">{nomEspace(e.espace)}</span>
+      )}
+      {e.retard && <span className="badge amber">en retard</span>}
+    </>
+  );
+
+  const ligne = (e: ElementProgramme, avecHeure: boolean) => {
+    const heure = avecHeure && (
+      <span className="cockpit-jour-heure">{e.debut ? heureParis(e.debut) : '—'}</span>
+    );
+    if (e.genre === 'bloc') {
+      const actions = actionsDe(e);
+      return (
+        <li key={e.id} className="cockpit-jour-element bloc">
+          {heure}
+          <div className="cockpit-jour-corps">
+            <strong>Actions ({duree(e.minutes)})</strong>
+            {actions.length > 0 && (
+              <ul className="cockpit-jour-actions">
+                {actions.map((a) => (
+                  <li key={a.id} className={faits.has(a.id) ? 'fait' : undefined}>
+                    {caseTravail(a)}
+                    <span>{a.titre}</span>
+                    {etiquettes(a)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </li>
+      );
+    }
+    if (e.genre === 'seance') {
+      const cle = estCleSeance(e.source.id) ? e.source.id : null;
+      const faite = cle !== null && seancesFaites.includes(cle);
+      return (
+        <li key={e.id} className={`cockpit-jour-element seance${faite ? ' fait' : ''}`}>
+          {heure}
+          <div className="cockpit-jour-corps">
+            <span>
+              {e.titre} <span className="muted">{duree(e.minutes)}</span>
+            </span>
+            {cle && e.objectif !== undefined && (
+              <span className="muted small">
+                {e.objectif} {UNITES[cle][e.objectif > 1 ? 1 : 0]}
+              </span>
+            )}
+          </div>
+          {e.ecran && (
+            <a className="btn sm" href={e.ecran} aria-label={`Ouvrir ${e.titre}`}>
+              Ouvrir
+            </a>
+          )}
+          {cle && (
+            <input
+              type="checkbox"
+              aria-label={`Fait : ${e.titre}`}
+              checked={faite}
+              disabled={enCours}
+              onChange={() => cocherSeance(cle, !faite)}
+            />
+          )}
+        </li>
+      );
+    }
+    const fait = faits.has(e.id);
+    return (
+      <li key={e.id} className={`cockpit-jour-element ${e.genre}${fait ? ' fait' : ''}`}>
+        {heure}
+        <div className="cockpit-jour-corps">
+          <span>
+            {e.titre} <span className="muted">{duree(e.minutes)}</span>
+          </span>
+          <span className="cockpit-jour-etiquettes">
+            {e.genre === 'rdv' && <span className="badge">agenda</span>}
+            {etiquettes(e)}
+          </span>
+        </div>
+        {e.genre !== 'rdv' && caseTravail(e)}
+      </li>
+    );
+  };
+
+  const nDebord = programme.debordement.length;
+
+  return (
+    <section className="cockpit-jour" aria-label="Programme du jour">
+      <header className="cockpit-jour-entete">
+        <label>
+          <span>Mandat du jour</span>
+          <select
+            value={choix}
+            disabled={enCours}
+            onChange={(ev) => remplacer(choisirMandatDuJour(slug, jour, ev.target.value))}
+          >
+            <option value={MON_ACTIVITE}>Mon activité</option>
+            {mandats.map((m) => (
+              <option key={m.slug} value={m.slug}>
+                {m.nom}
+              </option>
+            ))}
+          </select>
+        </label>
+        {dapresAgenda && <span className="muted small">d&apos;après l&apos;agenda</span>}
+        <button
+          type="button"
+          className="btn sm"
+          disabled={enCours}
+          onClick={() => remplacer(reorganiserJour(slug, jour))}
+        >
+          <Icon name="refresh" />
+          Réorganiser la suite de la journée
+        </button>
+      </header>
+
+      {agenda === 'erreur' && (
+        <p className="alert amber" role="alert">
+          Agenda indisponible : programme sans rendez-vous, réessayez plus tard (Réorganiser)
+        </p>
+      )}
+      {agenda === 'non_configure' && (
+        <p className="alert blue">
+          Agenda non connecté : le programme ne contient pas les rendez-vous.
+        </p>
+      )}
+      {presence.inconnus.map((nom) => (
+        <p key={nom} className="alert amber" role="status">
+          {`Invitation « P - ${nom} » : aucun mandat de ce nom — à renseigner dans les réglages`}
+        </p>
+      ))}
+      {erreurAction && (
+        <p className="alert amber" role="alert">
+          {erreurAction}
+        </p>
+      )}
+
+      <div className="cockpit-jour-colonnes">
+        <section className="cockpit-jour-programme" aria-label="Programme">
+          <h3>
+            Programme <span className="muted small">{duree(prevu)} prévues</span>
+          </h3>
+          {rangees.length === 0 ? (
+            <p className="muted">Rien de prévu aujourd&apos;hui.</p>
+          ) : (
+            <ol className="cockpit-jour-liste">{rangees.map((e) => ligne(e, true))}</ol>
+          )}
+          {nDebord > 0 && (
+            <p className="cockpit-jour-debord" role="status">
+              {nDebord === 1
+                ? '1 élément ne tient pas dans la journée'
+                : `${nDebord} éléments ne tiennent pas dans la journée`}
+            </p>
+          )}
+          {programme.aPlacer.length > 0 && (
+            <details className="cockpit-jour-replie">
+              <summary>À placer ({programme.aPlacer.length})</summary>
+              <ul className="cockpit-jour-liste">
+                {programme.aPlacer.map((e) => ligne(e, false))}
+              </ul>
+            </details>
+          )}
+          {nDebord > 0 && (
+            <details className="cockpit-jour-replie">
+              <summary>Débordement ({nDebord})</summary>
+              <ul className="cockpit-jour-liste">
+                {programme.debordement.map((e) => ligne(e, false))}
+              </ul>
+            </details>
+          )}
+        </section>
+        <OuJenSuis donnees={donnees.ouJenSuis} />
+      </div>
+    </section>
+  );
+}
