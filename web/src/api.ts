@@ -4472,3 +4472,115 @@ export const envoyerDemandeSalesnav = (slug: string, id: string, note: string) =
 export function relireEnregistrement(slug: string, id: string): Promise<SessionVisio> {
   return sendJson<SessionVisio>('POST', inst(slug, `visio/sessions/${id}/relecture`), {});
 }
+
+// --- Cockpit : programme du jour de Mon activité (routes de src/cockpit/routes.ts) ---
+// Miroir des types du serveur (src/cockpit/programme.ts, objectif.ts, service.ts).
+export type EtapeCockpit = 'contact' | 'reponse' | 'rdv' | 'proposition' | 'signe';
+export type CleSeanceCockpit = 'mails' | 'salesnav' | 'marketing';
+// Les éléments se distinguent par `genre`, jamais par `source.type` : un bloc d'actions porte
+// `source.type: 'seance'`. Le temps des `action` est déjà compté dans celui de leur bloc.
+export type ElementProgramme = {
+  id: string;
+  espace: string;
+  genre: 'rdv' | 'tache' | 'action' | 'bloc' | 'seance';
+  titre: string;
+  debut: string | null;
+  minutes: number;
+  source: { type: 'tache' | 'sujet' | 'evenement' | 'seance'; id: string; slug: string };
+  retard: boolean;
+  objectif?: number;
+  ecran?: string;
+};
+export type ProgrammeJour = {
+  jour: string;
+  espaceDuJour: string;
+  elements: ElementProgramme[];
+  aPlacer: ElementProgramme[];
+  debordement: ElementProgramme[];
+  genereAt: string;
+};
+export type TauxCockpit = {
+  de: EtapeCockpit;
+  valeur: number;
+  origine: 'estime' | 'saisi' | 'mesure';
+  // Texte venu du web (taux estimés) : à afficher comme texte brut, jamais comme HTML ni lien.
+  source?: string;
+};
+export type RythmeCockpit = {
+  mandatsNecessaires: number;
+  manque: number;
+  signaturesParMois: number;
+  parSemaine: Record<EtapeCockpit, number>;
+  entretien: boolean;
+};
+export type JourCockpit = {
+  programme: ProgrammeJour;
+  presence: { slug: string | null; inconnus: string[]; autres: string[] };
+  agenda: 'ok' | 'non_configure' | 'erreur';
+  ouJenSuis: {
+    rythme: RythmeCockpit | null;
+    raison?: string;
+    // Les 7 derniers jours glissants, pas la semaine calendaire.
+    reel: {
+      mails: number;
+      demandes: number;
+      reponses: number;
+      rdv: number;
+      propositions: number;
+      signes: number;
+    };
+    actifs: { nombre: number; recurrentMensuel: number; panier: number | null };
+    objectifMensuel: number;
+    exceptionnelsDuMois: number;
+    taux: TauxCockpit[];
+  };
+  seancesFaites: CleSeanceCockpit[];
+  mandats: { slug: string; nom: string; nomAgenda: string | null }[];
+  // Choix forcé par le pilote (`mon-activite` ou un slug de mandat) ; null = l'agenda décide.
+  mandatChoisi: string | null;
+};
+const cockpitJour = (slug: string, path = '') => inst(slug, `cockpit/jour${path}`);
+export const fetchJourCockpit = (slug: string, jour: string) =>
+  getJson<JourCockpit>(`${cockpitJour(slug)}?jour=${encodeURIComponent(jour)}`);
+// `mandat` : le slug d'un mandat, `mon-activite` (force Mon activité), ou null pour revenir à l'agenda.
+export const choisirMandatDuJour = (slug: string, jour: string, mandat: string | null) =>
+  sendJson<JourCockpit>('POST', cockpitJour(slug, '/mandat'), { jour, slug: mandat });
+export const reorganiserJour = (slug: string, jour: string) =>
+  sendJson<JourCockpit>('POST', cockpitJour(slug, '/reorganiser'), { jour });
+export const marquerSeance = (slug: string, jour: string, cle: CleSeanceCockpit, fait: boolean) =>
+  sendJson<{ seancesFaites: CleSeanceCockpit[] }>(
+    'POST',
+    cockpitJour(slug, `/seances/${encodeURIComponent(cle)}/fait`),
+    { jour, fait },
+  );
+// Coche une tâche : `slug` est celui de l'espace de la tâche, pas celui de Mon activité.
+export const marquerTacheFaite = (slug: string, id: string) =>
+  sendJson<unknown>('POST', inst(slug, `taches/${encodeURIComponent(id)}/fait`), {});
+// --- Fin du bloc Cockpit : programme du jour ---
+
+// --- Cockpit : réglages de l'objectif (routes de src/cockpit/routes.ts) ---
+// Miroir de ObjectifActivite (src/cockpit/objectif.ts). Les taux sont des fractions (0,2 = 20 %).
+export type ObjectifCockpit = {
+  mensuel: number;
+  // AAAA-MM-JJ, ou vide tant qu'aucune date n'est fixée.
+  dateCible: string;
+  dureeMoyenneMois: number;
+  panierDefaut: number;
+  taux: { de: EtapeCockpit; valeur: number; origine: 'estime' | 'saisi'; source?: string }[];
+  // Identifiants d'étapes du pipeline de Mon activité.
+  etapes: { rdv: string | null; proposition: string | null };
+  tempsUnitaire: { mail: number; demande: number; publication: number };
+  heures: { debut: string; fin: string };
+  // mois : AAAA-MM.
+  exceptionnels: { mois: string; montant: number; libelle: string }[];
+};
+const cockpitObjectif = (slug: string) => inst(slug, 'cockpit/objectif');
+export const fetchObjectifCockpit = (slug: string) =>
+  getJson<ObjectifCockpit>(cockpitObjectif(slug));
+// Remplace l'objectif en entier : toujours envoyer l'objectif complet tel que chargé et modifié.
+export const saveObjectifCockpit = (slug: string, objectif: ObjectifCockpit) =>
+  sendJson<ObjectifCockpit>('PUT', cockpitObjectif(slug), objectif);
+// Nom vide : le mandat n'a plus de nom propre dans l'agenda (le serveur retire le réglage).
+export const saveNomsAgendaCockpit = (slug: string, noms: { slug: string; nom: string }[]) =>
+  sendJson<JourCockpit['mandats']>('PUT', inst(slug, 'cockpit/noms-agenda'), { noms });
+// --- Fin du bloc Cockpit : réglages de l'objectif ---
