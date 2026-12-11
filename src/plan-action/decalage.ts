@@ -17,6 +17,14 @@ const JOUR = 864e5;
 const TERMINEES = ['faite', 'abandonnee'] as const;
 const enJours = (date: string) => Math.floor(Date.parse(`${date}T00:00:00Z`) / JOUR);
 
+// Un jour décalé de l'écart entre deux démarrages ; sans ancien démarrage, rien à décaler.
+export function jourDecale(jour: string, ancien: string | null, nouveau: string | null): string {
+  if (!ancien || !nouveau) return jour;
+  return new Date((enJours(jour) + enJours(nouveau) - enJours(ancien)) * JOUR)
+    .toISOString()
+    .slice(0, 10);
+}
+
 // Change le démarrage du plan et décale d'autant tout ce qui reste à faire : une action faite ou
 // abandonnée est un fait, elle garde ses dates (et ses responsabilités, et les jalons qui lui sont
 // liés). Tout se passe dans une seule transaction : un décalage n'est jamais à moitié appliqué.

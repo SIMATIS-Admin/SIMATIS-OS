@@ -7,9 +7,11 @@ import {
   modifierElement,
   supprimerElement,
 } from './elements.js';
+import { creerPlanFormel, plansCommerciauxDisponibles } from './copie.js';
 import { decalerPlan } from './decalage.js';
 import { creerPlanExemple } from './exemple.js';
 import {
+  copieSchema,
   creationPlanSchema,
   decalageSchema,
   estGenre,
@@ -89,6 +91,21 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
   app.post<Rt>(
     '/api/i/:slug/plans-action/exemple',
     surInstance((instance) => creerPlanExemple(db, instance)),
+  );
+
+  // Dans un mandat : les plans commerciaux envoyés à ce client, puis la copie en plan formel.
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/commerciaux',
+    surInstance((instance) => plansCommerciauxDisponibles(db, instance)),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/depuis-commercial',
+    surInstance((instance, request, reply) => {
+      const parsed = copieSchema.safeParse(request.body);
+      if (!parsed.success) return invalide(reply, 'Plan commercial invalide');
+      return creerPlanFormel(db, instance, parsed.data);
+    }),
   );
 
   app.get<Rt>(

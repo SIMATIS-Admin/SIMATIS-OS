@@ -113,6 +113,9 @@ export const jalonCreation = z.object({
 });
 export const jalonPatch = jalonCreation.partial();
 
-// Corps de « décaler » : la nouvelle date de démarrage.
+// Corps de « versions » : un libellé facultatif.
 export const versionSchema = z.object({ libelle: texte(200).nullish() });
+// Corps de « décaler » : la nouvelle date de démarrage.
 export const decalageSchema = z.object({ demarrage: jour });
+// Corps de « depuis-commercial » : le plan commercial envoyé, et le démarrage choisi à la signature.
+export const copieSchema = z.object({ planCommercialId: z.uuid(), demarrage: jour.nullish() });

@@ -1,6 +1,9 @@
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { eq } from 'drizzle-orm';
+import { entreprises } from '../crm/schema.js';
+import { instances } from '../instances/schema.js';
 import { createInstance, setModule } from '../instances/service.js';
 import { registerPlanActionRoutes } from './routes.js';
 
@@ -229,6 +232,73 @@ describe("Plan d'action : routes", () => {
       expect((await GET(url('pr-ok', '/pas-un-uuid/versions'))).statusCode).toBe(404);
       const saut = await PATCH(url('pr-ok', `/${id}`), { statut: 'clos' });
       expect(saut.statusCode).toBe(400);
+    });
+  });
+
+  describe('du plan commercial au plan formel', () => {
+    const GET = (u: string) => app().inject({ method: 'GET', url: u });
+    const PATCH = (u: string, payload: unknown) =>
+      app().inject({ method: 'PATCH', url: u, payload: payload as object });
+
+    // Un plan commercial envoyé dans l'espace SIMATIS, un mandat lié à son entreprise.
+    const monter = async (suffixe: string) => {
+      await createInstance(t.owner.db, { slug: `pc-s-${suffixe}`, nom: 'S', type: 'propre' });
+      const s = await setModule(t.owner.db, `pc-s-${suffixe}`, 'plan-action', true);
+      const [e] = await t.owner.db
+        .insert(entreprises)
+        .values({ instanceId: s.id, nom: 'Entreprise Fictive' })
+        .returning({ id: entreprises.id });
+      await createInstance(t.owner.db, { slug: `pc-m-${suffixe}`, nom: 'M', type: 'mandat' });
+      const m = await setModule(t.owner.db, `pc-m-${suffixe}`, 'plan-action', true);
+      await t.owner.db
+        .update(instances)
+        .set({ config: { ...m.config, origine: { opportuniteId: 'o', entrepriseId: e!.id } } })
+        .where(eq(instances.id, m.id));
+      const plan = (
+        await POST(url(s.slug), {
+          titre: 'Plan commercial fictif',
+          nature: 'commercial',
+          entrepriseId: e!.id,
+          demarrage: '2027-01-04',
+        })
+      ).json<{ id: string }>();
+      return { s: s.slug, m: m.slug, planId: plan.id };
+    };
+
+    it('liste les plans envoyés, puis crée le plan formel à la signature', async () => {
+      const { s, m, planId } = await monter('a');
+      expect((await GET(url(m, '/commerciaux'))).json()).toEqual([]);
+      await PATCH(url(s, `/${planId}`), { statut: 'valide' });
+      await PATCH(url(s, `/${planId}`), { statut: 'envoye' });
+      const liste = (await GET(url(m, '/commerciaux'))).json<{ id: string }[]>();
+      expect(liste.map((p) => p.id)).toEqual([planId]);
+      const r = await POST(url(m, '/depuis-commercial'), {
+        planCommercialId: planId,
+        demarrage: '2027-02-01',
+      });
+      expect(r.statusCode).toBe(200);
+      expect(r.json<{ nature: string; demarrage: string; originePlanId: string }>()).toMatchObject({
+        nature: 'formel',
+        demarrage: '2027-02-01',
+        originePlanId: planId,
+      });
+      const encore = await POST(url(m, '/depuis-commercial'), { planCommercialId: planId });
+      expect(encore.statusCode).toBe(400);
+      expect(encore.json<{ error: string }>().error).toMatch(/déjà donné/);
+    });
+
+    it('refus : corps invalide 400, plan non envoyé 400, plan inconnu 404', async () => {
+      const { m, planId } = await monter('b');
+      expect((await POST(url(m, '/depuis-commercial'), { planCommercialId: 'x' })).statusCode).toBe(
+        400,
+      );
+      const brouillon = await POST(url(m, '/depuis-commercial'), { planCommercialId: planId });
+      expect(brouillon.statusCode).toBe(400);
+      expect(brouillon.json<{ error: string }>().error).toMatch(/envoyé/);
+      const inconnu = await POST(url(m, '/depuis-commercial'), {
+        planCommercialId: '00000000-0000-4000-8000-000000000000',
+      });
+      expect(inconnu.statusCode).toBe(404);
     });
   });
 });
