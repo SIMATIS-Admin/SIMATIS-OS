@@ -7,8 +7,8 @@ import type { Instance } from '../instances/schema.js';
 import { FUNNEL_DEFAUT, funnelSchema, simulerFunnel, type Funnel } from './funnel.js';
 
 // Qualification grid out of 15 (five criteria scored 1 to 3); 12 and above is a hot deal.
-const SEUIL_CHAUDE = 12;
-const score = (q: Qualification | null) =>
+export const SEUIL_CHAUDE = 12;
+export const score = (q: Qualification | null) =>
   q ? q.besoin + q.decideur + q.budget + q.timing + q.engagement : 0;
 
 export const funnelOf = (instance: Instance): Funnel => {
