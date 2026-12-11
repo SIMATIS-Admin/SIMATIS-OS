@@ -114,6 +114,14 @@ export const jalonCreation = z.object({
 // Cocher un jalon atteint écrit le jour ; le décocher le vide.
 export const jalonPatch = jalonCreation.extend({ atteintLe: jour.nullish() }).partial();
 
+// Corps de « revues » : le jalon auquel la revue se rattache et sa date, tous deux facultatifs.
+export const revueCreation = z.object({ jalonId: z.uuid().nullish(), date: jour.nullish() });
+// On n'écrit que le compte rendu, ou on tient la revue : un retour en arrière n'existe pas.
+export const revuePatch = z.object({
+  compteRendu: z.string().max(6000).nullish(),
+  statut: z.literal('tenue').optional(),
+});
+
 // Corps de « versions » : un libellé facultatif.
 export const versionSchema = z.object({ libelle: texte(200).nullish() });
 // Corps de « décaler » : la nouvelle date de démarrage.

@@ -47,6 +47,8 @@ export type TacheProposee = {
   // null : la semaine ne la contient pas (surcharge), elle reste à décider.
   jour: string | null;
   retard: boolean;
+  // Fin prévue de l'action dans le plan : sert au message de report au client.
+  fin: string | null;
   // Renseigné à la validation : la tâche créée dans l'OS.
   tacheId?: string;
 };
@@ -151,6 +153,7 @@ export function proposerSemaine(e: {
       minutes: a.minutes,
       jour,
       retard: a.retard,
+      fin: a.fin,
     });
   }
   return {

@@ -3193,6 +3193,38 @@ export const fetchSuiviPlan = (slug: string, id: string) =>
   getJson<SuiviPlan>(planUrl(slug, id, '/suivi'));
 export const fetchHistoriquePlan = (slug: string, id: string) =>
   getJson<EntreeHistoriquePlan[]>(planUrl(slug, id, '/historique'));
+export type RevuePlan = {
+  id: string;
+  jalonId: string | null;
+  date: string;
+  statut: 'preparee' | 'tenue';
+  preparation: { suivi: SuiviPlan; changements: string[] };
+  compteRendu: string | null;
+  tenueLe: string | null;
+  createdAt: string;
+};
+export const fetchRevuesPlan = (slug: string, id: string) =>
+  getJson<RevuePlan[]>(planUrl(slug, id, '/revues'));
+export const preparerRevuePlan = (
+  slug: string,
+  id: string,
+  entree: { jalonId?: string; date?: string },
+) => sendJson<RevuePlan>('POST', planUrl(slug, id, '/revues'), entree);
+export const modifierRevuePlan = (
+  slug: string,
+  id: string,
+  revueId: string,
+  patch: { compteRendu?: string | null; statut?: 'tenue' },
+) =>
+  sendJson<RevuePlan>('PATCH', planUrl(slug, id, `/revues/${encodeURIComponent(revueId)}`), patch);
+export const supprimerRevuePlan = (slug: string, id: string, revueId: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, `/revues/${encodeURIComponent(revueId)}`), {});
+export const demanderDecisionsRevue = (slug: string, id: string, revueId: string) =>
+  sendJson<ConversationPlan>(
+    'POST',
+    planUrl(slug, id, `/revues/${encodeURIComponent(revueId)}/decisions`),
+    {},
+  );
 export type VersionPlan = {
   numero: number;
   libelle: string | null;
@@ -4606,6 +4638,8 @@ export type JourCockpit = {
   mandats: { slug: string; nom: string; nomAgenda: string | null }[];
   // Choix forcé par le pilote (`mon-activite` ou un slug de mandat) ; null = l'agenda décide.
   mandatChoisi: string | null;
+  // Lundi de la semaine dont la proposition attend sa validation (rappel dans le cockpit).
+  semaineAValider?: string | null;
 };
 const cockpitJour = (slug: string, path = '') => inst(slug, `cockpit/jour${path}`);
 export const fetchJourCockpit = (slug: string, jour: string) =>
@@ -4615,6 +4649,9 @@ export const choisirMandatDuJour = (slug: string, jour: string, mandat: string |
   sendJson<JourCockpit>('POST', cockpitJour(slug, '/mandat'), { jour, slug: mandat });
 export const reorganiserJour = (slug: string, jour: string) =>
   sendJson<JourCockpit>('POST', cockpitJour(slug, '/reorganiser'), { jour });
+// Reporte une tâche au prochain jour ouvré, dans l'OS seul. `espace` : le slug de la tâche.
+export const reporterTacheDuJour = (slug: string, jour: string, espace: string, id: string) =>
+  sendJson<JourCockpit>('POST', cockpitJour(slug, '/reporter'), { jour, slug: espace, id });
 export const marquerSeance = (slug: string, jour: string, cle: CleSeanceCockpit, fait: boolean) =>
   sendJson<{ seancesFaites: CleSeanceCockpit[] }>(
     'POST',
@@ -4639,6 +4676,8 @@ export type TacheSemaine = {
   // null : la tâche ne tient pas dans la semaine (surcharge).
   jour: string | null;
   retard: boolean;
+  // Fin prévue de l'action dans le plan (absente des propositions enregistrées avant le report).
+  fin?: string | null;
   tacheId?: string;
 };
 export type JourSemaine = {

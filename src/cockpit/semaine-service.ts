@@ -365,3 +365,24 @@ export async function preparerSemaineDuVendredi(
   }
   return prepares;
 }
+
+// Le lundi de la semaine où tombe `jour` (un week-end renvoie le lundi qui vient).
+const lundiDe = (jour: string) => {
+  const w = new Date(`${jour}T12:00:00Z`).getUTCDay();
+  return w === 0 || w === 6 ? lundiProchain(jour) : decaler(jour, 1 - w);
+};
+
+// La semaine que le cockpit doit rappeler de valider : celle en cours, puis la suivante, si une
+// proposition existe et n'est pas validée. Rien à rappeler le week-end pour la semaine en cours.
+export async function semaineAValider(
+  db: Executor,
+  propre: Instance,
+  jour: string,
+): Promise<string | null> {
+  const candidats = [lundiDe(jour), lundiProchain(jour)];
+  for (const lundi of [...new Set(candidats)]) {
+    const ligne = await lireSemaine(db, propre, lundi);
+    if (ligne && !ligne.valideeLe) return lundi;
+  }
+  return null;
+}

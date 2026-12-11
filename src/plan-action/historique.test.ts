@@ -145,6 +145,21 @@ describe("Plan d'action : historique des modifications", () => {
     expect(e?.acteur).toBe('marc');
   });
 
+  it('une raison longue est abrégée dans l’historique', async () => {
+    const p = await plan(true);
+    await ajouterElement(
+      db(),
+      mandat,
+      p.id,
+      'chantiers',
+      { titre: 'Ventes' },
+      { raison: 'a'.repeat(500) },
+    );
+    const [e] = await listerHistorique(db(), mandat, p.id);
+    expect(e?.raison).toHaveLength(200);
+    expect(e?.raison?.endsWith('…')).toBe(true);
+  });
+
   it("l'historique d'un plan n'est lisible que dans son espace", async () => {
     const p = await plan(true);
     await expect(listerHistorique(db(), autre, p.id)).rejects.toBeInstanceOf(PlanIntrouvable);

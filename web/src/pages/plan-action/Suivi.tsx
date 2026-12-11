@@ -6,13 +6,11 @@ import {
   type StatutPlan,
   type SuiviPlan,
 } from '../../api.js';
+import { avancement, jour, retard } from './formats.js';
 
 const messageErreur = (e: unknown) => (e instanceof Error ? e.message : String(e));
-// « AAAA-MM-JJ » devient « JJ/MM/AAAA » sans passer par un fuseau : un jour de planning n'a pas d'heure.
-const jour = (iso: string) => iso.split('-').reverse().join('/');
 const quand = (iso: string) =>
   new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
-const retard = (n: number) => `${n} jour${n > 1 ? 's' : ''} de retard`;
 
 // Où en est le plan : avancement, retards, jalons, puis l'historique des changements. Tout est calculé
 // par le serveur à chaque lecture ; `version` change quand le plan change, pour relire.
@@ -48,9 +46,7 @@ export function Suivi({
     <div className="stack plan-suivi">
       <section className="panel plan-bloc">
         <h3>Avancement</h3>
-        <p>
-          {`${av.faites} action${av.faites > 1 ? 's' : ''} faite${av.faites > 1 ? 's' : ''} sur ${av.total} (${av.pourcentage} %)`}
-        </p>
+        <p>{avancement(av)}</p>
         <progress
           className="plan-progression"
           max={100}

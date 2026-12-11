@@ -153,6 +153,9 @@ export function decrireDecalage(jours: number, ancien: string, nouveau: string):
   return `Démarrage ${jours > 0 ? 'décalé' : 'avancé'} de ${duree} : du ${jourFr(ancien)} au ${jourFr(nouveau)}`;
 }
 
+const abreger = (texte: string | undefined, max = 200) =>
+  texte && texte.length > max ? `${texte.slice(0, max - 1)}…` : texte;
+
 type Options = { raison?: string | null | undefined; force?: boolean };
 
 // Inscrit un changement dans l'historique du plan, si le plan est validé ou actif (ou si `force`, pour
@@ -176,7 +179,8 @@ export async function tracer(
     instanceId: currentInstance,
     planId,
     resume: texte,
-    raison: options.raison?.trim() || null,
+    // Une raison longue (compte rendu de revue) se lit mieux abrégée : le texte entier reste dans la conversation.
+    raison: abreger(options.raison?.trim()) || null,
     // Plusieurs changements d'une même transaction restent dans l'ordre où ils ont eu lieu.
     createdAt: sql`clock_timestamp()`,
   });

@@ -137,6 +137,38 @@ describe('construireProgramme', () => {
     expect(parId(p.elements, 'tache:jour')?.retard).toBe(false);
   });
 
+  it('place les tâches validées à la semaine avant les retards et les tâches ordinaires', () => {
+    const p = construireProgramme(
+      entrees({
+        taches: [
+          tache('retard', { dureeMinutes: 60, echeance: a('10:00', '2026-12-11') }),
+          tache('ordinaire', { dureeMinutes: 60 }),
+          tache('plan', { dureeMinutes: 60, planifiee: true }),
+        ],
+      }),
+    );
+    expect(parId(p.elements, 'tache:plan')?.debut).toBe(iso('08:30'));
+    expect(parId(p.elements, 'tache:retard')?.debut).toBe(iso('09:30'));
+    expect(parId(p.elements, 'tache:ordinaire')?.debut).toBe(iso('10:30'));
+  });
+
+  it('une tâche validée en retard reste devant une autre tâche validée du jour, par échéance', () => {
+    const p = construireProgramme(
+      entrees({
+        taches: [
+          tache('plan-jour', { dureeMinutes: 60, planifiee: true }),
+          tache('plan-hier', {
+            dureeMinutes: 60,
+            planifiee: true,
+            echeance: a('12:00', '2026-12-11'),
+          }),
+        ],
+      }),
+    );
+    expect(parId(p.elements, 'tache:plan-hier')?.debut).toBe(iso('08:30'));
+    expect(parId(p.elements, 'tache:plan-jour')?.debut).toBe(iso('09:30'));
+  });
+
   it('à retard égal, classe les tâches par échéance', () => {
     const p = construireProgramme(
       entrees({

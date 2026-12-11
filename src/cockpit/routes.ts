@@ -8,7 +8,7 @@ import { getInstanceBySlug } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
 import { lundiProchain } from './semaine.js';
-import { semaineDuCockpit, validerSemaine } from './semaine-service.js';
+import { semaineAValider, semaineDuCockpit, validerSemaine } from './semaine-service.js';
 import {
   choisirMandat,
   CLES_SEANCE,
@@ -19,6 +19,7 @@ import {
   lireObjectif,
   marquerSeance,
   reorganiser,
+  reporterTache,
   type CockpitDeps,
 } from './service.js';
 
@@ -87,6 +88,11 @@ const validationSchema = z.object({
   taches: z.array(z.object({ id: z.string().max(80), jour: zJour.nullable() })).max(500),
 });
 const mandatSchema = z.object({ jour: zJour, slug: z.string().max(80).nullable() });
+const reportSchema = z.object({
+  jour: zJour,
+  slug: z.string().max(80),
+  id: z.uuid(),
+});
 const seanceSchema = z.object({ jour: zJour, fait: z.boolean() });
 const nomsSchema = z.object({
   noms: z.array(z.object({ slug: z.string().max(80), nom: z.string().max(120) })).max(200),
@@ -127,6 +133,11 @@ export function registerCockpitRoutes(
         throw e;
       }
     };
+  // Chaque réponse du jour dit aussi si une semaine attend sa validation : l'écran le rappelle.
+  const avecSemaine = async (instance: Instance, jour: string, lecture: Promise<object>) => ({
+    ...(await lecture),
+    semaineAValider: await semaineAValider(db, instance, jour),
+  });
   const invalide = (reply: FastifyReply, message?: string) =>
     reply.code(400).send({ error: message ?? 'Demande invalide' });
 
@@ -136,7 +147,11 @@ export function registerCockpitRoutes(
       const maintenant = horloge();
       const jour = request.query.jour ?? jourDe(maintenant);
       if (!jourValide(jour)) return invalide(reply, 'Date attendue au format AAAA-MM-JJ');
-      return jourDuCockpit(db, instance, cockpitDeps, jour, maintenant);
+      return avecSemaine(
+        instance,
+        jour,
+        jourDuCockpit(db, instance, cockpitDeps, jour, maintenant),
+      );
     }),
   );
 
@@ -145,7 +160,11 @@ export function registerCockpitRoutes(
     surPropre((instance, request, reply) => {
       const p = mandatSchema.safeParse(request.body);
       if (!p.success) return invalide(reply, p.error.issues[0]?.message);
-      return choisirMandat(db, instance, cockpitDeps, p.data.jour, p.data.slug, horloge());
+      return avecSemaine(
+        instance,
+        p.data.jour,
+        choisirMandat(db, instance, cockpitDeps, p.data.jour, p.data.slug, horloge()),
+      );
     }),
   );
 
@@ -154,7 +173,24 @@ export function registerCockpitRoutes(
     surPropre((instance, request, reply) => {
       const p = jourSchema.safeParse(request.body);
       if (!p.success) return invalide(reply, p.error.issues[0]?.message);
-      return reorganiser(db, instance, cockpitDeps, p.data.jour, horloge());
+      return avecSemaine(
+        instance,
+        p.data.jour,
+        reorganiser(db, instance, cockpitDeps, p.data.jour, horloge()),
+      );
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/jour/reporter',
+    surPropre((instance, request, reply) => {
+      const p = reportSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return avecSemaine(
+        instance,
+        p.data.jour,
+        reporterTache(db, instance, cockpitDeps, p.data, horloge()),
+      );
     }),
   );
 
