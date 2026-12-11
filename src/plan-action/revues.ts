@@ -1,4 +1,4 @@
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import type { Executor, Tx } from '../db.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -79,20 +79,14 @@ export async function preparerRevue(
         .where(and(eq(planJalons.id, entree.jalonId), eq(planJalons.planId, planId)));
       if (!jalon) throw new PlanInvalide('Jalon introuvable dans ce plan.');
     }
-    const [precedente] = await tx
-      .select({ createdAt: planRevues.createdAt })
-      .from(planRevues)
-      .where(eq(planRevues.planId, planId))
-      .orderBy(desc(planRevues.createdAt))
-      .limit(1);
+    // La comparaison se fait en base : relue en JavaScript, la date de la revue précédente perdrait
+    // ses microsecondes et un changement tout juste antérieur serait recompté.
+    const depuisLaPrecedente = sql`coalesce((select max(${planRevues.createdAt}) from ${planRevues} where ${planRevues.planId} = ${planId}), '-infinity'::timestamptz)`;
     const changements = await tx
       .select({ resume: planHistorique.resume })
       .from(planHistorique)
       .where(
-        and(
-          eq(planHistorique.planId, planId),
-          precedente ? gt(planHistorique.createdAt, precedente.createdAt) : undefined,
-        ),
+        and(eq(planHistorique.planId, planId), gt(planHistorique.createdAt, depuisLaPrecedente)),
       )
       .orderBy(desc(planHistorique.createdAt), desc(planHistorique.id))
       .limit(MAX_CHANGEMENTS);

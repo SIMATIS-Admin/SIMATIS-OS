@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { entreprises } from '../crm/schema.js';
@@ -13,7 +13,7 @@ import {
   RevueIntrouvable,
   supprimerRevue,
 } from './revues.js';
-import { planJalons, plansAction } from './schema.js';
+import { planHistorique, planJalons, planRevues, plansAction } from './schema.js';
 import {
   createPlan,
   getPlanComplet,
@@ -122,6 +122,36 @@ describe("Plan d'action : revues", () => {
     expect(seconde.preparation.changements).toEqual([
       'Action 1.1 « Grille » : statut à venir → en cours',
     ]);
+  });
+
+  it('un changement fait quelques microsecondes avant la revue précédente n’est pas recompté', async () => {
+    const p = await plan();
+    // Précision d'une milliseconde côté JavaScript : la revue est à .123789, le changement à .123456.
+    await t.owner.db.insert(planRevues).values({
+      instanceId: mandat.id,
+      planId: p.id,
+      date: '2027-01-01',
+      preparation: {
+        suivi: (await preparerRevue(db(), mandat, p.id, {})).preparation.suivi,
+        changements: [],
+      },
+      createdAt: new Date('2099-01-01T00:00:00.000Z'),
+    });
+    await t.owner.db.execute(
+      sql`update plan_revues set created_at = '2099-01-01 00:00:00.123789+00' where plan_id = ${p.id}`,
+    );
+    await t.owner.db.execute(sql`delete from plan_historique where plan_id = ${p.id}`);
+    await t.owner.db.insert(planHistorique).values({
+      instanceId: mandat.id,
+      planId: p.id,
+      resume: 'Changement antérieur',
+      createdAt: new Date('2099-01-01T00:00:00.000Z'),
+    });
+    await t.owner.db.execute(
+      sql`update plan_historique set created_at = '2099-01-01 00:00:00.123456+00' where plan_id = ${p.id}`,
+    );
+    const suivante = await preparerRevue(db(), mandat, p.id, {});
+    expect(suivante.preparation.changements).not.toContain('Changement antérieur');
   });
 
   it('un jalon d’un autre plan est refusé', async () => {
