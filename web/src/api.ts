@@ -3120,6 +3120,10 @@ export const creerPlanExemple = (slug: string) =>
   sendJson<PlanEntete>('POST', planUrl(slug, undefined, '/exemple'), {});
 export const modifierPlan = (slug: string, id: string, patch: Record<string, unknown>) =>
   sendJson<PlanEntete>('PATCH', planUrl(slug, id), patch);
+export const decalerPlan = (slug: string, id: string, demarrage: string) =>
+  sendJson<{ jours: number; plan: PlanEntete }>('POST', planUrl(slug, id, '/decaler'), {
+    demarrage,
+  });
 export const supprimerPlan = (slug: string, id: string) =>
   sendJson<{ ok: true }>('DELETE', planUrl(slug, id), {});
 export const ajouterElementPlan = (

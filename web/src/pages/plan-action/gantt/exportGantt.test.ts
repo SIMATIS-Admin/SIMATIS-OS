@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AUJOURDHUI_FICTIF, planGantt } from '../fixture.js';
+import { exporterGanttPdf, htmlExportGantt } from './exportGantt.js';
+
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+
+describe('Export PDF du Gantt : le document', () => {
+  const html = () => htmlExportGantt(planGantt(), AUJOURDHUI_FICTIF, '<style>.x{}</style>');
+  const doc = () => new DOMParser().parseFromString(html(), 'text/html');
+
+  it('est en A3 paysage, en français, avec le titre du plan et son titre de page', () => {
+    expect(html()).toMatch(/@page\s*{\s*size:\s*A3 landscape/);
+    expect(doc().documentElement.lang).toBe('fr');
+    expect(doc().title).toBe('Plan fictif — Gantt');
+    expect(doc().querySelector('h1')?.textContent).toBe('Plan fictif');
+  });
+
+  it('rappelle la nature, le démarrage et la date d’export, puis la légende', () => {
+    const texte = doc().body.textContent ?? '';
+    expect(texte).toContain('Plan formel');
+    expect(texte).toContain('Démarrage : 04/01/2027');
+    expect(texte).toContain('Exporté le 20/01/2027');
+    expect(texte).toContain('Sans responsable');
+  });
+
+  it('dessine toutes les actions datées, chantiers dépliés, en zoom mois, sans glisser', () => {
+    const d = doc();
+    const ids = new Set(
+      Array.from(d.querySelectorAll('rect[data-action]')).map((r) => r.getAttribute('data-action')),
+    );
+    expect([...ids].sort()).toEqual(['a1', 'a2', 'a4', 'a5']);
+    expect(d.body.textContent).toContain('Première action');
+    expect(d.querySelector('[data-corps]')).toBeNull();
+    expect(d.querySelector('[data-poignee-fin]')).toBeNull();
+  });
+
+  it('ne contient ni note privée, ni bouton', () => {
+    expect(html()).not.toContain('NOTE PRIVEE');
+    expect(html()).not.toContain('<button');
+  });
+
+  it('protège un titre qui contient du HTML', () => {
+    const c = planGantt();
+    c.plan.titre = 'Plan <b>fictif</b> & "test"';
+    const d = new DOMParser().parseFromString(
+      htmlExportGantt(c, AUJOURDHUI_FICTIF, ''),
+      'text/html',
+    );
+    expect(d.title).toBe('Plan <b>fictif</b> & "test" — Gantt');
+    expect(d.querySelector('h1 b')).toBeNull();
+  });
+
+  it('embarque les feuilles de style données (le dessin en dépend)', () => {
+    expect(html()).toContain('<style>.x{}</style>');
+  });
+});
+
+describe('Export PDF du Gantt : l’impression', () => {
+  it('crée une iframe isolée, imprime, puis l’enlève après l’impression', async () => {
+    document.body.innerHTML = '<nav>Menu privé</nav>';
+    const exporte = exporterGanttPdf(planGantt(), AUJOURDHUI_FICTIF);
+    const frame = document.querySelector('iframe')!;
+    expect(frame.srcdoc).toContain('A3 landscape');
+    expect(frame.srcdoc).not.toContain('Menu privé');
+    const imprimer = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    vi.spyOn(frame.contentWindow!, 'focus').mockImplementation(() => {});
+    frame.dispatchEvent(new Event('load'));
+    await exporte;
+    expect(imprimer).toHaveBeenCalledOnce();
+    frame.contentWindow!.dispatchEvent(new Event('afterprint'));
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('signale un échec d’impression et enlève la copie', async () => {
+    const exporte = exporterGanttPdf(planGantt(), AUJOURDHUI_FICTIF);
+    const frame = document.querySelector('iframe')!;
+    vi.spyOn(frame.contentWindow!, 'focus').mockImplementation(() => {});
+    vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {
+      throw new Error('échec');
+    });
+    frame.dispatchEvent(new Event('load'));
+    await expect(exporte).rejects.toThrow('L’export PDF a échoué');
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+});

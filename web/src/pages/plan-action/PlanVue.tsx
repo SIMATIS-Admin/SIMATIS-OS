@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ajouterElementPlan,
+  decalerPlan,
   fetchPlan,
   modifierElementPlan,
   modifierPlan,
@@ -9,10 +10,15 @@ import {
   type StatutPlan,
 } from '../../api.js';
 import { Acteurs } from './Acteurs.js';
+import { BarreGantt } from './gantt/BarreGantt.js';
+import type { Zoom } from './gantt/calcul.js';
+import { exporterGanttPdf } from './gantt/exportGantt.js';
+import { GanttVue } from './gantt/GanttVue.js';
 import { Champ, ZoneTexte } from './Champs.js';
 import type { Edition } from './edition.js';
 import { NATURES_PLAN, PRIVE, STATUTS_PLAN } from './libelles.js';
 import { PhasesJalons } from './PhasesJalons.js';
+import { Raci } from './Raci.js';
 import { TableauActions } from './TableauActions.js';
 
 const messageErreur = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -33,6 +39,10 @@ export function PlanVue({
 }) {
   const [complet, setComplet] = useState<PlanComplet | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [onglet, setOnglet] = useState<'tableau' | 'gantt' | 'raci'>('tableau');
+  const [zoom, setZoom] = useState<Zoom>('mois');
+  const [relatif, setRelatif] = useState(false);
+  const [replies, setReplies] = useState<ReadonlySet<string>>(new Set());
 
   const recharger = async () => setComplet(await fetchPlan(slug, id));
   useEffect(() => {
@@ -66,6 +76,24 @@ export function PlanVue({
   };
   const sauverPlan = (patch: Record<string, unknown>) =>
     enregistrer(() => modifierPlan(slug, id, patch));
+
+  // Un nouveau démarrage peut décaler tout ce qui reste à faire : on le propose, sans l'imposer.
+  const changerDemarrage = async (valeur: string) => {
+    const ancien = complet?.plan.demarrage;
+    if (valeur && ancien && valeur !== ancien) {
+      const jours = Math.round((Date.parse(valeur) - Date.parse(ancien)) / 864e5);
+      const n = Math.abs(jours);
+      const question = `Décaler toutes les dates non réalisées de ${n} jour${n > 1 ? 's' : ''}, ${
+        jours > 0 ? 'plus tard' : 'plus tôt'
+      } ?`;
+      if (window.confirm(question)) {
+        await enregistrer(() => decalerPlan(slug, id, valeur)).catch(() => {});
+        return;
+      }
+    }
+    await sauverPlan({ demarrage: valeur || null }).catch(() => {});
+  };
+  const aujourdhui = new Date().toLocaleDateString('sv-SE');
 
   const alerte = erreur && (
     <div className="alert amber" role="alert">
@@ -124,7 +152,7 @@ export function PlanVue({
             className="input"
             type="date"
             value={plan.demarrage ?? ''}
-            onChange={(e) => void sauverPlan({ demarrage: e.target.value || null }).catch(() => {})}
+            onChange={(e) => void changerDemarrage(e.target.value)}
           />
           <label className="plan-confirme">
             <input
@@ -148,9 +176,69 @@ export function PlanVue({
         </div>
       </section>
 
-      <Acteurs acteurs={complet.acteurs} edition={edition} />
-      <PhasesJalons complet={complet} edition={edition} />
-      <TableauActions complet={complet} edition={edition} />
+      <div className="plan-onglets" role="tablist" aria-label="Vue du plan">
+        {(
+          [
+            ['tableau', 'Tableau'],
+            ['gantt', 'Gantt'],
+            ['raci', 'RACI'],
+          ] as const
+        ).map(([cle, libelle]) => (
+          <button
+            key={cle}
+            type="button"
+            role="tab"
+            aria-selected={onglet === cle}
+            className={onglet === cle ? 'plan-onglet actif' : 'plan-onglet'}
+            onClick={() => setOnglet(cle)}
+          >
+            {libelle}
+          </button>
+        ))}
+      </div>
+
+      {onglet === 'tableau' && (
+        <>
+          <Acteurs acteurs={complet.acteurs} edition={edition} />
+          <PhasesJalons complet={complet} edition={edition} />
+          <TableauActions complet={complet} edition={edition} />
+        </>
+      )}
+      {onglet === 'gantt' && (
+        <section className="panel plan-bloc">
+          <BarreGantt
+            zoom={zoom}
+            onZoom={setZoom}
+            relatif={relatif}
+            onRelatif={setRelatif}
+            avecDemarrage={!!plan.demarrage}
+            onToutReplier={() => setReplies(new Set(complet.chantiers.map((c) => c.id)))}
+            onToutDeplier={() => setReplies(new Set())}
+            onExporter={() =>
+              void exporterGanttPdf(complet, aujourdhui).catch((e: unknown) =>
+                setErreur(messageErreur(e)),
+              )
+            }
+          />
+          <GanttVue
+            complet={complet}
+            aujourdhui={aujourdhui}
+            zoom={zoom}
+            relatif={relatif && !!plan.demarrage}
+            replies={replies}
+            onBasculer={(chantierId) =>
+              setReplies((r) => {
+                const suivant = new Set(r);
+                if (suivant.has(chantierId)) suivant.delete(chantierId);
+                else suivant.add(chantierId);
+                return suivant;
+              })
+            }
+            onModifier={(actionId, patch) => edition.sauver('actions', actionId, patch)}
+          />
+        </section>
+      )}
+      {onglet === 'raci' && <Raci complet={complet} />}
     </div>
   );
 }

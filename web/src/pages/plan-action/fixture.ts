@@ -85,3 +85,90 @@ export const planFictif = (): PlanComplet => ({
     { id: 'j1', date: '2027-03-31', libelle: 'Revue fictive', type: 'revue', actionId: null },
   ],
 });
+
+// Le plan fictif du Gantt : un chantier, une action au relais (R consultant jusqu'au 31/01, puis R
+// dirigeant), une sous-action faite, une action sans date, un rituel continu, une action en retard
+// et un jalon. « Aujourd'hui » vaut 2027-01-20 dans les tests.
+export const AUJOURDHUI_FICTIF = '2027-01-20';
+export const planGantt = (): PlanComplet => {
+  const base = planFictif();
+  const action = (extra: Partial<PlanComplet['actions'][number]>) => ({
+    ...base.actions[0]!,
+    parentId: null,
+    livrable: null,
+    notePrivee: null,
+    avancement: null,
+    continue: false,
+    ...extra,
+  });
+  return {
+    ...base,
+    plan: { ...base.plan, demarrage: '2027-01-04', notePrivee: 'NOTE PRIVEE DU PLAN' },
+    acteurs: [
+      ...base.acteurs,
+      {
+        id: 'u3',
+        camp: 'tiers',
+        contactId: null,
+        libelle: 'Prestataire fictif',
+        domaine: null,
+        profil: null,
+      },
+    ],
+    actions: [
+      action({
+        id: 'a1',
+        ref: '1.1',
+        titre: 'Première action',
+        debut: '2027-01-04',
+        fin: '2027-02-26',
+        statut: 'en_cours',
+        notePrivee: 'NOTE PRIVEE ACTION',
+      }),
+      action({
+        id: 'a2',
+        ref: '1.1.1',
+        parentId: 'a1',
+        titre: 'Sous-action fictive',
+        debut: '2027-01-04',
+        fin: '2027-01-29',
+        statut: 'faite',
+      }),
+      action({
+        id: 'a3',
+        ref: '1.2',
+        titre: 'Seconde action',
+        debut: null,
+        fin: null,
+        statut: 'a_venir',
+      }),
+      action({
+        id: 'a4',
+        ref: '1.3',
+        titre: 'Rituel hebdomadaire',
+        debut: '2027-01-11',
+        fin: '2027-06-25',
+        continue: true,
+        statut: 'en_cours',
+      }),
+      action({
+        id: 'a5',
+        ref: '1.4',
+        titre: 'Action en retard',
+        debut: '2026-12-01',
+        fin: '2026-12-18',
+        statut: 'en_cours',
+      }),
+    ],
+    responsabilites: [
+      { id: 'r1', actionId: 'a1', acteurId: 'u1', role: 'R', du: null, au: '2027-01-31' },
+      { id: 'r2', actionId: 'a1', acteurId: 'u2', role: 'R', du: '2027-02-01', au: null },
+      { id: 'r3', actionId: 'a1', acteurId: 'u1', role: 'A', du: null, au: null },
+      { id: 'r4', actionId: 'a4', acteurId: 'u1', role: 'R', du: null, au: null },
+    ],
+    phases: [{ id: 'ph1', libelle: 'Semestre 1', debut: '2027-01-04', fin: '2027-06-30' }],
+    jalons: [
+      { id: 'j1', date: '2027-03-31', libelle: 'Revue fictive', type: 'revue', actionId: null },
+    ],
+  };
+};

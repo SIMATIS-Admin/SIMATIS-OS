@@ -141,4 +141,55 @@ describe("Plan d'action : routes", () => {
       404,
     );
   });
+
+  describe('POST /decaler', () => {
+    const planAvecDemarrage = async (demarrage?: string) => {
+      const p = (
+        await POST(url('pr-ok'), {
+          titre: 'Plan fictif',
+          nature: 'formel',
+          ...(demarrage ? { demarrage } : {}),
+        })
+      ).json<{ id: string }>();
+      return p.id;
+    };
+
+    it('décale le plan et répond avec le nombre de jours', async () => {
+      const id = await planAvecDemarrage('2027-01-04');
+      const r = await POST(url('pr-ok', `/${id}/decaler`), { demarrage: '2027-01-11' });
+      expect(r.statusCode).toBe(200);
+      expect(r.json<{ jours: number; plan: { demarrage: string } }>()).toMatchObject({
+        jours: 7,
+        plan: { demarrage: '2027-01-11' },
+      });
+    });
+
+    it('refuse un plan sans démarrage : 400 avec un message', async () => {
+      const id = await planAvecDemarrage();
+      const r = await POST(url('pr-ok', `/${id}/decaler`), { demarrage: '2027-01-11' });
+      expect(r.statusCode).toBe(400);
+      expect(r.json<{ error: string }>().error).toMatch(/démarrage/);
+    });
+
+    it('refuse une date invalide ou absente : 400', async () => {
+      const id = await planAvecDemarrage('2027-01-04');
+      expect((await POST(url('pr-ok', `/${id}/decaler`), { demarrage: 'demain' })).statusCode).toBe(
+        400,
+      );
+      expect((await POST(url('pr-ok', `/${id}/decaler`), {})).statusCode).toBe(400);
+    });
+
+    it('identifiant non UUID : 404 ; sans le module : 403', async () => {
+      expect(
+        (await POST(url('pr-ok', '/pas-un-uuid/decaler'), { demarrage: '2027-01-11' })).statusCode,
+      ).toBe(404);
+      expect(
+        (
+          await POST(url('pr-sans', '/00000000-0000-4000-8000-000000000000/decaler'), {
+            demarrage: '2027-01-11',
+          })
+        ).statusCode,
+      ).toBe(403);
+    });
+  });
 });
