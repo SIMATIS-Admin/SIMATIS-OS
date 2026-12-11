@@ -535,3 +535,42 @@ tr.sous-action td {
 .plan-conv-erreur {
   color: var(--amber, #8a5a00);
 }
+
+/* Suivi : retards, jalons, historique */
+.plan-badge-retard {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.plan-liste-suivi,
+.plan-historique {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.plan-liste-suivi li {
+  padding: 3px 0;
+}
+.plan-retard {
+  color: var(--red);
+}
+.plan-historique li {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 2px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.plan-historique li > span:nth-child(3) {
+  grid-column: 2;
+}
+.plan-progression {
+  width: 100%;
+  max-width: 420px;
+  height: 10px;
+}

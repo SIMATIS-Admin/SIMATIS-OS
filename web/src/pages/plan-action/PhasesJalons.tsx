@@ -5,6 +5,8 @@ import type { Edition } from './edition.js';
 import { TYPES_JALON } from './libelles.js';
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
+// Le jour où on coche un jalon : celui de Marc, pas celui de Greenwich.
+const aujourdhuiLocal = () => new Date().toLocaleDateString('sv-SE');
 
 // Les phases (semestres, phases d'un contrat) et les jalons (revues, bilans, décisions) du plan.
 export function PhasesJalons({ complet, edition }: { complet: PlanComplet; edition: Edition }) {
@@ -100,6 +102,7 @@ export function PhasesJalons({ complet, edition }: { complet: PlanComplet; editi
           <table className="tbl small">
             <thead>
               <tr>
+                <th>Atteint</th>
                 <th>Date</th>
                 <th>Jalon</th>
                 <th>Type</th>
@@ -110,6 +113,25 @@ export function PhasesJalons({ complet, edition }: { complet: PlanComplet; editi
             <tbody>
               {complet.jalons.map((j) => (
                 <tr key={j.id}>
+                  <td className="plan-case">
+                    <input
+                      type="checkbox"
+                      aria-label="Jalon atteint"
+                      title={
+                        j.atteintLe
+                          ? `Atteint le ${j.atteintLe.split('-').reverse().join('/')}`
+                          : undefined
+                      }
+                      checked={!!j.atteintLe}
+                      onChange={(e) =>
+                        void edition
+                          .sauver('jalons', j.id, {
+                            atteintLe: e.target.checked ? aujourdhuiLocal() : null,
+                          })
+                          .catch(() => {})
+                      }
+                    />
+                  </td>
                   <td>
                     <Champ
                       label="Date du jalon"

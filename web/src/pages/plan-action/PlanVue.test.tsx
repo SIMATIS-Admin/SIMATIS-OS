@@ -21,6 +21,8 @@ const api = vi.hoisted(() => ({
   annulerQuestionPlan: vi.fn(),
   appliquerChangementsPlan: vi.fn(),
   ecarterChangementsPlan: vi.fn(),
+  fetchSuiviPlan: vi.fn(),
+  fetchHistoriquePlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -36,8 +38,46 @@ describe("Plan d'action : plan ouvert", () => {
     vi.clearAllMocks();
     api.fetchPlan.mockResolvedValue(planFictif());
     api.fetchVersionsPlan.mockResolvedValue([]);
+    api.fetchSuiviPlan.mockResolvedValue({
+      avancement: { faites: 1, total: 3, pourcentage: 33 },
+      retards: [],
+      jalonsManques: [],
+      prochainsJalons: [],
+    });
+    api.fetchHistoriquePlan.mockResolvedValue([]);
   });
   afterEach(() => cleanup());
+
+  it('l’onglet Suivi montre l’avancement et l’historique', async () => {
+    rendre();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Suivi' }));
+    expect(await screen.findByText('1 action faite sur 3 (33 %)')).toBeTruthy();
+    expect(api.fetchSuiviPlan).toHaveBeenCalledWith('demo', 'p1');
+    expect(api.fetchHistoriquePlan).toHaveBeenCalledWith('demo', 'p1');
+  });
+
+  it('cocher « Jalon atteint » écrit le jour ; le décocher le vide', async () => {
+    api.modifierElementPlan.mockResolvedValue({ id: 'j1' });
+    rendre();
+    const case_ = await screen.findByLabelText('Jalon atteint');
+    fireEvent.click(case_);
+    await waitFor(() =>
+      expect(api.modifierElementPlan).toHaveBeenCalledWith('demo', 'p1', 'jalons', 'j1', {
+        atteintLe: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    );
+    const c = planFictif();
+    c.jalons[0]!.atteintLe = '2027-03-30';
+    api.fetchPlan.mockResolvedValue(c);
+    cleanup();
+    rendre();
+    fireEvent.click(await screen.findByLabelText('Jalon atteint'));
+    await waitFor(() =>
+      expect(api.modifierElementPlan).toHaveBeenLastCalledWith('demo', 'p1', 'jalons', 'j1', {
+        atteintLe: null,
+      }),
+    );
+  });
 
   it('affiche l’en-tête du plan : titre, nature, statut, démarrage, et le titre de l’écran', async () => {
     const { onTitre } = rendre();
