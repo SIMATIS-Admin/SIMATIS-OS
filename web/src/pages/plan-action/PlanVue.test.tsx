@@ -94,7 +94,8 @@ describe("Plan d'action : plan ouvert", () => {
     expect(screen.getByText('Plan formel')).toBeTruthy();
     expect(screen.getByLabelText('Statut du plan')).toHaveProperty('value', 'brouillon');
     expect(screen.getByLabelText('Démarrage')).toHaveProperty('value', '2027-01-04');
-    expect(onTitre).toHaveBeenCalledWith('Plan fictif');
+    // Le titre est annoncé par un effet, après l'affichage : on l'attend au lieu de le supposer.
+    await waitFor(() => expect(onTitre).toHaveBeenCalledWith('Plan fictif'));
   });
 
   it('« ← Plans d’action » appelle onRetour', async () => {
