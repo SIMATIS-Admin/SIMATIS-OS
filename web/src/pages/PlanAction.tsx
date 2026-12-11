@@ -2,11 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   creerPlan,
   creerPlanExemple,
+  creerPlanFormel,
   fetchEntreprises,
   fetchPlans,
+  fetchPlansCommerciaux,
   supprimerPlan,
   type Entreprise,
   type NaturePlan,
+  type PlanCommercialDisponible,
   type PlanListe,
   type StatutPlan,
 } from '../api.js';
@@ -21,6 +24,7 @@ const Beta = () => <span className="beta">Bêta</span>;
 const STATUTS: Record<StatutPlan, string> = {
   brouillon: 'Brouillon',
   valide: 'Validé',
+  envoye: 'Envoyé (figé)',
   actif: 'Actif',
   clos: 'Clos',
 };
@@ -49,12 +53,16 @@ export function PlanAction({
   const [entreprises, setEntreprises] = useState<Entreprise[]>([]);
   const [ouvert, setOuvert] = useState<string | null>(ouvrir ?? null);
   const [modale, setModale] = useState(false);
+  const [commerciaux, setCommerciaux] = useState<PlanCommercialDisponible[]>([]);
+  const [depuisCommercial, setDepuisCommercial] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 
   const charger = async () => {
     try {
       setPlans(await fetchPlans(slug));
       if (nature === 'commercial') setEntreprises(await fetchEntreprises(slug, ''));
+      // À la signature, le plan formel naît du plan commercial envoyé avec l'offre.
+      else setCommerciaux((await fetchPlansCommerciaux(slug)).filter((p) => !p.dejaCopie));
     } catch (err) {
       setErreur(messageErreur(err));
     }
@@ -129,6 +137,11 @@ export function PlanAction({
           <button className="btn" type="button" onClick={() => void exemple()}>
             Créer un exemple
           </button>
+          {commerciaux.length > 0 && (
+            <button className="btn" type="button" onClick={() => setDepuisCommercial(true)}>
+              Depuis le plan commercial
+            </button>
+          )}
           <button className="btn go" type="button" onClick={() => setModale(true)}>
             + Nouveau plan
           </button>
@@ -172,6 +185,18 @@ export function PlanAction({
         </div>
       )}
 
+      {depuisCommercial && (
+        <DepuisCommercial
+          slug={slug}
+          plans={commerciaux}
+          onFermer={() => setDepuisCommercial(false)}
+          onOuvre={(id) => {
+            setDepuisCommercial(false);
+            setOuvert(id);
+          }}
+        />
+      )}
+
       {modale && (
         <NouveauPlan
           slug={slug}
@@ -185,6 +210,76 @@ export function PlanAction({
         />
       )}
     </div>
+  );
+}
+
+// À la signature : copie d'un plan commercial envoyé en plan formel (brouillon), avec un démarrage
+// facultatif qui décale tout le plan. Le plan commercial reste tel qu'il a été vendu.
+function DepuisCommercial({
+  slug,
+  plans,
+  onFermer,
+  onOuvre,
+}: {
+  slug: string;
+  plans: PlanCommercialDisponible[];
+  onFermer: () => void;
+  onOuvre: (id: string) => void;
+}) {
+  const [choisi, setChoisi] = useState(plans[0]?.id ?? '');
+  const [demarrage, setDemarrage] = useState('');
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+
+  const creer = async (ev: FormEvent) => {
+    ev.preventDefault();
+    setEnvoi(true);
+    setErreur(null);
+    try {
+      const p = await creerPlanFormel(slug, {
+        planCommercialId: choisi,
+        ...(demarrage ? { demarrage } : {}),
+      });
+      onOuvre(p.id);
+    } catch (e) {
+      setErreur(messageErreur(e));
+      setEnvoi(false);
+    }
+  };
+
+  return (
+    <Modale titre="Plan formel depuis le plan commercial" onFermer={onFermer}>
+      <form className="stack" onSubmit={(ev) => void creer(ev)}>
+        <label htmlFor="pa-commercial">Plan commercial envoyé</label>
+        <select id="pa-commercial" value={choisi} onChange={(e) => setChoisi(e.target.value)}>
+          {plans.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.titre} · {pluriel(p.nbChantiers, 'chantier')} · {pluriel(p.nbActions, 'action')}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="pa-demarrage">Démarrage à la signature</label>
+        <input
+          id="pa-demarrage"
+          type="date"
+          value={demarrage}
+          onChange={(e) => setDemarrage(e.target.value)}
+        />
+        <p className="small muted">
+          Sans date, le plan garde le démarrage du plan commercial. Avec une date, tout le plan se
+          décale d’autant. Les notes privées ne sont pas copiées.
+        </p>
+        {erreur && <div className="alert amber">{erreur}</div>}
+        <div className="dg-actions">
+          <button className="btn" type="button" onClick={onFermer}>
+            Annuler
+          </button>
+          <button className="btn go" type="submit" disabled={envoi || !choisi}>
+            Créer le plan formel
+          </button>
+        </div>
+      </form>
+    </Modale>
   );
 }
 

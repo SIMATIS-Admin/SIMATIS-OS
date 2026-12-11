@@ -3037,7 +3037,7 @@ export const supprimerAtelier = (slug: string, id: string) =>
 
 // Plan d'action (bêta) : le socle de chaque mission (voir src/plan-action). Les dates sont des jours « AAAA-MM-JJ ».
 export type NaturePlan = 'commercial' | 'formel';
-export type StatutPlan = 'brouillon' | 'valide' | 'actif' | 'clos';
+export type StatutPlan = 'brouillon' | 'valide' | 'envoye' | 'actif' | 'clos';
 export type StatutActionPlan = 'a_venir' | 'en_cours' | 'faite' | 'bloquee' | 'abandonnee';
 export type CampPlan = 'simatis' | 'client' | 'tiers';
 export type RolePlan = 'R' | 'A' | 'C' | 'I';
@@ -3052,6 +3052,7 @@ export type PlanListe = {
   entrepriseNom: string | null;
   titre: string;
   statut: StatutPlan;
+  originePlanId: string | null;
   demarrage: string | null;
   nbChantiers: number;
   nbActions: number;
@@ -3135,6 +3136,31 @@ export const decalerPlan = (slug: string, id: string, demarrage: string) =>
   sendJson<{ jours: number; plan: PlanEntete }>('POST', planUrl(slug, id, '/decaler'), {
     demarrage,
   });
+export type VersionPlan = {
+  numero: number;
+  libelle: string | null;
+  createdAt: string;
+  reference: boolean;
+};
+export const fetchVersionsPlan = (slug: string, id: string) =>
+  getJson<VersionPlan[]>(planUrl(slug, id, '/versions'));
+export const figerVersionPlan = (slug: string, id: string, libelle?: string) =>
+  sendJson<{ numero: number }>('POST', planUrl(slug, id, '/versions'), libelle ? { libelle } : {});
+export type PlanCommercialDisponible = {
+  id: string;
+  titre: string;
+  demarrage: string | null;
+  statut: StatutPlan;
+  nbChantiers: number;
+  nbActions: number;
+  dejaCopie: boolean;
+};
+export const fetchPlansCommerciaux = (slug: string) =>
+  getJson<PlanCommercialDisponible[]>(planUrl(slug, undefined, '/commerciaux'));
+export const creerPlanFormel = (
+  slug: string,
+  input: { planCommercialId: string; demarrage?: string },
+) => sendJson<PlanEntete>('POST', planUrl(slug, undefined, '/depuis-commercial'), input);
 export const supprimerPlan = (slug: string, id: string) =>
   sendJson<{ ok: true }>('DELETE', planUrl(slug, id), {});
 export const ajouterElementPlan = (

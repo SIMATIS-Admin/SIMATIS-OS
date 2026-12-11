@@ -30,7 +30,8 @@ export function htmlExportGantt(complet: PlanComplet, aujourdhui: string, styles
       complet,
       aujourdhui,
       zoom: 'mois',
-      relatif: false,
+      // Le plan commercial part avec l'offre : ses dates sont des hypothèses, on lit M1, M2…
+      relatif: plan.nature === 'commercial' && !!plan.demarrage,
       replies: new Set<string>(),
     }),
   );

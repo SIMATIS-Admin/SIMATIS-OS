@@ -455,3 +455,41 @@ tr.sous-action td {
   color: #c0392b;
   font-size: 12px;
 }
+
+/* Plan figé (commercial envoyé), versions. */
+.plan-fige {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: contents;
+}
+.plan-fige-bandeau {
+  background: #fff4e0;
+  border-color: #d98b1c;
+  color: #6b4a0f;
+}
+.plan-versions ul {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.plan-versions li {
+  padding: 3px 0;
+}
+.plan-reference {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--teal);
+  color: #fff;
+  font-size: 11px;
+}
+.plan-versions-ajout {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.plan-versions-ajout .input {
+  flex: 1;
+}
