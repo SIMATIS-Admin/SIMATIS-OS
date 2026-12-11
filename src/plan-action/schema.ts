@@ -4,8 +4,10 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { contacts, entreprises } from '../crm/schema.js';
@@ -14,7 +16,7 @@ import { instanceIsolation, metierColumns } from '../db/columns.js';
 export const NATURES_PLAN = ['commercial', 'formel'] as const;
 export type NaturePlan = (typeof NATURES_PLAN)[number];
 export const SOURCES_PLAN = ['diagnostic', 'atelier', 'discussions', 'autre'] as const;
-export const STATUTS_PLAN = ['brouillon', 'valide', 'actif', 'clos'] as const;
+export const STATUTS_PLAN = ['brouillon', 'valide', 'envoye', 'actif', 'clos'] as const;
 export const CAMPS = ['simatis', 'client', 'tiers'] as const;
 export const PROFILS = ['dirigeant', 'membre'] as const;
 export const STATUTS_ACTION = ['a_venir', 'en_cours', 'faite', 'bloquee', 'abandonnee'] as const;
@@ -38,10 +40,35 @@ export const plansAction = pgTable(
     // Tant que le démarrage est « par hypothèse », tout le plan se décale avec lui.
     demarrageConfirme: boolean('demarrage_confirme').notNull().default(false),
     statut: text('statut', { enum: STATUTS_PLAN }).notNull().default('brouillon'),
+    // Le plan commercial dont ce plan formel est la copie (« prévu à l'offre », lot 4).
+    originePlanId: uuid('origine_plan_id').references((): AnyPgColumn => plansAction.id, {
+      onDelete: 'set null',
+    }),
     // Privé : ne part jamais chez le client.
     notePrivee: text('note_privee'),
   },
   (t) => [index('plans_action_instance_idx').on(t.instanceId), instanceIsolation('plans_action')],
+);
+
+// Un instantané du plan à un moment figé : « ce qui a été vendu » (plan commercial envoyé) ou une
+// version validée (plan formel). Le contenu n'a jamais de note privée. La référence est la dernière.
+export const planVersions = pgTable(
+  'plan_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    numero: integer('numero').notNull(),
+    libelle: text('libelle'),
+    contenu: jsonb('contenu').$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [
+    index('plan_versions_instance_idx').on(t.instanceId),
+    uniqueIndex('plan_versions_plan_numero_idx').on(t.planId, t.numero),
+    instanceIsolation('plan_versions'),
+  ],
 );
 
 export const planPhases = pgTable(
@@ -192,6 +219,7 @@ export const planJalons = pgTable(
 );
 
 export type PlanAction = typeof plansAction.$inferSelect;
+export type PlanVersion = typeof planVersions.$inferSelect;
 export type PlanPhase = typeof planPhases.$inferSelect;
 export type PlanActeur = typeof planActeurs.$inferSelect;
 export type PlanChantier = typeof planChantiers.$inferSelect;

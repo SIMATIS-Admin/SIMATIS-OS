@@ -30,6 +30,7 @@ import {
   planResponsabilites,
   plansAction,
 } from './schema.js';
+import { estFige, MESSAGE_FIGE } from './cycle.js';
 import { PlanIntrouvable, PlanInvalide, toucherPlan, verifier } from './service.js';
 
 export class ElementIntrouvable extends Error {
@@ -67,10 +68,12 @@ const exigerOrdreDates = (debut?: string | null, fin?: string | null) => {
 
 async function exigerPlan(tx: Tx, instance: Instance, planId: string): Promise<void> {
   const [plan] = await tx
-    .select({ id: plansAction.id })
+    .select({ id: plansAction.id, nature: plansAction.nature, statut: plansAction.statut })
     .from(plansAction)
     .where(and(eq(plansAction.id, planId), eq(plansAction.instanceId, instance.id)));
   if (!plan) throw new PlanIntrouvable();
+  // Toute écriture d'élément passe par ici : un plan commercial envoyé est figé.
+  if (estFige(plan)) throw new PlanInvalide(MESSAGE_FIGE);
 }
 
 async function exigerChantier(tx: Tx, planId: string, id: string) {
