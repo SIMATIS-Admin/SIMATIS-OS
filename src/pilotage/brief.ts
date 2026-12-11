@@ -1,5 +1,5 @@
 import { and, eq, isNull, lte } from 'drizzle-orm';
-import { evenements, type Evenement } from '../connecteurs/google/google.js';
+import { evenements, type Evenement, type GoogleOptions } from '../connecteurs/google/google.js';
 import { parseReglages } from '../connecteurs/hubspot/reglages.js';
 import { connexions } from '../connexions/schema.js';
 import { writeVia, type ConnexionDeps } from '../connexions/service.js';
@@ -30,6 +30,7 @@ export async function rendezVous(
   deps: ConnexionDeps,
   debut: Date,
   fin: Date,
+  options: GoogleOptions = {},
 ): Promise<{ rdv: Evenement[]; etat: 'ok' | 'non_configure' | 'erreur'; erreur?: string }> {
   if (agenda?.fournisseur !== 'google-agenda') return { rdv: [], etat: 'non_configure' };
   try {
@@ -41,6 +42,7 @@ export async function rendezVous(
       debut,
       fin,
       calendriers,
+      options,
     );
     return { rdv, etat: 'ok' };
   } catch (error) {
