@@ -64,15 +64,15 @@
 ### Task 3: Échange `crm/1`, salutation, découpage des contacts existants
 
 **Files:**
-- Modify: `src/partenaires/crm-profil.ts` (`x_prenom`, `x_nom_famille` en lecture et écriture), `src/connecteurs/crm-os/mapping.ts`, `src/mail/gabarit.ts` (`salutation(nom, prenom?)`) et les appelants qui ont la fiche du contact, `src/admin/cli.ts` (commande `contacts:decouper`)
-- Create: `src/crm/decouper-contacts.ts`
-- Test: `src/partenaires/*.test.ts`, `src/connecteurs/crm-os/crm-os.test.ts`, `src/mail/gabarit.test.ts`, `src/crm/decouper-contacts.test.ts`
+- Modify: `src/partenaires/crm-profil.ts` (`x_prenom`, `x_nom_famille` en lecture et écriture), `src/connecteurs/crm-os/mapping.ts`, `src/mail/gabarit.ts` (`salutation(nom, prenom?)`) et les appelants qui ont la fiche du contact, `src/admin/cli.ts` (commande `contacts:separer`)
+- Create: `src/crm/separer-contacts.ts`
+- Test: `src/partenaires/*.test.ts`, `src/connecteurs/crm-os/crm-os.test.ts`, `src/mail/gabarit.test.ts`, `src/crm/separer-contacts.test.ts`
 
 **Interfaces:**
 - Consumes: `decouperNom`.
-- Produces: `decouperContacts(db): Promise<{ decoupes: number; douteux: { instance: string; id: string; nom: string }[] }>` (idempotent : ne touche que les contacts sans prénom ni nom de famille).
+- Produces: `separerContacts(db): Promise<{ decoupes: number; douteux: { instance: string; id: string; nom: string }[] }>` (idempotent : ne touche que les contacts sans prénom ni nom de famille).
 
-- [ ] **Step 1: Write the failing tests** : la fiche contact du profil expose `x_prenom` et `x_nom_famille` seulement s'ils existent, `nom` inchangé ; une écriture partenaire avec `x_prenom` et `x_nom_famille` remplit les colonnes, une avec `nom` seul découpe selon la règle ; le connecteur `crm-os` lit les deux champs, repli sur le découpage ; `salutation('Jeanne DUPONT', 'Jeanne')` → « Bonjour Jeanne, » et l'appel à un argument ne change pas ; `decouperContacts` sépare les cas sûrs, liste les douteux, ne retouche rien au second passage et reste cloisonné par instance.
+- [ ] **Step 1: Write the failing tests** : la fiche contact du profil expose `x_prenom` et `x_nom_famille` seulement s'ils existent, `nom` inchangé ; une écriture partenaire avec `x_prenom` et `x_nom_famille` remplit les colonnes, une avec `nom` seul découpe selon la règle ; le connecteur `crm-os` lit les deux champs, repli sur le découpage ; `salutation('Jeanne DUPONT', 'Jeanne')` → « Bonjour Jeanne, » et l'appel à un argument ne change pas ; `separerContacts` sépare les cas sûrs, liste les douteux, ne retouche rien au second passage et reste cloisonné par instance.
 - [ ] **Step 2: Run** — Expected: FAIL.
 - [ ] **Step 3: Implement** ; la commande affiche le compte et la liste des douteux.
 - [ ] **Step 4: Run** `npx vitest run src/partenaires src/connecteurs src/mail src/crm src/admin` — Expected: PASS.
@@ -97,5 +97,5 @@
 
 - [ ] **Step 1:** `npm ci` ; `npm run verify` — Expected: vert (relancer seuls les tests sans rapport qui expirent sous charge).
 - [ ] **Step 2:** `git fetch`, `git rebase origin/main` (renuméroter la migration si besoin), `npm run verify`, push, PR, auto-revue, CI verte **sur le résultat à jour de `main`**, merge.
-- [ ] **Step 3:** déploiement sur `simatis-mini`, vérifier que les colonnes existent (`\d contacts`), puis lancer `contacts:decouper` sur le serveur et donner la liste des douteux à Marc.
+- [ ] **Step 3:** déploiement sur `simatis-mini`, vérifier que les colonnes existent (`\d contacts`), puis lancer `contacts:separer` sur le serveur et donner la liste des douteux à Marc.
 - [ ] **Step 4:** second cerveau (organigramme, feuille de route, structure, `log.md`), mémoire, nettoyage du worktree.

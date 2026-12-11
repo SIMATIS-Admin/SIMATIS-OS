@@ -18,6 +18,7 @@ import { diagnosticProjets } from '../diagnostic/schema.js';
 import { proposerRapprochements } from '../diagnostic/rapprochement.js';
 import { currentInstance } from '../db/columns.js';
 import { loadInstanceSecrets, writeGoogleToken } from '../secrets.js';
+import { separerContacts } from '../crm/separer-contacts.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
 import type { InstanceType } from '../instances/schema.js';
 import { createToken, listTokens, revokeToken } from '../mcp/tokens.js';
@@ -41,6 +42,7 @@ export const USAGE = `Commandes :
   instance:purge --slug <slug> --confirmer
   instance:ecritures --slug <slug> --on|--off   (second verrou des écritures réelles)
   instance:module --slug <slug> --module <devis|site-web|…> --on|--off
+  contacts:separer --slug <slug> [--appliquer]   (sépare prénom et nom des contacts dont l'ordre est sûr, liste les autres ; simulation sans --appliquer)
   demo:seed
   diagnostic:import --slug <slug> --fichier <chemin.json|->   (projets de diagnostic, espace SIMATIS)
   diagnostic:rattacher --slug <slug> [--appliquer]   (rattache les projets à leur entreprise ; simulation sans --appliquer)
@@ -264,6 +266,17 @@ export async function runCommand(argv: string[], deps: Deps): Promise<number> {
             ? 'Historique complété.'
             : 'Simulation : ajoutez --appliquer pour compléter l’historique.',
         );
+        return 0;
+      }
+      case 'contacts:separer': {
+        const instance = await requireActive(db, need('slug'));
+        const { separes, douteux } = await separerContacts(db, instance, values.appliquer);
+        out(`${separes} contact(s) séparé(s) en prénom et nom de famille.`);
+        if (douteux.length) {
+          out(`${douteux.length} cas douteux, laissés tels quels (à saisir à la main) :`);
+          for (const nom of douteux) out(`  ${nom}`);
+        }
+        out(values.appliquer ? 'Appliqué.' : 'Simulation : ajoutez --appliquer pour écrire.');
         return 0;
       }
       case 'demo:seed':

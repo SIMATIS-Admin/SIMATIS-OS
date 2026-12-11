@@ -22,6 +22,14 @@ describe('salutation', () => {
     expect(salutation('Jeanne DUPONT')).toBe('Bonjour Jeanne,');
   });
 
+  it('prend le vrai prénom quand la fiche le connaît, même s’il n’est pas le premier mot reconnu', () => {
+    expect(salutation('Marie-Jeanne Dupont', 'Marie-Jeanne')).toBe('Bonjour Marie-Jeanne,');
+    expect(salutation('Jean Pierre Dupont', 'Jean Pierre')).toBe('Bonjour Jean Pierre,');
+    expect(salutation('Jeanne Dupont', null)).toBe('Bonjour Jeanne,');
+    expect(salutation(null, 'Jeanne')).toBe('Bonjour Jeanne,');
+    expect(salutation(null, '<b>')).toBe('Bonjour &lt;b&gt;,');
+  });
+
   it('échappe le prénom', () => {
     expect(salutation('<b>Jeanne</b> DUPONT')).toBe('Bonjour &lt;b&gt;Jeanne&lt;/b&gt;,');
   });
