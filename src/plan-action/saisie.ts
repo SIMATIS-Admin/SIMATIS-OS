@@ -111,7 +111,8 @@ export const jalonCreation = z.object({
   actionId: z.uuid().nullish(),
   description: texte(10_000).nullish(),
 });
-export const jalonPatch = jalonCreation.partial();
+// Cocher un jalon atteint écrit le jour ; le décocher le vide.
+export const jalonPatch = jalonCreation.extend({ atteintLe: jour.nullish() }).partial();
 
 // Corps de « versions » : un libellé facultatif.
 export const versionSchema = z.object({ libelle: texte(200).nullish() });

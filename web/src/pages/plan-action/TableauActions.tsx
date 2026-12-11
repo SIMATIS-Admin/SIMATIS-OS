@@ -3,11 +3,21 @@ import type { PlanActionDetail, PlanComplet, StatutActionPlan } from '../../api.
 import { Icon } from '../../icons.js';
 import { Champ, ZoneTexte } from './Champs.js';
 import type { Edition } from './edition.js';
+import { enRetard } from './gantt/calcul.js';
 import { PRIVE, STATUTS_ACTION } from './libelles.js';
 import { Responsables } from './Responsables.js';
 
 // Les actions du plan, chantier par chantier : une ligne par action, ses sous-actions en retrait.
-export function TableauActions({ complet, edition }: { complet: PlanComplet; edition: Edition }) {
+export function TableauActions({
+  complet,
+  edition,
+  aujourdhui,
+}: {
+  complet: PlanComplet;
+  edition: Edition;
+  // Le jour courant ; sans lui, aucun retard n'est signalé (le retard se calcule, il ne se saisit pas).
+  aujourdhui?: string | undefined;
+}) {
   const [notes, setNotes] = useState<Set<string>>(new Set());
   const basculerNote = (id: string) =>
     setNotes((s) => {
@@ -90,6 +100,9 @@ export function TableauActions({ complet, edition }: { complet: PlanComplet; edi
               </option>
             ))}
           </select>
+          {aujourdhui && enRetard(a, aujourdhui) && (
+            <span className="plan-badge-retard">En retard</span>
+          )}
         </td>
         <td className="plan-outils">
           {niveau === 1 && (

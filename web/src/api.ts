@@ -3088,10 +3088,15 @@ export type PlanListe = {
   demarrage: string | null;
   nbChantiers: number;
   nbActions: number;
+  nbRetards: number;
+  prochainJalon: { libelle: string; date: string } | null;
   createdAt: string;
   updatedAt: string;
 };
-export type PlanEntete = Omit<PlanListe, 'entrepriseNom' | 'nbChantiers' | 'nbActions'> & {
+export type PlanEntete = Omit<
+  PlanListe,
+  'entrepriseNom' | 'nbChantiers' | 'nbActions' | 'nbRetards' | 'prochainJalon'
+> & {
   sourceType: 'diagnostic' | 'atelier' | 'discussions' | 'autre';
   sourceRef: string | null;
   demarrageConfirme: boolean;
@@ -3141,6 +3146,8 @@ export type PlanJalonLigne = {
   libelle: string;
   type: TypeJalonPlan;
   actionId: string | null;
+  // Le jour où le jalon a été coché atteint ; vide tant qu'il ne l'est pas.
+  atteintLe: string | null;
 };
 export type PlanComplet = {
   plan: PlanEntete;
@@ -3168,6 +3175,24 @@ export const decalerPlan = (slug: string, id: string, demarrage: string) =>
   sendJson<{ jours: number; plan: PlanEntete }>('POST', planUrl(slug, id, '/decaler'), {
     demarrage,
   });
+// Calculé à la lecture par le serveur : jamais saisi.
+export type SuiviPlan = {
+  avancement: { faites: number; total: number; pourcentage: number };
+  retards: { ref: string; titre: string; fin: string; jours: number }[];
+  jalonsManques: { libelle: string; date: string; jours: number }[];
+  prochainsJalons: { libelle: string; date: string; type: string }[];
+};
+export type EntreeHistoriquePlan = {
+  id: string;
+  quand: string;
+  acteur: string;
+  resume: string;
+  raison: string | null;
+};
+export const fetchSuiviPlan = (slug: string, id: string) =>
+  getJson<SuiviPlan>(planUrl(slug, id, '/suivi'));
+export const fetchHistoriquePlan = (slug: string, id: string) =>
+  getJson<EntreeHistoriquePlan[]>(planUrl(slug, id, '/historique'));
 export type VersionPlan = {
   numero: number;
   libelle: string | null;

@@ -163,7 +163,12 @@ export function PlanAction({
                     {p.entrepriseNom ? ` · ${p.entrepriseNom}` : ''} · {STATUTS[p.statut]} ·{' '}
                     {pluriel(p.nbChantiers, 'chantier')} · {pluriel(p.nbActions, 'action')} ·
                     modifié le {date(p.updatedAt)}
+                    {p.prochainJalon &&
+                      ` · prochain jalon : ${p.prochainJalon.libelle}, ${date(p.prochainJalon.date)}`}
                   </span>
+                  {p.nbRetards > 0 && (
+                    <span className="plan-badge-retard"> {p.nbRetards} en retard</span>
+                  )}
                 </span>
                 <span className="plan-liste-actions">
                   <button className="btn" type="button" onClick={() => setOuvert(p.id)}>

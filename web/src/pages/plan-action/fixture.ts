@@ -85,7 +85,14 @@ export const planFictif = (): PlanComplet => ({
   ],
   responsabilites: [{ id: 'r1', actionId: 'a1', acteurId: 'u1', role: 'R', du: null, au: null }],
   jalons: [
-    { id: 'j1', date: '2027-03-31', libelle: 'Revue fictive', type: 'revue', actionId: null },
+    {
+      id: 'j1',
+      date: '2027-03-31',
+      libelle: 'Revue fictive',
+      type: 'revue',
+      actionId: null,
+      atteintLe: null,
+    },
   ],
 });
 
@@ -171,7 +178,14 @@ export const planGantt = (): PlanComplet => {
     ],
     phases: [{ id: 'ph1', libelle: 'Semestre 1', debut: '2027-01-04', fin: '2027-06-30' }],
     jalons: [
-      { id: 'j1', date: '2027-03-31', libelle: 'Revue fictive', type: 'revue', actionId: null },
+      {
+        id: 'j1',
+        date: '2027-03-31',
+        libelle: 'Revue fictive',
+        type: 'revue',
+        actionId: null,
+        atteintLe: null,
+      },
     ],
   };
 };
