@@ -12,7 +12,7 @@ import { ajouterElement } from './elements.js';
 import { listerHistorique } from './historique.js';
 import { createPlan, getPlanComplet, PlanInvalide } from './service.js';
 import { planActions, plansAction } from './schema.js';
-import { creerTacheLiee, delierTache, lierTache, tachesDeAction } from './taches.js';
+import { creerTacheLiee, delierTache, lierTache, tachesDeAction, tachesDuPlan } from './taches.js';
 
 describe("Plan d'action : tâches liées aux actions", () => {
   let t: TestApp;
@@ -247,5 +247,34 @@ describe("Plan d'action : tâches liées aux actions", () => {
     const historique = await listerHistorique(db(), mandat, valide.planId);
     expect(historique[0]).toMatchObject({ raison: 'Tâches cochées ou décochées' });
     expect(historique[0]?.resume).toContain('statut à venir → faite');
+  });
+
+  it('regroupe par action les tâches liées de tout un plan, sans celles des autres plans', async () => {
+    const { planId, actionId } = await planFictif();
+    const autrePlan = await planFictif();
+    const [chantier] = (await getPlanComplet(db(), mandat, planId)).chantiers;
+    const seconde = await ajouterElement(db(), mandat, planId, 'actions', {
+      chantierId: chantier!.id,
+      titre: 'Seconde action',
+    });
+    await creerTacheLiee(db(), mandat, actionId, {
+      titre: 'Tâche B',
+      echeance: '2027-02-02T09:00:00.000Z',
+    });
+    await creerTacheLiee(db(), mandat, actionId, {
+      titre: 'Tâche A',
+      echeance: '2027-01-02T09:00:00.000Z',
+    });
+    await creerTacheLiee(db(), mandat, autrePlan.actionId, { titre: 'Tâche ailleurs' });
+    const parAction = await tachesDuPlan(db(), mandat, planId);
+    expect(Object.keys(parAction)).toEqual([actionId]);
+    expect(parAction[actionId]?.map((x) => x.titre)).toEqual(['Tâche A', 'Tâche B']);
+    expect(parAction[seconde.id]).toBeUndefined();
+  });
+
+  it("ne lit pas les tâches d'un plan d'un autre espace", async () => {
+    const { planId, actionId } = await planFictif();
+    await creerTacheLiee(db(), mandat, actionId, { titre: 'Tâche fictive' });
+    expect(await tachesDuPlan(db(), autre, planId)).toEqual({});
   });
 });

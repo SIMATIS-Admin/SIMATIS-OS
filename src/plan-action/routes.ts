@@ -52,6 +52,7 @@ import {
   supprimerRevue,
 } from './revues.js';
 import { aujourdhuiParis, calculerSuivi } from './suivi.js';
+import { tachesDuPlan } from './taches.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -200,6 +201,16 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
     surInstance((instance, request, reply) =>
       UUID.test(request.params.id)
         ? listerHistorique(db, instance, request.params.id)
+        : introuvable(reply, "Plan d'action introuvable dans cet espace"),
+    ),
+  );
+
+  // Les tâches liées aux actions du plan (le lien se fait depuis le cockpit), par action.
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/taches',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? tachesDuPlan(db, instance, request.params.id)
         : introuvable(reply, "Plan d'action introuvable dans cet espace"),
     ),
   );
