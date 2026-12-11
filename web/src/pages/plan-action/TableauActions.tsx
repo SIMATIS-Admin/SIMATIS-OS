@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import type { PlanActionDetail, PlanComplet, StatutActionPlan } from '../../api.js';
+import type { PlanActionDetail, PlanComplet, StatutActionPlan, TacheDeAction } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { Champ, ZoneTexte } from './Champs.js';
 import type { Edition } from './edition.js';
@@ -7,20 +7,38 @@ import { enRetard } from './gantt/calcul.js';
 import { PRIVE, STATUTS_ACTION } from './libelles.js';
 import { Responsables } from './Responsables.js';
 
+const comptage = (liste: TacheDeAction[]) =>
+  `${liste.filter((x) => x.fait).length}/${liste.length} tâche${liste.length > 1 ? 's' : ''}`;
+// L'échéance d'une tâche est un instant : on l'affiche au jour de Paris, comme l'Agenda.
+const jourParis = (iso: string) =>
+  new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+
 // Les actions du plan, chantier par chantier : une ligne par action, ses sous-actions en retrait.
 export function TableauActions({
   complet,
   edition,
   aujourdhui,
+  taches = {},
 }: {
   complet: PlanComplet;
   edition: Edition;
   // Le jour courant ; sans lui, aucun retard n'est signalé (le retard se calcule, il ne se saisit pas).
   aujourdhui?: string | undefined;
+  // Les tâches liées à chaque action, en lecture seule : le lien se fait depuis le cockpit.
+  taches?: Record<string, TacheDeAction[]> | undefined;
 }) {
   const [notes, setNotes] = useState<Set<string>>(new Set());
   const basculerNote = (id: string) =>
     setNotes((s) => {
+      const suivant = new Set(s);
+      if (suivant.has(id)) suivant.delete(id);
+      else suivant.add(id);
+      return suivant;
+    });
+
+  const [ouvertes, setOuvertes] = useState<Set<string>>(new Set());
+  const basculerTaches = (id: string) =>
+    setOuvertes((s) => {
       const suivant = new Set(s);
       if (suivant.has(id)) suivant.delete(id);
       else suivant.add(id);
@@ -103,6 +121,16 @@ export function TableauActions({
           {aujourdhui && enRetard(a, aujourdhui) && (
             <span className="plan-badge-retard">En retard</span>
           )}
+          {(taches[a.id]?.length ?? 0) > 0 && (
+            <button
+              className="plan-taches-bouton"
+              type="button"
+              aria-expanded={ouvertes.has(a.id)}
+              onClick={() => basculerTaches(a.id)}
+            >
+              {comptage(taches[a.id] ?? [])}
+            </button>
+          )}
         </td>
         <td className="plan-outils">
           {niveau === 1 && (
@@ -139,6 +167,21 @@ export function TableauActions({
           </button>
         </td>
       </tr>
+      {ouvertes.has(a.id) && (
+        <tr className="plan-taches">
+          <td />
+          <td colSpan={8}>
+            <ul aria-label={`Tâches liées à l’action ${a.ref}`}>
+              {(taches[a.id] ?? []).map((x) => (
+                <li key={x.id} className={x.fait ? 'fait' : undefined}>
+                  <span>{x.titre}</span>
+                  {x.echeance && <span className="small muted"> · {jourParis(x.echeance)}</span>}
+                </li>
+              ))}
+            </ul>
+          </td>
+        </tr>
+      )}
       {notes.has(a.id) && (
         <tr className="plan-note">
           <td />

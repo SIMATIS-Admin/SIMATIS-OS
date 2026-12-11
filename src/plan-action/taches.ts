@@ -214,3 +214,24 @@ export async function tachesDeAction(
     ).map(vue),
   );
 }
+
+// Les tâches liées à toutes les actions d'un plan, regroupées par action : une seule requête pour
+// l'écran du plan. Une action sans tâche n'apparaît pas.
+export async function tachesDuPlan(
+  db: Executor,
+  instance: Instance,
+  planId: string,
+): Promise<Record<string, TacheDeAction[]>> {
+  verifier(instance);
+  return withInstance(db, instance.id, async (tx) => {
+    const lignes = await tx
+      .select({ tache: taches, actionId: planActions.id })
+      .from(taches)
+      .innerJoin(planActions, eq(planActions.id, taches.planActionId))
+      .where(and(eq(taches.instanceId, currentInstance), eq(planActions.planId, planId)))
+      .orderBy(asc(taches.echeance), asc(taches.createdAt));
+    const parAction: Record<string, TacheDeAction[]> = {};
+    for (const { tache, actionId } of lignes) (parAction[actionId] ??= []).push(vue(tache));
+    return parAction;
+  });
+}
