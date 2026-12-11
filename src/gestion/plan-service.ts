@@ -126,7 +126,13 @@ export async function calculerCascade(
       detail: o.recurrente ? `${o.type}, récurrente` : o.type,
       nature: null,
       montantCents: o.montantHtCents,
-      origine: { kind: 'revenu', id: o.revenuId, type: o.type, recurrente: o.recurrente },
+      origine: {
+        kind: 'revenu',
+        id: o.revenuId,
+        type: o.type,
+        recurrente: o.recurrente,
+        tvaCents: null,
+      },
     }),
   );
   const lignesFraisSociete = societe.map((o) =>
@@ -137,7 +143,13 @@ export async function calculerCascade(
         o.tvaCents == null ? 'sans TVA renseignée, comptée toutes taxes comprises' : o.categorie,
       nature: null,
       montantCents: o.montantTtcCents - (o.tvaCents ?? 0),
-      origine: { kind: 'depense', id: o.depenseId, type: o.categorie, recurrente: o.recurrente },
+      origine: {
+        kind: 'depense',
+        id: o.depenseId,
+        type: o.categorie,
+        recurrente: o.recurrente,
+        tvaCents: o.tvaCents,
+      },
     }),
   );
   const lignesAvances = depenses
@@ -149,7 +161,13 @@ export async function calculerCascade(
         detail: 'avancé par vous, remboursé toutes taxes comprises',
         nature: 'avance',
         montantCents: o.montantTtcCents,
-        origine: { kind: 'depense', id: o.depenseId, type: o.categorie, recurrente: o.recurrente },
+        origine: {
+          kind: 'depense',
+          id: o.depenseId,
+          type: o.categorie,
+          recurrente: o.recurrente,
+          tvaCents: o.tvaCents,
+        },
       }),
     );
 

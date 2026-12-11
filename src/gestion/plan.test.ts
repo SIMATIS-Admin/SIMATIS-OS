@@ -137,7 +137,13 @@ describe('ajusterLigne', () => {
     detail: 'abonnement, chaque mois',
     nature: null,
     montantCents: 50_000,
-    origine: { kind: 'revenu' as const, id: 'abc', type: 'abonnement', recurrente: true },
+    origine: {
+      kind: 'revenu' as const,
+      id: 'abc',
+      type: 'abonnement',
+      recurrente: true,
+      tvaCents: null,
+    },
   };
 
   it('sans ajustement, la ligne garde son montant', () => {

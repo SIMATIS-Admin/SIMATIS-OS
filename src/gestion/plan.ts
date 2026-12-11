@@ -59,12 +59,14 @@ export type LigneCascade = {
   montantCents: number;
   montantInitialCents: number;
   ajuste: 'modifie' | 'exclu' | null;
-  // Présent seulement pour une ligne qui existe dans Gestion.
+  // Présent seulement pour une ligne qui existe dans Gestion. `tvaCents` : TVA d'une dépense, pour
+  // reporter un montant hors taxes dans Gestion.
   origine: {
     kind: 'revenu' | 'depense';
     id: string;
     type: string | null;
     recurrente: boolean;
+    tvaCents: number | null;
   } | null;
 };
 export type DetailCascade = {
