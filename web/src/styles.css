@@ -9967,48 +9967,6 @@ button.recherche-carte:hover,
 .g-curseur .input {
   width: 110px;
 }
-.g-cascade {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-}
-.g-marche {
-  display: grid;
-  grid-template-columns: minmax(150px, 230px) 1fr 100px;
-  align-items: center;
-  gap: 10px;
-  font-size: 15px;
-}
-.g-marche .num {
-  text-align: right;
-  white-space: nowrap;
-}
-.g-marche.reste {
-  border-top: 1px solid var(--line-2);
-  padding-top: 6px;
-  font-weight: 600;
-}
-.g-barre-fond {
-  display: block;
-  height: 12px;
-  background: var(--line-2);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.g-barre {
-  display: block;
-  height: 100%;
-  border-radius: 6px;
-}
-.g-barre.entree {
-  background: var(--teal);
-}
-.g-barre.sortie {
-  background: var(--navy);
-}
-.g-barre.rouge {
-  background: #c0392b;
-}
 .g-perso {
   display: flex;
   flex-wrap: wrap;
@@ -10041,4 +9999,52 @@ button.recherche-carte:hover,
   font-size: 12.5px;
   color: var(--muted, #5b6b7b);
   margin-bottom: 3px;
+}
+
+.g-plan-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.g-plan-tete .g-perso {
+  flex: 1;
+  margin-top: 0;
+}
+.g-table-plan {
+  width: 100%;
+  border-collapse: collapse;
+}
+.g-table-plan td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--line-2);
+  vertical-align: top;
+  font-size: 15px;
+}
+.g-table-plan td.num {
+  text-align: right;
+  white-space: nowrap;
+  width: 130px;
+}
+.g-table-plan .input {
+  width: 110px;
+  text-align: right;
+}
+.g-table-plan .g-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.g-ligne-exclue td:first-child span {
+  text-decoration: line-through;
+  color: var(--muted, #5b6b7b);
+}
+.g-sous-total {
+  margin-top: 10px;
+  font-size: 15px;
+}
+.g-plan-actions {
+  flex-wrap: wrap;
 }
