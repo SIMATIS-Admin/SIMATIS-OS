@@ -7,6 +7,8 @@ import {
   modifierElement,
   supprimerElement,
 } from './elements.js';
+import { annulerBrouillon, demanderBrouillon } from './brouillon-demande.js';
+import { importerAtelier } from './brouillon.js';
 import { creerPlanFormel, plansCommerciauxDisponibles } from './copie.js';
 import { decalerPlan } from './decalage.js';
 import { creerPlanExemple } from './exemple.js';
@@ -17,6 +19,7 @@ import {
   estGenre,
   patchPlanSchema,
   versionSchema,
+  brouillonSchema,
 } from './saisie.js';
 import {
   createPlan,
@@ -178,6 +181,37 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       const parsed = versionSchema.safeParse(request.body ?? {});
       if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
       return figerVersion(db, instance, request.params.id, parsed.data.libelle);
+    }),
+  );
+
+  // Premier jet : repris de l'export de l'atelier, ou demandé à Claude (l'exécuteur le rédige).
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/import-atelier',
+    surInstance(async (instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      await importerAtelier(db, instance, request.params.id, request.body);
+      return { ok: true };
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/brouillon',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      const parsed = brouillonSchema.safeParse(request.body ?? {});
+      if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
+      return demanderBrouillon(db, instance, request.params.id, parsed.data);
+    }),
+  );
+
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/brouillon',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      return annulerBrouillon(db, instance, request.params.id);
     }),
   );
 

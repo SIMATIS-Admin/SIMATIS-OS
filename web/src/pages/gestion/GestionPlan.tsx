@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  archiverDepenseGestion,
+  archiverRevenuGestion,
   fetchCascade,
   fetchPlanRemuneration,
+  modifierDepenseGestion,
+  modifierRevenuGestion,
   savePlanRemuneration,
+  type AjustementGestion,
   type CascadeMois,
+  type LigneCascadeGestion,
   type PlanCompletGestion,
+  type PlanGestion,
 } from '../../api.js';
 import { aujourdhui, eurCents, libelleMois } from '../../gestion.js';
 
@@ -20,10 +27,12 @@ const nombre = (saisie: string): number | null => {
   const n = Number(saisie.replace(',', '.'));
   return saisie.trim() && Number.isFinite(n) ? n : null;
 };
+const somme = (lignes: LigneCascadeGestion[]) => lignes.reduce((t, l) => t + l.montantCents, 0);
 
 type Saisie = { actif: boolean; net: string; taux: string; minimum: string };
-type LigneTrajet = { lieuId: string; nb: string; depuis: string; peage: string; refacture: string };
-type LigneAbonnement = { id: string; libelle: string; montant: string; depuis: string };
+// Un lieu des IK, avec ce que Marc y fait chaque mois ; « A/R par mois » vide = lieu non utilisé.
+type Deplacement = { nb: string; depuis: string; peage: string; refacture: string };
+type Hypothese = { id: string; libelle: string; montant: string; depuis: string };
 
 const saisieDe = (d: PlanCompletGestion): Saisie => {
   const r = d.remuneration ?? d.remunerationParDefaut;
@@ -36,33 +45,46 @@ const saisieDe = (d: PlanCompletGestion): Saisie => {
   };
 };
 
-// Plan de rémunération : combien arrive sur le compte perso, et ce qui reste à la société, pour un mois.
-// Le curseur et l'encaissé forcé recalculent sans rien enregistrer ; « Enregistrer » garde la rémunération
-// (que la trésorerie projette aussi) et les hypothèses du plan.
+// Plan de rémunération : pour un mois, ce qui rentre, les frais de la société, ce qui vous est reversé en
+// frais, puis votre rémunération et ses cotisations. Tout se simule (lignes décochées ou changées,
+// déplacements, curseur) sans rien enregistrer ; « Appliquer dans Gestion » reporte un montant dans la série
+// de Gestion, et « Enregistrer » garde la rémunération et les déplacements types.
 export function GestionPlan({ slug }: { slug: string }) {
   const [donnees, setDonnees] = useState<PlanCompletGestion | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enregistre, setEnregistre] = useState(false);
   const [mois, setMois] = useState('');
   const [saisie, setSaisie] = useState<Saisie>({ actif: false, net: '', taux: '', minimum: '' });
-  const [trajets, setTrajets] = useState<LigneTrajet[]>([]);
-  const [abonnements, setAbonnements] = useState<LigneAbonnement[]>([]);
+  const [deplacements, setDeplacements] = useState<Record<string, Deplacement>>({});
+  const [hypotheses, setHypotheses] = useState<Hypothese[]>([]);
   const [encaisse, setEncaisse] = useState('');
+  const [ajustements, setAjustements] = useState<AjustementGestion[]>([]);
+  const [brouillons, setBrouillons] = useState<Record<string, string>>({});
   const [cascade, setCascade] = useState<CascadeMois | null>(null);
+  // Augmente quand Gestion a changé : la cascade est recalculée.
+  const [version, setVersion] = useState(0);
 
   const appliquer = (d: PlanCompletGestion) => {
     setDonnees(d);
     setSaisie(saisieDe(d));
-    setTrajets(
-      d.plan.trajets.map((t) => ({
-        lieuId: t.lieuId,
-        nb: String(t.allersRetoursParMois),
-        depuis: t.depuis,
-        peage: euros(t.peageCents),
-        refacture: euros(t.refactureHtCents),
-      })),
+    const debut = `${d.plan.annee}-01`;
+    setDeplacements(
+      Object.fromEntries(
+        d.lieux.map((l) => {
+          const t = d.plan.trajets.find((x) => x.lieuId === l.id);
+          return [
+            l.id,
+            {
+              nb: t ? String(t.allersRetoursParMois) : '',
+              depuis: t?.depuis ?? debut,
+              peage: t ? euros(t.peageCents) : '',
+              refacture: t ? euros(t.refactureHtCents) : '',
+            },
+          ];
+        }),
+      ),
     );
-    setAbonnements(
+    setHypotheses(
       d.plan.abonnements.map((a) => ({
         id: a.id,
         libelle: a.libelle,
@@ -87,6 +109,45 @@ export function GestionPlan({ slug }: { slug: string }) {
     };
   }, [slug]);
 
+  // Le plan tel que l'écran le montre : seuls les lieux remplis et les hypothèses complètes comptent.
+  const planSaisi = (strict: boolean): PlanGestion | string => {
+    const trajets = [];
+    for (const l of donnees!.lieux) {
+      const t = deplacements[l.id];
+      if (!t || !t.nb.trim()) continue;
+      const nb = Number(t.nb);
+      const peage = t.peage.trim() ? centimes(t.peage) : 0;
+      const refacture = t.refacture.trim() ? centimes(t.refacture) : 0;
+      if (!Number.isInteger(nb) || nb < 1 || nb > 31 || peage == null || refacture == null) {
+        if (strict)
+          return `Déplacements, ${l.nom} : indiquez un nombre d’aller-retours de 1 à 31 et des montants valides.`;
+        continue;
+      }
+      trajets.push({
+        lieuId: l.id,
+        allersRetoursParMois: nb,
+        depuis: t.depuis,
+        peageCents: peage,
+        refactureHtCents: refacture,
+      });
+    }
+    const abonnements = [];
+    for (const h of hypotheses) {
+      const montant = centimes(h.montant);
+      if (!h.libelle.trim() || montant == null) {
+        if (strict) return 'Recette hypothétique : indiquez un libellé et un montant mensuel.';
+        continue;
+      }
+      abonnements.push({
+        id: h.id,
+        libelle: h.libelle.trim(),
+        montantMensuelHtCents: montant,
+        depuis: h.depuis,
+      });
+    }
+    return { annee: donnees!.plan.annee, trajets, abonnements };
+  };
+
   // Chaque calcul porte un numéro : une réponse dépassée par une plus récente est jetée.
   const sequence = useRef(0);
   useEffect(() => {
@@ -95,6 +156,7 @@ export function GestionPlan({ slug }: { slug: string }) {
     const minimum = centimes(saisie.minimum);
     const taux = nombre(saisie.taux);
     if (net == null || minimum == null || taux == null || taux < 0 || taux > 100) return;
+    const planEssaye = planSaisi(false) as PlanGestion;
     const forcee = centimes(encaisse);
     const numero = ++sequence.current;
     const minuteur = setTimeout(() => {
@@ -105,6 +167,8 @@ export function GestionPlan({ slug }: { slug: string }) {
         // La cascade montre toujours ce qui est saisi : la case ne règle que la trésorerie.
         actif: true,
         encaisseCents: forcee ?? undefined,
+        plan: planEssaye,
+        ajustements,
       })
         .then((c) => {
           if (numero !== sequence.current) return;
@@ -114,7 +178,8 @@ export function GestionPlan({ slug }: { slug: string }) {
         .catch((e) => numero === sequence.current && setErreur(message(e)));
     }, 200);
     return () => clearTimeout(minuteur);
-  }, [slug, donnees, mois, saisie, encaisse]);
+    // planSaisi lit donnees, deplacements et hypotheses : ils sont dans les dépendances.
+  }, [slug, donnees, mois, saisie, encaisse, deplacements, hypotheses, ajustements, version]);
 
   const enregistrer = async () => {
     if (!donnees) return;
@@ -127,42 +192,8 @@ export function GestionPlan({ slug }: { slug: string }) {
       );
     if (taux == null || taux < 0 || taux > 100)
       return setErreur('Les cotisations sont un pourcentage du net, entre 0 et 100.');
-    const lignesTrajets = [];
-    for (const t of trajets) {
-      const nb = Number(t.nb);
-      const peage = t.peage.trim() ? centimes(t.peage) : 0;
-      const refacture = t.refacture.trim() ? centimes(t.refacture) : 0;
-      if (
-        !t.lieuId ||
-        !Number.isInteger(nb) ||
-        nb < 1 ||
-        nb > 31 ||
-        peage == null ||
-        refacture == null
-      )
-        return setErreur(
-          'Trajet type : choisissez un lieu, un nombre d’aller-retours de 1 à 31 et des montants valides.',
-        );
-      lignesTrajets.push({
-        lieuId: t.lieuId,
-        allersRetoursParMois: nb,
-        depuis: t.depuis,
-        peageCents: peage,
-        refactureHtCents: refacture,
-      });
-    }
-    const lignesAbonnements = [];
-    for (const a of abonnements) {
-      const montant = centimes(a.montant);
-      if (!a.libelle.trim() || montant == null)
-        return setErreur('Abonnement « si je signe » : indiquez un libellé et un montant mensuel.');
-      lignesAbonnements.push({
-        id: a.id,
-        libelle: a.libelle.trim(),
-        montantMensuelHtCents: montant,
-        depuis: a.depuis,
-      });
-    }
+    const p = planSaisi(true);
+    if (typeof p === 'string') return setErreur(p);
     // Rien d'enregistré et rien de coché : on n'invente pas une rémunération à zéro.
     const remuneration =
       !saisie.actif && net === 0 && !donnees.remuneration
@@ -175,13 +206,59 @@ export function GestionPlan({ slug }: { slug: string }) {
             paliers: donnees.remuneration?.paliers ?? [],
           };
     try {
-      const d = await savePlanRemuneration(slug, {
-        plan: { annee: donnees.plan.annee, trajets: lignesTrajets, abonnements: lignesAbonnements },
-        remuneration,
-      });
+      const d = await savePlanRemuneration(slug, { plan: p, remuneration });
       appliquer(d);
       setErreur(null);
       setEnregistre(true);
+    } catch (e) {
+      setErreur(message(e));
+    }
+  };
+
+  // Simulation d'une ligne : un autre montant ou la mise de côté. Une simulation sans effet disparaît.
+  const modifierAjustement = (cle: string, f: (a: AjustementGestion) => AjustementGestion) =>
+    setAjustements((prev) => {
+      const n = f(prev.find((a) => a.cle === cle) ?? { cle });
+      const vide = !n.exclu && n.montantCents === undefined;
+      return [...prev.filter((a) => a.cle !== cle), ...(vide ? [] : [n])];
+    });
+  const oublier = (cle: string) => {
+    setAjustements((prev) => prev.filter((a) => a.cle !== cle));
+    setBrouillons((b) => Object.fromEntries(Object.entries(b).filter(([k]) => k !== cle)));
+  };
+
+  // Reporter dans Gestion : toute la série change, pas seulement ce mois-ci.
+  const appliquerDansGestion = async (l: LigneCascadeGestion) => {
+    if (!l.origine) return;
+    try {
+      if (l.origine.kind === 'revenu')
+        await modifierRevenuGestion(slug, l.origine.id, { montantHtCents: l.montantCents });
+      else if (l.nature === 'avance')
+        await modifierDepenseGestion(slug, l.origine.id, { montantTtcCents: l.montantCents });
+      else
+        await modifierDepenseGestion(slug, l.origine.id, {
+          montantTtcCents: l.montantCents + (l.origine.tvaCents ?? 0),
+          ...(l.origine.tvaCents == null ? {} : { tvaCents: l.origine.tvaCents }),
+        });
+      oublier(l.cle);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setErreur(message(e));
+    }
+  };
+  const supprimerDeGestion = async (l: LigneCascadeGestion) => {
+    if (!l.origine) return;
+    if (
+      !confirm(
+        `Supprimer « ${l.libelle} » de Gestion ? Toute la série disparaît des recettes et des dépenses (elle est archivée, pas effacée).`,
+      )
+    )
+      return;
+    try {
+      if (l.origine.kind === 'revenu') await archiverRevenuGestion(slug, l.origine.id);
+      else await archiverDepenseGestion(slug, l.origine.id);
+      oublier(l.cle);
+      setVersion((v) => v + 1);
     } catch (e) {
       setErreur(message(e));
     }
@@ -200,44 +277,107 @@ export function GestionPlan({ slug }: { slug: string }) {
     setSaisie({ ...saisie, ...patch });
     setEnregistre(false);
   };
+  const majDeplacement = (id: string, patch: Partial<Deplacement>) => {
+    setDeplacements({ ...deplacements, [id]: { ...deplacements[id]!, ...patch } });
+    setEnregistre(false);
+  };
+  const majHypothese = (i: number, patch: Partial<Hypothese>) => {
+    setHypotheses(hypotheses.map((h, j) => (j === i ? { ...h, ...patch } : h)));
+    setEnregistre(false);
+  };
   const netEuros = Math.max(0, Math.min(5000, Number(saisie.net.replace(',', '.')) || 0));
-  const marches = cascade
-    ? [
-        { cle: 'encaisse', libelle: 'Encaissé (HT)', cents: cascade.encaisseHtCents, entree: true },
-        { cle: 'frais', libelle: 'Frais de la société (HT)', cents: cascade.fraisSocieteHtCents },
-        {
-          cle: 'ik',
-          libelle: 'Indemnités kilométriques',
-          cents: cascade.fraisRembourses.ikCents,
-        },
-        {
-          cle: 'peages',
-          libelle: 'Péages prévus',
-          cents: cascade.fraisRembourses.peagesPrevusCents,
-        },
-        {
-          cle: 'avances',
-          libelle: 'Loyer et frais avancés',
-          cents: cascade.fraisRembourses.fraisAvancesCents,
-        },
-        { cle: 'net', libelle: 'Rémunération nette', cents: cascade.netCents },
-        { cle: 'urssaf', libelle: 'Cotisations URSSAF', cents: cascade.urssafCents },
-      ]
-    : [];
-  const echelle = cascade
-    ? Math.max(
-        cascade.encaisseHtCents,
-        cascade.fraisSocieteHtCents +
-          cascade.fraisRembourses.totalCents +
-          cascade.netCents +
-          cascade.urssafCents,
-        Math.abs(cascade.resteSocieteCents),
-        1,
-      )
-    : 1;
-  const largeur = (cents: number) => `${Math.round((Math.abs(cents) / echelle) * 100)}%`;
   const premier = `${donnees.plan.annee}-01`;
   const dernier = `${donnees.plan.annee}-12`;
+
+  const rangee = (l: LigneCascadeGestion) => {
+    const local = ajustements.find((a) => a.cle === l.cle);
+    const exclue = l.ajuste === 'exclu' || local?.exclu === true;
+    const modifiee = l.ajuste === 'modifie' || local?.montantCents !== undefined;
+    return (
+      <tr key={l.cle} className={exclue ? 'g-ligne-exclue' : undefined}>
+        <td>
+          <label>
+            <input
+              type="checkbox"
+              aria-label={`Compter ${l.libelle}`}
+              checked={!exclue}
+              onChange={(e) =>
+                modifierAjustement(l.cle, (a) => {
+                  const n = { ...a };
+                  delete n.exclu;
+                  return e.target.checked ? n : { ...n, exclu: true };
+                })
+              }
+            />{' '}
+            <span>{l.libelle}</span>
+          </label>
+          {l.detail && <div className="small muted">{l.detail}</div>}
+        </td>
+        <td className="num">
+          {l.origine ? (
+            <input
+              className="input num"
+              inputMode="decimal"
+              aria-label={`Montant de ${l.libelle} (€)`}
+              value={brouillons[l.cle] ?? euros(modifiee ? l.montantCents : l.montantInitialCents)}
+              onChange={(e) => {
+                setBrouillons({ ...brouillons, [l.cle]: e.target.value });
+                const c = centimes(e.target.value);
+                if (c == null) return;
+                modifierAjustement(l.cle, (a) => {
+                  const n = { ...a };
+                  delete n.montantCents;
+                  return c === l.montantInitialCents ? n : { ...n, montantCents: c };
+                });
+              }}
+            />
+          ) : (
+            eurCents(l.montantCents)
+          )}
+        </td>
+        <td className="g-actions">
+          {l.origine && modifiee && (
+            <>
+              <button
+                className="btn sm"
+                type="button"
+                aria-label={`Appliquer dans Gestion : ${l.libelle}`}
+                onClick={() => void appliquerDansGestion(l)}
+              >
+                Appliquer dans Gestion
+              </button>
+              <button
+                className="btn sm"
+                type="button"
+                aria-label={`Revenir au montant de ${l.libelle}`}
+                onClick={() => oublier(l.cle)}
+              >
+                Revenir au montant
+              </button>
+            </>
+          )}
+          {l.origine && (
+            <button
+              className="btn sm"
+              type="button"
+              aria-label={`Supprimer de Gestion : ${l.libelle}`}
+              onClick={() => void supprimerDeGestion(l)}
+            >
+              Supprimer de Gestion
+            </button>
+          )}
+        </td>
+      </tr>
+    );
+  };
+  const tableau = (lignes: LigneCascadeGestion[], vide: string) =>
+    lignes.length === 0 ? (
+      <p className="small muted">{vide}</p>
+    ) : (
+      <table className="g-table-plan">
+        <tbody>{lignes.map(rangee)}</tbody>
+      </table>
+    );
 
   return (
     <div>
@@ -246,364 +386,301 @@ export function GestionPlan({ slug }: { slug: string }) {
           {erreur}
         </div>
       )}
-      <div className="g-plan">
-        <div className="panel">
-          <div className="panel-h">
-            <h2>Ma rémunération</h2>
+      <div className="g-plan-tete">
+        <label className="field">
+          <span>Mois étudié</span>
+          <input
+            className="input"
+            type="month"
+            aria-label="Mois de la cascade"
+            min={premier}
+            max={dernier}
+            value={mois}
+            onChange={(e) => e.target.value && setMois(e.target.value)}
+          />
+        </label>
+        {cascade && (
+          <div className="g-perso">
+            <span>Arrive sur votre compte perso</span>
+            <b data-testid="compte-perso">{eurCents(cascade.comptePersoCents)}</b>
+            <span className="small muted">
+              rémunération nette {eurCents(cascade.netCents)} + frais remboursés{' '}
+              {eurCents(somme(cascade.detail.fraisRembourses))}
+            </span>
+            <span data-testid="marche-reste">
+              Reste dans la société <b>{eurCents(cascade.resteSocieteCents)}</b>
+            </span>
           </div>
-          <div className="panel-b">
-            <label>
-              <input
-                type="checkbox"
-                checked={saisie.actif}
-                onChange={(e) => modifier({ actif: e.target.checked })}
-              />{' '}
-              Compter cette rémunération dans la trésorerie (enregistré avec le plan)
-            </label>
-            <div className="g-curseur">
-              <input
-                type="range"
-                min={0}
-                max={5000}
-                step={50}
-                aria-label="Rémunération nette mensuelle (€)"
-                value={netEuros}
-                onChange={(e) => modifier({ net: e.target.value })}
-              />
-              <input
-                className="input num"
-                inputMode="decimal"
-                aria-label="Montant de la rémunération nette (€)"
-                value={saisie.net}
-                onChange={(e) => modifier({ net: e.target.value })}
-              />
-              <span className="small muted">€ nets par mois</span>
-            </div>
-            <div className="g-champs2">
-              <label className="field">
-                <span>Cotisations (% du net)</span>
-                <input
-                  className="input num"
-                  inputMode="decimal"
-                  aria-label="Cotisations (% du net)"
-                  value={saisie.taux}
-                  onChange={(e) => modifier({ taux: e.target.value })}
-                />
-              </label>
-              <label className="field">
-                <span>Minimum annuel (€)</span>
-                <input
-                  className="input num"
-                  inputMode="decimal"
-                  aria-label="Minimum annuel de cotisations (€)"
-                  value={saisie.minimum}
-                  onChange={(e) => modifier({ minimum: e.target.value })}
-                />
-              </label>
-            </div>
-            <p className="small muted">
-              Valeurs proposées, une estimation à faire confirmer par votre comptable : les
-              cotisations d’un gérant sont dues même à zéro rémunération (le minimum annuel, étalé
-              sur douze mois).
-            </p>
-          </div>
-        </div>
+        )}
+      </div>
 
-        <div className="panel">
-          <div className="panel-h">
-            <h2>Trajets types</h2>
-          </div>
-          <div className="panel-b">
-            {donnees.lieux.length === 0 ? (
-              <p className="small muted">
-                Ajoutez d’abord un lieu dans l’onglet TVA &amp; IK : les trajets types s’appuient
-                sur ses distances.
-              </p>
-            ) : (
-              <>
-                {trajets.map((t, i) => (
-                  <div className="g-champs2" key={i}>
-                    <label className="field">
-                      <span>Lieu</span>
-                      <select
-                        className="input"
-                        aria-label="Lieu du trajet type"
-                        value={t.lieuId}
-                        onChange={(e) =>
-                          setTrajets(
-                            trajets.map((x, j) => (j === i ? { ...x, lieuId: e.target.value } : x)),
-                          )
-                        }
-                      >
-                        {donnees.lieux.map((l) => (
-                          <option key={l.id} value={l.id}>
-                            {l.nom} ({l.distanceKm} km A/R)
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span>A/R par mois</span>
-                      <input
-                        className="input num"
-                        inputMode="numeric"
-                        aria-label="Aller-retours par mois"
-                        value={t.nb}
-                        onChange={(e) =>
-                          setTrajets(
-                            trajets.map((x, j) => (j === i ? { ...x, nb: e.target.value } : x)),
-                          )
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Depuis</span>
-                      <input
-                        className="input"
-                        type="month"
-                        aria-label="Trajet type à partir de"
-                        value={t.depuis}
-                        onChange={(e) =>
-                          setTrajets(
-                            trajets.map((x, j) => (j === i ? { ...x, depuis: e.target.value } : x)),
-                          )
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Péage A/R (€)</span>
-                      <input
-                        className="input num"
-                        inputMode="decimal"
-                        aria-label="Péage par aller-retour (€)"
-                        value={t.peage}
-                        onChange={(e) =>
-                          setTrajets(
-                            trajets.map((x, j) => (j === i ? { ...x, peage: e.target.value } : x)),
-                          )
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Billet refacturé A/R (€)</span>
-                      <input
-                        className="input num"
-                        inputMode="decimal"
-                        aria-label="Billet refacturé par aller-retour (€)"
-                        value={t.refacture}
-                        onChange={(e) =>
-                          setTrajets(
-                            trajets.map((x, j) =>
-                              j === i ? { ...x, refacture: e.target.value } : x,
-                            ),
-                          )
-                        }
-                      />
-                    </label>
-                    <button
-                      className="btn sm"
-                      type="button"
-                      onClick={() => setTrajets(trajets.filter((_, j) => j !== i))}
-                    >
-                      Retirer
-                    </button>
-                  </div>
-                ))}
-                <button
-                  className="btn sm"
-                  type="button"
-                  onClick={() =>
-                    setTrajets([
-                      ...trajets,
-                      {
-                        lieuId: donnees.lieux[0]!.id,
-                        nb: '1',
-                        depuis: mois,
-                        peage: '0',
-                        refacture: '0',
-                      },
-                    ])
-                  }
-                >
-                  Ajouter un trajet type
-                </button>
-              </>
-            )}
-            {!donnees.baremeValide && (
-              <p className="small muted">
-                Il n’y a pas de barème validé pour {donnees.plan.annee} : les IK ne sont pas
-                estimées tant qu’il n’est pas validé dans l’onglet TVA &amp; IK.
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="panel">
-          <div className="panel-h">
-            <h2>Abonnements « si je signe »</h2>
-          </div>
-          <div className="panel-b">
-            {abonnements.map((a, i) => (
-              <div className="g-champs2" key={a.id}>
+      {!cascade ? (
+        <p className="muted">Calcul en cours…</p>
+      ) : (
+        <div className="g-plan">
+          <div className="panel">
+            <div className="panel-h">
+              <h2>1. Ce qui rentre</h2>
+              <span className="small muted">{libelleMois(cascade.mois)}</span>
+            </div>
+            <div className="panel-b">
+              {tableau(cascade.detail.recettes, 'Aucune recette ce mois-ci.')}
+              {hypotheses.map((h, i) => (
+                <div className="g-champs2" key={h.id}>
+                  <label className="field">
+                    <span>Libellé</span>
+                    <input
+                      className="input"
+                      aria-label="Libellé de la recette hypothétique"
+                      value={h.libelle}
+                      onChange={(e) => majHypothese(i, { libelle: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Par mois, HT (€)</span>
+                    <input
+                      className="input num"
+                      inputMode="decimal"
+                      aria-label="Montant mensuel HT de la recette hypothétique (€)"
+                      value={h.montant}
+                      onChange={(e) => majHypothese(i, { montant: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Depuis</span>
+                    <input
+                      className="input"
+                      type="month"
+                      aria-label="Recette hypothétique à partir de"
+                      value={h.depuis}
+                      onChange={(e) => majHypothese(i, { depuis: e.target.value })}
+                    />
+                  </label>
+                  <button
+                    className="btn sm"
+                    type="button"
+                    onClick={() => setHypotheses(hypotheses.filter((_, j) => j !== i))}
+                  >
+                    Retirer
+                  </button>
+                </div>
+              ))}
+              <button
+                className="btn sm"
+                type="button"
+                onClick={() =>
+                  setHypotheses([
+                    ...hypotheses,
+                    { id: crypto.randomUUID(), libelle: '', montant: '', depuis: mois },
+                  ])
+                }
+              >
+                Ajouter une recette hypothétique
+              </button>
+              <div className="g-champs2">
                 <label className="field">
-                  <span>Libellé</span>
-                  <input
-                    className="input"
-                    aria-label="Libellé de l’abonnement"
-                    value={a.libelle}
-                    onChange={(e) =>
-                      setAbonnements(
-                        abonnements.map((x, j) =>
-                          j === i ? { ...x, libelle: e.target.value } : x,
-                        ),
-                      )
-                    }
-                  />
-                </label>
-                <label className="field">
-                  <span>Par mois, HT (€)</span>
+                  <span>Encaissé du mois, HT (€) : laisser vide pour le calcul</span>
                   <input
                     className="input num"
                     inputMode="decimal"
-                    aria-label="Montant mensuel HT de l’abonnement (€)"
-                    value={a.montant}
-                    onChange={(e) =>
-                      setAbonnements(
-                        abonnements.map((x, j) =>
-                          j === i ? { ...x, montant: e.target.value } : x,
-                        ),
-                      )
-                    }
+                    aria-label="Encaissé du mois, HT (€)"
+                    placeholder={euros(cascade.encaisseCalculeHtCents)}
+                    value={encaisse}
+                    onChange={(e) => setEncaisse(e.target.value)}
                   />
                 </label>
-                <label className="field">
-                  <span>Depuis</span>
-                  <input
-                    className="input"
-                    type="month"
-                    aria-label="Abonnement à partir de"
-                    value={a.depuis}
-                    onChange={(e) =>
-                      setAbonnements(
-                        abonnements.map((x, j) => (j === i ? { ...x, depuis: e.target.value } : x)),
-                      )
-                    }
-                  />
-                </label>
-                <button
-                  className="btn sm"
-                  type="button"
-                  onClick={() => setAbonnements(abonnements.filter((_, j) => j !== i))}
-                >
-                  Retirer
-                </button>
+                {encaisse && (
+                  <button className="btn sm" type="button" onClick={() => setEncaisse('')}>
+                    Revenir au calculé
+                  </button>
+                )}
               </div>
-            ))}
-            <button
-              className="btn sm"
-              type="button"
-              onClick={() =>
-                setAbonnements([
-                  ...abonnements,
-                  { id: crypto.randomUUID(), libelle: '', montant: '', depuis: mois },
-                ])
-              }
-            >
-              Ajouter un abonnement
-            </button>
-            <p className="small muted">
-              Ces abonnements n’existent que dans le plan : ils ne créent aucune recette. Trajets
-              types et abonnements s’appliquent à la cascade après « Enregistrer ».
-            </p>
+              <p className="g-sous-total">
+                Encaissé retenu : <b>{eurCents(cascade.encaisseHtCents)}</b> HT
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="panel">
-          <div className="panel-h">
-            <h2>Cascade du mois</h2>
-            <input
-              className="input"
-              type="month"
-              aria-label="Mois de la cascade"
-              min={premier}
-              max={dernier}
-              value={mois}
-              onChange={(e) => e.target.value && setMois(e.target.value)}
-            />
+          <div className="panel">
+            <div className="panel-h">
+              <h2>2. Frais de la société</h2>
+            </div>
+            <div className="panel-b">
+              {tableau(cascade.detail.fraisSociete, 'Aucun frais de la société ce mois-ci.')}
+              <p className="g-sous-total">
+                Total hors taxes : <b>{eurCents(somme(cascade.detail.fraisSociete))}</b>
+              </p>
+            </div>
           </div>
-          <div className="panel-b">
-            <div className="g-champs2">
-              <label className="field">
-                <span>Encaissé du mois, HT (€) : laisser vide pour le calcul</span>
+
+          <div className="panel">
+            <div className="panel-h">
+              <h2>3. Ce qui vous est reversé en frais</h2>
+            </div>
+            <div className="panel-b">
+              <p className="small muted">
+                Votre société vous rembourse l’usage de votre voiture (IK), vos péages et ce que
+                vous avancez de votre poche (loyer…). Le forfait de déplacement refacturé au client
+                est une recette, comptée à l’étape 1.
+              </p>
+              {tableau(cascade.detail.fraisRembourses, 'Aucun frais à vous reverser ce mois-ci.')}
+              <p className="g-sous-total">
+                Sous-total à vous reverser :{' '}
+                <b data-testid="sous-total-frais">
+                  {eurCents(somme(cascade.detail.fraisRembourses))}
+                </b>
+              </p>
+
+              <h3>Vos déplacements types</h3>
+              {donnees.lieux.length === 0 ? (
+                <p className="small muted">
+                  Ajoutez d’abord vos lieux (avec leur distance aller-retour) dans l’onglet TVA
+                  &amp; IK : vos déplacements types s’appuient dessus.
+                </p>
+              ) : (
+                donnees.lieux.map((l) => {
+                  const t = deplacements[l.id]!;
+                  return (
+                    <div className="g-champs2" key={l.id}>
+                      <div className="field">
+                        <span>{l.nom}</span>
+                        <span className="small muted">{l.distanceKm} km aller-retour</span>
+                      </div>
+                      <label className="field">
+                        <span>A/R par mois</span>
+                        <input
+                          className="input num"
+                          inputMode="numeric"
+                          aria-label={`Aller-retours par mois : ${l.nom}`}
+                          value={t.nb}
+                          onChange={(e) => majDeplacement(l.id, { nb: e.target.value })}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Depuis</span>
+                        <input
+                          className="input"
+                          type="month"
+                          aria-label={`Déplacements à partir de : ${l.nom}`}
+                          value={t.depuis}
+                          onChange={(e) => majDeplacement(l.id, { depuis: e.target.value })}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Péage A/R (€)</span>
+                        <input
+                          className="input num"
+                          inputMode="decimal"
+                          aria-label={`Péage par aller-retour (€) : ${l.nom}`}
+                          value={t.peage}
+                          onChange={(e) => majDeplacement(l.id, { peage: e.target.value })}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Forfait refacturé A/R, HT (€)</span>
+                        <input
+                          className="input num"
+                          inputMode="decimal"
+                          aria-label={`Forfait refacturé par aller-retour (€) : ${l.nom}`}
+                          value={t.refacture}
+                          onChange={(e) => majDeplacement(l.id, { refacture: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  );
+                })
+              )}
+              {!donnees.baremeValide && (
+                <p className="small muted">
+                  Pas de barème validé : les IK ne sont pas estimées tant qu’il n’est pas validé
+                  dans l’onglet TVA &amp; IK.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-h">
+              <h2>4. Votre rémunération</h2>
+            </div>
+            <div className="panel-b">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={saisie.actif}
+                  onChange={(e) => modifier({ actif: e.target.checked })}
+                />{' '}
+                Compter cette rémunération dans la trésorerie (enregistré avec le plan)
+              </label>
+              <div className="g-curseur">
+                <input
+                  type="range"
+                  min={0}
+                  max={5000}
+                  step={50}
+                  aria-label="Rémunération nette mensuelle (€)"
+                  value={netEuros}
+                  onChange={(e) => modifier({ net: e.target.value })}
+                />
                 <input
                   className="input num"
                   inputMode="decimal"
-                  aria-label="Encaissé du mois, HT (€)"
-                  placeholder={cascade ? euros(cascade.encaisseCalculeHtCents) : ''}
-                  value={encaisse}
-                  onChange={(e) => setEncaisse(e.target.value)}
+                  aria-label="Montant de la rémunération nette (€)"
+                  value={saisie.net}
+                  onChange={(e) => modifier({ net: e.target.value })}
                 />
-              </label>
-              {encaisse && (
-                <button className="btn sm" type="button" onClick={() => setEncaisse('')}>
-                  Revenir au calculé
-                </button>
-              )}
+                <span className="small muted">€ nets par mois</span>
+              </div>
+              <div className="g-champs2">
+                <label className="field">
+                  <span>Cotisations (% du net)</span>
+                  <input
+                    className="input num"
+                    inputMode="decimal"
+                    aria-label="Cotisations (% du net)"
+                    value={saisie.taux}
+                    onChange={(e) => modifier({ taux: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>Minimum annuel (€)</span>
+                  <input
+                    className="input num"
+                    inputMode="decimal"
+                    aria-label="Minimum annuel de cotisations (€)"
+                    value={saisie.minimum}
+                    onChange={(e) => modifier({ minimum: e.target.value })}
+                  />
+                </label>
+              </div>
+              <p className="g-sous-total">
+                Cotisations URSSAF estimées : <b>{eurCents(cascade.urssafCents)}</b>. Coût de votre
+                rémunération pour la société :{' '}
+                <b>{eurCents(cascade.netCents + cascade.urssafCents)}</b>
+              </p>
+              <p className="small muted">
+                Valeurs proposées, une estimation à faire confirmer par votre comptable : les
+                cotisations d’un gérant sont dues même à zéro rémunération (le minimum annuel, étalé
+                sur douze mois).
+              </p>
+              <ul className="small muted">
+                {cascade.avertissements.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
             </div>
-            {cascade ? (
-              <>
-                <div className="g-cascade" aria-label={`Cascade de ${libelleMois(cascade.mois)}`}>
-                  {marches.map((m) => (
-                    <div className="g-marche" key={m.cle}>
-                      <span>
-                        {m.entree ? '' : '− '}
-                        {m.libelle}
-                      </span>
-                      <span className="g-barre-fond">
-                        <span
-                          className={`g-barre ${m.entree ? 'entree' : 'sortie'}`}
-                          style={{ width: largeur(m.cents) }}
-                        />
-                      </span>
-                      <span className="num">{eurCents(m.cents)}</span>
-                    </div>
-                  ))}
-                  <div className="g-marche reste" data-testid="marche-reste">
-                    <span>= Reste dans la société</span>
-                    <span className="g-barre-fond">
-                      <span
-                        className={`g-barre ${cascade.resteSocieteCents < 0 ? 'rouge' : 'entree'}`}
-                        style={{ width: largeur(cascade.resteSocieteCents) }}
-                      />
-                    </span>
-                    <span className="num">{eurCents(cascade.resteSocieteCents)}</span>
-                  </div>
-                </div>
-                <div className="g-perso">
-                  <span>Arrive sur votre compte perso</span>
-                  <b data-testid="compte-perso">{eurCents(cascade.comptePersoCents)}</b>
-                  <span className="small muted">
-                    rémunération nette {eurCents(cascade.netCents)} + frais remboursés{' '}
-                    {eurCents(cascade.fraisRembourses.totalCents)}
-                  </span>
-                </div>
-                <ul className="small muted">
-                  {cascade.avertissements.map((a) => (
-                    <li key={a}>{a}</li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className="muted">Calcul en cours…</p>
-            )}
           </div>
         </div>
-      </div>
+      )}
       <div className="g-plan-actions">
         <button className="btn primary" type="button" onClick={() => void enregistrer()}>
           Enregistrer
         </button>
         {enregistre && <span className="small muted">Plan enregistré.</span>}
+        <span className="small muted">
+          Enregistre la rémunération et les déplacements types ; vos simulations de lignes ne sont
+          jamais enregistrées.
+        </span>
       </div>
     </div>
   );

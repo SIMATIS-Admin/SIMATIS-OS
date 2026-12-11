@@ -124,6 +124,7 @@ export async function listPlans(db: Executor, instance: Instance): Promise<PlanL
         demarrageConfirme: plansAction.demarrageConfirme,
         statut: plansAction.statut,
         originePlanId: plansAction.originePlanId,
+        brouillon: plansAction.brouillon,
         entrepriseNom: entreprises.nom,
         nbChantiers: sql<number>`(select count(*)::int from ${planChantiers} where ${planChantiers.planId} = ${plansAction.id})`,
         nbActions: sql<number>`(select count(*)::int from ${planActions} where ${planActions.planId} = ${plansAction.id})`,

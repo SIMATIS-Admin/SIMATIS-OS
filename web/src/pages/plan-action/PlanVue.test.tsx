@@ -14,6 +14,9 @@ const api = vi.hoisted(() => ({
   supprimerElementPlan: vi.fn(),
   fetchVersionsPlan: vi.fn(),
   figerVersionPlan: vi.fn(),
+  importerAtelierPlan: vi.fn(),
+  demanderBrouillonPlan: vi.fn(),
+  annulerBrouillonPlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -368,6 +371,46 @@ describe("Plan d'action : plan ouvert", () => {
       rendre();
       await screen.findByDisplayValue('Plan fictif');
       expect(screen.queryByRole('button', { name: 'Figer une nouvelle version' })).toBeNull();
+    });
+  });
+
+  describe('premier jet', () => {
+    const vide = () => {
+      const c = planFictif();
+      return { ...c, chantiers: [], actions: [], responsabilites: [] };
+    };
+
+    it('un plan vide propose le premier jet ; un plan rempli, non', async () => {
+      api.fetchPlan.mockResolvedValue(vide());
+      rendre();
+      expect(await screen.findByRole('heading', { name: 'Premier jet du plan' })).toBeTruthy();
+      cleanup();
+      api.fetchPlan.mockResolvedValue(planFictif());
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(screen.queryByRole('heading', { name: 'Premier jet du plan' })).toBeNull();
+    });
+
+    it('un plan commercial envoyé ne le propose pas', async () => {
+      const c = vide();
+      api.fetchPlan.mockResolvedValue({
+        ...c,
+        plan: { ...c.plan, nature: 'commercial', statut: 'envoye' },
+      });
+      rendre();
+      await screen.findByDisplayValue('Plan fictif');
+      expect(screen.queryByRole('heading', { name: 'Premier jet du plan' })).toBeNull();
+    });
+
+    it('après la demande, le plan est relu', async () => {
+      api.fetchPlan.mockResolvedValue(vide());
+      api.demanderBrouillonPlan.mockResolvedValue({});
+      rendre();
+      fireEvent.change(await screen.findByLabelText('Notes à partir desquelles rédiger'), {
+        target: { value: 'Notes fictives.' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Demander à Claude' }));
+      await waitFor(() => expect(api.fetchPlan).toHaveBeenCalledTimes(2));
     });
   });
 });
