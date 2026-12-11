@@ -199,7 +199,7 @@ describe('Diagnostic', () => {
     // La fenêtre de création ne valide pas le formulaire du projet.
     expect(api.creerProjetDiag).not.toHaveBeenCalled();
     expect(api.createContact.mock.calls[0]?.[1]).toMatchObject({
-      nom: 'Dirigeant Fictif',
+      nomFamille: 'Dirigeant Fictif',
       entrepriseId: 'e1',
     });
 

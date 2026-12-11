@@ -98,7 +98,10 @@ export async function ajouterAuRadar(
       db,
       instance,
       {
-        nom: nomComplet,
+        // Prénom saisi à part : il reste distinct du nom de famille ; sinon un seul nom complet.
+        ...(vide(input.prenom)
+          ? { prenom: vide(input.prenom), nomFamille: input.nom.trim() }
+          : { nom: input.nom.trim() }),
         fonction: vide(input.fonction),
         email,
         entrepriseId,

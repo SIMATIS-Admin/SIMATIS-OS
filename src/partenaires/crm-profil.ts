@@ -20,6 +20,7 @@ import {
 } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { separerNom } from '../crm/nom-contact.js';
 import type { ObjetCrm, Voit } from './schema.js';
 
 // The CRM records of an instance in the fields of the profile crm/1 (kit, crm.js): what is read
@@ -184,6 +185,10 @@ async function lireBrut(
         libelle: r.nom,
         champs: {
           nom: r.nom,
+          // Champs maison du profil : seulement quand la séparation existe, `nom` restant seul
+          // lu par les partenaires qui ne les connaissent pas.
+          ...(r.prenom ? { x_prenom: r.prenom } : {}),
+          ...(r.nomFamille ? { x_nom_famille: r.nomFamille } : {}),
           fonction: r.fonction,
           email: r.email,
           emails: autres.get(r.id) ?? [],
@@ -423,13 +428,24 @@ function colonnes(objet: ObjetCrm, champs: Record<string, unknown>): Record<stri
       mettre('taille', 'taille', nombre);
       mettre('domaine', 'domaine', texte);
       break;
-    case 'contact':
+    case 'contact': {
       mettre('nom', 'nom', texte, true);
+      mettre('x_prenom', 'prenom', texte);
+      mettre('x_nom_famille', 'nomFamille', texte);
+      // Un nom complet seul est séparé quand c'est sûr ; sinon la séparation (devenue fausse) se vide
+      // d'elle-même, par le déclencheur de la base.
+      const complet = a('nom') ? texte(v('nom')) : null;
+      const separe = complet && !a('x_prenom') && !a('x_nom_famille') ? separerNom(complet) : null;
+      if (separe) {
+        out.prenom = separe.prenom;
+        out.nomFamille = separe.nomFamille;
+      }
       mettre('fonction', 'fonction', texte);
       mettre('email', 'email', texte);
       mettre('telephone', 'telephone', texte);
       mettre('role', 'role', texte);
       break;
+    }
     case 'affaire':
       mettre('titre', 'titre', texte, true);
       mettre('etape', 'etape', texte, true);

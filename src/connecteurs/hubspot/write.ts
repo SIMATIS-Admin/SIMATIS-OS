@@ -31,6 +31,17 @@ const typeHubspot = (type: unknown) =>
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
+// HubSpot has two fields: those given by the OS go through as they are; only a full name alone is
+// cut, at its last word.
+function nomHubspot(d: Record<string, unknown>): { firstname?: string; lastname?: string } {
+  const prenom = str(d.prenom);
+  const famille = str(d.nomFamille);
+  if (prenom || famille)
+    return { ...(prenom ? { firstname: prenom } : {}), ...(famille ? { lastname: famille } : {}) };
+  const nom = str(d.nom);
+  return nom ? splitName(nom) : {};
+}
+
 function splitName(nom: string): { firstname: string; lastname: string } {
   const parts = nom.trim().split(/\s+/);
   return {
@@ -106,9 +117,8 @@ export async function writeHubspot(
     }
     case 'contact.update': {
       const id = await hubspotId(ctx, contacts, d.contactId);
-      const nom = str(d.nom);
       const properties = sans({
-        ...(nom ? splitName(nom) : {}),
+        ...nomHubspot(d),
         email: str(d.email),
         phone: str(d.telephone),
         jobtitle: str(d.fonction),
@@ -266,11 +276,11 @@ export async function writeHubspot(
       break;
     }
     case 'contact.create': {
-      const nom = str(d.nom);
-      if (!nom) throw new EcritureRefusee('Nom manquant');
+      const nomCrm = nomHubspot(d);
+      if (!nomCrm.firstname && !nomCrm.lastname) throw new EcritureRefusee('Nom manquant');
       const company = d.entrepriseId ? await hubspotId(ctx, entreprises, d.entrepriseId) : null;
       const properties = sans({
-        ...splitName(nom),
+        ...nomCrm,
         email: str(d.email),
         phone: str(d.telephone),
         jobtitle: str(d.fonction),

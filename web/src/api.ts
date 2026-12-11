@@ -48,6 +48,8 @@ export type Contact = {
   id: string;
   statut: StatutCommercial;
   nom: string;
+  prenom?: string | null;
+  nomFamille?: string | null;
   fonction: string | null;
   email: string | null;
   telephone: string | null;
@@ -769,7 +771,10 @@ export const createEntreprise = (
 export const createContact = (
   slug: string,
   input: {
-    nom: string;
+    // Au moins un des trois ; un seul champ reste accepté.
+    nom?: string;
+    prenom?: string;
+    nomFamille?: string;
     fonction?: string;
     email?: string;
     telephone?: string;

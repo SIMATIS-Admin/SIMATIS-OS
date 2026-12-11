@@ -94,8 +94,27 @@ describe('HubSpot mapping', () => {
       id: '1',
       properties: { firstname: 'Agathe', lastname: 'Vallière', email: 'a@b.example' },
     });
-    expect(c).toEqual({ nom: 'Agathe Vallière', email: 'a@b.example', entrepriseSourceId: null });
+    expect(c).toEqual({
+      nom: 'Agathe Vallière',
+      prenom: 'Agathe',
+      nomFamille: 'Vallière',
+      email: 'a@b.example',
+      entrepriseSourceId: null,
+    });
     expect('telephone' in c).toBe(false);
+  });
+
+  it('keeps first and last name apart, and falls back to the email without a name', () => {
+    expect(mapContact({ id: '2', properties: { lastname: 'Seul' } })).toMatchObject({
+      nom: 'Seul',
+      prenom: null,
+      nomFamille: 'Seul',
+    });
+    expect(mapContact({ id: '3', properties: { email: 'x@y.example' } })).toMatchObject({
+      nom: 'x@y.example',
+      prenom: null,
+      nomFamille: null,
+    });
   });
 });
 
@@ -566,6 +585,35 @@ describe('HubSpot mirror', () => {
       { to: { id: '201' }, ...assoc(202) },
       { to: { id: '101' }, ...assoc(190) },
       { to: { id: '301' }, ...assoc(214) },
+    ]);
+  });
+
+  it('writes the first and last name of a contact as they are, without guessing where the name splits', async () => {
+    const agathe = (
+      await t.owner.pool.query<{ id: string }>(
+        'select id from contacts where instance_id = $1 and source_id = $2',
+        [a.id, '201'],
+      )
+    ).rows[0]?.id;
+    const armed = { ...a, config: { ecrituresReelles: true } };
+    const ecrire = (op: string, data: Record<string, unknown>) =>
+      inA((tx) => writeVia(tx, armed, 'crm', { op, data }, { secretsDir, realWrites: true }));
+    portal.calls.length = 0;
+    await ecrire('contact.update', {
+      contactId: agathe,
+      prenom: 'Agathe Marie',
+      nomFamille: 'Vallière Roux',
+    });
+    await ecrire('contact.update', { contactId: agathe, nomFamille: 'Roux' });
+    await ecrire('contact.create', { prenom: 'Alice', nomFamille: 'Fictive' });
+    await ecrire('contact.create', { nom: 'Bruno Jean Fictif' });
+    expect(
+      portal.calls.map((c) => (c.body as { properties: Record<string, string> }).properties),
+    ).toEqual([
+      { firstname: 'Agathe Marie', lastname: 'Vallière Roux' },
+      { lastname: 'Roux' },
+      { firstname: 'Alice', lastname: 'Fictive' },
+      { firstname: 'Bruno Jean', lastname: 'Fictif' },
     ]);
   });
 

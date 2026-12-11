@@ -437,7 +437,12 @@ registerPropositionType({
         ),
       );
     const [lien] = await tx
-      .select({ contactId: contacts.id, nom: contacts.nom, email: contacts.email })
+      .select({
+        contactId: contacts.id,
+        nom: contacts.nom,
+        prenom: contacts.prenom,
+        email: contacts.email,
+      })
       .from(opportunites)
       .leftJoin(
         contacts,
@@ -471,7 +476,14 @@ registerPropositionType({
       relance = ` Relance à J+${DELAI_RELANCE_JOURS} non créée (${error instanceof Error ? error.message : String(error)}).`;
     }
     const message =
-      (await brouillonDuDevis(tx, ctx, current, lien?.email ?? null, lien?.nom ?? null)) + relance;
+      (await brouillonDuDevis(
+        tx,
+        ctx,
+        current,
+        lien?.email ?? null,
+        lien?.nom ?? null,
+        lien?.prenom ?? null,
+      )) + relance;
     return { simulation: false, statut: 'transmis', message };
   },
 });
@@ -486,13 +498,14 @@ async function brouillonDuDevis(
   d: Devis,
   email: string | null,
   nomContact: string | null,
+  prenomContact: string | null,
 ): Promise<string> {
   if (!email) {
     return 'Aucune adresse pour le contact de l’affaire : brouillon non créé, le PDF reste téléchargeable depuis le devis.';
   }
   const validite = d.validite ? new Date(d.validite).toLocaleDateString('fr-FR') : null;
   const html = [
-    paragraphe(salutation(nomContact)),
+    paragraphe(salutation(nomContact, prenomContact)),
     paragraphe(
       `Comme convenu, vous trouverez ci-joint notre proposition « ${echapper(d.titre)} » (devis ${echapper(d.numero)})${validite ? `, valable jusqu’au ${validite}` : ''}.`,
     ),

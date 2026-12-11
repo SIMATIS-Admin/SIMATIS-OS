@@ -95,7 +95,8 @@ describe('CRM screens', () => {
   it('creates a contact attached to a company', async () => {
     render(<Contacts slug="aquaterra" />);
     fireEvent.click(await screen.findByText('Nouveau contact'));
-    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Paul Brunet' } });
+    fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: 'Paul' } });
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Brunet' } });
     fireEvent.change(screen.getByLabelText('Email'), {
       target: { value: 'p.brunet@exemple.test' },
     });
@@ -106,8 +107,26 @@ describe('CRM screens', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({
       url: '/api/i/aquaterra/contacts',
-      body: { nom: 'Paul Brunet', email: 'p.brunet@exemple.test', entrepriseId: 'e1' },
+      body: {
+        prenom: 'Paul',
+        nomFamille: 'Brunet',
+        email: 'p.brunet@exemple.test',
+        entrepriseId: 'e1',
+      },
     });
+  });
+
+  it('accepte un contact avec le prénom seul ou le nom seul, pas sans aucun des deux', async () => {
+    render(<Contacts slug="aquaterra" />);
+    fireEvent.click(await screen.findByText('Nouveau contact'));
+    const creer = screen.getByRole<HTMLButtonElement>('button', { name: 'Créer' });
+    expect(creer.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Brunet' } });
+    expect(creer.disabled).toBe(false);
+    fireEvent.click(creer);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ nomFamille: 'Brunet' });
+    expect(calls.find((c) => c.method === 'POST')?.body).not.toHaveProperty('prenom');
   });
 
   it('deletes the selected companies in bulk and reloads the list', async () => {
