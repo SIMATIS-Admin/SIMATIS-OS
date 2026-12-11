@@ -4568,6 +4568,8 @@ export type JourCockpit = {
   mandats: { slug: string; nom: string; nomAgenda: string | null }[];
   // Choix forcé par le pilote (`mon-activite` ou un slug de mandat) ; null = l'agenda décide.
   mandatChoisi: string | null;
+  // Lundi de la semaine dont la proposition attend sa validation (rappel dans le cockpit).
+  semaineAValider?: string | null;
 };
 const cockpitJour = (slug: string, path = '') => inst(slug, `cockpit/jour${path}`);
 export const fetchJourCockpit = (slug: string, jour: string) =>
@@ -4577,6 +4579,9 @@ export const choisirMandatDuJour = (slug: string, jour: string, mandat: string |
   sendJson<JourCockpit>('POST', cockpitJour(slug, '/mandat'), { jour, slug: mandat });
 export const reorganiserJour = (slug: string, jour: string) =>
   sendJson<JourCockpit>('POST', cockpitJour(slug, '/reorganiser'), { jour });
+// Reporte une tâche au prochain jour ouvré, dans l'OS seul. `espace` : le slug de la tâche.
+export const reporterTacheDuJour = (slug: string, jour: string, espace: string, id: string) =>
+  sendJson<JourCockpit>('POST', cockpitJour(slug, '/reporter'), { jour, slug: espace, id });
 export const marquerSeance = (slug: string, jour: string, cle: CleSeanceCockpit, fait: boolean) =>
   sendJson<{ seancesFaites: CleSeanceCockpit[] }>(
     'POST',
@@ -4601,6 +4606,8 @@ export type TacheSemaine = {
   // null : la tâche ne tient pas dans la semaine (surcharge).
   jour: string | null;
   retard: boolean;
+  // Fin prévue de l'action dans le plan (absente des propositions enregistrées avant le report).
+  fin?: string | null;
   tacheId?: string;
 };
 export type JourSemaine = {

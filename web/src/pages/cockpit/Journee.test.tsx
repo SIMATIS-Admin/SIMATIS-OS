@@ -7,6 +7,10 @@ const api = vi.hoisted(() => ({
   fetchJourCockpit: vi.fn(),
   choisirMandatDuJour: vi.fn(),
   reorganiserJour: vi.fn(),
+  reporterTacheDuJour: vi.fn(),
+  fetchSemaineCockpit: vi.fn(),
+  recalculerSemaine: vi.fn(),
+  validerSemaine: vi.fn(),
   marquerSeance: vi.fn(),
   marquerTacheFaite: vi.fn(),
   marquerSujetTraite: vi.fn(),
@@ -538,5 +542,53 @@ describe('Journee', () => {
     await programme();
     expect(screen.getByRole('img', { name: "50 % de l'objectif" })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Contacts : 18 sur 40' })).toBeTruthy();
+  });
+
+  it('propose de reporter une tâche qui déborde au prochain jour ouvré, puis recharge le jour', async () => {
+    const debord = el({
+      id: 'tache:t9',
+      genre: 'tache',
+      titre: 'Tâche qui déborde',
+      source: { type: 'tache', id: 't9', slug: 'mandat-a' },
+    });
+    const base = avec([]);
+    api.fetchJourCockpit.mockResolvedValue({
+      ...base,
+      programme: { ...base.programme, debordement: [debord] },
+    });
+    api.reporterTacheDuJour.mockResolvedValue(base);
+    render(<Journee slug="simatis" />);
+    await programme();
+    fireEvent.click(screen.getByText(/Débordement \(1\)/));
+    const bouton = screen.getByRole('button', { name: 'Reporter : Tâche qui déborde' });
+    expect(bouton.textContent).toMatch(/^Reporter à (lundi|mardi|mercredi|jeudi|vendredi)$/);
+    fireEvent.click(bouton);
+    await waitFor(() =>
+      expect(api.reporterTacheDuJour).toHaveBeenCalledWith('simatis', aujourdhui, 'mandat-a', 't9'),
+    );
+    await waitFor(() => expect(screen.queryByText(/Débordement/)).toBeNull());
+  });
+
+  it('rappelle de valider la semaine et ouvre la fenêtre sur la bonne semaine', async () => {
+    api.fetchJourCockpit.mockResolvedValue({ ...jour(), semaineAValider: '2027-01-18' });
+    api.fetchSemaineCockpit.mockResolvedValue({
+      lundi: '2027-01-18',
+      statut: 'proposee',
+      agenda: 'ok',
+      valideeLe: null,
+      proposition: { lundi: '2027-01-18', jours: [], taches: [], genereAt: '2027-01-15T09:00:00Z' },
+    });
+    render(<Journee slug="simatis" />);
+    expect(await screen.findByText(/La semaine du 18 janvier n.est pas validée/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Valider la semaine' }));
+    expect(await screen.findByRole('dialog', { name: 'Planifier la semaine' })).toBeTruthy();
+    expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis', '2027-01-18');
+  });
+
+  it('sans semaine en attente, aucun rappel', async () => {
+    api.fetchJourCockpit.mockResolvedValue({ ...jour(), semaineAValider: null });
+    render(<Journee slug="simatis" />);
+    await programme();
+    expect(screen.queryByText(/n.est pas validée/)).toBeNull();
   });
 });
