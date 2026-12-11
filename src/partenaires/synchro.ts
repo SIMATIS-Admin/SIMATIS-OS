@@ -526,7 +526,32 @@ export async function recevoirDonnees(
           });
       }
     }
-    if (id && fusion.etat) await retenirEtat(tx, p, objet, c.ref, id, fusion.etat);
+    if (id && fusion.etat) {
+      let etat = fusion.etat;
+      if (objet === 'contact') {
+        // La séparation prénom / nom faite ici à l'arrivée du nom complet n'est pas une modification
+        // de Marc : on la retient comme déjà échangée, sinon elle repartirait chez le partenaire.
+        const [apres] = await lireFiches(tx, objet, p.voit, { ids: [id] });
+        const derives = ['x_prenom', 'x_nom_famille'].filter(
+          (k) => apres?.champs[k] != null && !Object.hasOwn(etat.champs, k),
+        );
+        if (apres && derives.length)
+          etat = {
+            ...etat,
+            champs: {
+              ...etat.champs,
+              ...Object.fromEntries(derives.map((k) => [k, apres.champs[k]])),
+            },
+            dates: {
+              ...etat.dates,
+              ...Object.fromEntries(
+                derives.map((k) => [k, etat.dates.nom ?? apres.modifieLe.toISOString()]),
+              ),
+            },
+          };
+      }
+      await retenirEtat(tx, p, objet, c.ref, id, etat);
+    }
     if (fusion.conflits.length) {
       bilan.conflits++;
       const nommee = appliquer?.champs.nom ?? appliquer?.champs.titre;

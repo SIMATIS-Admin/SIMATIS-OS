@@ -32,6 +32,7 @@ describe('contacts:separer', () => {
       { instanceId: sep.id, nom: 'Bruno Fictif' },
       { instanceId: sep.id, nom: 'Chloé' },
       { instanceId: sep.id, nom: 'Denis Jean FICTIF' },
+      { instanceId: sep.id, nom: 'Le Fictif' },
       { instanceId: sep.id, nom: 'Émile Séparé', prenom: 'Émile', nomFamille: 'Séparé' },
       { instanceId: autre.id, nom: 'Fanny AILLEURS' },
     ]);
@@ -43,10 +44,11 @@ describe('contacts:separer', () => {
   it('simule sans rien écrire et liste les cas douteux', async () => {
     expect(await run('contacts:separer', '--slug', 'sep')).toBe(0);
     const sortie = lines.join('\n');
-    expect(sortie).toMatch(/1 contact/);
-    expect(sortie).toContain('Bruno Fictif');
+    expect(sortie).toMatch(/2 contact/);
     expect(sortie).toContain('Chloé');
     expect(sortie).toContain('Denis Jean FICTIF');
+    expect(sortie).toContain('Le Fictif');
+    expect(sortie).not.toContain('Bruno Fictif');
     expect(sortie).not.toContain('Émile Séparé');
     expect(await ligne('Alice FICTIVE')).toEqual({ prenom: null, nom_famille: null });
   });
@@ -54,7 +56,8 @@ describe('contacts:separer', () => {
   it('avec --appliquer, sépare les cas sûrs, laisse les douteux et l’autre instance', async () => {
     expect(await run('contacts:separer', '--slug', 'sep', '--appliquer')).toBe(0);
     expect(await ligne('Alice FICTIVE')).toEqual({ prenom: 'Alice', nom_famille: 'FICTIVE' });
-    expect(await ligne('Bruno Fictif')).toEqual({ prenom: null, nom_famille: null });
+    expect(await ligne('Bruno Fictif')).toEqual({ prenom: 'Bruno', nom_famille: 'Fictif' });
+    expect(await ligne('Le Fictif')).toEqual({ prenom: null, nom_famille: null });
     expect(await ligne('Émile Séparé')).toEqual({ prenom: 'Émile', nom_famille: 'Séparé' });
     expect(await ligne('Fanny AILLEURS')).toEqual({ prenom: null, nom_famille: null });
   });

@@ -50,9 +50,14 @@ describe('Contacts : prénom et nom de famille', () => {
     expect(c).toMatchObject({ nom: 'Bruno FICTIF', prenom: 'Bruno', nomFamille: 'FICTIF' });
   });
 
-  it('laisse sans séparation un nom complet douteux', async () => {
+  it('sépare aussi « Prénom Nom » sans majuscules', async () => {
     const c = await creer({ nom: 'Chloé Fictive' });
-    expect(c).toMatchObject({ nom: 'Chloé Fictive', prenom: null, nomFamille: null });
+    expect(c).toMatchObject({ nom: 'Chloé Fictive', prenom: 'Chloé', nomFamille: 'Fictive' });
+  });
+
+  it('laisse sans séparation un nom complet douteux', async () => {
+    const c = await creer({ nom: 'Chloé' });
+    expect(c).toMatchObject({ nom: 'Chloé', prenom: null, nomFamille: null });
   });
 
   it('refuse un contact sans aucun nom', async () => {

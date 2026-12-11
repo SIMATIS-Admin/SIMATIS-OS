@@ -1,8 +1,14 @@
 import { CIVILITES, enMajuscules } from '../mail/gabarit.js';
 
-// Sépare un nom complet seulement quand c'est sûr : deux mots (civilités mises à part), dont un en
-// majuscules, le nom de famille (« Jeanne DUPONT », « DUPONT Jeanne »). Le reste est douteux
-// (« Jeanne Dupont », trois mots, un seul mot) : null, on ne devine pas.
+// Un premier mot qui est une particule (« De Gaulle », « Le Roux ») est le début d'un nom de famille,
+// pas un prénom : on ne devine pas.
+const PARTICULES = /^(de|du|des|d'|d’|le|la|les|van|von|der|den|ben|el|al|di|da|dos|del)$/i;
+
+// Sépare un nom complet seulement quand c'est sûr : deux mots (civilités mises à part), sans arobase
+// ni chiffre. Quand l'un des deux est en majuscules, c'est le nom de famille (« Jeanne DUPONT »,
+// « DUPONT Jeanne »). Sinon l'ordre français « Prénom Nom » fait foi (« Jeanne Dupont »), sauf si le
+// premier mot est une particule. Le reste est douteux (trois mots, un seul mot, deux mots en
+// majuscules) : null, on ne devine pas.
 export function decouperNom(nom: string): { prenom: string; nomFamille: string } | null {
   const mots = nom
     .trim()
@@ -10,8 +16,13 @@ export function decouperNom(nom: string): { prenom: string; nomFamille: string }
     .filter((m) => m && !CIVILITES.test(m));
   if (mots.length !== 2) return null;
   const [a, b] = mots as [string, string];
-  if (enMajuscules(a) === enMajuscules(b)) return null;
-  return enMajuscules(a) ? { prenom: b, nomFamille: a } : { prenom: a, nomFamille: b };
+  if (/[@\d]/.test(nom)) return null;
+  const majA = enMajuscules(a);
+  const majB = enMajuscules(b);
+  if (majA && majB) return null;
+  if (majA) return { prenom: b, nomFamille: a };
+  if (majB) return { prenom: a, nomFamille: b };
+  return PARTICULES.test(a) ? null : { prenom: a, nomFamille: b };
 }
 
 // Pour la création et la réception : on ne sépare que l'ordre « prénom nom » sans civilité, afin que
