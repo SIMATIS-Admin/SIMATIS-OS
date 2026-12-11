@@ -60,7 +60,7 @@ import {
   reglagesSchema,
 } from './tresorerie.js';
 import { type Hypothese } from './pipe.js';
-import { planSchema } from './plan.js';
+import { ajustementSchema, planSchema } from './plan.js';
 import { calculerCascade, lirePlanComplet } from './plan-service.js';
 import { remunerationSchema } from './remuneration.js';
 import {
@@ -537,20 +537,23 @@ export function registerGestionRoutes(app: FastifyInstance, deps: { db: Database
     });
   });
   // `net`, `taux`, `minimum` et `actif` essaient une rémunération sans l'enregistrer ; `encaisse` force
-  // l'encaissé du mois pour tester un montant.
-  const centimes = z.coerce.number().int().min(0).max(100_000_000);
+  // l'encaissé du mois pour tester un montant ; `plan` remplace le plan enregistré le temps du calcul ;
+  // `ajustements` excluent ou changent des lignes pour simuler (rien n'est modifié dans Gestion).
+  const centimes = z.number().int().min(0).max(100_000_000);
   const cascadeSchema = z.object({
     mois: moisSchema,
     net: centimes.optional(),
     encaisse: centimes.optional(),
-    taux: z.coerce.number().min(0).max(100).optional(),
+    taux: z.number().min(0).max(100).optional(),
     minimum: centimes.optional(),
-    actif: z.enum(['0', '1']).optional(),
+    actif: z.boolean().optional(),
+    plan: planSchema.optional(),
+    ajustements: z.array(ajustementSchema).max(200).optional(),
   });
-  app.get<{ Params: { slug: string }; Querystring: Record<string, string> }>(
+  app.post<{ Params: { slug: string } }>(
     '/api/i/:slug/gestion/plan/cascade',
     async (request, reply) => {
-      const q = cascadeSchema.safeParse(request.query);
+      const q = cascadeSchema.safeParse(request.body);
       if (!q.success) return invalide(reply);
       return dansGestion(request.params.slug, reply, (tx) =>
         calculerCascade(tx, {
@@ -560,8 +563,10 @@ export function registerGestionRoutes(app: FastifyInstance, deps: { db: Database
             netCents: q.data.net,
             tauxCotisations: q.data.taux,
             minimumAnnuelCents: q.data.minimum,
-            actif: q.data.actif === undefined ? undefined : q.data.actif === '1',
+            actif: q.data.actif,
           },
+          plan: q.data.plan,
+          ajustements: q.data.ajustements,
         }),
       );
     },

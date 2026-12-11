@@ -38,7 +38,23 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
   const envoyer = (method: 'POST' | 'PUT', url: string, payload: object) =>
     app.inject({ method, url: `${base}${url}`, payload });
   const lire = (url: string) => app.inject({ method: 'GET', url: `${base}${url}` });
-  const cascade = async (query: string) => (await lire(`/plan/cascade?${query}`)).json<Cascade>();
+  const poster = (corps: object) =>
+    app.inject({ method: 'POST', url: `${base}/plan/cascade`, payload: corps });
+  const cascadeCorps = async (corps: object) => (await poster(corps)).json<Cascade>();
+  // « mois=2031-03&net=100000 » : écriture courte des essais, convertie en corps de requête.
+  const cascade = (query: string) => {
+    const q = new URLSearchParams(query);
+    const corps: Record<string, unknown> = { mois: q.get('mois') };
+    for (const [cle, nom] of [
+      ['net', 'net'],
+      ['encaisse', 'encaisse'],
+      ['minimum', 'minimum'],
+      ['taux', 'taux'],
+    ] as const)
+      if (q.has(cle)) corps[nom] = Number(q.get(cle));
+    if (q.has('actif')) corps.actif = q.get('actif') === '1';
+    return cascadeCorps(corps);
+  };
 
   const remuneration = {
     actif: true,
@@ -72,12 +88,17 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
     for (const [methode, url] of [
       ['GET', '/api/i/plan-mandat/gestion/plan'],
       ['PUT', '/api/i/plan-mandat/gestion/plan'],
-      ['GET', '/api/i/plan-mandat/gestion/plan/cascade?mois=2031-03'],
+      ['POST', '/api/i/plan-mandat/gestion/plan/cascade'],
     ] as const) {
       const r = await app.inject({
         method: methode,
         url,
-        payload: methode === 'PUT' ? { plan: PLAN_VIDE, remuneration: null } : undefined,
+        payload:
+          methode === 'PUT'
+            ? { plan: PLAN_VIDE, remuneration: null }
+            : methode === 'POST'
+              ? { mois: '2031-03' }
+              : undefined,
       });
       expect(r.statusCode).toBe(403);
     }
@@ -209,6 +230,85 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
     expect(c.avertissements.join(' ')).toContain('Pipe non compté');
   });
 
+  it('le détail liste chaque ligne, et les totaux en sont la somme', async () => {
+    const c = await cascade('mois=2031-03');
+    const d = c.detail;
+    // Recettes : la recette de Gestion, l'abonnement fictif du plan et le forfait de déplacement.
+    expect(d.recettes.map((l) => [l.libelle, l.montantCents])).toEqual([
+      ['Recette fictive', 400_000],
+      ['Abonnement fictif', 50_000],
+      ['Forfait de déplacement : Lieu fictif', 32_000],
+    ]);
+    const recette = d.recettes[0]!;
+    expect(recette.origine).toMatchObject({ kind: 'revenu', type: 'commission' });
+    expect(recette.cle).toBe(`revenu:${recette.origine!.id}`);
+    expect(d.recettes[1]!.origine).toBeNull();
+    expect(d.recettes[2]!.detail).toBe('4 aller-retours × 80 €');
+    // Frais de la société : hors taxes, la dépense sans TVA est comptée toutes taxes comprises.
+    expect(d.fraisSociete.map((l) => [l.libelle, l.montantCents])).toEqual([
+      ['Outil fictif', 60_000],
+      ['Achat sans TVA fictif', 10_000],
+    ]);
+    expect(d.fraisSociete[0]!.origine).toMatchObject({ kind: 'depense' });
+    // Frais remboursés : IK et péage par destination, loyer avancé.
+    expect(d.fraisRembourses.map((l) => [l.nature, l.libelle, l.montantCents])).toEqual([
+      ['ik', 'IK : Lieu fictif', 24_000],
+      ['peage', 'Péages : Lieu fictif', 5_600],
+      ['avance', 'Loyer fictif', 40_000],
+    ]);
+    expect(d.fraisRembourses[0]!.detail).toBe('4 aller-retours × 100 km = 400 km');
+    expect(d.fraisRembourses[2]!.origine).toMatchObject({ kind: 'depense' });
+    const somme = (l: { montantCents: number }[]) => l.reduce((t, x) => t + x.montantCents, 0);
+    expect(c.encaisseCalculeHtCents).toBe(somme(d.recettes));
+    expect(c.fraisSocieteHtCents).toBe(somme(d.fraisSociete));
+    expect(c.fraisRembourses.totalCents).toBe(somme(d.fraisRembourses));
+  });
+
+  it('la simulation exclut ou change des lignes sans rien modifier dans Gestion', async () => {
+    const avant = (await cascade('mois=2031-03')).detail;
+    const recette = avant.recettes[0]!;
+    const outil = avant.fraisSociete[0]!;
+    const loyer = avant.fraisRembourses[2]!;
+    const c = await cascadeCorps({
+      mois: '2031-03',
+      ajustements: [
+        { cle: recette.cle, exclu: true },
+        { cle: outil.cle, montantCents: 30_000 },
+        { cle: loyer.cle, exclu: true },
+      ],
+    });
+    expect(c.detail.recettes[0]).toMatchObject({
+      montantCents: 0,
+      montantInitialCents: 400_000,
+      ajuste: 'exclu',
+    });
+    expect(c.detail.fraisSociete[0]).toMatchObject({
+      montantCents: 30_000,
+      montantInitialCents: 60_000,
+      ajuste: 'modifie',
+    });
+    expect(c.encaisseCalculeHtCents).toBe(82_000);
+    expect(c.fraisSocieteHtCents).toBe(40_000);
+    expect(c.fraisRembourses).toMatchObject({ fraisAvancesCents: 0, totalCents: 29_600 });
+    expect(c.resteSocieteCents).toBe(82_000 - 40_000 - 29_600 - 150_000 - 67_500);
+    // Rien n'a bougé dans Gestion : la même cascade sans ajustement retrouve tout.
+    expect((await cascade('mois=2031-03')).detail.recettes[0]!.montantCents).toBe(400_000);
+  });
+
+  it('un plan envoyé avec la demande remplace le plan enregistré, sans l’écraser', async () => {
+    const essai = plan();
+    essai.trajets[0]!.allersRetoursParMois = 2;
+    essai.abonnements = [];
+    const c = await cascadeCorps({ mois: '2031-03', plan: essai });
+    // 2 aller-retours de 100 km à 0,60 €, péages 2 × 14 €, forfait 2 × 80 €.
+    expect(c.fraisRembourses).toMatchObject({ ikCents: 12_000, peagesPrevusCents: 2_800 });
+    expect(c.detail.recettes.map((l) => l.libelle)).toEqual([
+      'Recette fictive',
+      'Forfait de déplacement : Lieu fictif',
+    ]);
+    expect((await lire('/plan')).json<PlanComplet>().plan).toEqual(plan());
+  });
+
   it('le curseur et l’encaissé forcé recalculent sans rien enregistrer', async () => {
     const zero = await cascade('mois=2031-03&net=0');
     expect(zero).toMatchObject({ netCents: 0, urssafCents: 10_000, comptePersoCents: 69_600 });
@@ -276,16 +376,22 @@ describe('Routes Gestion — plan de rémunération et cascade du mois', () => {
   });
 
   it('refuse un mois ou des montants mal formés', async () => {
-    for (const q of [
-      'mois=2031-13',
-      'mois=mars',
-      '',
-      'mois=2031-03&net=-1',
-      'mois=2031-03&net=100000001',
-      'mois=2031-03&encaisse=abc',
-      'mois=2031-03&taux=101',
-      'mois=2031-03&actif=2',
+    for (const corps of [
+      { mois: '2031-13' },
+      { mois: 'mars' },
+      {},
+      { mois: '2031-03', net: -1 },
+      { mois: '2031-03', net: 100_000_001 },
+      { mois: '2031-03', encaisse: 'abc' },
+      { mois: '2031-03', taux: 101 },
+      { mois: '2031-03', actif: 2 },
+      { mois: '2031-03', ajustements: [{ cle: '', exclu: true }] },
+      { mois: '2031-03', ajustements: [{ cle: 'a', montantCents: -5 }] },
+      {
+        mois: '2031-03',
+        plan: { annee: 2031, trajets: [{ lieuId: 'pas-un-uuid' }], abonnements: [] },
+      },
     ])
-      expect((await lire(`/plan/cascade?${q}`)).statusCode).toBe(400);
+      expect((await poster(corps)).statusCode).toBe(400);
   });
 });
