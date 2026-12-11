@@ -767,6 +767,48 @@
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
+.cockpit-jour-temps-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.cockpit-jour-temps-tete .cockpit-jour-sous-titre {
+  margin: 0;
+}
+.main .cockpit-jour-temps-tete .seg button {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.cockpit-jour-temps-periode {
+  margin: 6px 0 8px;
+}
+.cockpit-jour-temps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.cockpit-jour-temps li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: 10px;
+}
+.cockpit-jour-temps li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cockpit-jour-temps .num {
+  text-align: right;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
 .cockpit-jour-taux {
   list-style: none;
   margin: 8px 0 0;
