@@ -21,6 +21,15 @@ export const CAMPS = ['simatis', 'client', 'tiers'] as const;
 export const PROFILS = ['dirigeant', 'membre'] as const;
 export const STATUTS_ACTION = ['a_venir', 'en_cours', 'faite', 'bloquee', 'abandonnee'] as const;
 export const ROLES_RACI = ['R', 'A', 'C', 'I'] as const;
+// Le premier jet demandé à Claude : en attente, puis effacé au succès ; l'échec garde son message.
+export type BrouillonDemande = {
+  statut: 'demandee' | 'echec';
+  source: 'diagnostic' | 'notes';
+  demandeLe: string;
+  texte?: string;
+  consigne?: string;
+  erreur?: string;
+};
 export const TYPES_JALON = ['jalon', 'revue', 'bilan', 'decision'] as const;
 
 // Un plan d'action : le socle d'une mission (spec du 10 décembre 2026). Le plan commercial vit dans
@@ -44,6 +53,7 @@ export const plansAction = pgTable(
     originePlanId: uuid('origine_plan_id').references((): AnyPgColumn => plansAction.id, {
       onDelete: 'set null',
     }),
+    brouillon: jsonb('brouillon').$type<BrouillonDemande>(),
     // Privé : ne part jamais chez le client.
     notePrivee: text('note_privee'),
   },

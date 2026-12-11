@@ -37,6 +37,7 @@ const plan = (n: number, extra: Partial<PlanListe> = {}): PlanListe => ({
   createdAt: '2026-12-01T10:00:00Z',
   updatedAt: '2026-12-10T10:00:00Z',
   originePlanId: null,
+  brouillon: null,
   ...extra,
 });
 const charger = (plans: PlanListe[] = [plan(1)], entreprises: Entreprise[] = []) => {
