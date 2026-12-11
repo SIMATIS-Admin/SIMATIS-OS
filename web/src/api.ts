@@ -3243,6 +3243,31 @@ export type VersionPlan = {
 };
 export const fetchVersionsPlan = (slug: string, id: string) =>
   getJson<VersionPlan[]>(planUrl(slug, id, '/versions'));
+export type VersionPlanContenu = { numero: number; libelle: string | null; contenu: PlanComplet };
+export const fetchVersionPlan = (slug: string, id: string, numero: number) =>
+  getJson<VersionPlanContenu>(planUrl(slug, id, `/versions/${numero}`));
+
+export type DateContratPlan = {
+  id: string;
+  date: string;
+  libelle: string;
+  actionId: string | null;
+};
+export const fetchDatesContrat = (slug: string, id: string) =>
+  getJson<DateContratPlan[]>(planUrl(slug, id, '/contrat'));
+export const ajouterDateContrat = (
+  slug: string,
+  id: string,
+  valeurs: { libelle: string; date: string; actionId?: string | null },
+) => sendJson<DateContratPlan>('POST', planUrl(slug, id, '/contrat'), valeurs);
+export const modifierDateContrat = (
+  slug: string,
+  id: string,
+  dateId: string,
+  patch: { libelle?: string; date?: string; actionId?: string | null },
+) => sendJson<DateContratPlan>('PATCH', planUrl(slug, id, `/contrat/${dateId}`), patch);
+export const supprimerDateContrat = (slug: string, id: string, dateId: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, `/contrat/${dateId}`), {});
 export const figerVersionPlan = (slug: string, id: string, libelle?: string) =>
   sendJson<{ numero: number }>('POST', planUrl(slug, id, '/versions'), libelle ? { libelle } : {});
 export const importerAtelierPlan = (slug: string, id: string, atelier: unknown) =>

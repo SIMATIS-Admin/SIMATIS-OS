@@ -298,6 +298,29 @@ export const planRevues = pgTable(
   ],
 );
 
+// Les dates d'un contrat (ou d'un calendrier imposé) : une référence extérieure au plan. Elles ne
+// bougent pas quand on décale le plan et ne font pas partie des versions figées.
+export const planDatesContrat = pgTable(
+  'plan_dates_contrat',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    date: date('date', { mode: 'string' }).notNull(),
+    libelle: text('libelle').notNull(),
+    // Supprimer l'action ne supprime pas la date : elle garde son jour et perd son rattachement.
+    actionId: uuid('action_id').references(() => planActions.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    index('plan_dates_contrat_instance_idx').on(t.instanceId),
+    index('plan_dates_contrat_plan_idx').on(t.planId, t.date),
+    instanceIsolation('plan_dates_contrat'),
+  ],
+);
+
+export type PlanDateContrat = typeof planDatesContrat.$inferSelect;
 export type PlanAction = typeof plansAction.$inferSelect;
 export type PlanRevue = typeof planRevues.$inferSelect;
 export type PlanHistorique = typeof planHistorique.$inferSelect;
