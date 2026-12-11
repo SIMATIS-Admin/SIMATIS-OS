@@ -53,6 +53,13 @@ import {
 } from './revues.js';
 import { aujourdhuiParis, calculerSuivi } from './suivi.js';
 import { tachesDuPlan } from './taches.js';
+import {
+  ajouterDateContrat,
+  DateContratIntrouvable,
+  listerDatesContrat,
+  modifierDateContrat,
+  supprimerDateContrat,
+} from './contrat.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,7 +69,8 @@ const erreur = (e: unknown, reply: FastifyReply) => {
   if (
     e instanceof PlanIntrouvable ||
     e instanceof ElementIntrouvable ||
-    e instanceof RevueIntrouvable
+    e instanceof RevueIntrouvable ||
+    e instanceof DateContratIntrouvable
   )
     return reply.code(404).send({ error: e.message });
   if (e instanceof PlanInvalide || e instanceof EntrepriseIntrouvable)
@@ -81,6 +89,7 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       numero: string;
       messageId: string;
       revueId: string;
+      dateId: string;
     };
     Body: unknown;
   };
@@ -263,6 +272,45 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       if (!UUID.test(id)) return introuvable(reply, "Plan d'action introuvable dans cet espace");
       if (!UUID.test(revueId)) return sansRevue(reply);
       return demanderDecisions(db, instance, id, revueId);
+    }),
+  );
+
+  // Dates du contrat : une référence extérieure au plan, qui ne bouge pas avec lui.
+  const planInconnu = (reply: FastifyReply) =>
+    introuvable(reply, "Plan d'action introuvable dans cet espace");
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/contrat',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? listerDatesContrat(db, instance, request.params.id)
+        : planInconnu(reply),
+    ),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/contrat',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? ajouterDateContrat(db, instance, request.params.id, request.body ?? {})
+        : planInconnu(reply),
+    ),
+  );
+  app.patch<Rt>(
+    '/api/i/:slug/plans-action/:id/contrat/:dateId',
+    surInstance((instance, request, reply) => {
+      const { id, dateId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(dateId)) return introuvable(reply, 'Date du contrat introuvable dans ce plan');
+      return modifierDateContrat(db, instance, id, dateId, request.body ?? {});
+    }),
+  );
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/contrat/:dateId',
+    surInstance(async (instance, request, reply) => {
+      const { id, dateId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(dateId)) return introuvable(reply, 'Date du contrat introuvable dans ce plan');
+      await supprimerDateContrat(db, instance, id, dateId);
+      return { ok: true };
     }),
   );
 
