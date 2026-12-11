@@ -25,7 +25,7 @@ import { chargerPlan, PlanIntrouvable, PlanInvalide, verifier } from './service.
 const PAR_PASSAGE = 3;
 const MAX_MESSAGES = 30;
 const FIL_POUR_CLAUDE = 8;
-const MAX_QUESTION = 2000;
+const MAX_QUESTION = 8000;
 
 const vide = (): ConversationPlan => ({ messages: [], enCours: null });
 

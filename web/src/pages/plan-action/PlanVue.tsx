@@ -19,6 +19,7 @@ import type { Edition } from './edition.js';
 import { MESSAGE_FIGE, NATURES_PLAN, PRIVE, STATUTS_PAR_NATURE, STATUTS_PLAN } from './libelles.js';
 import { PhasesJalons } from './PhasesJalons.js';
 import { Raci } from './Raci.js';
+import { Revues } from './Revues.js';
 import { Suivi } from './Suivi.js';
 import { TableauActions } from './TableauActions.js';
 import { Conversation } from './Conversation.js';
@@ -43,7 +44,9 @@ export function PlanVue({
 }) {
   const [complet, setComplet] = useState<PlanComplet | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [onglet, setOnglet] = useState<'tableau' | 'gantt' | 'raci' | 'suivi'>('tableau');
+  const [onglet, setOnglet] = useState<'tableau' | 'gantt' | 'raci' | 'suivi' | 'revues'>(
+    'tableau',
+  );
   const [zoom, setZoom] = useState<Zoom>('mois');
   const [relatif, setRelatif] = useState(false);
   const [replies, setReplies] = useState<ReadonlySet<string>>(new Set());
@@ -233,6 +236,7 @@ export function PlanVue({
             ['gantt', 'Gantt'],
             ['raci', 'RACI'],
             ['suivi', 'Suivi'],
+            ['revues', 'Revues'],
           ] as const
         ).map(([cle, libelle]) => (
           <button
@@ -292,6 +296,17 @@ export function PlanVue({
         </section>
       )}
       {onglet === 'raci' && <Raci complet={complet} />}
+      {onglet === 'revues' && (
+        <Revues
+          slug={slug}
+          id={id}
+          nature={plan.nature}
+          statut={plan.statut}
+          jalons={complet.jalons}
+          onChange={() => void recharger().catch((e: unknown) => setErreur(messageErreur(e)))}
+          onErreur={setErreur}
+        />
+      )}
       {onglet === 'suivi' && (
         <Suivi
           slug={slug}

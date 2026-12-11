@@ -28,6 +28,8 @@ import {
   brouillonSchema,
   appliquerSchema,
   questionSchema,
+  revueCreation,
+  revuePatch,
 } from './saisie.js';
 import {
   createPlan,
@@ -41,6 +43,14 @@ import {
   updatePlan,
 } from './service.js';
 import { listerHistorique } from './historique.js';
+import {
+  demanderDecisions,
+  listerRevues,
+  modifierRevue,
+  preparerRevue,
+  RevueIntrouvable,
+  supprimerRevue,
+} from './revues.js';
 import { aujourdhuiParis, calculerSuivi } from './suivi.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
@@ -48,7 +58,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const erreur = (e: unknown, reply: FastifyReply) => {
   if (e instanceof PlanIndisponible) return reply.code(403).send({ error: e.message });
-  if (e instanceof PlanIntrouvable || e instanceof ElementIntrouvable)
+  if (
+    e instanceof PlanIntrouvable ||
+    e instanceof ElementIntrouvable ||
+    e instanceof RevueIntrouvable
+  )
     return reply.code(404).send({ error: e.message });
   if (e instanceof PlanInvalide || e instanceof EntrepriseIntrouvable)
     return reply.code(400).send({ error: e.message });
@@ -65,6 +79,7 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       elementId: string;
       numero: string;
       messageId: string;
+      revueId: string;
     };
     Body: unknown;
   };
@@ -187,6 +202,57 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
         ? listerHistorique(db, instance, request.params.id)
         : introuvable(reply, "Plan d'action introuvable dans cet espace"),
     ),
+  );
+
+  // Revues : préparer, écrire le compte rendu, demander les décisions à Claude, tenir.
+  const sansRevue = (reply: FastifyReply) => introuvable(reply, 'Revue introuvable dans ce plan');
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/revues',
+    surInstance((instance, request, reply) =>
+      UUID.test(request.params.id)
+        ? listerRevues(db, instance, request.params.id)
+        : introuvable(reply, "Plan d'action introuvable dans cet espace"),
+    ),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/revues',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id))
+        return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      const parsed = revueCreation.safeParse(request.body ?? {});
+      if (!parsed.success) return invalide(reply, 'Revue invalide');
+      return preparerRevue(db, instance, request.params.id, parsed.data);
+    }),
+  );
+  app.patch<Rt>(
+    '/api/i/:slug/plans-action/:id/revues/:revueId',
+    surInstance((instance, request, reply) => {
+      const { id, revueId } = request.params;
+      if (!UUID.test(id)) return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      if (!UUID.test(revueId)) return sansRevue(reply);
+      const parsed = revuePatch.safeParse(request.body ?? {});
+      if (!parsed.success) return invalide(reply, 'Revue invalide');
+      return modifierRevue(db, instance, id, revueId, parsed.data);
+    }),
+  );
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/revues/:revueId',
+    surInstance(async (instance, request, reply) => {
+      const { id, revueId } = request.params;
+      if (!UUID.test(id)) return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      if (!UUID.test(revueId)) return sansRevue(reply);
+      await supprimerRevue(db, instance, id, revueId);
+      return { ok: true };
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/revues/:revueId/decisions',
+    surInstance((instance, request, reply) => {
+      const { id, revueId } = request.params;
+      if (!UUID.test(id)) return introuvable(reply, "Plan d'action introuvable dans cet espace");
+      if (!UUID.test(revueId)) return sansRevue(reply);
+      return demanderDecisions(db, instance, id, revueId);
+    }),
   );
 
   // Versions figées du plan : la dernière est la référence.

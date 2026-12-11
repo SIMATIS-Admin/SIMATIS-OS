@@ -574,3 +574,28 @@ tr.sous-action td {
   max-width: 420px;
   height: 10px;
 }
+
+/* Revues */
+.plan-revue-prepare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.plan-revue h4 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.plan-revue textarea {
+  width: 100%;
+}
+.plan-revue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.plan-compte-rendu {
+  white-space: pre-wrap;
+}

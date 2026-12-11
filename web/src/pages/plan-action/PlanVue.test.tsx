@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
   ecarterChangementsPlan: vi.fn(),
   fetchSuiviPlan: vi.fn(),
   fetchHistoriquePlan: vi.fn(),
+  fetchRevuesPlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -45,6 +46,7 @@ describe("Plan d'action : plan ouvert", () => {
       prochainsJalons: [],
     });
     api.fetchHistoriquePlan.mockResolvedValue([]);
+    api.fetchRevuesPlan.mockResolvedValue([]);
   });
   afterEach(() => cleanup());
 
@@ -54,6 +56,13 @@ describe("Plan d'action : plan ouvert", () => {
     expect(await screen.findByText('1 action faite sur 3 (33 %)')).toBeTruthy();
     expect(api.fetchSuiviPlan).toHaveBeenCalledWith('demo', 'p1');
     expect(api.fetchHistoriquePlan).toHaveBeenCalledWith('demo', 'p1');
+  });
+
+  it('l’onglet Revues explique qu’un brouillon n’a pas de revue', async () => {
+    rendre();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Revues' }));
+    expect(await screen.findByText(/Les revues se tiennent pendant le suivi/)).toBeTruthy();
+    expect(api.fetchRevuesPlan).toHaveBeenCalledWith('demo', 'p1');
   });
 
   it('cocher « Jalon atteint » écrit le jour ; le décocher le vide', async () => {
@@ -85,7 +94,8 @@ describe("Plan d'action : plan ouvert", () => {
     expect(screen.getByText('Plan formel')).toBeTruthy();
     expect(screen.getByLabelText('Statut du plan')).toHaveProperty('value', 'brouillon');
     expect(screen.getByLabelText('Démarrage')).toHaveProperty('value', '2027-01-04');
-    expect(onTitre).toHaveBeenCalledWith('Plan fictif');
+    // Le titre est annoncé par un effet, après l'affichage : on l'attend au lieu de le supposer.
+    await waitFor(() => expect(onTitre).toHaveBeenCalledWith('Plan fictif'));
   });
 
   it('« ← Plans d’action » appelle onRetour', async () => {

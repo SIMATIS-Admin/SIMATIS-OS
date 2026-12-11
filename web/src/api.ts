@@ -3193,6 +3193,38 @@ export const fetchSuiviPlan = (slug: string, id: string) =>
   getJson<SuiviPlan>(planUrl(slug, id, '/suivi'));
 export const fetchHistoriquePlan = (slug: string, id: string) =>
   getJson<EntreeHistoriquePlan[]>(planUrl(slug, id, '/historique'));
+export type RevuePlan = {
+  id: string;
+  jalonId: string | null;
+  date: string;
+  statut: 'preparee' | 'tenue';
+  preparation: { suivi: SuiviPlan; changements: string[] };
+  compteRendu: string | null;
+  tenueLe: string | null;
+  createdAt: string;
+};
+export const fetchRevuesPlan = (slug: string, id: string) =>
+  getJson<RevuePlan[]>(planUrl(slug, id, '/revues'));
+export const preparerRevuePlan = (
+  slug: string,
+  id: string,
+  entree: { jalonId?: string; date?: string },
+) => sendJson<RevuePlan>('POST', planUrl(slug, id, '/revues'), entree);
+export const modifierRevuePlan = (
+  slug: string,
+  id: string,
+  revueId: string,
+  patch: { compteRendu?: string | null; statut?: 'tenue' },
+) =>
+  sendJson<RevuePlan>('PATCH', planUrl(slug, id, `/revues/${encodeURIComponent(revueId)}`), patch);
+export const supprimerRevuePlan = (slug: string, id: string, revueId: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, `/revues/${encodeURIComponent(revueId)}`), {});
+export const demanderDecisionsRevue = (slug: string, id: string, revueId: string) =>
+  sendJson<ConversationPlan>(
+    'POST',
+    planUrl(slug, id, `/revues/${encodeURIComponent(revueId)}/decisions`),
+    {},
+  );
 export type VersionPlan = {
   numero: number;
   libelle: string | null;
