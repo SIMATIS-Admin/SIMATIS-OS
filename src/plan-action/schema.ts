@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { contacts, entreprises } from '../crm/schema.js';
 import { instanceIsolation, metierColumns } from '../db/columns.js';
+import type { Suivi } from './suivi.js';
 
 export const NATURES_PLAN = ['commercial', 'formel'] as const;
 export type NaturePlan = (typeof NATURES_PLAN)[number];
@@ -268,7 +269,37 @@ export const planHistorique = pgTable(
   ],
 );
 
+export const STATUTS_REVUE = ['preparee', 'tenue'] as const;
+// L'état du plan au moment où la revue a été préparée, et ce qui a changé depuis la revue précédente.
+export type PreparationRevue = { suivi: Suivi; changements: string[] };
+
+// Une revue : on la prépare (instantané lisible), on la tient (compte rendu), puis ses décisions
+// s'appliquent au plan par la conversation de modification.
+export const planRevues = pgTable(
+  'plan_revues',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    // Supprimer le jalon ne supprime pas la revue.
+    jalonId: uuid('jalon_id').references(() => planJalons.id, { onDelete: 'set null' }),
+    date: date('date', { mode: 'string' }).notNull(),
+    statut: text('statut', { enum: STATUTS_REVUE }).notNull().default('preparee'),
+    preparation: jsonb('preparation').$type<PreparationRevue>().notNull(),
+    compteRendu: text('compte_rendu'),
+    tenueLe: date('tenue_le', { mode: 'string' }),
+  },
+  (t) => [
+    index('plan_revues_instance_idx').on(t.instanceId),
+    index('plan_revues_plan_idx').on(t.planId, t.createdAt),
+    instanceIsolation('plan_revues'),
+  ],
+);
+
 export type PlanAction = typeof plansAction.$inferSelect;
+export type PlanRevue = typeof planRevues.$inferSelect;
 export type PlanHistorique = typeof planHistorique.$inferSelect;
 export type PlanVersion = typeof planVersions.$inferSelect;
 export type PlanPhase = typeof planPhases.$inferSelect;

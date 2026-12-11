@@ -78,12 +78,14 @@ import {
   planJalons,
   planPhases,
   planResponsabilites,
+  planRevues,
   planVersions,
   plansAction,
 } from '../plan-action/schema.js';
 
 // Every business table, children before parents (purge order). Each new business table goes here.
 export const METIER_TABLES = [
+  planRevues,
   planHistorique,
   planVersions,
   cockpitJours,
