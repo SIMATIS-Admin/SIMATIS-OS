@@ -119,7 +119,7 @@ describe('CRM screens', () => {
   it('accepte un contact avec le prénom seul ou le nom seul, pas sans aucun des deux', async () => {
     render(<Contacts slug="aquaterra" />);
     fireEvent.click(await screen.findByText('Nouveau contact'));
-    const creer = screen.getByRole('button', { name: 'Créer' }) as HTMLButtonElement;
+    const creer = screen.getByRole<HTMLButtonElement>('button', { name: 'Créer' });
     expect(creer.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Brunet' } });
     expect(creer.disabled).toBe(false);

@@ -356,8 +356,8 @@ describe('Fiche page', () => {
   it('contact : sans séparation, le crayon propose un découpage à corriger et envoie les deux champs', async () => {
     render(<Fiche slug="simatis" kind="contact" id="c1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier le nom' }));
-    expect((screen.getByLabelText('Prénom') as HTMLInputElement).value).toBe('Agathe');
-    expect((screen.getByLabelText('Nom de famille') as HTMLInputElement).value).toBe('Vallière');
+    expect(screen.getByLabelText<HTMLInputElement>('Prénom').value).toBe('Agathe');
+    expect(screen.getByLabelText<HTMLInputElement>('Nom de famille').value).toBe('Vallière');
     fireEvent.change(screen.getByLabelText('Nom de famille'), {
       target: { value: 'Vallière-Roux' },
     });
@@ -373,8 +373,8 @@ describe('Fiche page', () => {
     avecSeparation = true;
     render(<Fiche slug="simatis" kind="contact" id="c1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier le nom' }));
-    expect((screen.getByLabelText('Prénom') as HTMLInputElement).value).toBe('Marie Agathe');
-    expect((screen.getByLabelText('Nom de famille') as HTMLInputElement).value).toBe('Vallière');
+    expect(screen.getByLabelText<HTMLInputElement>('Prénom').value).toBe('Marie Agathe');
+    expect(screen.getByLabelText<HTMLInputElement>('Nom de famille').value).toBe('Vallière');
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le nom' }));
     expect(patch('/fiches/contact/c1')).toBeUndefined();
     expect(screen.queryByLabelText('Prénom')).toBeNull();
