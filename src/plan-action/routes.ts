@@ -7,6 +7,12 @@ import {
   modifierElement,
   supprimerElement,
 } from './elements.js';
+import {
+  ajouterQuestion,
+  annulerDemande,
+  appliquerMessage,
+  ecarterMessage,
+} from './conversation.js';
 import { annulerBrouillon, demanderBrouillon } from './brouillon-demande.js';
 import { importerAtelier } from './brouillon.js';
 import { creerPlanFormel, plansCommerciauxDisponibles } from './copie.js';
@@ -20,6 +26,8 @@ import {
   patchPlanSchema,
   versionSchema,
   brouillonSchema,
+  appliquerSchema,
+  questionSchema,
 } from './saisie.js';
 import {
   createPlan,
@@ -48,7 +56,14 @@ const erreur = (e: unknown, reply: FastifyReply) => {
 export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Database }): void {
   const { db } = deps;
   type Rt = {
-    Params: { slug: string; id: string; genre: string; elementId: string; numero: string };
+    Params: {
+      slug: string;
+      id: string;
+      genre: string;
+      elementId: string;
+      numero: string;
+      messageId: string;
+    };
     Body: unknown;
   };
 
@@ -212,6 +227,44 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       if (!UUID.test(request.params.id))
         return introuvable(reply, "Plan d'action introuvable dans cet espace");
       return annulerBrouillon(db, instance, request.params.id);
+    }),
+  );
+
+  // Conversation de modification : Marc demande, Claude propose, Marc applique ou écarte.
+  const sansPlan = (reply: FastifyReply) =>
+    introuvable(reply, "Plan d'action introuvable dans cet espace");
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/conversation',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id)) return sansPlan(reply);
+      const parsed = questionSchema.safeParse(request.body ?? {});
+      if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
+      return ajouterQuestion(db, instance, request.params.id, parsed.data.texte);
+    }),
+  );
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/conversation',
+    surInstance((instance, request, reply) => {
+      if (!UUID.test(request.params.id)) return sansPlan(reply);
+      return annulerDemande(db, instance, request.params.id);
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/conversation/:messageId/appliquer',
+    surInstance((instance, request, reply) => {
+      const { id, messageId } = request.params;
+      if (!UUID.test(id) || !UUID.test(messageId)) return sansPlan(reply);
+      const parsed = appliquerSchema.safeParse(request.body ?? {});
+      if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
+      return appliquerMessage(db, instance, id, messageId, parsed.data.indices);
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/conversation/:messageId/ecarter',
+    surInstance((instance, request, reply) => {
+      const { id, messageId } = request.params;
+      if (!UUID.test(id) || !UUID.test(messageId)) return sansPlan(reply);
+      return ecarterMessage(db, instance, id, messageId);
     }),
   );
 

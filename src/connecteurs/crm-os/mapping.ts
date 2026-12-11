@@ -1,3 +1,4 @@
+import { separerNom } from '../../crm/nom-contact.js';
 import type { Qualification } from '../../crm/schema.js';
 import type { FicheCrmOs } from './client.js';
 
@@ -36,9 +37,15 @@ export function mapContact(f: FicheCrmOs) {
   const c = f.champs;
   const nom = texte(c.nom);
   if (!nom) return null;
+  // Prénom et nom de famille à part quand le CRM les envoie ; sinon on sépare un nom sans ambiguïté.
+  const prenom = texte(c.x_prenom);
+  const nomFamille = texte(c.x_nom_famille);
+  const separe = prenom || nomFamille ? null : separerNom(nom);
   return {
     values: {
       nom,
+      prenom: separe?.prenom ?? prenom,
+      nomFamille: separe?.nomFamille ?? nomFamille,
       fonction: texte(c.fonction),
       email: texte(c.email),
       telephone: texte(c.telephone),

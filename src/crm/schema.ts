@@ -43,7 +43,11 @@ export const contacts = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     ...metierColumns(),
     entrepriseId: uuid('entreprise_id').references(() => entreprises.id),
+    // Le nom complet reste la valeur lue partout ; un déclencheur le recompose à partir du prénom et
+    // du nom de famille, et vide ceux-ci quand le nom complet change seul.
     nom: text('nom').notNull(),
+    prenom: text('prenom'),
+    nomFamille: text('nom_famille'),
     fonction: text('fonction'),
     email: text('email'),
     telephone: text('telephone'),

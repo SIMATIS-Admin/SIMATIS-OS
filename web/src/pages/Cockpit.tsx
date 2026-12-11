@@ -4,6 +4,7 @@ import { Icon } from '../icons.js';
 import { Enregistrements } from '../visio/Enregistrements.js';
 import { AideRelance } from './AideRelance.js';
 import { Brief } from './Brief.js';
+import { Journee } from './cockpit/Journee.js';
 import { EtatCommercial } from './EtatCommercial.js';
 import { Fenetre } from './Fenetre.js';
 import { Inbox } from './Inbox.js';
@@ -13,11 +14,14 @@ type InboxProps = Parameters<typeof Inbox>[0];
 type Props = InboxProps & {
   // Appelé à la fermeture de la fenêtre de l'Inbox : l'écran remet à zéro l'ajout.
   onFerme?: () => void;
+  // Instance de type `propre` (Mon activité) : le programme du jour s'affiche en tête. Le cockpit
+  // d'un mandat reste sans programme : la journée se pilote depuis Mon activité.
+  propre?: boolean;
 };
 
 // Le poste de pilotage : une synthèse (le brief du jour), avec l'Inbox repliée en un bandeau.
 // L'Inbox complète s'ouvre dans une fenêtre quand on veut agir dessus.
-export function Cockpit({ onFerme, ...props }: Props) {
+export function Cockpit({ onFerme, propre = false, ...props }: Props) {
   const { slug, onChange, ajoutOuvert } = props;
   const [ouvert, setOuvert] = useState(false);
   const { essentiel, boite } = useLibelles();
@@ -51,6 +55,7 @@ export function Cockpit({ onFerme, ...props }: Props) {
         </h2>
         <p>Votre activité, vos priorités et vos actions du jour.</p>
       </header>
+      {propre && <Journee slug={slug} />}
       <div className="cockpit-raccourcis">
         <section className={`cockpit-bandeau ${aTraiter === 0 ? 'vide' : ''}`} aria-label={boite}>
           <span className="cockpit-bandeau-icone">

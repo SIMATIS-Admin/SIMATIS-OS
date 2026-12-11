@@ -503,3 +503,35 @@ tr.sous-action td {
   font-size: 14px;
   margin: 0;
 }
+
+.plan-conversation .plan-conv-marc {
+  background: var(--surface-2, #f3f4f6);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.plan-conversation .plan-conv-claude {
+  border-left: 3px solid var(--accent, #1f6f5c);
+  padding: 4px 12px;
+  margin: 8px 0;
+}
+.plan-conv-propositions ul {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.plan-conv-propositions li {
+  padding: 2px 0;
+}
+.plan-conv-propositions .plan-conv-non {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.plan-conv-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.plan-conv-erreur {
+  color: var(--amber, #8a5a00);
+}

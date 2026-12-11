@@ -1,3 +1,4 @@
+import { composerNom } from '../../crm/nom-contact.js';
 import { canalDe, typeActivite } from '../../crm/type-tache.js';
 import type { HsObject, HsPipeline } from './client.js';
 import type { Etape } from './reglages.js';
@@ -69,9 +70,12 @@ export function mapCompany(h: HsObject) {
 }
 
 export function mapContact(h: HsObject) {
-  const nom = [h.properties.firstname, h.properties.lastname].filter(Boolean).join(' ').trim();
+  const prenom = h.properties.firstname?.trim() || null;
+  const nomFamille = h.properties.lastname?.trim() || null;
   return {
-    nom: nom || h.properties.email || `Contact HubSpot ${h.id}`,
+    nom: composerNom(prenom, nomFamille) || h.properties.email || `Contact HubSpot ${h.id}`,
+    prenom,
+    nomFamille,
     ...present({
       email: text(h, 'email'),
       telephone: text(h, 'phone'),

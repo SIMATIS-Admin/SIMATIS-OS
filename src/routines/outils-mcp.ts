@@ -4,6 +4,8 @@ import { creneauxLibres, zoned, type CreneauxOptions } from '../connecteurs/goog
 import { freeBusy } from '../connecteurs/google/google.js';
 import { MESSAGERIES, messagerieDe } from '../connecteurs/messagerie.js';
 import { connexions, type Kind } from '../connexions/schema.js';
+import { ETAPES_TAUX, SOURCE_TAUX_MAX } from '../cockpit/objectif.js';
+import { contexteObjectif, proposerTauxEstimes } from '../cockpit/service.js';
 import { classementAffaire } from '../crm/echanges.js';
 import { INACTIVITE_DEFAUT, rdvDeLAffaire } from '../crm/pipeline.js';
 import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
@@ -15,7 +17,7 @@ import '../conversion/types-rdv.js';
 import { propositions } from '../propositions/schema.js';
 import { propose } from '../propositions/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
-import { paramsOf, ROUTINES, rythme } from './params.js';
+import { concerne, paramsOf, ROUTINES, rythme } from './params.js';
 import { cleOf, getRoutine, noterEtape, RoutineArretee, terminerExecution } from './service.js';
 
 // Tools the Claude skills use during a routine run. They only see the token's instance, and a
@@ -441,4 +443,41 @@ registerTool({
     const e = await terminerExecution(tx, executionId, rapport, acteur);
     return { statut: e.statut };
   },
+});
+
+const monActivite = (ctx: ToolCtx) => {
+  if (!concerne('objectif', ctx.instance))
+    throw new Error("L'objectif d'activité n'existe que dans Mon activité.");
+  return ctx.instance;
+};
+
+registerTool({
+  name: 'contexte_objectif',
+  description:
+    "Objectif d'activité de Mon activité (réglages et taux avec leur origine), mesures réelles de l'entonnoir et activité des 180 derniers jours, rythme nécessaire ou la raison qui l'empêche. Des chiffres seulement.",
+  input: z.object({ executionId: execution }),
+  scope: 'instance',
+  handler: async (ctx) => contexteObjectif(ctx.tx, monActivite(ctx), new Date()),
+});
+
+registerTool({
+  name: 'proposer_taux_entonnoir',
+  description:
+    "Enregistre les taux de passage estimés de l'entonnoir (contact → réponse → rendez-vous → proposition → signé) : quatre taux, un par étape de départ, entre 0 (exclu) et 1, chacun avec sa source. Un taux saisi par le pilote n'est jamais remplacé (renvoyé dans `ignores`).",
+  input: z.object({
+    taux: z
+      .array(
+        z.object({
+          de: z.enum(ETAPES_TAUX),
+          // 0 est refusé : le rythme divise par chaque taux (calculerRythme le rejette aussi).
+          valeur: z.number().gt(0).max(1),
+          source: z.string().trim().min(1).max(SOURCE_TAUX_MAX),
+        }),
+      )
+      .length(ETAPES_TAUX.length)
+      .refine((t) => new Set(t.map((x) => x.de)).size === t.length, 'Une étape en double'),
+    executionId: execution,
+  }),
+  scope: 'instance',
+  handler: async (ctx, { taux }) => proposerTauxEstimes(ctx.tx, monActivite(ctx), taux, ctx.acteur),
 });

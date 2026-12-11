@@ -33,8 +33,9 @@ export const echapper = (s: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const CIVILITES = /^(m\.|mme|mlle|monsieur|madame|mademoiselle|dr|pr)\.?$/i;
-const enMajuscules = (m: string) => m.length > 1 && m === m.toUpperCase() && m !== m.toLowerCase();
+export const CIVILITES = /^(m\.|mme|mlle|monsieur|madame|mademoiselle|dr|pr)\.?$/i;
+export const enMajuscules = (m: string) =>
+  m.length > 1 && m === m.toUpperCase() && m !== m.toLowerCase();
 
 // Les mails saluent par le prénom seul. Le nom de famille est souvent saisi en majuscules, avant ou
 // après le prénom (« Jeanne DUPONT », « DUPONT Jeanne ») : on garde le premier mot qui ne l'est pas.
@@ -47,8 +48,12 @@ export function prenomDe(nomComplet: string): string {
 }
 
 // « Bonjour Jeanne, » ; `Bonjour,` sans nom. Renvoie du HTML déjà échappé.
-export function salutation(nomComplet: string | null | undefined): string {
-  const prenom = nomComplet ? prenomDe(nomComplet) : '';
+// Quand la fiche connaît le vrai prénom, il prime : il n'y a plus rien à deviner dans le nom complet.
+export function salutation(
+  nomComplet: string | null | undefined,
+  prenomConnu?: string | null,
+): string {
+  const prenom = prenomConnu?.trim() || (nomComplet ? prenomDe(nomComplet) : '');
   return prenom ? `Bonjour ${echapper(prenom)},` : 'Bonjour,';
 }
 

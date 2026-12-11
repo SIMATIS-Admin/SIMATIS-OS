@@ -57,7 +57,6 @@ const CHAMPS: Record<KindFiche, Champ[]> = {
     },
   ],
   contact: [
-    { cle: 'nom', label: 'Nom' },
     { cle: 'fonction', label: 'Fonction' },
     { cle: 'email', label: 'Email', type: 'email' },
     { cle: 'telephone', label: 'Téléphone' },
@@ -154,6 +153,82 @@ function ChampEditable({
               aria-label={`Modifier ${champ.label}`}
               onClick={ouvrir}
             >
+              <Icon name="edit" />
+            </button>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Nom d'un contact : un seul crayon pour le prénom et le nom de famille, enregistrés ensemble.
+// Sans séparation connue, on propose « premier mot / reste » que le pilote corrige.
+function NomContactEditable({
+  nom,
+  prenom,
+  nomFamille,
+  modifiable,
+  onSave,
+}: {
+  nom: string;
+  prenom: string | null;
+  nomFamille: string | null;
+  modifiable: boolean;
+  onSave: (v: { prenom: string | null; nomFamille: string | null }) => void;
+}) {
+  const [edition, setEdition] = useState(false);
+  const [p, setP] = useState('');
+  const [n, setN] = useState('');
+  const ouvrir = () => {
+    if (prenom || nomFamille) {
+      setP(prenom ?? '');
+      setN(nomFamille ?? '');
+    } else {
+      const mots = nom.trim().split(/\s+/);
+      setP(mots.length > 1 ? (mots[0] ?? '') : '');
+      setN(mots.length > 1 ? mots.slice(1).join(' ') : nom.trim());
+    }
+    setEdition(true);
+  };
+  const valider = () => {
+    setEdition(false);
+    const pr = p.trim() || null;
+    const nf = n.trim() || null;
+    if (!pr && !nf) return;
+    if (pr === (prenom || null) && nf === (nomFamille || null)) return;
+    onSave({ prenom: pr, nomFamille: nf });
+  };
+  return (
+    <div className="fi-champ fi-champ-large">
+      <span className="muted small">Nom</span>
+      {edition ? (
+        <span className="fi-valeur">
+          <input
+            className="input"
+            aria-label="Prénom"
+            value={p}
+            autoFocus
+            onChange={(e) => setP(e.target.value)}
+          />
+          <input
+            className="input"
+            aria-label="Nom de famille"
+            value={n}
+            onChange={(e) => setN(e.target.value)}
+          />
+          <button className="btn primary sm" onClick={valider} aria-label="Enregistrer le nom">
+            Enregistrer
+          </button>
+          <button className="btn ghost sm" onClick={() => setEdition(false)}>
+            Annuler
+          </button>
+        </span>
+      ) : (
+        <span className="fi-valeur">
+          <span>{nom || <span className="muted">—</span>}</span>
+          {modifiable && (
+            <button className="btn ghost sm" aria-label="Modifier le nom" onClick={ouvrir}>
               <Icon name="edit" />
             </button>
           )}
@@ -619,6 +694,15 @@ export function Fiche({
               <h2>Détails</h2>
             </div>
             <div className="panel-b">
+              {kind === 'contact' && (
+                <NomContactEditable
+                  nom={enTexte(f.nom)}
+                  prenom={typeof f.prenom === 'string' ? f.prenom : null}
+                  nomFamille={typeof f.nomFamille === 'string' ? f.nomFamille : null}
+                  modifiable={data.ecrit}
+                  onSave={(v) => modifier(v)}
+                />
+              )}
               {CHAMPS[kind]
                 .filter(
                   (c) => !(kind === 'entreprise' && c.cle === 'secteur' && hubspot) || f[c.cle],

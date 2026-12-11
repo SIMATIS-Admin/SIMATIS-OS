@@ -46,6 +46,7 @@ export function NouveauContact({
   lierA?: RefFiche;
   entrepriseParDefaut?: string;
 }) {
+  const [prenom, setPrenom] = useState('');
   const [nom, setNom] = useState('');
   const [fonction, setFonction] = useState('');
   const [email, setEmail] = useState('');
@@ -59,7 +60,8 @@ export function NouveauContact({
 
   const submit = () =>
     createContact(slug, {
-      nom,
+      ...(prenom.trim() ? { prenom: prenom.trim() } : {}),
+      ...(nom.trim() ? { nomFamille: nom.trim() } : {}),
       fonction: fonction || undefined,
       email: email || undefined,
       entrepriseId: entrepriseId || null,
@@ -71,10 +73,21 @@ export function NouveauContact({
 
   return (
     <Modal title="Nouveau contact" onClose={onClose}>
-      <label className="field">
-        <span>Nom</span>
-        <input className="input" value={nom} onChange={(e) => setNom(e.target.value)} autoFocus />
-      </label>
+      <div className="grid g2">
+        <label className="field">
+          <span>Prénom</span>
+          <input
+            className="input"
+            value={prenom}
+            onChange={(e) => setPrenom(e.target.value)}
+            autoFocus
+          />
+        </label>
+        <label className="field">
+          <span>Nom</span>
+          <input className="input" value={nom} onChange={(e) => setNom(e.target.value)} />
+        </label>
+      </div>
       <label className="field">
         <span>Fonction</span>
         <input className="input" value={fonction} onChange={(e) => setFonction(e.target.value)} />
@@ -111,7 +124,11 @@ export function NouveauContact({
         </p>
       )}
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-        <button className="btn primary" disabled={!nom.trim()} onClick={() => void submit()}>
+        <button
+          className="btn primary"
+          disabled={!prenom.trim() && !nom.trim()}
+          onClick={() => void submit()}
+        >
           Créer
         </button>
         <button className="btn ghost" onClick={onClose}>

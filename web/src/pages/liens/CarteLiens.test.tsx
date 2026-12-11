@@ -103,7 +103,7 @@ describe('CarteLiens', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     const appel = calls.find((c) => c.method === 'POST' && c.url.endsWith('/contacts'));
-    expect(appel?.body).toMatchObject({ nom: 'Nouvelle Personne', lierA: de });
+    expect(appel?.body).toMatchObject({ nomFamille: 'Nouvelle Personne', lierA: de });
   });
 
   it('délie et change le principal', async () => {

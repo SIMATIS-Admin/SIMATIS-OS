@@ -239,6 +239,7 @@ export function App() {
             onFerme={() => setAjoutInbox(false)}
             entete={{ droite: enteteDroite }}
             linkedin={current.type === 'propre'}
+            propre={current.type === 'propre'}
           />
         );
       case 'radar':

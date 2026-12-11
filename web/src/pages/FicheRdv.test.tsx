@@ -128,7 +128,7 @@ describe('FicheRdv', () => {
     fireEvent.click(within(fenetre).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(envoi('/rendez-vous/evt-1/liens', 'POST')).toBeTruthy());
     expect(envoi('/contacts', 'POST')?.body).toMatchObject({
-      nom: 'Paul Fictif',
+      nomFamille: 'Paul Fictif',
       email: 'paul@exemple.test',
     });
     expect(envoi('/rendez-vous/evt-1/liens', 'POST')?.body).toEqual({ kind: 'contact', id: 'c9' });

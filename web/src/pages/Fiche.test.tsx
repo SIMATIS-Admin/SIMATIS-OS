@@ -83,11 +83,13 @@ const affaire = () => ({
   ecrit: true,
 });
 
+let avecSeparation = false;
 const contact = () => ({
   kind: 'contact',
   fiche: {
     id: 'c1',
-    nom: 'Agathe Vallière',
+    nom: avecSeparation ? 'Marie Agathe Vallière' : 'Agathe Vallière',
+    ...(avecSeparation ? { prenom: 'Marie Agathe', nomFamille: 'Vallière' } : {}),
     email: 'a@fonderie.example',
     emails: [
       { email: 'a@fonderie.example', principal: true },
@@ -152,6 +154,7 @@ describe('Fiche page : pastille d’instance', () => {
   beforeEach(() => {
     calls = [];
     mandat = undefined;
+    avecSeparation = false;
     droitTransfert = false;
     mailsFiche = { mails: [], adresses: 0 };
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
@@ -178,6 +181,7 @@ describe('Fiche page', () => {
   beforeEach(() => {
     calls = [];
     mandat = undefined;
+    avecSeparation = false;
     droitTransfert = false;
     mailsFiche = { mails: [], adresses: 0 };
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
@@ -349,6 +353,42 @@ describe('Fiche page', () => {
     expect(screen.getByText('Appel découverte')).toBeTruthy();
   });
 
+  it('contact : sans séparation, le crayon propose un découpage à corriger et envoie les deux champs', async () => {
+    render(<Fiche slug="simatis" kind="contact" id="c1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le nom' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Prénom').value).toBe('Agathe');
+    expect(screen.getByLabelText<HTMLInputElement>('Nom de famille').value).toBe('Vallière');
+    fireEvent.change(screen.getByLabelText('Nom de famille'), {
+      target: { value: 'Vallière-Roux' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le nom' }));
+    await waitFor(() => expect(patch('/fiches/contact/c1')).toBeTruthy());
+    expect(patch('/fiches/contact/c1')?.body).toEqual({
+      prenom: 'Agathe',
+      nomFamille: 'Vallière-Roux',
+    });
+  });
+
+  it('contact : séparé, le crayon reprend le prénom et le nom de famille tels quels, et rien ne part sans changement', async () => {
+    avecSeparation = true;
+    render(<Fiche slug="simatis" kind="contact" id="c1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le nom' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Prénom').value).toBe('Marie Agathe');
+    expect(screen.getByLabelText<HTMLInputElement>('Nom de famille').value).toBe('Vallière');
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le nom' }));
+    expect(patch('/fiches/contact/c1')).toBeUndefined();
+    expect(screen.queryByLabelText('Prénom')).toBeNull();
+  });
+
+  it('contact : le nom ne s’enregistre pas vide', async () => {
+    render(<Fiche slug="simatis" kind="contact" id="c1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le nom' }));
+    fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Nom de famille'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le nom' }));
+    expect(patch('/fiches/contact/c1')).toBeUndefined();
+  });
+
   it('contact : liste les adresses, en ajoute, en retire et change la principale', async () => {
     render(<Fiche slug="simatis" kind="contact" id="c1" />);
     expect(await screen.findByText('agathe@perso.example')).toBeTruthy();
@@ -499,6 +539,7 @@ describe('Fiche page : devis de l’affaire', () => {
   beforeEach(() => {
     calls = [];
     mandat = undefined;
+    avecSeparation = false;
     droitTransfert = false;
     devisFiche = [];
     etapeAffaire = null;
