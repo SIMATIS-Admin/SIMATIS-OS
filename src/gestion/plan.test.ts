@@ -3,6 +3,7 @@ import {
   ajusterLigne,
   ajustementSchema,
   cascade,
+  depenseAPlacerSchema,
   DETAIL_VIDE,
   ikTrajetsTypes,
   PLAN_VIDE,
@@ -60,6 +61,53 @@ describe('planSchema', () => {
 
   it('refuse un montant négatif', () => {
     expect(trajetTypeSchema.safeParse({ ...trajet, peageCents: -1 }).success).toBe(false);
+  });
+});
+
+describe('dépenses à placer', () => {
+  const depense = {
+    id: '44444444-4444-4444-8444-444444444444',
+    libelle: 'Dépense fictive',
+    montantHtCents: 120_000,
+    versements: 1,
+    moisPremier: null,
+  };
+  const base = { annee: 2027, trajets: [], abonnements: [] };
+
+  it('un plan enregistré avant la livraison 3 reste lisible : aucune dépense à placer', () => {
+    expect(planSchema.parse(base).depensesAPlacer).toEqual([]);
+    expect(PLAN_VIDE.depensesAPlacer).toEqual([]);
+  });
+
+  it('accepte une dépense pas encore placée, ou placée un mois précis', () => {
+    expect(depenseAPlacerSchema.safeParse(depense).success).toBe(true);
+    expect(
+      depenseAPlacerSchema.safeParse({ ...depense, versements: 12, moisPremier: '2027-04' })
+        .success,
+    ).toBe(true);
+    expect(planSchema.safeParse({ ...base, depensesAPlacer: [depense] }).success).toBe(true);
+  });
+
+  it('refuse zéro ou treize versements, un montant nul ou décimal, un libellé vide, un mois impossible', () => {
+    for (const mauvais of [
+      { versements: 0 },
+      { versements: 13 },
+      { versements: 2.5 },
+      { montantHtCents: 0 },
+      { montantHtCents: 10.5 },
+      { libelle: '  ' },
+      { moisPremier: '2027-13' },
+      { id: 'pas-un-identifiant' },
+    ])
+      expect(depenseAPlacerSchema.safeParse({ ...depense, ...mauvais }).success).toBe(false);
+  });
+
+  it('limite le nombre de dépenses à placer', () => {
+    const trop = Array.from({ length: 11 }, (_, i) => ({
+      ...depense,
+      id: `44444444-4444-4444-8444-${String(i).padStart(12, '0')}`,
+    }));
+    expect(planSchema.safeParse({ ...base, depensesAPlacer: trop }).success).toBe(false);
   });
 });
 

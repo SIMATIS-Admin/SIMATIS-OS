@@ -10099,3 +10099,22 @@ button.recherche-carte:hover,
 .g-annee tr.g-sous-seuil td {
   background: var(--red-bg);
 }
+
+/* Étape 6 du plan : une grosse dépense et les mois où elle passe. */
+.g-depense {
+  margin: 12px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}
+.g-placee,
+.g-placement-verdict {
+  margin: 8px 0;
+  font-size: 15px;
+}
+.g-annee tr.g-premier td {
+  background: var(--green-bg, #e6f4ea);
+  font-weight: 600;
+}
+.g-placement td {
+  vertical-align: middle;
+}

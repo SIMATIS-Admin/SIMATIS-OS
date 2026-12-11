@@ -3243,6 +3243,31 @@ export type VersionPlan = {
 };
 export const fetchVersionsPlan = (slug: string, id: string) =>
   getJson<VersionPlan[]>(planUrl(slug, id, '/versions'));
+export type VersionPlanContenu = { numero: number; libelle: string | null; contenu: PlanComplet };
+export const fetchVersionPlan = (slug: string, id: string, numero: number) =>
+  getJson<VersionPlanContenu>(planUrl(slug, id, `/versions/${numero}`));
+
+export type DateContratPlan = {
+  id: string;
+  date: string;
+  libelle: string;
+  actionId: string | null;
+};
+export const fetchDatesContrat = (slug: string, id: string) =>
+  getJson<DateContratPlan[]>(planUrl(slug, id, '/contrat'));
+export const ajouterDateContrat = (
+  slug: string,
+  id: string,
+  valeurs: { libelle: string; date: string; actionId?: string | null },
+) => sendJson<DateContratPlan>('POST', planUrl(slug, id, '/contrat'), valeurs);
+export const modifierDateContrat = (
+  slug: string,
+  id: string,
+  dateId: string,
+  patch: { libelle?: string; date?: string; actionId?: string | null },
+) => sendJson<DateContratPlan>('PATCH', planUrl(slug, id, `/contrat/${dateId}`), patch);
+export const supprimerDateContrat = (slug: string, id: string, dateId: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, `/contrat/${dateId}`), {});
 export const figerVersionPlan = (slug: string, id: string, libelle?: string) =>
   sendJson<{ numero: number }>('POST', planUrl(slug, id, '/versions'), libelle ? { libelle } : {});
 export const importerAtelierPlan = (slug: string, id: string, atelier: unknown) =>
@@ -4019,10 +4044,20 @@ export type AbonnementFictifGestion = {
   montantMensuelHtCents: number;
   depuis: string;
 };
+// Une grosse dépense dont on cherche le bon moment : payée en 1 à 12 mensualités à partir de `moisPremier`
+// (null tant qu'elle n'est pas placée, donc sans effet sur l'année).
+export type DepenseAPlacerGestion = {
+  id: string;
+  libelle: string;
+  montantHtCents: number;
+  versements: number;
+  moisPremier: string | null;
+};
 export type PlanGestion = {
   annee: number;
   trajets: TrajetTypeGestion[];
   abonnements: AbonnementFictifGestion[];
+  depensesAPlacer: DepenseAPlacerGestion[];
   // Trésorerie au 1er janvier ; null tant qu'elle n'est pas saisie.
   tresorerieDepartCents: number | null;
   // Chaque mois, la société rembourse à Marc les frais qu'il a avancés.
@@ -4111,6 +4146,23 @@ export type ProjectionAnneeGestion = {
   premierMoisSousSeuil: string | null;
   avertissements: string[];
 };
+export type CandidatPlacementGestion = {
+  moisPremier: string;
+  tresorerieMinCents: number;
+  moisDuMinimum: string;
+  margeCents: number;
+  passe: boolean;
+};
+export type PlacementGestion = {
+  depenseId: string;
+  tresorerieConnue: boolean;
+  seuilCents: number;
+  seuilParDefaut: boolean;
+  baseSousSeuilEn: string | null;
+  candidats: CandidatPlacementGestion[];
+  premierMoisQuiPasse: string | null;
+};
+export type PlacementsGestion = { annee: number; placements: PlacementGestion[] };
 export const fetchPlanRemuneration = (slug: string) =>
   getJson<PlanCompletGestion>(inst(slug, 'gestion/plan'));
 export const savePlanRemuneration = (
@@ -4133,6 +4185,17 @@ export const fetchProjectionAnnee = (
   e: Pick<EssaiCascade, 'netCents' | 'tauxCotisations' | 'minimumAnnuelCents' | 'actif' | 'plan'>,
 ) =>
   sendJson<ProjectionAnneeGestion>('POST', inst(slug, 'gestion/plan/projection'), {
+    net: e.netCents,
+    taux: e.tauxCotisations,
+    minimum: e.minimumAnnuelCents,
+    actif: e.actif,
+    plan: e.plan,
+  });
+export const fetchPlacements = (
+  slug: string,
+  e: Pick<EssaiCascade, 'netCents' | 'tauxCotisations' | 'minimumAnnuelCents' | 'actif' | 'plan'>,
+) =>
+  sendJson<PlacementsGestion>('POST', inst(slug, 'gestion/plan/placement'), {
     net: e.netCents,
     taux: e.tauxCotisations,
     minimum: e.minimumAnnuelCents,

@@ -10,6 +10,7 @@ export function BarreGantt({
   onToutReplier,
   onToutDeplier,
   onExporter,
+  ecart,
 }: {
   zoom: Zoom;
   onZoom: (z: Zoom) => void;
@@ -19,6 +20,8 @@ export function BarreGantt({
   onToutReplier: () => void;
   onToutDeplier: () => void;
   onExporter?: (() => void) | undefined;
+  // Proposé seulement quand le plan a une version de référence.
+  ecart?: { actif: boolean; onBasculer: () => void } | undefined;
 }) {
   const choix = (actif: boolean, libelle: string, onClick: () => void) => (
     <button
@@ -50,6 +53,11 @@ export function BarreGantt({
           Tout déplier
         </button>
       </span>
+      {ecart && (
+        <span className="gt-groupe">
+          {choix(ecart.actif, 'Écart avec la référence', ecart.onBasculer)}
+        </span>
+      )}
       {onExporter && (
         <button type="button" className="btn gt-export" onClick={onExporter}>
           Exporter en PDF

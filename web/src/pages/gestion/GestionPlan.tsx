@@ -15,6 +15,7 @@ import {
 } from '../../api.js';
 import { aujourdhui, eurCents, libelleMois } from '../../gestion.js';
 import { GestionPlanAnnee } from './GestionPlanAnnee.js';
+import { GestionPlanPlacement, type DepenseSaisie } from './GestionPlanPlacement.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // « 1 800 » ou « 12,5 » → centimes ; contrairement à `versCents`, zéro est un montant valide.
@@ -64,6 +65,7 @@ export function GestionPlan({ slug }: { slug: string }) {
   const [saisie, setSaisie] = useState<Saisie>({ actif: false, net: '', taux: '', minimum: '' });
   const [deplacements, setDeplacements] = useState<Record<string, Deplacement>>({});
   const [hypotheses, setHypotheses] = useState<Hypothese[]>([]);
+  const [depensesAPlacer, setDepensesAPlacer] = useState<DepenseSaisie[]>([]);
   const [encaisse, setEncaisse] = useState('');
   const [tresorerieDepart, setTresorerieDepart] = useState('');
   const [rembourser, setRembourser] = useState(true);
@@ -81,6 +83,15 @@ export function GestionPlan({ slug }: { slug: string }) {
       d.plan.tresorerieDepartCents == null ? '' : euros(d.plan.tresorerieDepartCents),
     );
     setRembourser(d.plan.rembourserAssocie);
+    setDepensesAPlacer(
+      d.plan.depensesAPlacer.map((x) => ({
+        id: x.id,
+        libelle: x.libelle,
+        montant: euros(x.montantHtCents),
+        versements: String(x.versements),
+        moisPremier: x.moisPremier ?? '',
+      })),
+    );
     setDeplacements(
       Object.fromEntries(
         d.lieux.map((l) => {
@@ -158,6 +169,21 @@ export function GestionPlan({ slug }: { slug: string }) {
         depuis: h.depuis,
       });
     }
+    const depensesPlan = [];
+    for (const x of depensesAPlacer) {
+      const montant = centimes(x.montant);
+      if (!x.libelle.trim() || montant == null || montant < 1) {
+        if (strict) return 'Dépense à placer : indiquez un libellé et un montant HT.';
+        continue;
+      }
+      depensesPlan.push({
+        id: x.id,
+        libelle: x.libelle.trim(),
+        montantHtCents: montant,
+        versements: Number(x.versements),
+        moisPremier: x.moisPremier || null,
+      });
+    }
     const depart = montantRelatif(tresorerieDepart);
     if (depart === undefined && strict)
       return 'Trésorerie au 1er janvier : indiquez un montant (un solde négatif est permis).';
@@ -165,6 +191,7 @@ export function GestionPlan({ slug }: { slug: string }) {
       annee: donnees!.plan.annee,
       trajets,
       abonnements,
+      depensesAPlacer: depensesPlan,
       tresorerieDepartCents: depart ?? null,
       rembourserAssocie: rembourser,
     };
@@ -209,6 +236,7 @@ export function GestionPlan({ slug }: { slug: string }) {
     encaisse,
     deplacements,
     hypotheses,
+    depensesAPlacer,
     ajustements,
     version,
     tresorerieDepart,
@@ -731,6 +759,16 @@ export function GestionPlan({ slug }: { slug: string }) {
             rembourser={rembourser}
             onRembourser={(v) => {
               setRembourser(v);
+              setEnregistre(false);
+            }}
+          />
+          <GestionPlanPlacement
+            slug={slug}
+            entree={entreeProjection}
+            version={version}
+            depenses={depensesAPlacer}
+            onChange={(v) => {
+              setDepensesAPlacer(v);
               setEnregistre(false);
             }}
           />

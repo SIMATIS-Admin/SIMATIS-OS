@@ -61,7 +61,12 @@ import {
 } from './tresorerie.js';
 import { type Hypothese } from './pipe.js';
 import { ajustementSchema, planSchema } from './plan.js';
-import { calculerCascade, calculerProjection, lirePlanComplet } from './plan-service.js';
+import {
+  calculerCascade,
+  calculerPlacements,
+  calculerProjection,
+  lirePlanComplet,
+} from './plan-service.js';
 import { remunerationSchema } from './remuneration.js';
 import {
   archiverRevenu,
@@ -588,6 +593,26 @@ export function registerGestionRoutes(app: FastifyInstance, deps: { db: Database
       if (!q.success) return invalide(reply);
       return dansGestion(request.params.slug, reply, (tx) =>
         calculerProjection(tx, {
+          essai: {
+            netCents: q.data.net,
+            tauxCotisations: q.data.taux,
+            minimumAnnuelCents: q.data.minimum,
+            actif: q.data.actif,
+          },
+          plan: q.data.plan,
+        }),
+      );
+    },
+  );
+
+  // Le bon moment pour une grosse dépense : mêmes essais que la projection, un verdict par mois de début.
+  app.post<{ Params: { slug: string } }>(
+    '/api/i/:slug/gestion/plan/placement',
+    async (request, reply) => {
+      const q = projectionAnneeSchema.safeParse(request.body ?? {});
+      if (!q.success) return invalide(reply);
+      return dansGestion(request.params.slug, reply, (tx) =>
+        calculerPlacements(tx, {
           essai: {
             netCents: q.data.net,
             tauxCotisations: q.data.taux,

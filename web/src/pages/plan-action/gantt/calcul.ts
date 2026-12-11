@@ -1,5 +1,6 @@
 import type {
   CampPlan,
+  DateContratPlan,
   PlanActeurLigne,
   PlanActionDetail,
   PlanChantierLigne,
@@ -42,13 +43,15 @@ const TERMINEES = ['faite', 'abandonnee'];
 export type Bornes = { debut: number; fin: number };
 
 // Du premier jour du mois de la date la plus ancienne au dernier jour du mois de la plus récente,
-// sur trois mois au moins pour qu'un plan court reste lisible. `repli` sert à un plan sans date.
-export function bornes(c: PlanComplet, repli?: string): Bornes {
+// sur trois mois au moins pour qu'un plan court reste lisible. `repli` sert à un plan sans date ;
+// `extra` ajoute des dates qui doivent rester visibles (référence, contrat).
+export function bornes(c: PlanComplet, repli?: string, extra: string[] = []): Bornes {
   const dates = [
     ...c.actions.flatMap((a) => [a.debut, a.fin]),
     ...c.phases.flatMap((p) => [p.debut, p.fin]),
     ...c.jalons.map((j) => j.date),
     c.plan.demarrage,
+    ...extra,
   ].filter((d): d is string => !!d);
   const indices = dates.map(jourIndex);
   if (indices.length === 0) indices.push(jourIndex(repli ?? new Date().toISOString().slice(0, 10)));
@@ -160,11 +163,17 @@ export type LigneGantt =
   | { type: 'chantier'; chantier: PlanChantierLigne; replie: boolean; nbActions: number }
   | { type: 'action'; action: PlanActionDetail; niveau: 1 | 2 }
   | { type: 'titre-jalons' }
-  | { type: 'jalon'; jalon: PlanJalonLigne };
+  | { type: 'jalon'; jalon: PlanJalonLigne }
+  | { type: 'titre-contrat' }
+  | { type: 'contrat'; date: DateContratPlan };
 
 // Les lignes du diagramme, de haut en bas : chantiers (avec leurs actions et sous-actions sauf s'ils
-// sont repliés), puis les jalons par date.
-export function lignesGantt(c: PlanComplet, replies: ReadonlySet<string>): LigneGantt[] {
+// sont repliés), puis les jalons par date, puis les dates du contrat.
+export function lignesGantt(
+  c: PlanComplet,
+  replies: ReadonlySet<string>,
+  contrat: DateContratPlan[] = [],
+): LigneGantt[] {
   const lignes: LigneGantt[] = [];
   for (const chantier of [...c.chantiers].sort((a, b) => a.numero - b.numero)) {
     const siennes = c.actions.filter((a) => a.chantierId === chantier.id);
@@ -181,6 +190,11 @@ export function lignesGantt(c: PlanComplet, replies: ReadonlySet<string>): Ligne
     lignes.push({ type: 'titre-jalons' });
     for (const jalon of [...c.jalons].sort((a, b) => a.date.localeCompare(b.date)))
       lignes.push({ type: 'jalon', jalon });
+  }
+  if (contrat.length > 0) {
+    lignes.push({ type: 'titre-contrat' });
+    for (const date of [...contrat].sort((a, b) => a.date.localeCompare(b.date)))
+      lignes.push({ type: 'contrat', date });
   }
   return lignes;
 }

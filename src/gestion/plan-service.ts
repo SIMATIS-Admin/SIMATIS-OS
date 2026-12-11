@@ -17,6 +17,7 @@ import {
   REMUNERATION_PAR_DEFAUT,
   type Remuneration,
 } from './remuneration.js';
+import { placerDepense, versementsDe, type Placement } from './plan-placement.js';
 import { projeterAnnee, type ProjectionAnnee } from './plan-projection.js';
 import { occurrencesRevenus } from './revenus.js';
 import { gestionIkTrajets } from './schema.js';
@@ -42,6 +43,9 @@ const dernierJour = (mois: string) => {
 const euros = (cents: number) =>
   `${(cents / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} €`;
 const somme = <T>(l: T[], f: (x: T) => number) => l.reduce((t, x) => t + f(x), 0);
+// Nombre de mois entre deux mois `YYYY-MM` : positif quand `b` vient après `a`.
+const ecartMois = (a: string, b: string) =>
+  (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5)) - Number(a.slice(5));
 
 async function contexteIk(tx: Executor, annee: number) {
   const config = await lireConfigIk(tx);
@@ -291,6 +295,25 @@ export async function calculerCascade(
       ),
     );
 
+  // Les dépenses à placer : un versement par mois, du mois choisi au dernier versement. Tant qu'une dépense
+  // n'est pas placée, elle ne pèse sur aucun mois.
+  const lignesDepensesPlan = plan.depensesAPlacer.flatMap((d) => {
+    if (!d.moisPremier) return [];
+    const rang = ecartMois(d.moisPremier, mois);
+    if (rang < 0 || rang >= d.versements) return [];
+    return [
+      planLigne(
+        `plan:depense:${d.id}`,
+        d.libelle,
+        d.versements === 1
+          ? 'dépense à placer, payée en une fois'
+          : `dépense à placer, versement ${rang + 1} sur ${d.versements}`,
+        versementsDe(d.montantHtCents, d.versements)[rang]!,
+        null,
+      ),
+    ];
+  });
+
   // Sans rémunération enregistrée ni essai, le gérant ne se verse rien.
   const essai = p.essai ?? {};
   const aUnEssai = Object.values(essai).some((v) => v !== undefined);
@@ -321,7 +344,10 @@ export async function calculerCascade(
     mois,
     encaisseCalculeHtCents: somme(recettesDetail, (l) => l.montantCents),
     encaisseForceCents: p.encaisseForceCents ?? null,
-    fraisSocieteHtCents: somme(lignesFraisSociete, (l) => l.montantCents),
+    fraisSocieteHtCents: somme(
+      [...lignesFraisSociete, ...lignesDepensesPlan],
+      (l) => l.montantCents,
+    ),
     ikCents: parNature('ik'),
     peagesPrevusCents: parNature('peage'),
     fraisAvancesCents: parNature('avance'),
@@ -330,7 +356,7 @@ export async function calculerCascade(
     avertissements,
     detail: {
       recettes: recettesDetail,
-      fraisSociete: lignesFraisSociete,
+      fraisSociete: [...lignesFraisSociete, ...lignesDepensesPlan],
       fraisRembourses: rembourses,
     },
   });
@@ -384,4 +410,34 @@ export async function calculerProjection(
       seuilCents,
     }),
   };
+}
+
+// Pour chaque dépense à placer, les mois où elle peut commencer et ce que devient la trésorerie. Chaque
+// dépense est jugée sur la projection de l'année SANS elle (mais avec les autres dépenses déjà placées) : le
+// mois qu'elle a déjà reçu ne change pas son verdict.
+export async function calculerPlacements(
+  tx: Executor,
+  p: { essai?: RemunerationEssayee; plan?: Plan } = {},
+): Promise<{ annee: number; placements: Placement[] }> {
+  const reglages = await lireReglages(tx);
+  const plan = p.plan ?? reglages.plan;
+  const seuilCents = reglages.seuilMode === 'montant' ? reglages.seuilCents : null;
+  const placements: Placement[] = [];
+  for (const d of plan.depensesAPlacer) {
+    const sans: Plan = {
+      ...plan,
+      depensesAPlacer: plan.depensesAPlacer.map((x) =>
+        x.id === d.id ? { ...x, moisPremier: null } : x,
+      ),
+    };
+    const base = await calculerProjection(tx, { essai: p.essai, plan: sans });
+    placements.push(
+      placerDepense(base.mois, {
+        depenseId: d.id,
+        versementsCents: versementsDe(d.montantHtCents, d.versements),
+        seuilCents,
+      }),
+    );
+  }
+  return { annee: plan.annee, placements };
 }
