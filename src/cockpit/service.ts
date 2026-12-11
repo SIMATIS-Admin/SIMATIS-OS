@@ -7,6 +7,7 @@ import { zoned } from '../connecteurs/google/creneaux.js';
 import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import { taches } from '../crm/schema.js';
+import { updateTache } from '../crm/taches.js';
 import type { Database, Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -119,6 +120,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           type: taches.type,
           echeance: taches.echeance,
           dureeMinutes: taches.dureeMinutes,
+          planActionId: taches.planActionId,
         })
         .from(taches)
         .where(
@@ -132,7 +134,13 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
         .select({ id: sujets.id, titre: sujets.titre })
         .from(sujets)
         .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.statut, 'a_traiter')));
-      lignesTaches.push(...t.map((x) => ({ ...x, slug: instance.slug })));
+      lignesTaches.push(
+        ...t.map(({ planActionId, ...x }) => ({
+          ...x,
+          slug: instance.slug,
+          ...(planActionId ? { planifiee: true } : {}),
+        })),
+      );
       lignesSujets.push(...s.map((x) => ({ ...x, slug: instance.slug })));
     });
   }
@@ -572,4 +580,29 @@ export async function preparerJourneesDuMatin(
     }
   }
   return prepares;
+}
+
+// Premier jour ouvré après `jour` (samedi et dimanche sautés ; les jours fériés ne sont pas connus).
+export function jourOuvreSuivant(jour: string): string {
+  let suivant = decaler(jour, 1);
+  while (!ouvre(suivant)) suivant = decaler(suivant, 1);
+  return suivant;
+}
+
+// Reporte une tâche au prochain jour ouvré, à midi, dans l'OS seul : la date du CRM n'est pas
+// touchée (c'est un choix de planning de Marc, pas une décision du client). La tâche sort du
+// programme du jour à la lecture suivante.
+export async function reporterTache(
+  db: Executor,
+  propre: Instance,
+  deps: CockpitDeps,
+  entree: { jour: string; slug: string; id: string },
+  maintenant: Date,
+): Promise<JourDuCockpit> {
+  const instance = (await perimetre(db, propre)).find((i) => i.slug === entree.slug);
+  if (!instance) throw new CockpitRefuse("Cet espace n'est pas dans votre périmètre");
+  const echeance = zoned(jourOuvreSuivant(entree.jour), '12:00', FUSEAU).toISOString();
+  const fait = await updateTache(db, instance, entree.id, { echeance, localSeul: true }, deps);
+  if (!fait) throw new CockpitRefuse('Tâche introuvable dans cet espace');
+  return jourDuCockpit(db, propre, deps, entree.jour, maintenant);
 }

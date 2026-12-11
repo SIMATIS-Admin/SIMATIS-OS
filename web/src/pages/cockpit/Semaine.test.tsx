@@ -195,6 +195,39 @@ describe('Semaine à planifier', () => {
     expect(api.fetchSemaineCockpit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Planifier' }));
     expect(await screen.findByRole('dialog', { name: 'Planifier la semaine' })).toBeTruthy();
-    expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis');
+    expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis', undefined);
+  });
+
+  it('prépare un message de report au client pour une tâche hors de la semaine, sans rien envoyer', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine({}, [
+        tache({ id: 'a', titre: 'Valider le discours', ref: '1.3', jour: null, fin: '2027-01-22' }),
+      ]),
+    );
+    const ecrire = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: ecrire },
+      configurable: true,
+    });
+    rendre();
+    fireEvent.click(await screen.findByText('Préparer un message de report au client'));
+    const zone = screen.getByLabelText<HTMLTextAreaElement>(
+      'Message de report : Valider le discours',
+    );
+    expect(zone.value).toContain('« Valider le discours » (réf. 1.3), prévue pour le 22 janvier,');
+    expect(zone.value).toContain('la semaine du 18 janvier au 22 janvier');
+    expect(zone.value).toContain('décaler à la semaine du 25 janvier');
+    fireEvent.change(zone, { target: { value: 'Texte relu' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copier' }));
+    await waitFor(() => expect(ecrire).toHaveBeenCalledWith('Texte relu'));
+    expect(await screen.findByRole('button', { name: 'Copié' })).toBeTruthy();
+    expect(api.validerSemaine).not.toHaveBeenCalled();
+  });
+
+  it('ouvre la semaine demandée par le rappel', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(semaine({}, []));
+    render(<Semaine slug="simatis" lundi="2027-01-18" onFermer={() => undefined} />);
+    await screen.findByRole('dialog', { name: 'Planifier la semaine' });
+    expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis', '2027-01-18');
   });
 });

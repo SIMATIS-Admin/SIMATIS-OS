@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   fetchSemaineCockpit,
   recalculerSemaine,
@@ -32,6 +32,59 @@ function titreSemaine(jours: JourSemaine[]) {
     ...(premier.jour.slice(5, 7) === dernier.jour.slice(5, 7) ? {} : { month: 'long' }),
   });
   return `Semaine du ${debut} au ${formater(dernier.jour, { day: 'numeric', month: 'long' })}`;
+}
+
+const decaler = (jour: string, n: number) => {
+  const d = new Date(`${jour}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+// Le message qui propose au client de décaler une action de son plan. L'OS ne l'envoie jamais :
+// Marc le relit, l'ajuste et l'envoie lui-même.
+function messageDeReport(t: TacheSemaine, lundi: string) {
+  const cette = `${formater(lundi, { day: 'numeric', month: 'long' })} au ${formater(decaler(lundi, 4), { day: 'numeric', month: 'long' })}`;
+  const prevue = t.fin
+    ? `, prévue pour le ${formater(t.fin, { day: 'numeric', month: 'long' })},`
+    : '';
+  return [
+    'Bonjour,',
+    '',
+    `Je ne pourrai pas mener l’action « ${t.titre} » (réf. ${t.ref})${prevue} la semaine du ${cette}. Je vous propose de la décaler à la semaine du ${formater(decaler(lundi, 7), { day: 'numeric', month: 'long' })}. Dites-moi si cela vous convient.`,
+    '',
+    'Bien cordialement',
+  ].join('\n');
+}
+
+function ReportClient({ tache, lundi }: { tache: TacheSemaine; lundi: string }) {
+  const [texte, setTexte] = useState(() => messageDeReport(tache, lundi));
+  const [copie, setCopie] = useState(false);
+  return (
+    <details className="sem-report">
+      <summary>Préparer un message de report au client</summary>
+      <textarea
+        aria-label={`Message de report : ${tache.titre}`}
+        value={texte}
+        rows={7}
+        onChange={(e) => setTexte(e.target.value)}
+      />
+      <div className="sem-report-pied">
+        <span className="muted">L’OS n’envoie rien : copiez ce message dans votre messagerie.</span>
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() =>
+            void navigator.clipboard.writeText(texte).then(
+              () => setCopie(true),
+              () => setCopie(false),
+            )
+          }
+        >
+          {copie ? 'Copié' : 'Copier'}
+        </button>
+      </div>
+    </details>
+  );
 }
 
 const LIBELLE_NON_PLACE = 'Laisser de côté';
@@ -93,10 +146,13 @@ function LigneTache({
 // déplace ce qu'il veut, puis valide. Rien n'existe avant la validation.
 export function Semaine({
   slug,
+  lundi,
   onValide,
   onFermer,
 }: {
   slug: string;
+  // Sans lundi, la semaine qui suit celle d'aujourd'hui.
+  lundi?: string;
   onValide?: () => void;
   onFermer: () => void;
 }) {
@@ -112,14 +168,14 @@ export function Semaine({
 
   useEffect(() => {
     let actif = true;
-    fetchSemaineCockpit(slug).then(
+    fetchSemaineCockpit(slug, lundi).then(
       (s) => actif && afficher(s),
       (e: unknown) => actif && setErreur(message(e)),
     );
     return () => {
       actif = false;
     };
-  }, [slug, afficher]);
+  }, [slug, lundi, afficher]);
 
   const taches = semaine?.proposition.taches;
   const jours = semaine?.proposition.jours;
@@ -258,15 +314,19 @@ export function Semaine({
           )}
           <ul className="sem-taches">
             {deCote.map((t) => (
-              <LigneTache
-                key={t.id}
-                tache={t}
-                jours={jours}
-                valeur={null}
-                lecture={!!lecture}
-                plusieursMandats={plusieursMandats}
-                onChange={(v) => setChoix((c) => ({ ...c, [t.id]: v }))}
-              />
+              <Fragment key={t.id}>
+                <LigneTache
+                  tache={t}
+                  jours={jours}
+                  valeur={null}
+                  lecture={!!lecture}
+                  plusieursMandats={plusieursMandats}
+                  onChange={(v) => setChoix((c) => ({ ...c, [t.id]: v }))}
+                />
+                <li className="sem-tache-report">
+                  <ReportClient tache={t} lundi={semaine.lundi} />
+                </li>
+              </Fragment>
             ))}
           </ul>
         </section>
