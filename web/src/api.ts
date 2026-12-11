@@ -4783,6 +4783,10 @@ export type RythmeCockpit = {
   parSemaine: Record<EtapeCockpit, number>;
   entretien: boolean;
 };
+// Temps prévu et réalisé par espace (en minutes), sur la semaine et le mois du jour affiché.
+export type TempsEspaceCockpit = { slug: string; nom: string; prevu: number; realise: number };
+type PeriodeTemps = { debut: string; fin: string; espaces: TempsEspaceCockpit[] };
+export type TempsCockpit = { semaine: PeriodeTemps; mois: PeriodeTemps };
 export type JourCockpit = {
   programme: ProgrammeJour;
   presence: { slug: string | null; inconnus: string[]; autres: string[] };
@@ -4803,6 +4807,7 @@ export type JourCockpit = {
     objectifMensuel: number;
     exceptionnelsDuMois: number;
     taux: TauxCockpit[];
+    temps: TempsCockpit;
   };
   seancesFaites: CleSeanceCockpit[];
   mandats: { slug: string; nom: string; nomAgenda: string | null }[];

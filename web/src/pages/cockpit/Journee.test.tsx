@@ -64,6 +64,10 @@ const jour = (modif: Partial<JourCockpit> = {}): JourCockpit => ({
     objectifMensuel: 6000,
     exceptionnelsDuMois: 0,
     taux: [{ de: 'contact', valeur: 0.2, origine: 'estime' }],
+    temps: {
+      semaine: { debut: '2027-01-18', fin: '2027-01-24', espaces: [] },
+      mois: { debut: '2027-01-01', fin: '2027-01-31', espaces: [] },
+    },
   },
   seancesFaites: [],
   mandats: [{ slug: 'mandat-a', nom: 'Mandat Alpha', nomAgenda: null }],
@@ -343,7 +347,8 @@ describe('Journee', () => {
     render(<Journee slug="simatis" />);
     const bloc = await screen.findByRole('region', { name: "Où j'en suis" });
     expect(bloc.textContent).toContain('7 derniers jours');
-    expect(bloc.textContent).not.toMatch(/semaine/i);
+    // Le rythme est une fenêtre glissante, jamais la semaine du calendrier (le temps par espace, lui, l'est).
+    expect(within(bloc).getByRole('heading', { name: 'Rythme, 7 derniers jours' })).toBeTruthy();
     expect(within(bloc).getByText('estimé')).toBeTruthy();
     expect(within(bloc).getByText('saisi')).toBeTruthy();
     expect(within(bloc).getByText('mesuré')).toBeTruthy();
@@ -590,5 +595,64 @@ describe('Journee', () => {
     render(<Journee slug="simatis" />);
     await programme();
     expect(screen.queryByText(/n.est pas validée/)).toBeNull();
+  });
+
+  describe('temps par espace', () => {
+    const avecTemps = () => {
+      const j = jour();
+      api.fetchJourCockpit.mockResolvedValue({
+        ...j,
+        ouJenSuis: {
+          ...j.ouJenSuis,
+          temps: {
+            semaine: {
+              debut: '2027-01-18',
+              fin: '2027-01-24',
+              espaces: [
+                { slug: 'mandat-a', nom: 'Mandat Alpha', prevu: 210, realise: 120 },
+                { slug: 'simatis', nom: 'Mon activité', prevu: 45, realise: 0 },
+              ],
+            },
+            mois: {
+              debut: '2027-01-01',
+              fin: '2027-01-31',
+              espaces: [{ slug: 'mandat-a', nom: 'Mandat Alpha', prevu: 900, realise: 300 }],
+            },
+          },
+        },
+      });
+    };
+
+    it('montre le réalisé sur le prévu de chaque espace pour la semaine', async () => {
+      avecTemps();
+      render(<Journee slug="simatis" />);
+      await programme();
+      expect(screen.getByText('Du 18 janvier au 24 janvier')).toBeTruthy();
+      expect(screen.getByText('2 h / 3 h 30')).toBeTruthy();
+      expect(screen.getByText('0 min / 45 min')).toBeTruthy();
+      expect(
+        screen.getByRole('img', { name: 'Mandat Alpha : 2 h faites sur 3 h 30 prévues' }),
+      ).toBeTruthy();
+    });
+
+    it('passe au mois d’un clic', async () => {
+      avecTemps();
+      render(<Journee slug="simatis" />);
+      await programme();
+      expect(screen.getByRole('button', { name: 'Semaine' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Mois' }));
+      expect(screen.getByText('Du 1 janvier au 31 janvier')).toBeTruthy();
+      expect(screen.getByText('5 h / 15 h')).toBeTruthy();
+      expect(screen.queryByText('0 min / 45 min')).toBeNull();
+    });
+
+    it('dit quand rien n’est planifié', async () => {
+      api.fetchJourCockpit.mockResolvedValue(jour());
+      render(<Journee slug="simatis" />);
+      await programme();
+      expect(screen.getByText('Rien de planifié sur cette période.')).toBeTruthy();
+    });
   });
 });

@@ -1,7 +1,7 @@
 // Assemblage du cockpit de Mon activité : lit les sources (agenda, tâches et sujets du périmètre,
 // publications, objectif, mesures), place le programme du jour et l'enregistre. L'agenda Google
 // n'est jamais écrit : seule la lecture des événements (`rendezVous`) y touche.
-import { and, eq, isNull, lte } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, lte, or } from 'drizzle-orm';
 import type { GoogleOptions } from '../connecteurs/google/google.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { connexions } from '../connexions/schema.js';
@@ -33,6 +33,7 @@ import {
   type TauxEffectif,
 } from './objectif.js';
 import { mandatDuJour, type Presence } from './presence.js';
+import { periodesDuTemps, repartirTemps, type TacheDuTemps, type TempsCockpit } from './temps.js';
 import {
   construireProgramme,
   seancesDuJour,
@@ -74,6 +75,7 @@ export type JourDuCockpit = {
     objectifMensuel: number;
     exceptionnelsDuMois: number;
     taux: TauxEffectif[];
+    temps: TempsCockpit;
   };
   seancesFaites: CleSeance[];
   mandats: MandatCockpit[];
@@ -145,6 +147,55 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
     });
   }
   return { taches: lignesTaches, sujets: lignesSujets };
+}
+
+// Le temps prévu et réalisé de la semaine et du mois du jour, par espace du périmètre. Une seule
+// lecture couvre les deux périodes : les tâches échues ou cochées entre le début du plus ancien et
+// la fin du plus récent.
+async function tempsDuPerimetre(
+  db: Executor,
+  liste: Instance[],
+  jour: string,
+): Promise<TempsCockpit> {
+  const { semaine, mois } = periodesDuTemps(jour);
+  const debut = new Date(Math.min(semaine.periode.debut.getTime(), mois.periode.debut.getTime()));
+  const fin = new Date(Math.max(semaine.periode.fin.getTime(), mois.periode.fin.getTime()));
+  const lignes: TacheDuTemps[] = [];
+  for (const instance of liste) {
+    await withInstance(db, instance.id, async (tx) => {
+      const t = await tx
+        .select({
+          type: taches.type,
+          dureeMinutes: taches.dureeMinutes,
+          echeance: taches.echeance,
+          faitAt: taches.faitAt,
+        })
+        .from(taches)
+        .where(
+          and(
+            eq(taches.instanceId, currentInstance),
+            or(
+              and(gte(taches.echeance, debut), lt(taches.echeance, fin)),
+              and(gte(taches.faitAt, debut), lt(taches.faitAt, fin)),
+            ),
+          ),
+        );
+      lignes.push(...t.map((x) => ({ ...x, slug: instance.slug })));
+    });
+  }
+  const espaces = liste.map((i) => ({ slug: i.slug, nom: i.nom }));
+  return {
+    semaine: {
+      debut: semaine.debut,
+      fin: semaine.fin,
+      espaces: repartirTemps(lignes, espaces, semaine.periode),
+    },
+    mois: {
+      debut: mois.debut,
+      fin: mois.fin,
+      espaces: repartirTemps(lignes, espaces, mois.periode),
+    },
+  };
 }
 
 export async function lectureLocale(db: Executor, propre: Instance, jour: string) {
@@ -277,6 +328,7 @@ async function assembler(
         .filter((e) => e.mois === mois)
         .reduce((s, e) => s + e.montant, 0),
       taux,
+      temps: await tempsDuPerimetre(db, liste, jour),
     },
   };
 }
