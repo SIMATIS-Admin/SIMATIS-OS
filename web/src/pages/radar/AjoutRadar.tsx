@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ajouterAuRadar, fetchContacts, type Contact, type EntreeRadarInput } from '../../api.js';
 import { useLibelles } from '../../shell/essentiel.js';
+import { montantSaisi, useMontantPropose } from '../montant.js';
 
 const CANAUX = ['LinkedIn', 'SalesNav', 'E-mail', 'Téléphone', 'À préciser'] as const;
 const ETAPES = ['À contacter', 'Contactées', 'À relancer', 'Ont répondu'] as const;
@@ -28,6 +29,7 @@ export function AjoutRadar({
   const [canal, setCanal] = useState<(typeof CANAUX)[number]>('LinkedIn');
   const [etape, setEtape] = useState<0 | 1 | 2 | 3>(0);
   const [note, setNote] = useState('');
+  const { montant, setMontant } = useMontantPropose(slug, 'spot');
   const [connu, setConnu] = useState<Contact | null>(null);
   const [suggestions, setSuggestions] = useState<Contact[]>([]);
   const [erreur, setErreur] = useState('');
@@ -61,6 +63,11 @@ export function AjoutRadar({
       setErreur('Le nom est obligatoire.');
       return;
     }
+    const valeur = montantSaisi(montant);
+    if (valeur === null) {
+      setErreur('Le montant estimé est obligatoire.');
+      return;
+    }
     const brut: EntreeRadarInput = {
       prenom,
       nom: connu ? connu.nom : nom,
@@ -73,6 +80,7 @@ export function AjoutRadar({
       etape,
       note,
       contactId: connu?.id,
+      montant: valeur,
     };
     // Un champ vide n'est pas envoyé : le serveur refuse une adresse ou un lien vides.
     const entree = Object.fromEntries(
@@ -201,6 +209,16 @@ export function AjoutRadar({
               </option>
             ))}
           </select>
+        </label>
+        <label>
+          Montant estimé (€)
+          <input
+            className="input"
+            type="number"
+            min={0}
+            value={montant}
+            onChange={(e) => setMontant(e.target.value)}
+          />
         </label>
       </div>
       <label>

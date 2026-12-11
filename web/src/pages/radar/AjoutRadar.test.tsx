@@ -15,12 +15,14 @@ type Appel = { url: string; init?: RequestInit };
 const simuler = (
   contacts: unknown[] = [],
   envoi: () => Promise<Response> = () => reponse({ id: 'a', contactId: 'c' }, 201),
+  propose: number | null = 1500,
 ) => {
   const appels: Appel[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string, init?: RequestInit) => {
       appels.push({ url, init });
+      if (url.includes('/montant-propose')) return reponse({ montant: propose });
       return url.includes('/radar/entrees') ? envoi() : reponse(contacts);
     }),
   );
@@ -31,6 +33,11 @@ const corpsEnvoye = (appels: Appel[]): Record<string, unknown> =>
     (appels.find((a) => a.url.includes('/radar/entrees'))?.init?.body as string | undefined) ??
       '{}',
   ) as Record<string, unknown>;
+// Le montant proposé par l'OS arrive dans le champ avant l'envoi.
+const attendreMontant = (valeur: string) =>
+  waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('Montant estimé (€)').value).toBe(valeur),
+  );
 const rendre = (origines: string[] = []) => {
   const onFerme = vi.fn();
   const onAjoute = vi.fn();
@@ -47,6 +54,7 @@ it('envoie le formulaire rempli : nom, mail, entreprise, canal LinkedIn par déf
   fireEvent.change(screen.getByLabelText('Adresse mail'), {
     target: { value: 'alice@exemple.test' },
   });
+  await attendreMontant('1500');
   fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
   await waitFor(() => expect(onAjoute).toHaveBeenCalled());
   expect(onFerme).toHaveBeenCalled();
@@ -57,6 +65,7 @@ it('envoie le formulaire rempli : nom, mail, entreprise, canal LinkedIn par déf
     email: 'alice@exemple.test',
     canal: 'LinkedIn',
     etape: 0,
+    montant: 1500,
   });
 });
 
@@ -76,6 +85,7 @@ it('propose les contacts connus pendant la saisie, et en choisir un envoie son c
   fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Bruno' } });
   fireEvent.click(await screen.findByRole('button', { name: /Bruno Connu/ }));
   expect(screen.getByText(/Contact existant : Bruno Connu/)).toBeTruthy();
+  await attendreMontant('1500');
   fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
   await waitFor(() => expect(onAjoute).toHaveBeenCalled());
   expect(corpsEnvoye(appels)).toMatchObject({ nom: 'Bruno Connu', contactId: 'c1' });
@@ -94,8 +104,34 @@ it('une erreur serveur s’affiche et garde le formulaire rempli', async () => {
   simuler([], () => reponse({ error: 'Ce contact a déjà une affaire ouverte.' }, 400));
   const { onAjoute } = rendre();
   fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Fictive' } });
+  await attendreMontant('1500');
   fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
   expect((await screen.findByRole('alert')).textContent).toContain('déjà une affaire ouverte');
   expect(onAjoute).not.toHaveBeenCalled();
   expect(screen.getByLabelText<HTMLInputElement>('Nom').value).toBe('Fictive');
+});
+
+it('envoie le montant modifié à la place de la proposition', async () => {
+  const appels = simuler();
+  const { onAjoute } = rendre();
+  fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Fictive' } });
+  await attendreMontant('1500');
+  fireEvent.change(screen.getByLabelText('Montant estimé (€)'), { target: { value: '2300' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+  await waitFor(() => expect(onAjoute).toHaveBeenCalled());
+  expect(corpsEnvoye(appels)).toMatchObject({ montant: 2300 });
+});
+
+it('sans proposition, le montant reste à saisir : pas d’envoi tant qu’il est vide', async () => {
+  const appels = simuler([], undefined, null);
+  const { onAjoute } = rendre();
+  fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Fictive' } });
+  await attendreMontant('');
+  fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Le montant estimé est obligatoire.');
+  expect(appels.some((a) => a.url.includes('/radar/entrees'))).toBe(false);
+  fireEvent.change(screen.getByLabelText('Montant estimé (€)'), { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+  await waitFor(() => expect(onAjoute).toHaveBeenCalled());
+  expect(corpsEnvoye(appels)).toMatchObject({ montant: 0 });
 });

@@ -1,4 +1,5 @@
 import { creerAffairePourContact } from '../crm/affaire-contact.js';
+import { montantPropose } from '../crm/montant-propose.js';
 import { ajouterAuRadar } from '../crm/ajout-radar.js';
 import { registerMarketingRoutes } from '../marketing/routes.js';
 import { and, count, eq } from 'drizzle-orm';
@@ -1895,6 +1896,17 @@ export function registerApi(
     onInstance((i) => getPipeline(db, i)),
   );
 
+  // Montant proposé à la création d'une affaire (le pilote valide ou modifie).
+  app.get<SlugParams & { Querystring: { mode?: string } }>(
+    '/api/i/:slug/pipeline/montant-propose',
+    onInstance<SlugParams & { Querystring: { mode?: string } }>(async (i, request, reply) => {
+      const mode = request.query.mode;
+      if (mode !== 'spot' && mode !== 'recurrent')
+        return reply.code(400).send({ error: 'Mode de facturation invalide' });
+      return { montant: await withInstance(db, i.id, (tx) => montantPropose(tx, mode)) };
+    }),
+  );
+
   // Lecture de la messagerie qui range au Radar les affaires sans rendez-vous. Le Pipeline et le
   // Radar la demandent à l'ouverture (rien si la dernière est récente) ; « force » la relance.
   app.get<SlugParams>(
@@ -1966,7 +1978,8 @@ export function registerApi(
     .object({
       titre: z.string().trim().min(1).max(300),
       etape: z.string().min(1).max(100),
-      montant: z.number().int().min(0).nullable().optional(),
+      // Obligatoire : l'écran propose un montant, le pilote le valide ou le modifie.
+      montant: z.number().int().min(0),
       modeFacturation: z.enum(['spot', 'recurrent']).optional(),
       dureeEngagementMois: z.number().int().min(1).max(120).optional(),
       taciteReconduction: z.boolean().optional(),
@@ -1996,19 +2009,37 @@ export function registerApi(
   );
 
   // Un prospect qui a un rendez-vous entre dans le Pipeline : son affaire, à la première étape.
-  app.post<SlugParams & { Params: { id: string } }>(
+  const affaireContactSchema = z
+    .object({
+      montant: z.number().int().min(0),
+      modeFacturation: z.enum(['spot', 'recurrent']).optional(),
+    })
+    .strict();
+  app.post<SlugParams & { Params: { id: string }; Body: unknown }>(
     '/api/i/:slug/contacts/:id/affaire',
-    onInstance<SlugParams & { Params: { id: string } }>(async (i, request, reply) => {
-      if (!UUID.test(request.params.id)) return reply.code(400).send({ error: 'Contact invalide' });
-      try {
-        return await creerAffairePourContact(db, i, request.params.id, connexionDeps);
-      } catch (error) {
-        if (error instanceof ChangementInvalide)
-          return reply.code(400).send({ error: error.message });
-        if (error instanceof CrmIndisponible) return reply.code(409).send({ error: error.message });
-        throw error;
-      }
-    }),
+    onInstance<SlugParams & { Params: { id: string }; Body: unknown }>(
+      async (i, request, reply) => {
+        if (!UUID.test(request.params.id))
+          return reply.code(400).send({ error: 'Contact invalide' });
+        const saisie = affaireContactSchema.safeParse(request.body);
+        if (!saisie.success) return reply.code(400).send({ error: 'Montant invalide' });
+        try {
+          return await creerAffairePourContact(
+            db,
+            i,
+            request.params.id,
+            saisie.data,
+            connexionDeps,
+          );
+        } catch (error) {
+          if (error instanceof ChangementInvalide)
+            return reply.code(400).send({ error: error.message });
+          if (error instanceof CrmIndisponible)
+            return reply.code(409).send({ error: error.message });
+          throw error;
+        }
+      },
+    ),
   );
 
   // Une personne approchée hors de l'OS entre dans le Radar : contact, entreprise et affaire.
@@ -2026,6 +2057,7 @@ export function registerApi(
       etape: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
       note: z.string().trim().max(2000).nullish(),
       contactId: z.uuid().nullish(),
+      montant: z.number().int().min(0),
     })
     .strict();
   app.post<SlugParams & { Body: unknown }>(

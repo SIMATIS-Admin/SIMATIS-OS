@@ -202,14 +202,17 @@ describe('Radar', () => {
   });
 
   it("propose de créer l'affaire d'un prospect qui n'en a pas, et crée sans doublonner", async () => {
-    const appels: { url: string; method?: string }[] = [];
+    const appels: { url: string; method?: string; body?: string }[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn((url: string, init?: { method?: string }) => {
-        appels.push({ url, method: init?.method });
-        return Promise.resolve(
-          new Response(JSON.stringify(init?.method === 'POST' ? { id: 'aff-1' } : radar)),
-        );
+      vi.fn((url: string, init?: { method?: string; body?: string }) => {
+        appels.push({ url, method: init?.method, body: init?.body });
+        const corps = url.includes('/montant-propose')
+          ? { montant: 2500 }
+          : init?.method === 'POST'
+            ? { id: 'aff-1' }
+            : radar;
+        return Promise.resolve(new Response(JSON.stringify(corps)));
       }),
     );
     render(<Radar slug="simatis" />);
@@ -219,10 +222,20 @@ describe('Radar', () => {
     expect(boutons).toHaveLength(1);
     expect(within(colonne).getByRole('link', { name: /Bruno Fictif/ })).toBeTruthy();
     fireEvent.click(boutons[0]!);
-    expect(await screen.findByText('Affaire créée à la première étape du Pipeline.')).toBeTruthy();
-    expect(appels.some((c) => c.method === 'POST' && c.url.endsWith('/contacts/r1/affaire'))).toBe(
-      true,
+    // L'OS propose le montant : rien n'est créé avant que Marc valide (ou modifie).
+    const fenetre = await screen.findByRole('dialog', { name: 'Créer l’affaire' });
+    await waitFor(() =>
+      expect(within(fenetre).getByLabelText<HTMLInputElement>(/Montant estimé/).value).toBe('2500'),
     );
+    expect(appels.some((c) => c.method === 'POST' && c.url.endsWith('/affaire'))).toBe(false);
+    fireEvent.change(within(fenetre).getByLabelText(/Montant estimé/), {
+      target: { value: '3200' },
+    });
+    fireEvent.click(within(fenetre).getByRole('button', { name: 'Valider' }));
+    expect(await screen.findByText('Affaire créée à la première étape du Pipeline.')).toBeTruthy();
+    const post = appels.find((c) => c.method === 'POST' && c.url.endsWith('/contacts/r1/affaire'));
+    expect(JSON.parse(post?.body ?? '{}')).toEqual({ montant: 3200, modeFacturation: 'spot' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it("dit clairement quand l'écriture réelle est fermée et que rien n'a été créé", async () => {
@@ -243,6 +256,14 @@ describe('Radar', () => {
     render(<Radar slug="simatis" />);
     const colonne = await screen.findByRole('region', { name: 'RDV accepté' });
     fireEvent.click(within(colonne).getByRole('button', { name: 'Créer l’affaire' }));
+    const fenetre = await screen.findByRole('dialog', { name: 'Créer l’affaire' });
+    // Pas d'historique à proposer : le montant se saisit, « Valider » reste fermé tant qu'il est vide.
+    const valider = within(fenetre).getByRole('button', { name: 'Valider' });
+    expect((valider as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(fenetre).getByLabelText(/Montant estimé/), {
+      target: { value: '900' },
+    });
+    fireEvent.click(valider);
     expect(await screen.findByText('Simulation : écriture HubSpot fermée.')).toBeTruthy();
   });
 

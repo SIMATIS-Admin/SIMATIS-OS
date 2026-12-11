@@ -33,6 +33,7 @@ describe('POST /radar/entrees', () => {
       canal: 'LinkedIn',
       etape: 1,
       origine: 'Origine Test',
+      montant: 2500,
     });
     expect(r.statusCode, r.body).toBe(201);
     const corps = r.json<{ id: string; contactId: string }>();
@@ -40,14 +41,18 @@ describe('POST /radar/entrees', () => {
     expect(corps.contactId).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('refuse un corps sans nom, une étape 4 et un canal inconnu (400)', async () => {
-    expect((await ajouter({ canal: 'LinkedIn' })).statusCode).toBe(400);
-    expect((await ajouter({ nom: 'X', canal: 'LinkedIn', etape: 4 })).statusCode).toBe(400);
-    expect((await ajouter({ nom: 'X', canal: 'Pigeon' })).statusCode).toBe(400);
+  it('refuse un corps sans nom, une étape 4, un canal inconnu et un montant absent ou négatif (400)', async () => {
+    expect((await ajouter({ canal: 'LinkedIn', montant: 1 })).statusCode).toBe(400);
+    expect((await ajouter({ nom: 'X', canal: 'LinkedIn', etape: 4, montant: 1 })).statusCode).toBe(
+      400,
+    );
+    expect((await ajouter({ nom: 'X', canal: 'Pigeon', montant: 1 })).statusCode).toBe(400);
+    expect((await ajouter({ nom: 'X', canal: 'LinkedIn' })).statusCode).toBe(400);
+    expect((await ajouter({ nom: 'X', canal: 'LinkedIn', montant: -5 })).statusCode).toBe(400);
   });
 
   it('refuse un second ajout pour le même contact ouvert (400)', async () => {
-    const corps = { nom: 'Bruno Fictif', email: 'bruno@exemple.test', canal: 'E-mail' };
+    const corps = { nom: 'Bruno Fictif', email: 'bruno@exemple.test', canal: 'E-mail', montant: 0 };
     expect((await ajouter(corps)).statusCode).toBe(201);
     const deux = await ajouter(corps);
     expect(deux.statusCode).toBe(400);
@@ -58,7 +63,7 @@ describe('POST /radar/entrees', () => {
     const r = await app.inject({
       method: 'POST',
       url: '/api/i/inconnue/radar/entrees',
-      payload: { nom: 'X', canal: 'LinkedIn' },
+      payload: { nom: 'X', canal: 'LinkedIn', montant: 1 },
     });
     expect(r.statusCode).toBe(404);
   });
@@ -69,6 +74,7 @@ describe('POST /radar/entrees', () => {
       entreprise: 'Société Pipeline',
       canal: 'Téléphone',
       origine: 'Origine Pipeline',
+      montant: 1800,
     });
     const { id } = r.json<{ id: string }>();
     const p = await app.inject({ method: 'GET', url: `${base}/pipeline` });

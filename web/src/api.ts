@@ -712,11 +712,21 @@ export const fetchSequence = (slug: string) =>
   getJson<SequenceFroid>(inst(slug, 'prospection/sequence'));
 export const enregistrerSequence = (slug: string, delais: number[]) =>
   sendJson<SequenceFroid>('PUT', inst(slug, 'prospection/sequence'), { delais });
-export const creerAffaireContact = (slug: string, contactId: string) =>
+export type ModeFacturation = 'spot' | 'recurrent';
+export const creerAffaireContact = (
+  slug: string,
+  contactId: string,
+  saisie: { montant: number; modeFacturation?: ModeFacturation },
+) =>
   sendJson<{ id?: string; simulation?: boolean; message?: string }>(
     'POST',
     inst(slug, `contacts/${encodeURIComponent(contactId)}/affaire`),
-    {},
+    saisie,
+  );
+// Montant proposé pour une nouvelle affaire (panier ou abonnement moyen) ; null sans historique.
+export const fetchMontantPropose = (slug: string, mode: ModeFacturation) =>
+  getJson<{ montant: number | null }>(inst(slug, `pipeline/montant-propose?mode=${mode}`)).then(
+    (r) => (typeof r.montant === 'number' ? r.montant : null),
   );
 export type EntreeRadarInput = {
   prenom?: string;
@@ -730,6 +740,7 @@ export type EntreeRadarInput = {
   etape?: 0 | 1 | 2 | 3;
   note?: string;
   contactId?: string;
+  montant: number;
 };
 export const ajouterAuRadar = (slug: string, input: EntreeRadarInput) =>
   sendJson<{ id?: string; contactId?: string; simulation?: boolean; message?: string }>(
@@ -992,7 +1003,7 @@ export const createOpportunite = (
   input: {
     titre: string;
     etape: string;
-    montant: number | null;
+    montant: number;
     modeFacturation: 'spot' | 'recurrent';
     dureeEngagementMois: number;
     taciteReconduction: boolean;

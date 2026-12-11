@@ -30,6 +30,19 @@ describe('Ajouter une entrée au Radar', () => {
   const ajouter = (input: Parameters<typeof ajouterAuRadar>[2], instance = inst) =>
     ajouterAuRadar(t.app.db, instance, input, deps) as Promise<{ id: string; contactId: string }>;
 
+  it('crée l’affaire au montant validé par le pilote', async () => {
+    const r = await ajouter({
+      nom: 'Montant Fictif',
+      email: 'montant@exemple.test',
+      canal: 'E-mail',
+      montant: 1800,
+    });
+    const [affaire] = await lire(inst, (tx) =>
+      tx.select().from(opportunites).where(eq(opportunites.id, r.id)),
+    );
+    expect(affaire?.montant).toBe(1800);
+  });
+
   it('crée entreprise, contact et affaire à la première étape du Pipeline, étape et canal fixés', async () => {
     const r = await ajouter({
       nom: 'Alice Fictive',
