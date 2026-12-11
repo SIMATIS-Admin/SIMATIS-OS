@@ -183,9 +183,10 @@ commercial auprès de PME), avec ses sources ; Marc les modifie à la main. Dès
 passages réels, le taux est recalculé automatiquement ; l'écran montre pour chaque taux s'il est
 estimé, saisi ou mesuré.
 
-Chaque semaine, le cockpit compare le rythme réel (contacts, rendez-vous, propositions) au rythme
-nécessaire. En retard, la prospection de Mon activité prend plus de place dans le programme, y
-compris les jours chez un mandat.
+Le cockpit compare le rythme réel des 7 derniers jours glissants (contacts, rendez-vous,
+propositions) au rythme nécessaire (une semaine calendaire compterait chaque lundi « en retard »).
+En retard, c'est-à-dire sous 50 % du nécessaire en contacts, les séances de prospection de Mon
+activité sont placées avant les tâches, à pleine durée, y compris les jours chez un mandat.
 
 Le simulateur d'entonnoir du Tableau de bord (`src/pilotage/funnel.ts`) raisonne en ventes
 ponctuelles avec un objectif annuel. Ici, le modèle est **récurrent** (mandats actifs, durée,
@@ -223,8 +224,9 @@ de la proposition, marquée « non validée », et le cockpit rappelle de la val
 
 ### Le planning du matin
 
-Une routine tourne chaque jour ouvré pour que le programme soit prêt à 8 h (heure réglable). Elle
-part des tâches validées du jour, puis ajoute ou ajuste :
+Le programme est **calculé sur le serveur** de l'OS (pas par une routine Claude) : une minuterie le
+prépare chaque jour ouvré à 7 h 45, pour qu'il soit prêt à 8 h même si le poste de Marc est éteint.
+Il part des tâches validées du jour, puis ajoute ou ajuste :
 
 - les rendez-vous du jour (fixes) ;
 - les tâches du mandat du jour, placées dans les créneaux libres ;
@@ -233,6 +235,10 @@ part des tâches validées du jour, puis ajoute ou ajuste :
 - les blocs de prospection de fond, par espace, au volume du rythme de la semaine ;
 - ce qui n'a pas été fait la veille ;
 - une courte explication de ce qui a changé depuis le vendredi et pourquoi.
+
+Un programme construit pendant que l'agenda est en erreur n'est jamais enregistré : l'écran le
+montre avec un avertissement, et le calcul est refait à la minute suivante. Les tâches faites et les
+sujets traités sont retirés du programme enregistré à chaque lecture.
 
 Pendant la journée : cocher une tâche ou une action la marque faite (et fait avancer l'action du plan
 liée) ; un élément urgent qui arrive se range dans « À placer » ; un bouton « Réorganiser la suite de
@@ -346,6 +352,20 @@ s'y branche sans changer le cockpit.
 - Mon activité n'a pas de plan d'action : sa référence est l'objectif d'activité.
 - Les durées estimées par l'IA s'ajustent avec le temps (durée prévue des tâches cochées comparée à
   ce que Marc corrige), sans pointage.
+
+## Réalisé au lot 1 (« Mon activité »)
+
+- Choix « mandats actifs » : Mon activité voit tous les mandats actifs de son périmètre ; le
+  jour de présence vient de l'invitation « P - » de l'agenda, forçable à la main, avec retour à
+  « Selon l'agenda ».
+- Objectif : réglages (objectif, date cible, durée, panier, taux, étapes du pipeline, temps unitaires,
+  heures, revenus exceptionnels, nom de chaque mandat dans l'agenda) ; taux proposés par Claude à la
+  demande (routine `objectif`, liste d'outils fermée, aucun montant transmis à la recherche web), un
+  taux saisi n'étant jamais écrasé.
+- Table `cockpit_jours` (un programme par instance et par jour), routes `…/cockpit/*`, écran
+  « Programme du jour » et « Où j'en suis » dans le cockpit d'une instance `propre` seulement.
+- Limites connues : jours fériés non exclus ; chaque lecture du jour relit l'agenda ; les tâches du
+  jour sont celles du CRM arrivées à échéance, le macro-planning du vendredi (lot 2) créera celles de Marc.
 
 ## Laissé à la réalisation
 
