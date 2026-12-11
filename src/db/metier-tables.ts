@@ -69,7 +69,7 @@ import {
   marketingReactions,
   marketingSemainesLancees,
 } from '../marketing/schema.js';
-import { cockpitJours } from '../cockpit/schema.js';
+import { cockpitJours, cockpitSemaines } from '../cockpit/schema.js';
 import {
   planActeurs,
   planActions,
@@ -89,6 +89,7 @@ export const METIER_TABLES = [
   planHistorique,
   planVersions,
   cockpitJours,
+  cockpitSemaines,
   planJalons,
   planResponsabilites,
   planActions,
