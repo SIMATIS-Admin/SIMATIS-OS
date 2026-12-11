@@ -64,10 +64,13 @@ const JOUR = /^\d{4}-\d{2}-\d{2}$/;
 export const jourFr = (jour: string): string =>
   JOUR.test(jour) ? jour.split('-').reverse().join('/') : jour;
 
+const enTexte = (v: unknown): string =>
+  typeof v === 'string' ? v : typeof v === 'number' ? String(v) : JSON.stringify(v);
+
 function valeur(champ: string, v: unknown): string {
   if (v === null || v === undefined || v === '') return 'vide';
   if (typeof v === 'boolean') return v ? 'oui' : 'non';
-  const texte = String(v);
+  const texte = enTexte(v);
   if (champ === 'statut') return STATUTS_LIBELLES[texte] ?? texte;
   if (champ === 'avancement') return `${texte} %`;
   if (JOUR.test(texte)) return jourFr(texte);
@@ -117,7 +120,7 @@ export function decrireModification(
       continue;
     }
     const libelle = CHAMPS[champ];
-    if (!libelle || String(avant[champ] ?? '') === String(apres ?? '')) continue;
+    if (!libelle || enTexte(avant[champ] ?? '') === enTexte(apres ?? '')) continue;
     parties.push(`${libelle} ${valeur(champ, avant[champ])} → ${valeur(champ, apres)}`);
   }
   return parties.length ? `${NOM_GENRE[genre].un} ${nom} : ${parties.join(' ; ')}` : null;
@@ -170,11 +173,11 @@ export async function tracer(
   const texte = await resume();
   if (!texte) return;
   await tx.insert(planHistorique).values({
-    instanceId: currentInstance as unknown as string,
+    instanceId: currentInstance,
     planId,
     resume: texte,
     raison: options.raison?.trim() || null,
     // Plusieurs changements d'une même transaction restent dans l'ordre où ils ont eu lieu.
-    createdAt: sql`clock_timestamp()` as unknown as Date,
+    createdAt: sql`clock_timestamp()`,
   });
 }

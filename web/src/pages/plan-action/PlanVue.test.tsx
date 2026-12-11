@@ -63,7 +63,7 @@ describe("Plan d'action : plan ouvert", () => {
     fireEvent.click(case_);
     await waitFor(() =>
       expect(api.modifierElementPlan).toHaveBeenCalledWith('demo', 'p1', 'jalons', 'j1', {
-        atteintLe: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        atteintLe: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as string,
       }),
     );
     const c = planFictif();
