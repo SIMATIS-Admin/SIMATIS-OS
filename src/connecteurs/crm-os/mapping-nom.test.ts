@@ -20,9 +20,17 @@ describe('crm-os : prénom et nom de famille d’un contact', () => {
     });
   });
 
-  it('laisse sans séparation un nom douteux', () => {
+  it('sépare aussi « Prénom Nom » sans majuscules', () => {
     expect(mapContact(fiche({ nom: 'Chloé Fictive' }))?.values).toMatchObject({
       nom: 'Chloé Fictive',
+      prenom: 'Chloé',
+      nomFamille: 'Fictive',
+    });
+  });
+
+  it('laisse sans séparation un nom douteux', () => {
+    expect(mapContact(fiche({ nom: 'Chloé' }))?.values).toMatchObject({
+      nom: 'Chloé',
       prenom: null,
       nomFamille: null,
     });
