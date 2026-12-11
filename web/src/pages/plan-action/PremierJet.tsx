@@ -43,6 +43,8 @@ export function PremierJet({
     setOccupe(true);
     try {
       await appel();
+      // Une réussite efface le message d'un essai précédent.
+      onErreur('');
       onChange();
     } catch (e) {
       onErreur(messageErreur(e));

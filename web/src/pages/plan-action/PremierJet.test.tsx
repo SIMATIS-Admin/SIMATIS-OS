@@ -39,12 +39,13 @@ describe('Plan d’action : premier jet', () => {
   });
 
   it('reprend l’export collé, puis relit le plan', async () => {
-    const { onChange } = rendre(plan());
+    const { onChange, onErreur } = rendre(plan());
     fireEvent.change(screen.getByLabelText('Export de l’atelier stratégique'), {
       target: { value: atelier },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Reprendre l’export' }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(onErreur).toHaveBeenCalledWith('');
     expect(api.importerAtelierPlan).toHaveBeenCalledWith('demo', 'p1', JSON.parse(atelier));
   });
 
