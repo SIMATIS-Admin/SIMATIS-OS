@@ -9,6 +9,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
 import { statutsAgenda } from '../conversion/classement-rdv.js';
+import { avancerActionDeTache } from '../plan-action/taches.js';
 import { logEvent } from '../journal/service.js';
 import { rendezVous } from '../pilotage/brief.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
@@ -459,6 +460,8 @@ export async function updateTache(
         updatedAt: new Date(),
       })
       .where(eq(taches.id, id));
+    // Cocher ou décocher une tâche du découpage d'un plan fait avancer son action.
+    if (patch.fait !== undefined) await avancerActionDeTache(tx, tache);
     if (patch.fait && tache.opportuniteId) {
       await tx
         .update(opportunites)

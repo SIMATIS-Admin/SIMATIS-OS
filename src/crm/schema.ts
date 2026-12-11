@@ -158,9 +158,17 @@ export const taches = pgTable(
     avecHeure: boolean('avec_heure').notNull().default(false),
     dureeMinutes: integer('duree_minutes'),
     occupe: boolean('occupe').notNull().default(false),
+    // Tâche du découpage d'un plan d'action : elle reste dans l'OS de Marc, jamais envoyée au relais
+    // ni à un CRM.
+    interne: boolean('interne').notNull().default(false),
+    // Action du plan que la tâche fait avancer. Pas de `.references()` ici : le schéma du plan
+    // importe déjà celui du CRM. La clé étrangère (suppression de l'action = lien effacé) est dans
+    // la migration, et le service du plan d'action en est le seul écrivain.
+    planActionId: uuid('plan_action_id'),
   },
   (t) => [
     index('taches_instance_echeance_idx').on(t.instanceId, t.echeance),
+    index('taches_plan_action_idx').on(t.planActionId),
     uniqueIndex('taches_source_idx').on(t.instanceId, t.source, t.sourceId),
     instanceIsolation('taches'),
   ],
