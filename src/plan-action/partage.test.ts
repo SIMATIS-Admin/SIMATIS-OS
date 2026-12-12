@@ -8,7 +8,8 @@ import { createInstance, setEcrituresReelles, setModule } from '../instances/ser
 import { ajouterElement } from './elements.js';
 import { creerAcces, listerAcces, publierTous, renouvelerAcces, revoquerAcces } from './partage.js';
 import { planAccesExternes } from './schema.js';
-import { createPlan, PlanIndisponible, PlanInvalide, updatePlan } from './service.js';
+import { createPlan, deletePlan, PlanIndisponible, PlanInvalide, updatePlan } from './service.js';
+import { supprimerElement } from './elements.js';
 
 const at = (iso: string) => new Date(iso);
 const T0 = at('2027-03-10T12:00:00Z');
@@ -244,5 +245,25 @@ describe("Plan d'action : accès externes et publication (mode dégradé)", () =
     expect((await ligne(a.id)).erreur).toMatch(/503/);
     expect((await ligne(b.id)).erreur).toMatch(/503/);
     expect((await ligne(a.id)).etat).toBe('jamais');
+  });
+
+  it('refuse de supprimer un plan ou une personne dont la page est encore en ligne', async () => {
+    await reel(true);
+    const p = await plan();
+    const a = await creerAcces(db(), mandat, p.planId, { acteurId: p.dir }, T0);
+    const site = fauxSite();
+    const deps = { ...SITE, realWrites: true, fetch: site.fetch };
+    await publierTous(db(), deps, T0);
+    await expect(deletePlan(db(), mandat, p.planId)).rejects.toThrow(/révoquez/i);
+    await expect(supprimerElement(db(), mandat, p.planId, 'acteurs', p.dir)).rejects.toThrow(
+      /révoquez/i,
+    );
+    // Une fois la page retirée du site, la suppression passe.
+    await revoquerAcces(db(), mandat, p.planId, a.id, T0);
+    await publierTous(db(), deps, T0);
+    await expect(
+      supprimerElement(db(), mandat, p.planId, 'acteurs', p.dir),
+    ).resolves.toBeUndefined();
+    await expect(deletePlan(db(), mandat, p.planId)).resolves.toBeUndefined();
   });
 });

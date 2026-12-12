@@ -38,6 +38,7 @@ import {
   nomElement,
   tracer,
 } from './trace.js';
+import { exigerPagesRetirees } from './partage-garde.js';
 import { PlanIntrouvable, PlanInvalide, toucherPlan, verifier } from './service.js';
 
 export class ElementIntrouvable extends Error {
@@ -375,6 +376,7 @@ export async function supprimerElement(
     await exigerPlan(tx, instance, planId);
     const existant = await trouver(tx, planId, genre, elementId);
     if (!existant) throw new ElementIntrouvable();
+    if (genre === 'acteurs') await exigerPagesRetirees(tx, { acteurId: elementId });
     if (genre === 'chantiers') {
       const [action] = await tx
         .select({ id: planActions.id })
