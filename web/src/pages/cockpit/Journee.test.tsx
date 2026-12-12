@@ -137,8 +137,8 @@ describe('Journee', () => {
     api.marquerTacheFaite.mockResolvedValue({});
     render(<Journee slug="simatis" />);
     const liste = await programme();
-    // L'espace d'un autre mandat se lit en étiquette.
-    expect(within(liste).getByText('Mandat Alpha')).toBeTruthy();
+    // L'espace d'un autre mandat se lit en étiquette (le sélecteur d'espace porte aussi son nom).
+    expect(liste.querySelector('.badge.blue')?.textContent).toBe('Mandat Alpha');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Cartographie du segment' }));
     await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', 't1'));
     await waitFor(() => expect(api.fetchJourCockpit).toHaveBeenCalledTimes(2));
@@ -653,6 +653,160 @@ describe('Journee', () => {
       render(<Journee slug="simatis" />);
       await programme();
       expect(screen.getByText('Rien de planifié sur cette période.')).toBeTruthy();
+    });
+  });
+
+  describe('filtre par espace', () => {
+    const debut = '2026-12-11T07:30:00Z';
+    const mixte = () =>
+      avec(
+        [
+          el({
+            id: 'bloc:1',
+            genre: 'bloc',
+            titre: "Bloc d'actions",
+            minutes: 20,
+            debut,
+            source: { type: 'seance', id: 'bloc-1', slug: 'simatis' },
+          }),
+          el({ id: 'tache:a1', genre: 'action', titre: 'Appel Alpha', minutes: 10, debut }),
+          el({
+            id: 'tache:a2',
+            genre: 'action',
+            titre: 'Appel Mandat',
+            minutes: 10,
+            debut,
+            espace: 'mandat-a',
+            source: { type: 'tache', id: 'a2', slug: 'mandat-a' },
+          }),
+          el({ id: 'tache:t1', genre: 'tache', titre: 'Dossier Activité', minutes: 60 }),
+          el({
+            id: 'tache:t2',
+            genre: 'tache',
+            titre: 'Dossier Mandat',
+            minutes: 90,
+            espace: 'mandat-a',
+            source: { type: 'tache', id: 't2', slug: 'mandat-a' },
+          }),
+        ],
+        {
+          programme: {
+            jour: aujourdhui,
+            espaceDuJour: 'simatis',
+            elements: [],
+            genereAt: '2026-12-11T06:45:00.000Z',
+            aPlacer: [
+              el({
+                id: 'tache:p1',
+                genre: 'tache',
+                titre: 'À placer Mandat',
+                espace: 'mandat-a',
+                source: { type: 'tache', id: 'p1', slug: 'mandat-a' },
+              }),
+              el({ id: 'tache:p2', genre: 'tache', titre: 'À placer Activité' }),
+            ],
+            debordement: [
+              el({
+                id: 'tache:d1',
+                genre: 'tache',
+                titre: 'Déborde Mandat',
+                espace: 'mandat-a',
+                source: { type: 'tache', id: 'd1', slug: 'mandat-a' },
+              }),
+              el({ id: 'tache:d2', genre: 'tache', titre: 'Déborde Activité' }),
+            ],
+          },
+        },
+      );
+    const ouvrir = async () => {
+      api.fetchJourCockpit.mockResolvedValue(mixte());
+      render(<Journee slug="simatis" />);
+      await programme();
+    };
+    const choisir = (valeur: string) =>
+      fireEvent.change(screen.getByLabelText('Espace affiché'), { target: { value: valeur } });
+
+    it('montre tout par défaut', async () => {
+      await ouvrir();
+      expect(screen.getByLabelText<HTMLSelectElement>('Espace affiché').value).toBe('');
+      expect(screen.getByText('Dossier Activité')).toBeTruthy();
+      expect(screen.getByText('Dossier Mandat')).toBeTruthy();
+      expect(screen.getByText('Appel Alpha')).toBeTruthy();
+      expect(screen.getByText('Appel Mandat')).toBeTruthy();
+    });
+
+    it('réduit le programme, le bloc d’actions, ce qui est à placer et le débordement à un mandat', async () => {
+      await ouvrir();
+      choisir('mandat-a');
+      expect(screen.getByText('Dossier Mandat')).toBeTruthy();
+      expect(screen.getByText('Appel Mandat')).toBeTruthy();
+      expect(screen.queryByText('Dossier Activité')).toBeNull();
+      expect(screen.queryByText('Appel Alpha')).toBeNull();
+      // Le bloc ne compte plus que l'action du mandat.
+      expect(screen.getByText('1 action à faire')).toBeTruthy();
+      expect(screen.getByText('À placer (1)')).toBeTruthy();
+      expect(screen.getByText('Débordement (1)')).toBeTruthy();
+      expect(screen.getByText('1 élément ne tient pas dans la journée')).toBeTruthy();
+      // Le temps prévu suit : le bloc (20 min) et le dossier du mandat (1 h 30).
+      expect(screen.getByText('1 h 50 prévues')).toBeTruthy();
+    });
+
+    it('réduit à Mon activité, et laisse un bloc sans action de cet espace se retirer', async () => {
+      await ouvrir();
+      choisir('simatis');
+      expect(screen.getByText('Dossier Activité')).toBeTruthy();
+      expect(screen.getByText('Appel Alpha')).toBeTruthy();
+      expect(screen.queryByText('Dossier Mandat')).toBeNull();
+      expect(screen.queryByText('Appel Mandat')).toBeNull();
+    });
+
+    it('retire le bloc d’actions quand l’espace n’y a aucune action', async () => {
+      const j = mixte();
+      api.fetchJourCockpit.mockResolvedValue({
+        ...j,
+        mandats: [...j.mandats, { slug: 'mandat-b', nom: 'Mandat Bravo', nomAgenda: null }],
+      });
+      render(<Journee slug="simatis" />);
+      await programme();
+      choisir('mandat-b');
+      expect(screen.queryByText(/Actions ·/)).toBeNull();
+      expect(screen.getByText("Rien de prévu aujourd'hui pour Mandat Bravo.")).toBeTruthy();
+    });
+
+    it('revient à tout avec « Tous les espaces »', async () => {
+      await ouvrir();
+      choisir('mandat-a');
+      choisir('');
+      expect(screen.getByText('Dossier Activité')).toBeTruthy();
+      expect(screen.getByText('Dossier Mandat')).toBeTruthy();
+    });
+
+    it('réduit aussi le temps par espace à la ligne de l’espace choisi', async () => {
+      const j = mixte();
+      api.fetchJourCockpit.mockResolvedValue({
+        ...j,
+        ouJenSuis: {
+          ...j.ouJenSuis,
+          temps: {
+            semaine: {
+              debut: '2027-01-18',
+              fin: '2027-01-24',
+              espaces: [
+                { slug: 'mandat-a', nom: 'Mandat Alpha', prevu: 210, realise: 120 },
+                { slug: 'simatis', nom: 'Mon activité', prevu: 45, realise: 0 },
+              ],
+            },
+            mois: j.ouJenSuis.temps.mois,
+          },
+        },
+      });
+      render(<Journee slug="simatis" />);
+      await programme();
+      expect(screen.getByText('2 h / 3 h 30')).toBeTruthy();
+      expect(screen.getByText('0 min / 45 min')).toBeTruthy();
+      choisir('mandat-a');
+      expect(screen.getByText('2 h / 3 h 30')).toBeTruthy();
+      expect(screen.queryByText('0 min / 45 min')).toBeNull();
     });
   });
 });

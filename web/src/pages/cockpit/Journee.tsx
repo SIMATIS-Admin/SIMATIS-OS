@@ -52,6 +52,9 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
+  // Espace dont on ne veut voir que le travail (slug) ; vide = tous. Un simple regard : le
+  // programme calculé par le serveur ne change pas.
+  const [filtre, setFiltre] = useState('');
   // Lundi de la semaine dont la fenêtre de validation est ouverte.
   const [semaineOuverte, setSemaineOuverte] = useState<string | null>(null);
   // Le serveur retire à la lecture les tâches faites ; ceci ne sert que si la relecture qui suit
@@ -100,14 +103,30 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
   const dapresAgenda =
     mandatChoisi === null && presence.slug !== null && presence.slug === programme.espaceDuJour;
 
+  // Un filtre sur un espace disparu (mandat retiré) ne cache rien.
+  const espaceFiltre =
+    filtre && (filtre === slug || mandats.some((m) => m.slug === filtre)) ? filtre : '';
+  const duEspace = (e: ElementProgramme) => !espaceFiltre || e.espace === espaceFiltre;
+  // Un bloc d'actions reste tant qu'il en contient une de l'espace ; ses autres actions se taisent.
+  const garder = (liste: ElementProgramme[]) =>
+    liste.filter((e) =>
+      e.genre === 'bloc'
+        ? !espaceFiltre ||
+          liste.some(
+            (a) => a.genre === 'action' && a.debut === e.debut && a.espace === espaceFiltre,
+          )
+        : duEspace(e),
+    );
+  const elements = garder(programme.elements);
+  const aPlacer = garder(programme.aPlacer);
+  const debordement = garder(programme.debordement);
+
   // Le temps d'une action est déjà compté dans son bloc : on ne l'additionne pas deux fois.
-  const prevu = programme.elements
-    .filter((e) => e.genre !== 'action')
-    .reduce((s, e) => s + e.minutes, 0);
+  const prevu = elements.filter((e) => e.genre !== 'action').reduce((s, e) => s + e.minutes, 0);
   const actionsDe = (bloc: ElementProgramme) =>
-    programme.elements.filter((e) => e.genre === 'action' && e.debut === bloc.debut);
-  const blocs = programme.elements.filter((e) => e.genre === 'bloc');
-  const rangees = [...programme.elements]
+    elements.filter((e) => e.genre === 'action' && e.debut === bloc.debut);
+  const blocs = elements.filter((e) => e.genre === 'bloc');
+  const rangees = [...elements]
     .filter((e) => e.genre !== 'action' || !blocs.some((b) => b.debut === e.debut))
     .sort((x, y) => (x.debut ?? '').localeCompare(y.debut ?? ''));
 
@@ -270,7 +289,7 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
     );
   };
 
-  const nDebord = programme.debordement.length;
+  const nDebord = debordement.length;
 
   return (
     <section className="cockpit-jour" aria-label="Programme du jour">
@@ -380,11 +399,29 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
 
       <div className="cockpit-jour-colonnes">
         <section className="cockpit-jour-programme" aria-label="Programme">
-          <h3>
-            Ma journée <span className="muted small">{duree(prevu)} prévues</span>
-          </h3>
+          <div className="cockpit-jour-programme-tete">
+            <h3>
+              Ma journée <span className="muted small">{duree(prevu)} prévues</span>
+            </h3>
+            <label className="cockpit-jour-filtre">
+              <span>Espace affiché</span>
+              <select value={espaceFiltre} onChange={(ev) => setFiltre(ev.target.value)}>
+                <option value="">Tous les espaces</option>
+                <option value={slug}>Mon activité</option>
+                {mandats.map((m) => (
+                  <option key={m.slug} value={m.slug}>
+                    {m.nom}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           {rangees.length === 0 ? (
-            <p className="muted">Rien de prévu aujourd&apos;hui.</p>
+            <p className="muted">
+              {espaceFiltre
+                ? `Rien de prévu aujourd'hui pour ${nomEspace(espaceFiltre)}.`
+                : "Rien de prévu aujourd'hui."}
+            </p>
           ) : (
             <ol className="cockpit-jour-liste">{rangees.map((e) => ligne(e, true))}</ol>
           )}
@@ -395,19 +432,17 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
                 : `${nDebord} éléments ne tiennent pas dans la journée`}
             </p>
           )}
-          {programme.aPlacer.length > 0 && (
+          {aPlacer.length > 0 && (
             <details className="cockpit-jour-replie">
-              <summary>À placer ({programme.aPlacer.length})</summary>
-              <ul className="cockpit-jour-liste">
-                {programme.aPlacer.map((e) => ligne(e, false))}
-              </ul>
+              <summary>À placer ({aPlacer.length})</summary>
+              <ul className="cockpit-jour-liste">{aPlacer.map((e) => ligne(e, false))}</ul>
             </details>
           )}
           {nDebord > 0 && (
             <details className="cockpit-jour-replie">
               <summary>Débordement ({nDebord})</summary>
               <ul className="cockpit-jour-liste">
-                {programme.debordement.map((e) => ligne(e, false, true))}
+                {debordement.map((e) => ligne(e, false, true))}
               </ul>
             </details>
           )}
@@ -417,6 +452,7 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
             donnees={donnees.ouJenSuis}
             slug={slug}
             mandats={mandats}
+            espace={espaceFiltre}
             onReglages={() => void charger()}
           />
           {rail}
