@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -7,6 +7,7 @@ import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { canWriteReal } from '../propositions/service.js';
 import { indicateursDuPlan } from './indicateurs.js';
+import { partenaires } from '../partenaires/schema.js';
 import { propositionsDeAcces } from './partage-retours.js';
 import { contenuPourActeur } from './partage-vue.js';
 import { planAccesExternes, planActeurs, plansAction, type PlanAccesExterne } from './schema.js';
@@ -62,9 +63,9 @@ export async function creerAcces(
   db: Executor,
   instance: Instance,
   planId: string,
-  valeurs: { acteurId: string },
+  valeurs: { acteurId: string; refClient?: string },
   maintenant: Date = new Date(),
-): Promise<{ id: string; jeton: string; expireLe: Date }> {
+): Promise<{ id: string; jeton: string | null; expireLe: Date; canal: PlanAccesExterne['canal'] }> {
   verifier(instance);
   return withInstance(db, instance.id, async (tx) => {
     const [plan] = await tx
@@ -84,6 +85,44 @@ export async function creerAcces(
         'Seule une personne du client, avec un profil (dirigeant ou membre), reçoit un accès.',
       );
     }
+    // Une connexion de type client active : le plan va dans le CRM du client, sans lien ni page.
+    const [liaison] = await tx
+      .select({ id: partenaires.id })
+      .from(partenaires)
+      .where(
+        and(
+          eq(partenaires.instanceId, instance.id),
+          eq(partenaires.mode, 'client'),
+          eq(partenaires.statut, 'active'),
+        ),
+      );
+    const refClient = valeurs.refClient?.trim() ?? '';
+    if (!liaison && refClient) {
+      throw new PlanInvalide(
+        "Cette instance n'est pas reliée au CRM de son client : pas d'identifiant à donner.",
+      );
+    }
+    if (liaison && (!refClient || refClient.length > 200)) {
+      throw new PlanInvalide(
+        'Indiquez l’identifiant de la personne dans le CRM du client (200 caractères au plus).',
+      );
+    }
+    if (liaison) {
+      const [pris] = await tx
+        .select({ id: planAccesExternes.id })
+        .from(planAccesExternes)
+        .where(
+          and(
+            eq(planAccesExternes.planId, planId),
+            eq(planAccesExternes.refClient, refClient),
+            isNull(planAccesExternes.revoqueLe),
+            ne(planAccesExternes.acteurId, valeurs.acteurId),
+          ),
+        );
+      if (pris) {
+        throw new PlanInvalide('Cet identifiant est déjà celui d’une autre personne de ce plan.');
+      }
+    }
     const [existant] = await tx
       .select({ id: planAccesExternes.id, revoqueLe: planAccesExternes.revoqueLe })
       .from(planAccesExternes)
@@ -98,7 +137,12 @@ export async function creerAcces(
     const jeton = nouveauJeton();
     const expireLe = plusJours(maintenant, VALIDITE_JOURS);
     const valeursAcces = {
+      // Par le relais, il n'y a pas de lien : l'empreinte d'un jeton que personne ne verra garde la
+      // colonne unique sans rien ouvrir.
       jetonHash: empreinte(jeton),
+      canal: liaison ? ('relais' as const) : ('site' as const),
+      partenaireId: liaison?.id ?? null,
+      refClient: liaison ? refClient : null,
       expireLe,
       revoqueLe: null,
       publieLe: null,
@@ -119,7 +163,12 @@ export async function creerAcces(
           .values({ instanceId: instance.id, planId, acteurId: valeurs.acteurId, ...valeursAcces })
           .returning({ id: planAccesExternes.id });
     await tracer(tx, planId, () => `Accès client ouvert : ${acteur.libelle}`);
-    return { id: row!.id, jeton, expireLe };
+    return {
+      id: row!.id,
+      jeton: liaison ? null : jeton,
+      expireLe,
+      canal: valeursAcces.canal,
+    };
   });
 }
 
@@ -130,10 +179,10 @@ export async function renouvelerAcces(
   planId: string,
   accesId: string,
   maintenant: Date = new Date(),
-): Promise<{ id: string; jeton: string; expireLe: Date }> {
+): Promise<{ id: string; jeton: string | null; expireLe: Date }> {
   verifier(instance);
   return withInstance(db, instance.id, async (tx) => {
-    await lireAcces(tx, planId, accesId);
+    const courant = await lireAcces(tx, planId, accesId);
     const jeton = nouveauJeton();
     const expireLe = plusJours(maintenant, VALIDITE_JOURS);
     // Le site garde l'ancienne copie sous l'ancienne empreinte : l'état « publié » est conservé pour
@@ -149,7 +198,7 @@ export async function renouvelerAcces(
         updatedAt: new Date(),
       })
       .where(eq(planAccesExternes.id, accesId));
-    return { id: accesId, jeton, expireLe };
+    return { id: accesId, jeton: courant.canal === 'relais' ? null : jeton, expireLe };
   });
 }
 
@@ -184,6 +233,8 @@ export type AccesVue = {
   publieLe: string | null;
   etat: PlanAccesExterne['etat'];
   erreur: string | null;
+  canal: PlanAccesExterne['canal'];
+  refClient: string | null;
 };
 
 export async function listerAcces(
@@ -213,6 +264,8 @@ export async function listerAcces(
       publieLe: a.publieLe?.toISOString() ?? null,
       etat: a.etat,
       erreur: a.erreur,
+      canal: a.canal,
+      refClient: a.refClient,
     }));
   });
 }

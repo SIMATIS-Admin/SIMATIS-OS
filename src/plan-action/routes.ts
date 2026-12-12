@@ -381,12 +381,19 @@ export function registerPlanActionRoutes(
     '/api/i/:slug/plans-action/:id/partage',
     surInstance(async (instance, request, reply) => {
       if (!UUID.test(request.params.id)) return planInconnu(reply);
-      const acteurId = (request.body as { acteurId?: unknown } | null)?.acteurId;
+      const corps = request.body as { acteurId?: unknown; refClient?: unknown } | null;
+      const acteurId = corps?.acteurId;
       if (typeof acteurId !== 'string' || !UUID.test(acteurId)) {
         return invalide(reply, 'Choisissez la personne du client.');
       }
-      const a = await creerAcces(db, instance, request.params.id, { acteurId });
-      return { ...a, lien: lienPage(a.jeton) };
+      if (corps?.refClient !== undefined && typeof corps.refClient !== 'string') {
+        return invalide(reply, 'Identifiant du client invalide.');
+      }
+      const a = await creerAcces(db, instance, request.params.id, {
+        acteurId,
+        ...(typeof corps?.refClient === 'string' ? { refClient: corps.refClient } : {}),
+      });
+      return { ...a, lien: a.jeton ? lienPage(a.jeton) : null };
     }),
   );
   app.post<Rt>(
@@ -417,7 +424,7 @@ export function registerPlanActionRoutes(
       if (!UUID.test(id)) return planInconnu(reply);
       if (!UUID.test(accesId)) return reply.code(404).send({ error: 'Accès introuvable' });
       const a = await renouvelerAcces(db, instance, id, accesId);
-      return { ...a, lien: lienPage(a.jeton) };
+      return { ...a, lien: a.jeton ? lienPage(a.jeton) : null };
     }),
   );
   app.delete<Rt>(
