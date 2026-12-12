@@ -18,6 +18,7 @@ describe('loadConfig', () => {
       visioNomHote: 'Simatis',
       backupStatusFile: './backup-status/last.json',
       site: null,
+      sitePlanToken: null,
       vmaOsToken: null,
       vmaRelanceAuto: true,
       relaisUrl: null,
@@ -80,6 +81,13 @@ describe('loadConfig', () => {
     expect(loadConfig(BASE).vmaRelanceAuto).toBe(true);
     expect(loadConfig({ ...BASE, VMA_RELANCE_AUTO: '' }).vmaRelanceAuto).toBe(true);
     expect(loadConfig({ ...BASE, VMA_RELANCE_AUTO: 'off' }).vmaRelanceAuto).toBe(false);
+  });
+
+  it('reads the plan page token, empty meaning unset, and refuses a short one', () => {
+    const token = 'p'.repeat(32);
+    expect(loadConfig({ ...BASE, SITE_PLAN_TOKEN: token }).sitePlanToken).toBe(token);
+    expect(loadConfig({ ...BASE, SITE_PLAN_TOKEN: '' }).sitePlanToken).toBeNull();
+    expect(() => loadConfig({ ...BASE, SITE_PLAN_TOKEN: 'court' })).toThrow(/32/);
   });
 
   it('reads the Test de VMA invitation token, empty meaning unset', () => {

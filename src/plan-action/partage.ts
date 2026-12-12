@@ -1,0 +1,377 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { and, asc, eq } from 'drizzle-orm';
+import type { Executor, Tx } from '../db.js';
+import { currentInstance } from '../db/columns.js';
+import { withInstance } from '../db/context.js';
+import type { Instance } from '../instances/schema.js';
+import { listInstances } from '../instances/service.js';
+import { canWriteReal } from '../propositions/service.js';
+import { indicateursDuPlan } from './indicateurs.js';
+import { propositionsDeAcces } from './partage-retours.js';
+import { contenuPourActeur } from './partage-vue.js';
+import { planAccesExternes, planActeurs, plansAction, type PlanAccesExterne } from './schema.js';
+import {
+  chargerPlan,
+  PlanIntrouvable,
+  PlanInvalide,
+  planActionActif,
+  verifier,
+} from './service.js';
+import { aujourdhuiParis } from './suivi.js';
+import { tracer } from './trace.js';
+
+// Un lien vaut 90 jours : au-delà, Marc le renouvelle (et le client reçoit un autre lien).
+export const VALIDITE_JOURS = 90;
+const PUBLIABLES = ['valide', 'actif'];
+
+export type SiteDeps = {
+  url: string;
+  token: string;
+  // Le verrou du serveur (REAL_WRITES) ; l'interrupteur de l'espace s'ajoute (canWriteReal).
+  realWrites: boolean;
+  fetch?: typeof fetch;
+};
+
+const empreinte = (texte: string) => createHash('sha256').update(texte).digest('hex');
+const base = (url: string) => url.replace(/\/+$/, '');
+const plusJours = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+const nouveauJeton = () => randomBytes(32).toString('hex');
+
+export class AccesIntrouvable extends Error {
+  constructor() {
+    super('Accès introuvable dans ce plan');
+  }
+}
+
+async function lireAcces(tx: Tx, planId: string, id: string): Promise<PlanAccesExterne> {
+  const [a] = await tx
+    .select()
+    .from(planAccesExternes)
+    .where(
+      and(
+        eq(planAccesExternes.instanceId, currentInstance),
+        eq(planAccesExternes.planId, planId),
+        eq(planAccesExternes.id, id),
+      ),
+    );
+  if (!a) throw new AccesIntrouvable();
+  return a;
+}
+
+export async function creerAcces(
+  db: Executor,
+  instance: Instance,
+  planId: string,
+  valeurs: { acteurId: string },
+  maintenant: Date = new Date(),
+): Promise<{ id: string; jeton: string; expireLe: Date }> {
+  verifier(instance);
+  return withInstance(db, instance.id, async (tx) => {
+    const [plan] = await tx
+      .select()
+      .from(plansAction)
+      .where(and(eq(plansAction.id, planId), eq(plansAction.instanceId, instance.id)));
+    if (!plan) throw new PlanIntrouvable();
+    if (plan.nature !== 'formel' || !PUBLIABLES.includes(plan.statut)) {
+      throw new PlanInvalide('Seul un plan formel validé ou actif se partage avec le client.');
+    }
+    const [acteur] = await tx
+      .select()
+      .from(planActeurs)
+      .where(and(eq(planActeurs.id, valeurs.acteurId), eq(planActeurs.planId, planId)));
+    if (!acteur || acteur.camp !== 'client' || !acteur.profil) {
+      throw new PlanInvalide(
+        'Seule une personne du client, avec un profil (dirigeant ou membre), reçoit un accès.',
+      );
+    }
+    const [existant] = await tx
+      .select({ id: planAccesExternes.id, revoqueLe: planAccesExternes.revoqueLe })
+      .from(planAccesExternes)
+      .where(
+        and(eq(planAccesExternes.planId, planId), eq(planAccesExternes.acteurId, valeurs.acteurId)),
+      );
+    if (existant && !existant.revoqueLe) {
+      throw new PlanInvalide(
+        'Cette personne a déjà un accès : renouvelez-le pour un nouveau lien.',
+      );
+    }
+    const jeton = nouveauJeton();
+    const expireLe = plusJours(maintenant, VALIDITE_JOURS);
+    const valeursAcces = {
+      jetonHash: empreinte(jeton),
+      expireLe,
+      revoqueLe: null,
+      publieLe: null,
+      contenuHash: null,
+      etat: 'jamais' as const,
+      erreur: null,
+      updatedAt: new Date(),
+    };
+    // Une personne dont l'accès a été révoqué en reçoit un nouveau sur la même ligne.
+    const [row] = existant
+      ? await tx
+          .update(planAccesExternes)
+          .set(valeursAcces)
+          .where(eq(planAccesExternes.id, existant.id))
+          .returning({ id: planAccesExternes.id })
+      : await tx
+          .insert(planAccesExternes)
+          .values({ instanceId: instance.id, planId, acteurId: valeurs.acteurId, ...valeursAcces })
+          .returning({ id: planAccesExternes.id });
+    await tracer(tx, planId, () => `Accès client ouvert : ${acteur.libelle}`);
+    return { id: row!.id, jeton, expireLe };
+  });
+}
+
+// Nouveau lien, nouvelle durée : l'ancien jeton ne marche plus, la page sera republiée.
+export async function renouvelerAcces(
+  db: Executor,
+  instance: Instance,
+  planId: string,
+  accesId: string,
+  maintenant: Date = new Date(),
+): Promise<{ id: string; jeton: string; expireLe: Date }> {
+  verifier(instance);
+  return withInstance(db, instance.id, async (tx) => {
+    await lireAcces(tx, planId, accesId);
+    const jeton = nouveauJeton();
+    const expireLe = plusJours(maintenant, VALIDITE_JOURS);
+    // Le site garde l'ancienne copie sous l'ancienne empreinte : l'état « publié » est conservé pour
+    // qu'une copie périmée ne reste jamais, mais la prochaine publication la remplace (même identifiant).
+    await tx
+      .update(planAccesExternes)
+      .set({
+        jetonHash: empreinte(jeton),
+        expireLe,
+        revoqueLe: null,
+        contenuHash: null,
+        erreur: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(planAccesExternes.id, accesId));
+    return { id: accesId, jeton, expireLe };
+  });
+}
+
+export async function revoquerAcces(
+  db: Executor,
+  instance: Instance,
+  planId: string,
+  accesId: string,
+  maintenant: Date = new Date(),
+): Promise<void> {
+  verifier(instance);
+  await withInstance(db, instance.id, async (tx) => {
+    const a = await lireAcces(tx, planId, accesId);
+    if (a.revoqueLe) return;
+    await tx
+      .update(planAccesExternes)
+      .set({ revoqueLe: maintenant, updatedAt: new Date() })
+      .where(eq(planAccesExternes.id, accesId));
+    const [acteur] = await tx.select().from(planActeurs).where(eq(planActeurs.id, a.acteurId));
+    await tracer(tx, planId, () => `Accès client révoqué : ${acteur?.libelle ?? ''}`);
+  });
+}
+
+export type AccesVue = {
+  id: string;
+  acteurId: string;
+  personne: string;
+  profil: string | null;
+  expireLe: string;
+  revoqueLe: string | null;
+  expire: boolean;
+  publieLe: string | null;
+  etat: PlanAccesExterne['etat'];
+  erreur: string | null;
+};
+
+export async function listerAcces(
+  db: Executor,
+  instance: Instance,
+  planId: string,
+  maintenant: Date = new Date(),
+): Promise<AccesVue[]> {
+  verifier(instance);
+  return withInstance(db, instance.id, async (tx) => {
+    const lignes = await tx
+      .select({ a: planAccesExternes, acteur: planActeurs })
+      .from(planAccesExternes)
+      .innerJoin(planActeurs, eq(planActeurs.id, planAccesExternes.acteurId))
+      .where(
+        and(eq(planAccesExternes.instanceId, instance.id), eq(planAccesExternes.planId, planId)),
+      )
+      .orderBy(asc(planAccesExternes.createdAt));
+    return lignes.map(({ a, acteur }) => ({
+      id: a.id,
+      acteurId: a.acteurId,
+      personne: acteur.libelle,
+      profil: acteur.profil,
+      expireLe: a.expireLe.toISOString(),
+      revoqueLe: a.revoqueLe?.toISOString() ?? null,
+      expire: a.expireLe <= maintenant,
+      publieLe: a.publieLe?.toISOString() ?? null,
+      etat: a.etat,
+      erreur: a.erreur,
+    }));
+  });
+}
+
+type Travail = {
+  acces: PlanAccesExterne;
+  libelle: string;
+  enLigne: boolean;
+  contenu: unknown;
+  hash: string | null;
+};
+
+// Ce qu'il faut faire d'un accès : calculé en lecture seule, avant tout envoi.
+async function preparer(
+  tx: Tx,
+  instance: Instance,
+  acces: PlanAccesExterne,
+  maintenant: Date,
+): Promise<Travail> {
+  const complet = await chargerPlan(tx, instance.id, acces.planId);
+  const acteur = complet.acteurs.find((x) => x.id === acces.acteurId);
+  const enLigne =
+    !acces.revoqueLe &&
+    acces.expireLe > maintenant &&
+    complet.plan.nature === 'formel' &&
+    PUBLIABLES.includes(complet.plan.statut) &&
+    acteur?.camp === 'client' &&
+    !!acteur.profil;
+  if (!enLigne || !acteur) {
+    return { acces, libelle: acteur?.libelle ?? '', enLigne: false, contenu: null, hash: null };
+  }
+  const contenu = contenuPourActeur(complet, acteur.id, {
+    indicateurs: await indicateursDuPlan(tx, acces.planId, aujourdhuiParis(maintenant)),
+    propositions: await propositionsDeAcces(tx, acces.id),
+  });
+  return {
+    acces,
+    libelle: acteur.libelle,
+    enLigne: true,
+    contenu,
+    hash: empreinte(JSON.stringify(contenu)),
+  };
+}
+
+export type ResultatPublication = { publies: number; effaces: number; aBlanc: number };
+
+async function noter(
+  db: Executor,
+  instance: Instance,
+  accesId: string,
+  valeurs: Partial<typeof planAccesExternes.$inferInsert>,
+) {
+  await withInstance(db, instance.id, (tx) =>
+    tx
+      .update(planAccesExternes)
+      .set({ ...valeurs, updatedAt: new Date() })
+      .where(eq(planAccesExternes.id, accesId)),
+  );
+}
+
+// Dépose chaque page à jour sur le site, retire celles qui ne doivent plus y être. À blanc tant que les
+// deux verrous (serveur et espace) ne sont pas ouverts : on calcule, on note, on n'envoie rien.
+export async function publierInstance(
+  db: Executor,
+  instance: Instance,
+  deps: SiteDeps,
+  maintenant: Date,
+  surErreur: (erreur: unknown) => void = () => {},
+  seulementPlan?: string,
+): Promise<ResultatPublication> {
+  const http = deps.fetch ?? fetch;
+  const racine = `${base(deps.url)}/api/plan/acces`;
+  const entetes = { authorization: `Bearer ${deps.token}`, 'content-type': 'application/json' };
+  const reel = canWriteReal(instance, deps.realWrites);
+  const bilan: ResultatPublication = { publies: 0, effaces: 0, aBlanc: 0 };
+
+  const travaux = await withInstance(db, instance.id, async (tx) => {
+    const lignes = await tx
+      .select()
+      .from(planAccesExternes)
+      .where(
+        seulementPlan
+          ? and(
+              eq(planAccesExternes.instanceId, instance.id),
+              eq(planAccesExternes.planId, seulementPlan),
+            )
+          : eq(planAccesExternes.instanceId, instance.id),
+      )
+      .orderBy(asc(planAccesExternes.createdAt));
+    const out: Travail[] = [];
+    for (const a of lignes) out.push(await preparer(tx, instance, a, maintenant));
+    return out;
+  });
+
+  for (const w of travaux) {
+    const { acces } = w;
+    try {
+      if (!w.enLigne) {
+        // Rien à retirer tant qu'aucune copie n'est sur le site.
+        if (acces.etat !== 'publie') continue;
+        if (!reel) continue;
+        const res = await http(`${racine}/${acces.id}`, { method: 'DELETE', headers: entetes });
+        if (!res.ok) throw new Error(`Site : retrait refusé (${res.status})`);
+        await noter(db, instance, acces.id, { etat: 'jamais', contenuHash: null, erreur: null });
+        bilan.effaces++;
+        continue;
+      }
+      const aJour = reel ? acces.etat === 'publie' : acces.etat !== 'jamais';
+      if (aJour && acces.contenuHash === w.hash) continue;
+      if (!reel) {
+        await noter(db, instance, acces.id, { etat: 'a_blanc', contenuHash: w.hash, erreur: null });
+        bilan.aBlanc++;
+        continue;
+      }
+      const res = await http(`${racine}/${acces.id}`, {
+        method: 'PUT',
+        headers: entetes,
+        body: JSON.stringify({
+          jetonHash: acces.jetonHash,
+          expireLe: acces.expireLe.toISOString(),
+          libelle: w.libelle,
+          publieLe: maintenant.toISOString(),
+          contenu: w.contenu,
+        }),
+      });
+      if (!res.ok) throw new Error(`Site : dépôt refusé (${res.status})`);
+      await noter(db, instance, acces.id, {
+        etat: 'publie',
+        contenuHash: w.hash,
+        publieLe: maintenant,
+        erreur: null,
+      });
+      bilan.publies++;
+    } catch (e) {
+      surErreur(e);
+      await noter(db, instance, acces.id, {
+        erreur: e instanceof Error ? e.message : 'Erreur inconnue',
+      });
+    }
+  }
+  return bilan;
+}
+
+export async function publierTous(
+  db: Executor,
+  deps: SiteDeps,
+  maintenant: Date = new Date(),
+  surErreur: (erreur: unknown) => void = () => {},
+): Promise<ResultatPublication> {
+  const total: ResultatPublication = { publies: 0, effaces: 0, aBlanc: 0 };
+  for (const instance of (await listInstances(db)).filter(planActionActif)) {
+    try {
+      const r = await publierInstance(db, instance, deps, maintenant, surErreur);
+      total.publies += r.publies;
+      total.effaces += r.effaces;
+      total.aBlanc += r.aBlanc;
+    } catch (e) {
+      surErreur(e);
+    }
+  }
+  return total;
+}

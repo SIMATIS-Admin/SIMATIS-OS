@@ -30,6 +30,7 @@ const api = vi.hoisted(() => ({
   ajouterDateContrat: vi.fn(),
   supprimerDateContrat: vi.fn(),
   fetchIndicateursPlan: vi.fn(),
+  fetchPartagePlan: vi.fn(),
 }));
 vi.mock('../../api.js', () => api);
 const exporterGanttPdf = vi.hoisted(() => vi.fn());
@@ -56,6 +57,7 @@ describe("Plan d'action : plan ouvert", () => {
     api.fetchTachesPlan.mockResolvedValue({});
     api.fetchDatesContrat.mockResolvedValue([]);
     api.fetchIndicateursPlan.mockResolvedValue({ catalogue: [], indicateurs: [] });
+    api.fetchPartagePlan.mockResolvedValue({ mode: 'a_blanc', acces: [], retours: [] });
   });
   afterEach(() => cleanup());
 
@@ -89,6 +91,24 @@ describe("Plan d'action : plan ouvert", () => {
     rendre();
     await screen.findByRole('tab', { name: 'Revues' });
     expect(screen.queryByRole('tab', { name: 'Indicateurs' })).toBeNull();
+  });
+
+  it('l’onglet Partage (mode dégradé) existe pour un plan formel seulement', async () => {
+    const c = planFictif();
+    c.plan.nature = 'formel';
+    c.plan.statut = 'valide';
+    api.fetchPlan.mockResolvedValue(c);
+    rendre();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Partage' }));
+    expect(await screen.findByText(/mode à blanc/i)).toBeTruthy();
+    expect(api.fetchPartagePlan).toHaveBeenCalledWith('demo', 'p1');
+    cleanup();
+    const commercial = planFictif();
+    commercial.plan.nature = 'commercial';
+    api.fetchPlan.mockResolvedValue(commercial);
+    rendre();
+    await screen.findByRole('tab', { name: 'Revues' });
+    expect(screen.queryByRole('tab', { name: 'Partage' })).toBeNull();
   });
 
   it('cocher « Jalon atteint » écrit le jour ; le décocher le vide', async () => {
