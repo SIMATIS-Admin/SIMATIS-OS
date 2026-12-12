@@ -20,7 +20,7 @@ export async function exigerPagesRetirees(
     .limit(1);
   if (enLigne) {
     throw new PlanInvalide(
-      'Une page de ce plan est encore en ligne sur le site pour le client : révoquez d’abord ses accès (onglet Partage).',
+      'Ce plan est encore partagé avec le client (page du site ou copie dans le CRM du client) : révoquez d’abord ses accès (onglet Partage).',
     );
   }
 }

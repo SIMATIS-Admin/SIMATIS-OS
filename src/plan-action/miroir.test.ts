@@ -139,17 +139,16 @@ describe('Profil plan/1 : retrait', () => {
 });
 
 describe('Profil plan/1 : retour reçu du client', () => {
-  const message = (data: Record<string, unknown>): Message =>
-    ({
-      kind: 'message',
-      messageId: 'm1',
-      role: 'user',
-      parts: [
-        { kind: 'text', text: 'Retour du plan' },
-        { kind: 'data', data: { profil: PROFIL_PLAN, genre: 'retour', ...data } },
-      ],
-      metadata: { type: 'info', sujet: 'Retour du plan', profil: PROFIL_PLAN },
-    });
+  const message = (data: Record<string, unknown>): Message => ({
+    kind: 'message',
+    messageId: 'm1',
+    role: 'user',
+    parts: [
+      { kind: 'text', text: 'Retour du plan' },
+      { kind: 'data', data: { profil: PROFIL_PLAN, genre: 'retour', ...data } },
+    ],
+    metadata: { type: 'info', sujet: 'Retour du plan', profil: PROFIL_PLAN },
+  });
   const base = {
     id: 'ret-1',
     planId: UUID(500),

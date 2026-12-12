@@ -26,7 +26,7 @@ import { ajouterElement, modifierElement } from './elements.js';
 import { assemblerInstantane, estMessagePlan, PROFIL_PLAN, type PartiePlan } from './miroir.js';
 import { creerAcces, publierInstance, revoquerAcces } from './partage.js';
 import { planAccesExternes, planRetoursExternes } from './schema.js';
-import { createPlan, getPlanComplet, updatePlan } from './service.js';
+import { createPlan, deletePlan, getPlanComplet, updatePlan } from './service.js';
 
 const T0 = new Date('2027-03-10T12:00:00Z');
 
@@ -265,6 +265,20 @@ describe("Plan d'action : miroir chez le client, par le relais", () => {
         personne: m.resp.ref,
       });
       expect(await acces(m.resp.id)).toMatchObject({ etat: 'jamais', contenuHash: null });
+    });
+
+    it('refuse de supprimer un plan dont la copie est encore chez le client, tant que ses accès ne sont pas révoqués', async () => {
+      const m = await monde();
+      await publier();
+      await expect(deletePlan(db(), mandat, m.planId)).rejects.toThrow(/CRM du client.*révoquez/i);
+      await revoquerAcces(db(), mandat, m.planId, m.resp.id, T0);
+      await revoquerAcces(db(), mandat, m.planId, m.obs.id, T0);
+      await revoquerAcces(db(), mandat, m.planId, m.dir.id, T0);
+      await publier();
+      await expect(deletePlan(db(), mandat, m.planId)).resolves.not.toThrow();
+      // Les messages de ce plan ne doivent pas gêner les tests suivants.
+      await tour();
+      await recus();
     });
 
     it("signale sur l'accès une connexion coupée sans rien envoyer", async () => {
