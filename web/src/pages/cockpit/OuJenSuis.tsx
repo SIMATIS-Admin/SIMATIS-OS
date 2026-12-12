@@ -38,9 +38,13 @@ const jourCourt = (iso: string) =>
 
 // Le temps prévu et réalisé de chaque espace : le prévu est la durée des tâches échues dans la
 // période, le réalisé celle des tâches cochées. La barre montre le réalisé sur le prévu.
-function TempsParEspace({ temps }: { temps: Donnees['temps'] }) {
+function TempsParEspace({ temps, espace }: { temps: Donnees['temps']; espace: string }) {
   const [periode, setPeriode] = useState<'semaine' | 'mois'>('semaine');
-  const p = temps[periode];
+  const choisie = temps[periode];
+  // Un espace filtré dans le programme ne montre que sa ligne.
+  const p = espace
+    ? { ...choisie, espaces: choisie.espaces.filter((e) => e.slug === espace) }
+    : choisie;
   const part = (e: TempsEspaceCockpit) =>
     e.prevu > 0 ? Math.min(100, Math.round((e.realise / e.prevu) * 100)) : 0;
   return (
@@ -96,11 +100,14 @@ export function OuJenSuis({
   donnees,
   slug,
   mandats,
+  espace = '',
   onReglages,
 }: {
   donnees: Donnees;
   slug: string;
   mandats: JourCockpit['mandats'];
+  // Espace affiché dans le programme (slug), vide pour tous.
+  espace?: string;
   onReglages: () => void;
 }) {
   const { rythme, raison, reel, actifs, objectifMensuel, exceptionnelsDuMois, taux, temps } =
@@ -167,7 +174,7 @@ export function OuJenSuis({
           );
         })}
       </ul>
-      <TempsParEspace temps={temps} />
+      <TempsParEspace temps={temps} espace={espace} />
       <details className="cockpit-jour-replie">
         <summary>Taux de passage et sources</summary>
         <ul className="cockpit-jour-taux">
