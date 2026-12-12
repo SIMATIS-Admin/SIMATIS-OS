@@ -110,7 +110,7 @@ const retourSchema = z.discriminatedUnion('type', [
     motif: z.string().trim().max(1000).default(''),
   }),
 ]);
-type Retour = z.infer<typeof retourSchema>;
+export type Retour = z.infer<typeof retourSchema>;
 
 export type RetoursDeps = {
   url: string;
@@ -127,7 +127,7 @@ export type BilanRetours = {
 
 export class RetoursImpossibles extends Error {}
 
-type Verdict =
+export type Verdict =
   | { resultat: 'applique'; detail?: string }
   | { resultat: 'en_attente'; propositionId: string }
   | { resultat: 'refuse'; detail: string };
@@ -220,6 +220,36 @@ async function traiter(
   return { resultat: 'en_attente', propositionId: p.id };
 }
 
+// Applique un retour reçu (du site ou du relais) et le garde : un retour déjà vu, sous la même clé
+// (accès, identifiant), n'a aucun effet. Rend le verdict, ou null s'il était déjà là.
+export async function appliquerRetour(
+  tx: Tx,
+  instance: Instance,
+  acces: PlanAccesExterne,
+  r: Retour,
+  maintenant: Date,
+  realWrites: boolean,
+): Promise<Verdict | null> {
+  const [deja] = await tx
+    .select({ id: planRetoursExternes.id })
+    .from(planRetoursExternes)
+    .where(and(eq(planRetoursExternes.accesId, acces.id), eq(planRetoursExternes.idSite, r.id)));
+  if (deja) return null;
+  const v = await traiter(tx, instance, acces, r, maintenant, realWrites);
+  await tx.insert(planRetoursExternes).values({
+    instanceId: instance.id,
+    accesId: acces.id,
+    idSite: r.id,
+    type: r.type,
+    contenu: r,
+    resultat: v.resultat,
+    detail: v.resultat === 'refuse' ? v.detail : null,
+    propositionId: v.resultat === 'en_attente' ? v.propositionId : null,
+    recuLe: new Date(r.recuLe),
+  });
+  return v;
+}
+
 // Relève la file de retours du site, applique ce qui est permis, puis accuse réception pour que le
 // site efface sa copie. L'accusé part après la validation : un plantage entre les deux redonne les
 // retours, et la clé (accès, identifiant du site) en garde un seul exemplaire.
@@ -269,31 +299,9 @@ export async function releverRetours(
     for (const acces of accesDeLInstance) {
       for (const r of valides.filter((v) => v.accesId === acces.id)) {
         try {
-          const verdict = await withInstance(db, instance.id, async (tx) => {
-            const [deja] = await tx
-              .select({ id: planRetoursExternes.id })
-              .from(planRetoursExternes)
-              .where(
-                and(
-                  eq(planRetoursExternes.accesId, acces.id),
-                  eq(planRetoursExternes.idSite, r.id),
-                ),
-              );
-            if (deja) return null;
-            const v = await traiter(tx, instance, acces, r, maintenant, deps.realWrites);
-            await tx.insert(planRetoursExternes).values({
-              instanceId: instance.id,
-              accesId: acces.id,
-              idSite: r.id,
-              type: r.type,
-              contenu: r,
-              resultat: v.resultat,
-              detail: v.resultat === 'refuse' ? v.detail : null,
-              propositionId: v.resultat === 'en_attente' ? v.propositionId : null,
-              recuLe: new Date(r.recuLe),
-            });
-            return v;
-          });
+          const verdict = await withInstance(db, instance.id, (tx) =>
+            appliquerRetour(tx, instance, acces, r, maintenant, deps.realWrites),
+          );
           if (verdict) {
             bilan.recus++;
             if (verdict.resultat === 'applique') bilan.appliques++;

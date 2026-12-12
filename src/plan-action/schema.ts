@@ -417,6 +417,7 @@ export type PlanJalon = typeof planJalons.$inferSelect;
 // Mode dégradé (lot 7) : le lien privé d'une personne du client vers la page du plan publiée par
 // SIMATIS. Seule l'empreinte du jeton est gardée ; le jeton lui-même n'est montré qu'une fois.
 export const ETATS_PUBLICATION = ['jamais', 'a_blanc', 'publie'] as const;
+export const CANAUX_ACCES = ['site', 'relais'] as const;
 export const planAccesExternes = pgTable(
   'plan_acces_externes',
   {
@@ -436,6 +437,11 @@ export const planAccesExternes = pgTable(
     contenuHash: text('contenu_hash'),
     etat: text('etat', { enum: ETATS_PUBLICATION }).notNull().default('jamais'),
     erreur: text('erreur'),
+    // « site » : page privée à lien. « relais » : copie dans le CRM du client, par la connexion client.
+    canal: text('canal', { enum: CANAUX_ACCES }).notNull().default('site'),
+    partenaireId: uuid('partenaire_id'),
+    // Identifiant de la personne dans le CRM du client (canal « relais »).
+    refClient: text('ref_client'),
   },
   (t) => [
     index('plan_acces_externes_instance_idx').on(t.instanceId),

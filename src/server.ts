@@ -166,17 +166,6 @@ try {
       },
       onError: (err) => app.log.warn({ err }, 'diagnostic passation pass failed'),
     });
-    if (config.sitePlanToken) {
-      stopPartagePlan = startPartagePlan(db, {
-        url: config.site.url,
-        token: config.sitePlanToken,
-        realWrites: config.realWrites,
-        onResult: (r) => {
-          if (r.recus + r.publies + r.effaces > 0) app.log.info(r, 'plan pages pass');
-        },
-        onError: (err) => app.log.warn({ err }, 'plan pages pass failed'),
-      });
-    }
     if (config.vmaRelanceAuto && config.vmaOsToken) {
       stopRelancesVma = startRelancesVma(db, {
         ecriture: { secretsDir: config.secretsDir, realWrites: config.realWrites },
@@ -187,6 +176,20 @@ try {
         onError: (err) => app.log.warn({ err }, 'test de VMA reminders failed'),
       });
     }
+  }
+  // Les plans partagés avec les clients : pages du site (si le site est relié) et copies dans le CRM
+  // des clients reliés par le relais, qui n'ont pas besoin du site.
+  if ((config.site && config.sitePlanToken) || config.relaisUrl) {
+    stopPartagePlan = startPartagePlan(db, {
+      ...(config.site && config.sitePlanToken
+        ? { url: config.site.url, token: config.sitePlanToken }
+        : {}),
+      realWrites: config.realWrites,
+      onResult: (r) => {
+        if (r.recus + r.publies + r.effaces > 0) app.log.info(r, 'plan pages pass');
+      },
+      onError: (err) => app.log.warn({ err }, 'plan pages pass failed'),
+    });
   }
 } catch (err) {
   app.log.fatal({ err }, 'startup failed');

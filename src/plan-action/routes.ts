@@ -74,12 +74,14 @@ import { CATALOGUE } from './mesures-plan.js';
 import {
   AccesIntrouvable,
   creerAcces,
+  liaisonClient,
   listerAcces,
   publierInstance,
   renouvelerAcces,
   revoquerAcces,
 } from './partage.js';
 import { listerRetours } from './partage-retours.js';
+import type { Instance } from '../instances/schema.js';
 import { canWriteReal } from '../propositions/service.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
@@ -356,19 +358,25 @@ export function registerPlanActionRoutes(
   const sansIndicateur = (reply: FastifyReply) =>
     introuvable(reply, 'Indicateur introuvable dans ce plan');
   // Mode dégradé : pages privées publiées sur le site pour les clients sans CRM branché.
-  const modePartage = (instance: Parameters<typeof canWriteReal>[0]) =>
-    !partage.site
+  const modePartage = (instance: Parameters<typeof canWriteReal>[0], parRelais: boolean) =>
+    !partage.site && !parRelais
       ? 'non_configure'
       : canWriteReal(instance, partage.realWrites)
         ? 'reel'
         : 'a_blanc';
   const lienPage = (jeton: string) =>
     partage.site ? `${partage.site.url.replace(/\/+$/, '')}/plan?t=${jeton}` : null;
-  const etatPartage = async (instance: Parameters<typeof canWriteReal>[0], planId: string) => ({
-    mode: modePartage(instance),
-    acces: await listerAcces(db, instance, planId),
-    retours: await listerRetours(db, instance, planId),
-  });
+  const etatPartage = async (instance: Instance, planId: string) => {
+    const liaison = await liaisonClient(db, instance);
+    return {
+      mode: modePartage(instance, liaison !== null),
+      // « relais » : le plan va dans le CRM du client relié ; « site » : pages à lien sur le site.
+      canal: liaison ? ('relais' as const) : ('site' as const),
+      connexion: liaison?.nom ?? null,
+      acces: await listerAcces(db, instance, planId),
+      retours: await listerRetours(db, instance, planId),
+    };
+  };
   app.get<Rt>(
     '/api/i/:slug/plans-action/:id/partage',
     surInstance(async (instance, request, reply) => {
@@ -381,25 +389,34 @@ export function registerPlanActionRoutes(
     '/api/i/:slug/plans-action/:id/partage',
     surInstance(async (instance, request, reply) => {
       if (!UUID.test(request.params.id)) return planInconnu(reply);
-      const acteurId = (request.body as { acteurId?: unknown } | null)?.acteurId;
+      const corps = request.body as { acteurId?: unknown; refClient?: unknown } | null;
+      const acteurId = corps?.acteurId;
       if (typeof acteurId !== 'string' || !UUID.test(acteurId)) {
         return invalide(reply, 'Choisissez la personne du client.');
       }
-      const a = await creerAcces(db, instance, request.params.id, { acteurId });
-      return { ...a, lien: lienPage(a.jeton) };
+      if (corps?.refClient !== undefined && typeof corps.refClient !== 'string') {
+        return invalide(reply, 'Identifiant du client invalide.');
+      }
+      const a = await creerAcces(db, instance, request.params.id, {
+        acteurId,
+        ...(typeof corps?.refClient === 'string' ? { refClient: corps.refClient } : {}),
+      });
+      return { ...a, lien: a.jeton ? lienPage(a.jeton) : null };
     }),
   );
   app.post<Rt>(
     '/api/i/:slug/plans-action/:id/partage/publier',
     surInstance(async (instance, request, reply) => {
       if (!UUID.test(request.params.id)) return planInconnu(reply);
-      if (!partage.site) return invalide(reply, "Le site n'est pas configuré (SITE_PLAN_TOKEN).");
+      if (!partage.site && !(await liaisonClient(db, instance))) {
+        return invalide(reply, "Le site n'est pas configuré (SITE_PLAN_TOKEN).");
+      }
       await getPlanComplet(db, instance, request.params.id);
       await publierInstance(
         db,
         instance,
         {
-          ...partage.site,
+          ...(partage.site ?? {}),
           realWrites: partage.realWrites,
           ...(partage.fetch ? { fetch: partage.fetch } : {}),
         },
@@ -417,7 +434,7 @@ export function registerPlanActionRoutes(
       if (!UUID.test(id)) return planInconnu(reply);
       if (!UUID.test(accesId)) return reply.code(404).send({ error: 'Accès introuvable' });
       const a = await renouvelerAcces(db, instance, id, accesId);
-      return { ...a, lien: lienPage(a.jeton) };
+      return { ...a, lien: a.jeton ? lienPage(a.jeton) : null };
     }),
   );
   app.delete<Rt>(

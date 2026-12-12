@@ -90,7 +90,7 @@ describe("Plan d'action : accès externes et publication (mode dégradé)", () =
     const a = await creerAcces(db(), mandat, p.planId, { acteurId: p.dir }, T0);
     expect(a.jeton).toMatch(/^[0-9a-f]{64}$/);
     const l = await ligne(a.id);
-    expect(l.jetonHash).toBe(sha(a.jeton));
+    expect(l.jetonHash).toBe(sha(a.jeton!));
     expect(JSON.stringify(l)).not.toContain(a.jeton);
     expect(l.expireLe.toISOString()).toBe('2027-06-08T12:00:00.000Z'); // 90 jours
     expect(l.etat).toBe('jamais');
@@ -157,7 +157,7 @@ describe("Plan d'action : accès externes et publication (mode dégradé)", () =
     expect(mien[0]).toMatchObject({
       methode: 'PUT',
       auth: `Bearer ${SITE.token}`,
-      corps: { jetonHash: sha(a.jeton), libelle: 'Membre' },
+      corps: { jetonHash: sha(a.jeton!), libelle: 'Membre' },
     });
     const corps = JSON.stringify(mien[0]!.corps);
     expect(corps).not.toContain(a.jeton);
@@ -213,7 +213,7 @@ describe("Plan d'action : accès externes et publication (mode dégradé)", () =
 
     const c = await renouvelerAcces(db(), mandat, p.planId, b.id, loin);
     expect(c.jeton).not.toBe(b.jeton);
-    expect((await ligne(b.id)).jetonHash).toBe(sha(c.jeton));
+    expect((await ligne(b.id)).jetonHash).toBe(sha(c.jeton!));
     await publierTous(db(), deps, loin);
     expect(de(b.id).at(-1)).toMatchObject({ methode: 'PUT' });
   });

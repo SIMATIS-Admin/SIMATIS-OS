@@ -20,7 +20,16 @@ export function startPartagePlan(
     running = true;
     void (async () => {
       const surErreur = (e: unknown) => deps.onError?.(e);
-      const retours = await releverRetours(db, deps, new Date(), surErreur);
+      // Sans site relié, il n'y a pas de file à relever : seuls les accès par le relais publient.
+      const retours =
+        deps.url && deps.token
+          ? await releverRetours(
+              db,
+              { ...deps, url: deps.url, token: deps.token },
+              new Date(),
+              surErreur,
+            )
+          : { recus: 0, appliques: 0, propositions: 0, refuses: 0 };
       const pub = await publierTous(db, deps, new Date(), surErreur);
       deps.onResult?.({ ...retours, ...pub });
     })()

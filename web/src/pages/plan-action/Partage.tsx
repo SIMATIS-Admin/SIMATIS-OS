@@ -30,10 +30,23 @@ const BANDEAU: Record<PartagePlan['mode'], string> = {
   reel: 'Les pages sont publiées sur le site, mises à jour toutes les 5 minutes.',
 };
 
+// Le plan dans le CRM du client relié : mêmes états que sur le site, dits autrement.
+function bandeau(etat: PartagePlan): string {
+  if (etat.canal !== 'relais') return BANDEAU[etat.mode];
+  const crm = `le CRM de « ${etat.connexion ?? 'votre client'} »`;
+  return etat.mode === 'reel'
+    ? `Le plan est envoyé dans ${crm}, mis à jour toutes les 5 minutes.`
+    : `Mode à blanc : rien n'est envoyé au CRM du client. Les copies se préparent, mais ne partent que lorsque le verrou du serveur et l'interrupteur d'écritures réelles de cet espace sont ouverts.`;
+}
+
 function etatAcces(a: AccesPartage): string {
   if (a.revoqueLe) return `Révoqué le ${jour(a.revoqueLe)}`;
   if (a.expire) return `Expiré le ${jour(a.expireLe)}`;
-  if (a.etat === 'publie' && a.publieLe) return `En ligne depuis le ${jour(a.publieLe)}`;
+  if (a.etat === 'publie' && a.publieLe) {
+    return a.canal === 'relais'
+      ? `Envoyé au CRM du client depuis le ${jour(a.publieLe)}`
+      : `En ligne depuis le ${jour(a.publieLe)}`;
+  }
   if (a.etat === 'a_blanc') return 'Prêt, non envoyé (à blanc)';
   return 'Pas encore publié';
 }
@@ -61,7 +74,10 @@ export function Partage({
 }) {
   const [etat, setEtat] = useState<PartagePlan | null>(null);
   const [choix, setChoix] = useState('');
+  const [refClient, setRefClient] = useState('');
   const [nouveau, setNouveau] = useState<(NouvelAcces & { personne: string }) | null>(null);
+  // Par le relais, il n'y a rien à transmettre : on dit seulement que le plan va partir.
+  const [confirmation, setConfirmation] = useState<string | null>(null);
   const partageable = statut === 'valide' || statut === 'actif';
 
   const charger = useCallback(
@@ -83,7 +99,17 @@ export function Partage({
       onErreur(messageErreur(e));
     }
   };
-  const montrer = (a: NouvelAcces, personne: string) => setNouveau({ ...a, personne });
+  const montrer = (a: NouvelAcces, personne: string) => {
+    if (a.jeton === null) {
+      setNouveau(null);
+      setConfirmation(
+        `${personne} : le plan part dans le CRM du client à la prochaine passe (5 minutes).`,
+      );
+      return;
+    }
+    setConfirmation(null);
+    setNouveau({ ...a, personne });
+  };
 
   if (!partageable) {
     return (
@@ -96,16 +122,18 @@ export function Partage({
 
   const dejaAcces = new Set(etat.acces.filter((a) => !a.revoqueLe).map((a) => a.acteurId));
   const candidats = acteurs.filter((a) => a.camp === 'client' && a.profil && !dejaAcces.has(a.id));
+  const relais = etat.canal === 'relais';
 
   return (
     <div className="plan-partage">
-      <p className={`plan-partage-bandeau ${etat.mode}`}>{BANDEAU[etat.mode]}</p>
+      <p className={`plan-partage-bandeau ${etat.mode}`}>{bandeau(etat)}</p>
 
       <div className="panel plan-bloc">
         <h4>Donner l’accès à une personne du client</h4>
         <p className="small muted">
-          Chaque personne a son lien privé. Le dirigeant voit tout le plan ; un membre, seulement
-          les actions où il a un rôle. Aucune note privée ne part.
+          {relais
+            ? 'Le plan de cette personne est envoyé dans le CRM de votre client, où elle le retrouve avec son compte. Le dirigeant voit tout le plan ; un membre, seulement les actions où il a un rôle. Aucune note privée ne part.'
+            : 'Chaque personne a son lien privé. Le dirigeant voit tout le plan ; un membre, seulement les actions où il a un rôle. Aucune note privée ne part.'}
         </p>
         <div className="plan-partage-ligne">
           <label className="small">
@@ -119,16 +147,32 @@ export function Partage({
               ))}
             </select>
           </label>
+          {relais && (
+            <label className="small">
+              Identifiant de la personne dans le CRM du client
+              <input
+                className="input"
+                value={refClient}
+                onChange={(e) => setRefClient(e.target.value)}
+              />
+            </label>
+          )}
           <button
             type="button"
             className="btn"
-            disabled={!choix}
+            disabled={!choix || (relais && !refClient.trim())}
             onClick={() => {
               const a = candidats.find((c) => c.id === choix);
               if (!a) return;
               void agir(async () => {
-                montrer(await ouvrirAccesPartage(slug, id, a.id), a.libelle);
+                montrer(
+                  relais
+                    ? await ouvrirAccesPartage(slug, id, a.id, refClient.trim())
+                    : await ouvrirAccesPartage(slug, id, a.id),
+                  a.libelle,
+                );
                 setChoix('');
+                setRefClient('');
               });
             }}
           >
@@ -136,6 +180,11 @@ export function Partage({
           </button>
         </div>
 
+        {confirmation && (
+          <p className="small" role="status">
+            {confirmation}
+          </p>
+        )}
         {nouveau && (
           <div className="plan-partage-lien" role="status">
             <p className="small">
@@ -168,7 +217,7 @@ export function Partage({
                   className="input"
                   readOnly
                   aria-label="Jeton"
-                  value={nouveau.jeton}
+                  value={nouveau.jeton ?? ''}
                   onFocus={(e) => e.currentTarget.select()}
                 />
               </>
@@ -189,8 +238,14 @@ export function Partage({
               <span className="small muted">{a.profil}</span>
             </div>
             <p className="small">{etatAcces(a)}</p>
+            {a.canal === 'relais' && a.refClient && (
+              <p className="small muted">Identifiant chez le client : {a.refClient}</p>
+            )}
             {!a.revoqueLe && (
-              <p className="small muted">Lien valable jusqu’au {jour(a.expireLe)}</p>
+              <p className="small muted">
+                {a.canal === 'relais' ? 'Accès valable' : 'Lien valable'} jusqu’au{' '}
+                {jour(a.expireLe)}
+              </p>
             )}
             {a.erreur && <p className="small plan-partage-erreur">{a.erreur}</p>}
             <div className="plan-partage-ligne">
@@ -204,7 +259,7 @@ export function Partage({
                     )
                   }
                 >
-                  Renouveler
+                  {a.canal === 'relais' ? 'Prolonger' : 'Renouveler'}
                 </button>
               )}
               {actif && (

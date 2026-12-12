@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -7,8 +7,12 @@ import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { canWriteReal } from '../propositions/service.js';
 import { indicateursDuPlan } from './indicateurs.js';
+import { deposer, type Message } from 'os-agents-relay';
+import { partenaires } from '../partenaires/schema.js';
+import { stockageTx } from '../partenaires/stockage.js';
+import { messageRetrait, messagesInstantane } from './miroir.js';
 import { propositionsDeAcces } from './partage-retours.js';
-import { contenuPourActeur } from './partage-vue.js';
+import { contenuPourActeur, type ContenuPartage } from './partage-vue.js';
 import { planAccesExternes, planActeurs, plansAction, type PlanAccesExterne } from './schema.js';
 import {
   chargerPlan,
@@ -25,8 +29,9 @@ export const VALIDITE_JOURS = 90;
 const PUBLIABLES = ['valide', 'actif'];
 
 export type SiteDeps = {
-  url: string;
-  token: string;
+  // Sans site relié (ni adresse ni secret), seuls les accès par le relais sont traités.
+  url?: string | undefined;
+  token?: string | undefined;
   // Le verrou du serveur (REAL_WRITES) ; l'interrupteur de l'espace s'ajoute (canWriteReal).
   realWrites: boolean;
   fetch?: typeof fetch;
@@ -62,9 +67,9 @@ export async function creerAcces(
   db: Executor,
   instance: Instance,
   planId: string,
-  valeurs: { acteurId: string },
+  valeurs: { acteurId: string; refClient?: string },
   maintenant: Date = new Date(),
-): Promise<{ id: string; jeton: string; expireLe: Date }> {
+): Promise<{ id: string; jeton: string | null; expireLe: Date; canal: PlanAccesExterne['canal'] }> {
   verifier(instance);
   return withInstance(db, instance.id, async (tx) => {
     const [plan] = await tx
@@ -84,6 +89,44 @@ export async function creerAcces(
         'Seule une personne du client, avec un profil (dirigeant ou membre), reçoit un accès.',
       );
     }
+    // Une connexion de type client active : le plan va dans le CRM du client, sans lien ni page.
+    const [liaison] = await tx
+      .select({ id: partenaires.id })
+      .from(partenaires)
+      .where(
+        and(
+          eq(partenaires.instanceId, instance.id),
+          eq(partenaires.mode, 'client'),
+          eq(partenaires.statut, 'active'),
+        ),
+      );
+    const refClient = valeurs.refClient?.trim() ?? '';
+    if (!liaison && refClient) {
+      throw new PlanInvalide(
+        "Cette instance n'est pas reliée au CRM de son client : pas d'identifiant à donner.",
+      );
+    }
+    if (liaison && (!refClient || refClient.length > 200)) {
+      throw new PlanInvalide(
+        'Indiquez l’identifiant de la personne dans le CRM du client (200 caractères au plus).',
+      );
+    }
+    if (liaison) {
+      const [pris] = await tx
+        .select({ id: planAccesExternes.id })
+        .from(planAccesExternes)
+        .where(
+          and(
+            eq(planAccesExternes.planId, planId),
+            eq(planAccesExternes.refClient, refClient),
+            isNull(planAccesExternes.revoqueLe),
+            ne(planAccesExternes.acteurId, valeurs.acteurId),
+          ),
+        );
+      if (pris) {
+        throw new PlanInvalide('Cet identifiant est déjà celui d’une autre personne de ce plan.');
+      }
+    }
     const [existant] = await tx
       .select({ id: planAccesExternes.id, revoqueLe: planAccesExternes.revoqueLe })
       .from(planAccesExternes)
@@ -98,7 +141,12 @@ export async function creerAcces(
     const jeton = nouveauJeton();
     const expireLe = plusJours(maintenant, VALIDITE_JOURS);
     const valeursAcces = {
+      // Par le relais, il n'y a pas de lien : l'empreinte d'un jeton que personne ne verra garde la
+      // colonne unique sans rien ouvrir.
       jetonHash: empreinte(jeton),
+      canal: liaison ? ('relais' as const) : ('site' as const),
+      partenaireId: liaison?.id ?? null,
+      refClient: liaison ? refClient : null,
       expireLe,
       revoqueLe: null,
       publieLe: null,
@@ -119,7 +167,12 @@ export async function creerAcces(
           .values({ instanceId: instance.id, planId, acteurId: valeurs.acteurId, ...valeursAcces })
           .returning({ id: planAccesExternes.id });
     await tracer(tx, planId, () => `Accès client ouvert : ${acteur.libelle}`);
-    return { id: row!.id, jeton, expireLe };
+    return {
+      id: row!.id,
+      jeton: liaison ? null : jeton,
+      expireLe,
+      canal: valeursAcces.canal,
+    };
   });
 }
 
@@ -130,10 +183,10 @@ export async function renouvelerAcces(
   planId: string,
   accesId: string,
   maintenant: Date = new Date(),
-): Promise<{ id: string; jeton: string; expireLe: Date }> {
+): Promise<{ id: string; jeton: string | null; expireLe: Date }> {
   verifier(instance);
   return withInstance(db, instance.id, async (tx) => {
-    await lireAcces(tx, planId, accesId);
+    const courant = await lireAcces(tx, planId, accesId);
     const jeton = nouveauJeton();
     const expireLe = plusJours(maintenant, VALIDITE_JOURS);
     // Le site garde l'ancienne copie sous l'ancienne empreinte : l'état « publié » est conservé pour
@@ -149,7 +202,7 @@ export async function renouvelerAcces(
         updatedAt: new Date(),
       })
       .where(eq(planAccesExternes.id, accesId));
-    return { id: accesId, jeton, expireLe };
+    return { id: accesId, jeton: courant.canal === 'relais' ? null : jeton, expireLe };
   });
 }
 
@@ -173,6 +226,27 @@ export async function revoquerAcces(
   });
 }
 
+// La connexion de type client active de l'instance, s'il y en a une : le plan va alors dans le CRM de
+// ce client, et non sur une page du site.
+export async function liaisonClient(
+  db: Executor,
+  instance: Instance,
+): Promise<{ nom: string } | null> {
+  return withInstance(db, instance.id, async (tx) => {
+    const [l] = await tx
+      .select({ nom: partenaires.nom })
+      .from(partenaires)
+      .where(
+        and(
+          eq(partenaires.instanceId, instance.id),
+          eq(partenaires.mode, 'client'),
+          eq(partenaires.statut, 'active'),
+        ),
+      );
+    return l ?? null;
+  });
+}
+
 export type AccesVue = {
   id: string;
   acteurId: string;
@@ -184,6 +258,8 @@ export type AccesVue = {
   publieLe: string | null;
   etat: PlanAccesExterne['etat'];
   erreur: string | null;
+  canal: PlanAccesExterne['canal'];
+  refClient: string | null;
 };
 
 export async function listerAcces(
@@ -213,6 +289,8 @@ export async function listerAcces(
       publieLe: a.publieLe?.toISOString() ?? null,
       etat: a.etat,
       erreur: a.erreur,
+      canal: a.canal,
+      refClient: a.refClient,
     }));
   });
 }
@@ -273,6 +351,78 @@ async function noter(
   );
 }
 
+// Le plan d'une personne dans le CRM du client : mêmes états, mêmes empreintes que sur le site, mais
+// les messages partent par la boîte d'envoi du relais, dans la transaction qui note l'état. Le plan
+// et la boîte restent ainsi d'accord, même si l'OS s'arrête entre deux passes.
+async function publierParRelais(
+  db: Executor,
+  instance: Instance,
+  w: Travail,
+  reel: boolean,
+  maintenant: Date,
+  bilan: ResultatPublication,
+): Promise<void> {
+  const { acces } = w;
+  await withInstance(db, instance.id, async (tx) => {
+    const maj = (valeurs: Partial<typeof planAccesExternes.$inferInsert>) =>
+      tx
+        .update(planAccesExternes)
+        .set({ ...valeurs, updatedAt: new Date() })
+        .where(eq(planAccesExternes.id, acces.id));
+    const [liaison] = acces.partenaireId
+      ? await tx
+          .select()
+          .from(partenaires)
+          .where(
+            and(eq(partenaires.id, acces.partenaireId), eq(partenaires.instanceId, instance.id)),
+          )
+      : [];
+    if (!liaison || liaison.statut !== 'active' || !acces.refClient) {
+      if (w.enLigne || acces.etat === 'publie') {
+        await maj({ erreur: 'La connexion au CRM du client est coupée : rien n’a été envoyé.' });
+      }
+      return;
+    }
+    const depose = (corps: Message) =>
+      deposer({
+        stockage: stockageTx(tx),
+        connexion: liaison.connexionId,
+        type: 'message',
+        corps,
+      });
+
+    if (!w.enLigne) {
+      // Rien à retirer tant qu'aucune copie n'est chez le client.
+      if (acces.etat !== 'publie' || !reel) return;
+      await depose(messageRetrait({ planId: acces.planId, refClient: acces.refClient }));
+      await maj({ etat: 'jamais', contenuHash: null, erreur: null });
+      bilan.effaces++;
+      return;
+    }
+    const aJour = reel ? acces.etat === 'publie' : acces.etat !== 'jamais';
+    if (aJour && acces.contenuHash === w.hash) {
+      if (acces.erreur) await maj({ erreur: null });
+      return;
+    }
+    if (!reel) {
+      await maj({ etat: 'a_blanc', contenuHash: w.hash, erreur: null });
+      bilan.aBlanc++;
+      return;
+    }
+    for (const corps of messagesInstantane({
+      planId: acces.planId,
+      refClient: acces.refClient,
+      publieLe: maintenant.toISOString(),
+      empreinte: w.hash!,
+      contenu: w.contenu as ContenuPartage,
+    })) {
+      await depose(corps);
+    }
+    await maj({ etat: 'publie', contenuHash: w.hash, publieLe: maintenant, erreur: null });
+    bilan.publies++;
+  });
+}
+
 // Dépose chaque page à jour sur le site, retire celles qui ne doivent plus y être. À blanc tant que les
 // deux verrous (serveur et espace) ne sont pas ouverts : on calcule, on note, on n'envoie rien.
 export async function publierInstance(
@@ -284,8 +434,12 @@ export async function publierInstance(
   seulementPlan?: string,
 ): Promise<ResultatPublication> {
   const http = deps.fetch ?? fetch;
-  const racine = `${base(deps.url)}/api/plan/acces`;
-  const entetes = { authorization: `Bearer ${deps.token}`, 'content-type': 'application/json' };
+  const site = deps.url && deps.token ? { url: deps.url, token: deps.token } : null;
+  const racine = site ? `${base(site.url)}/api/plan/acces` : '';
+  const entetes = {
+    authorization: `Bearer ${site?.token ?? ''}`,
+    'content-type': 'application/json',
+  };
   const reel = canWriteReal(instance, deps.realWrites);
   const bilan: ResultatPublication = { publies: 0, effaces: 0, aBlanc: 0 };
 
@@ -310,6 +464,12 @@ export async function publierInstance(
   for (const w of travaux) {
     const { acces } = w;
     try {
+      if (acces.canal === 'relais') {
+        await publierParRelais(db, instance, w, reel, maintenant, bilan);
+        continue;
+      }
+      // Les pages du site attendent que le site soit relié.
+      if (!site) continue;
       if (!w.enLigne) {
         // Rien à retirer tant qu'aucune copie n'est sur le site.
         if (acces.etat !== 'publie') continue;
