@@ -35,6 +35,8 @@ const schema = z.object({
       .optional(),
   ),
   SITE_CONTACT_TOKEN: z.preprocess(vide, z.string().min(32, '32 caractères au moins').optional()),
+  // Plan d'action, mode dégradé : pages privées des plans déposées sur le site. Distinct des autres jetons.
+  SITE_PLAN_TOKEN: z.preprocess(vide, z.string().min(32, '32 caractères au moins').optional()),
   // Test de VMA : création et révocation des invitations sur le site. Distinct du jeton de relève.
   VMA_OS_TOKEN: z.preprocess(vide, z.string().min(32, '32 caractères au moins').optional()),
   // Test de VMA : relance automatique des invitations restées sans réponse après 7 jours.
@@ -101,6 +103,8 @@ export type Config = {
   backupStatusFile: string;
   // Public website whose contact form feeds the Inbox; null when not configured.
   site: { url: string; token: string } | null;
+  // Jeton des pages de plan d'action déposées sur le site ; null tant qu'il n'est pas configuré.
+  sitePlanToken: string | null;
   // Jeton des invitations du Test de VMA ; null tant qu'il n'est pas configuré.
   vmaOsToken: string | null;
   // Relance automatique des invitations du Test de VMA (active par défaut).
@@ -146,6 +150,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     visioNomHote: e.VISIO_NOM_HOTE,
     backupStatusFile: e.BACKUP_STATUS_FILE,
     site: siteUrl && siteToken ? { url: siteUrl, token: siteToken } : null,
+    sitePlanToken: e.SITE_PLAN_TOKEN ?? null,
     vmaOsToken: e.VMA_OS_TOKEN ?? null,
     vmaRelanceAuto: e.VMA_RELANCE_AUTO === 'on',
     demo: e.DEMO === 'on',

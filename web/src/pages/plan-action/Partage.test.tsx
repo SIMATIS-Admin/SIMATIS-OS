@@ -1,0 +1,203 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PartagePlan } from '../../api.js';
+
+const api = vi.hoisted(() => ({
+  fetchPartagePlan: vi.fn(),
+  ouvrirAccesPartage: vi.fn(),
+  renouvelerAccesPartage: vi.fn(),
+  revoquerAccesPartage: vi.fn(),
+  publierPartagePlan: vi.fn(),
+}));
+vi.mock('../../api.js', () => api);
+import { Partage } from './Partage.js';
+
+const acteurs = [
+  { id: 'a1', libelle: 'Dirigeante', camp: 'client', profil: 'dirigeant' },
+  { id: 'a2', libelle: 'Responsable A', camp: 'client', profil: 'membre' },
+  { id: 'a3', libelle: 'Conseiller', camp: 'simatis', profil: null },
+  { id: 'a4', libelle: 'Sans profil', camp: 'client', profil: null },
+] as const;
+
+const etat = (patch: Partial<PartagePlan> = {}): PartagePlan => ({
+  mode: 'a_blanc',
+  acces: [
+    {
+      id: 'x1',
+      acteurId: 'a1',
+      personne: 'Dirigeante',
+      profil: 'dirigeant',
+      expireLe: '2027-06-08T12:00:00.000Z',
+      revoqueLe: null,
+      expire: false,
+      publieLe: null,
+      etat: 'a_blanc',
+      erreur: null,
+    },
+  ],
+  retours: [
+    {
+      recuLe: '2027-03-10T10:00:00.000Z',
+      personne: 'Dirigeante',
+      type: 'avancement',
+      resume: '« 1.1 Écrire l’offre » : en cours (35 %)',
+      resultat: 'applique',
+      detail: null,
+    },
+    {
+      recuLe: '2027-03-11T10:00:00.000Z',
+      personne: 'Dirigeante',
+      type: 'avancement',
+      resume: '« 1.1 Écrire l’offre » : faite',
+      resultat: 'refuse',
+      detail: 'Seule la personne responsable (R) signale l’avancement',
+    },
+  ],
+  ...patch,
+});
+
+const rendre = (statut: 'brouillon' | 'valide' = 'valide', onErreur = vi.fn()) =>
+  render(
+    <Partage slug="demo" id="p1" statut={statut} acteurs={[...acteurs]} onErreur={onErreur} />,
+  );
+
+describe('Plan d’action : onglet Partage', () => {
+  beforeEach(() => {
+    api.fetchPartagePlan.mockResolvedValue(etat());
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('dit que rien ne part tant que le mode est à blanc, et liste les accès et les retours', async () => {
+    rendre();
+    expect(await screen.findByText(/mode à blanc/i)).toBeTruthy();
+    expect(screen.getByText(/rien n.est envoyé/i)).toBeTruthy();
+    const acces = screen.getByRole('group', { name: /Dirigeante/ });
+    expect(within(acces).getByText(/prêt, non envoyé/i)).toBeTruthy();
+    expect(within(acces).getByText(/08\/06\/2027/)).toBeTruthy();
+    expect(screen.getByText(/en cours \(35 %\)/)).toBeTruthy();
+    expect(screen.getByText(/refusé/i)).toBeTruthy();
+    expect(screen.getByText(/Seule la personne responsable/)).toBeTruthy();
+  });
+
+  it('propose seulement les personnes du client avec profil qui n’ont pas déjà un accès', async () => {
+    rendre();
+    const choix = await screen.findByLabelText('Personne du client');
+    const options = within(choix)
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(options).toEqual(['Choisir…', 'Responsable A (membre)']);
+  });
+
+  it('ouvre un accès et montre le lien une seule fois', async () => {
+    api.ouvrirAccesPartage.mockResolvedValue({
+      id: 'x2',
+      jeton: 'j'.repeat(64),
+      lien: 'https://site.exemple/plan?t=' + 'j'.repeat(64),
+      expireLe: '2027-06-08T12:00:00.000Z',
+    });
+    rendre();
+    fireEvent.change(await screen.findByLabelText('Personne du client'), {
+      target: { value: 'a2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Donner l’accès' }));
+    await waitFor(() => expect(api.ouvrirAccesPartage).toHaveBeenCalledWith('demo', 'p1', 'a2'));
+    const lien = await screen.findByLabelText('Lien à transmettre');
+    expect((lien as HTMLInputElement).value).toMatch(/^https:\/\/site\.exemple\/plan\?t=j+$/);
+    expect(screen.getByText(/une seule fois/i)).toBeTruthy();
+    // La liste est relue : le lien ne revient pas ensuite.
+    expect(api.fetchPartagePlan).toHaveBeenCalledTimes(2);
+  });
+
+  it('sans site configuré, le jeton seul est montré avec une explication', async () => {
+    api.fetchPartagePlan.mockResolvedValue(etat({ mode: 'non_configure' }));
+    api.ouvrirAccesPartage.mockResolvedValue({
+      id: 'x2',
+      jeton: 'k'.repeat(64),
+      lien: null,
+      expireLe: '2027-06-08T12:00:00.000Z',
+    });
+    rendre();
+    expect(await screen.findByText(/site n.est pas relié/i)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Personne du client'), { target: { value: 'a2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Donner l’accès' }));
+    expect(await screen.findByText(/pas de lien tant que le site n.est pas relié/i)).toBeTruthy();
+  });
+
+  it('révoque et renouvelle un accès, puis publie maintenant', async () => {
+    api.revoquerAccesPartage.mockResolvedValue({ ok: true });
+    api.renouvelerAccesPartage.mockResolvedValue({
+      id: 'x1',
+      jeton: 'n'.repeat(64),
+      lien: 'https://site.exemple/plan?t=' + 'n'.repeat(64),
+      expireLe: '2027-09-01T12:00:00.000Z',
+    });
+    api.publierPartagePlan.mockResolvedValue(etat());
+    rendre();
+    const acces = await screen.findByRole('group', { name: /Dirigeante/ });
+    fireEvent.click(within(acces).getByRole('button', { name: 'Renouveler' }));
+    await waitFor(() =>
+      expect(api.renouvelerAccesPartage).toHaveBeenCalledWith('demo', 'p1', 'x1'),
+    );
+    fireEvent.click(within(acces).getByRole('button', { name: 'Révoquer' }));
+    await waitFor(() => expect(api.revoquerAccesPartage).toHaveBeenCalledWith('demo', 'p1', 'x1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Publier maintenant' }));
+    await waitFor(() => expect(api.publierPartagePlan).toHaveBeenCalledWith('demo', 'p1'));
+  });
+
+  it('un accès révoqué ou expiré est signalé et ne se révoque plus', async () => {
+    api.fetchPartagePlan.mockResolvedValue(
+      etat({
+        acces: [
+          {
+            id: 'x1',
+            acteurId: 'a1',
+            personne: 'Dirigeante',
+            profil: 'dirigeant',
+            expireLe: '2027-01-01T12:00:00.000Z',
+            revoqueLe: '2027-02-01T12:00:00.000Z',
+            expire: true,
+            publieLe: null,
+            etat: 'jamais',
+            erreur: null,
+          },
+        ],
+      }),
+    );
+    rendre();
+    const acces = await screen.findByRole('group', { name: /Dirigeante/ });
+    expect(within(acces).getByText(/révoqué/i)).toBeTruthy();
+    expect(within(acces).queryByRole('button', { name: 'Révoquer' })).toBeNull();
+    // Une personne dont l'accès est révoqué peut en recevoir un nouveau.
+    const options = within(screen.getByLabelText('Personne du client'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(options).toContain('Dirigeante (dirigeant)');
+  });
+
+  it('affiche l’erreur du site publiée sur un accès', async () => {
+    api.fetchPartagePlan.mockResolvedValue(
+      etat({ acces: [{ ...etat().acces[0]!, erreur: 'Site : dépôt refusé (503)' }] }),
+    );
+    rendre();
+    expect(await screen.findByText(/dépôt refusé \(503\)/)).toBeTruthy();
+  });
+
+  it('un plan brouillon ne se partage pas encore', async () => {
+    rendre('brouillon');
+    expect(await screen.findByText(/validez le plan/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Donner l’accès' })).toBeNull();
+  });
+
+  it('remonte l’erreur du serveur', async () => {
+    api.fetchPartagePlan.mockResolvedValue(etat());
+    api.publierPartagePlan.mockRejectedValue(new Error("Le site n'est pas configuré"));
+    const onErreur = vi.fn();
+    rendre('valide', onErreur);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publier maintenant' }));
+    await waitFor(() => expect(onErreur).toHaveBeenCalledWith("Le site n'est pas configuré"));
+  });
+});

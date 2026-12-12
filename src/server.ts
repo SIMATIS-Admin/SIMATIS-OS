@@ -12,6 +12,7 @@ import { startScheduler } from './connexions/service.js';
 import { startPassagesLinkedin } from './inbox/linkedin-passages.js';
 import { startPlanification } from './routines/planification.js';
 import { startRelevePartenaires } from './partenaires/releve.js';
+import { startPartagePlan } from './plan-action/partage-minuterie.js';
 import { startReleveSite } from './site/releve.js';
 import { startRelevePassations } from './diagnostic/passation.js';
 import { startReleveVma } from './vma/releve.js';
@@ -54,6 +55,10 @@ const app = buildApp({
   realWrites: config.realWrites,
   visioNomHote: config.visioNomHote,
   secretsDir: config.secretsDir,
+  sitePlan:
+    config.site && config.sitePlanToken
+      ? { url: config.site.url, token: config.sitePlanToken }
+      : null,
   vma: config.site && config.vmaOsToken ? { url: config.site.url, token: config.vmaOsToken } : null,
   enrichissement: config.enrichissement,
   partageKdriveUrl: config.partageKdriveUrl,
@@ -88,6 +93,7 @@ let stopScheduler = () => {};
 let stopPlanification = () => {};
 let stopPassagesLinkedin = () => {};
 let stopReleveSite = () => {};
+let stopPartagePlan = () => {};
 let stopReleveVma = () => {};
 let stopRelevePassations = () => {};
 let stopRelancesVma = () => {};
@@ -160,6 +166,17 @@ try {
       },
       onError: (err) => app.log.warn({ err }, 'diagnostic passation pass failed'),
     });
+    if (config.sitePlanToken) {
+      stopPartagePlan = startPartagePlan(db, {
+        url: config.site.url,
+        token: config.sitePlanToken,
+        realWrites: config.realWrites,
+        onResult: (r) => {
+          if (r.recus + r.publies + r.effaces > 0) app.log.info(r, 'plan pages pass');
+        },
+        onError: (err) => app.log.warn({ err }, 'plan pages pass failed'),
+      });
+    }
     if (config.vmaRelanceAuto && config.vmaOsToken) {
       stopRelancesVma = startRelancesVma(db, {
         ecriture: { secretsDir: config.secretsDir, realWrites: config.realWrites },
@@ -185,6 +202,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopPlanification();
     stopPassagesLinkedin();
     stopReleveSite();
+    stopPartagePlan();
     stopReleveVma();
     stopRelevePassations();
     stopRelancesVma();

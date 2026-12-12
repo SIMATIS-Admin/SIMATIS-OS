@@ -71,6 +71,7 @@ import {
 } from '../marketing/schema.js';
 import { cockpitJours, cockpitSemaines } from '../cockpit/schema.js';
 import {
+  planAccesExternes,
   planActeurs,
   planActions,
   planChantiers,
@@ -81,6 +82,7 @@ import {
   planPhases,
   planResponsabilites,
   planReleves,
+  planRetoursExternes,
   planRevues,
   planVersions,
   plansAction,
@@ -89,6 +91,8 @@ import {
 // Every business table, children before parents (purge order). Each new business table goes here.
 export const METIER_TABLES = [
   planReleves,
+  planRetoursExternes,
+  planAccesExternes,
   planIndicateurs,
   planDatesContrat,
   planRevues,

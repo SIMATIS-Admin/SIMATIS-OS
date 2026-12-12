@@ -12,6 +12,7 @@ import {
   transitionPermise,
 } from './cycle.js';
 import type { CreationPlan, PatchPlan } from './saisie.js';
+import { exigerPagesRetirees } from './partage-garde.js';
 import { aujourdhuiParis } from './suivi.js';
 import { decrirePlan, statutLibelle, tracer } from './trace.js';
 import {
@@ -310,6 +311,7 @@ export async function updatePlan(
 export async function deletePlan(db: Executor, instance: Instance, id: string): Promise<void> {
   verifier(instance);
   await withInstance(db, instance.id, async (tx) => {
+    await exigerPagesRetirees(tx, { planId: id });
     const supprimes = await tx
       .delete(plansAction)
       .where(and(eq(plansAction.id, id), eq(plansAction.instanceId, instance.id)))

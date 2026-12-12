@@ -8,6 +8,7 @@ import {
   jsonb,
   pgTable,
   text,
+  timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -412,3 +413,61 @@ export type PlanChantier = typeof planChantiers.$inferSelect;
 export type PlanActionLigne = typeof planActions.$inferSelect;
 export type PlanResponsabilite = typeof planResponsabilites.$inferSelect;
 export type PlanJalon = typeof planJalons.$inferSelect;
+
+// Mode dégradé (lot 7) : le lien privé d'une personne du client vers la page du plan publiée par
+// SIMATIS. Seule l'empreinte du jeton est gardée ; le jeton lui-même n'est montré qu'une fois.
+export const ETATS_PUBLICATION = ['jamais', 'a_blanc', 'publie'] as const;
+export const planAccesExternes = pgTable(
+  'plan_acces_externes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    acteurId: uuid('acteur_id')
+      .notNull()
+      .references(() => planActeurs.id, { onDelete: 'cascade' }),
+    jetonHash: text('jeton_hash').notNull(),
+    expireLe: timestamp('expire_le', { withTimezone: true }).notNull(),
+    revoqueLe: timestamp('revoque_le', { withTimezone: true }),
+    // Dernière publication (réelle) et empreinte du contenu alors envoyé : inchangé = rien à renvoyer.
+    publieLe: timestamp('publie_le', { withTimezone: true }),
+    contenuHash: text('contenu_hash'),
+    etat: text('etat', { enum: ETATS_PUBLICATION }).notNull().default('jamais'),
+    erreur: text('erreur'),
+  },
+  (t) => [
+    index('plan_acces_externes_instance_idx').on(t.instanceId),
+    index('plan_acces_externes_plan_idx').on(t.planId),
+    uniqueIndex('plan_acces_externes_jeton_idx').on(t.jetonHash),
+    instanceIsolation('plan_acces_externes'),
+  ],
+);
+
+// Un retour reçu du site (avancement ou proposition), gardé pour ne jamais le traiter deux fois.
+export const planRetoursExternes = pgTable(
+  'plan_retours_externes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    accesId: uuid('acces_id')
+      .notNull()
+      .references(() => planAccesExternes.id, { onDelete: 'cascade' }),
+    idSite: text('id_site').notNull(),
+    type: text('type', { enum: ['avancement', 'proposition'] }).notNull(),
+    contenu: jsonb('contenu').$type<Record<string, unknown>>().notNull(),
+    resultat: text('resultat', { enum: ['applique', 'en_attente', 'refuse'] }).notNull(),
+    detail: text('detail'),
+    propositionId: uuid('proposition_id'),
+    recuLe: timestamp('recu_le', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index('plan_retours_externes_instance_idx').on(t.instanceId),
+    uniqueIndex('plan_retours_externes_site_idx').on(t.accesId, t.idSite),
+    instanceIsolation('plan_retours_externes'),
+  ],
+);
+
+export type PlanAccesExterne = typeof planAccesExternes.$inferSelect;
+export type PlanRetourExterne = typeof planRetoursExternes.$inferSelect;

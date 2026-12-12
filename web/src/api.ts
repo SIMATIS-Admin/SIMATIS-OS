@@ -4911,3 +4911,39 @@ export const saveObjectifCockpit = (slug: string, objectif: ObjectifCockpit) =>
 export const saveNomsAgendaCockpit = (slug: string, noms: { slug: string; nom: string }[]) =>
   sendJson<JourCockpit['mandats']>('PUT', inst(slug, 'cockpit/noms-agenda'), { noms });
 // --- Fin du bloc Cockpit : réglages de l'objectif ---
+
+// Mode dégradé : la page privée du plan, publiée sur le site pour un client sans CRM branché.
+export type ModePartage = 'non_configure' | 'a_blanc' | 'reel';
+export type AccesPartage = {
+  id: string;
+  acteurId: string;
+  personne: string;
+  profil: 'dirigeant' | 'membre' | null;
+  expireLe: string;
+  revoqueLe: string | null;
+  expire: boolean;
+  publieLe: string | null;
+  etat: 'jamais' | 'a_blanc' | 'publie';
+  erreur: string | null;
+};
+export type RetourPartage = {
+  recuLe: string;
+  personne: string;
+  type: 'avancement' | 'proposition';
+  resume: string;
+  resultat: 'applique' | 'en_attente' | 'refuse';
+  detail: string | null;
+};
+export type PartagePlan = { mode: ModePartage; acces: AccesPartage[]; retours: RetourPartage[] };
+// Le jeton n'est montré qu'à la création ou au renouvellement ; le lien est nul sans site configuré.
+export type NouvelAcces = { id: string; jeton: string; lien: string | null; expireLe: string };
+export const fetchPartagePlan = (slug: string, id: string) =>
+  getJson<PartagePlan>(planUrl(slug, id, '/partage'));
+export const ouvrirAccesPartage = (slug: string, id: string, acteurId: string) =>
+  sendJson<NouvelAcces>('POST', planUrl(slug, id, '/partage'), { acteurId });
+export const renouvelerAccesPartage = (slug: string, id: string, accesId: string) =>
+  sendJson<NouvelAcces>('POST', planUrl(slug, id, `/partage/${accesId}/renouveler`), {});
+export const revoquerAccesPartage = (slug: string, id: string, accesId: string) =>
+  sendJson<{ ok: true }>('DELETE', planUrl(slug, id, `/partage/${accesId}`), {});
+export const publierPartagePlan = (slug: string, id: string) =>
+  sendJson<PartagePlan>('POST', planUrl(slug, id, '/partage/publier'), {});

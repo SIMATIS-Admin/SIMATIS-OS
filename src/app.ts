@@ -61,6 +61,8 @@ export type AppDeps = {
   imapServeur?: Pick<CompteImap, 'host' | 'port' | 'secure'>;
   // Test de VMA : site et jeton des invitations ; null ou absent = non configuré.
   vma?: { url: string; token: string } | null;
+  // Plan d'action, mode dégradé : site qui reçoit les pages des plans ; null ou absent = non configuré.
+  sitePlan?: { url: string; token: string } | null;
   // Relais d'agents des OS partenaires ; null ou absent = module éteint.
   relais?: { url: string; cleInscription?: string; fetch?: typeof fetch } | null;
   // Lien du dossier de l'espace partagé sur le kDrive ; null ou absent = pas de lien affiché.
@@ -87,6 +89,7 @@ export function buildApp({
   googleFetch,
   imapServeur,
   vma = null,
+  sitePlan = null,
   relais = null,
   partageKdriveUrl = null,
   enrichissement = null,
@@ -276,7 +279,10 @@ export function buildApp({
   registerProspectionRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerSalesnavRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerAtelierRoutes(app, { db });
-  registerPlanActionRoutes(app, { db });
+  registerPlanActionRoutes(app, {
+    db,
+    partage: { site: sitePlan, realWrites },
+  });
   registerCockpitRoutes(app, { db, connexionDeps: { secretsDir, realWrites }, googleFetch });
   registerPartenairesRoutes(app, { db, secretsDir, realWrites, relais });
   registerMcp(app, { db, pool, lectureRole, realWrites, secretsDir });

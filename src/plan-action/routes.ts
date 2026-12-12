@@ -71,6 +71,16 @@ import {
   supprimerReleve,
 } from './indicateurs.js';
 import { CATALOGUE } from './mesures-plan.js';
+import {
+  AccesIntrouvable,
+  creerAcces,
+  listerAcces,
+  publierInstance,
+  renouvelerAcces,
+  revoquerAcces,
+} from './partage.js';
+import { listerRetours } from './partage-retours.js';
+import { canWriteReal } from '../propositions/service.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,7 +92,8 @@ const erreur = (e: unknown, reply: FastifyReply) => {
     e instanceof ElementIntrouvable ||
     e instanceof RevueIntrouvable ||
     e instanceof DateContratIntrouvable ||
-    e instanceof IndicateurIntrouvable
+    e instanceof IndicateurIntrouvable ||
+    e instanceof AccesIntrouvable
   )
     return reply.code(404).send({ error: e.message });
   if (e instanceof PlanInvalide || e instanceof EntrepriseIntrouvable)
@@ -90,8 +101,19 @@ const erreur = (e: unknown, reply: FastifyReply) => {
   throw e;
 };
 
-export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Database }): void {
+// Mode dégradé : le site qui reçoit les pages des plans (absent = non configuré) et le verrou du serveur.
+export type PartageDeps = {
+  site: { url: string; token: string } | null;
+  realWrites: boolean;
+  fetch?: typeof fetch;
+};
+
+export function registerPlanActionRoutes(
+  app: FastifyInstance,
+  deps: { db: Database; partage?: PartageDeps },
+): void {
   const { db } = deps;
+  const partage: PartageDeps = deps.partage ?? { site: null, realWrites: false };
   type Rt = {
     Params: {
       slug: string;
@@ -104,6 +126,7 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
       dateId: string;
       indId: string;
       periode: string;
+      accesId: string;
     };
     Body: unknown;
   };
@@ -332,6 +355,82 @@ export function registerPlanActionRoutes(app: FastifyInstance, deps: { db: Datab
   const JOUR = /^\d{4}-\d{2}-\d{2}$/;
   const sansIndicateur = (reply: FastifyReply) =>
     introuvable(reply, 'Indicateur introuvable dans ce plan');
+  // Mode dégradé : pages privées publiées sur le site pour les clients sans CRM branché.
+  const modePartage = (instance: Parameters<typeof canWriteReal>[0]) =>
+    !partage.site
+      ? 'non_configure'
+      : canWriteReal(instance, partage.realWrites)
+        ? 'reel'
+        : 'a_blanc';
+  const lienPage = (jeton: string) =>
+    partage.site ? `${partage.site.url.replace(/\/+$/, '')}/plan?t=${jeton}` : null;
+  const etatPartage = async (instance: Parameters<typeof canWriteReal>[0], planId: string) => ({
+    mode: modePartage(instance),
+    acces: await listerAcces(db, instance, planId),
+    retours: await listerRetours(db, instance, planId),
+  });
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/:id/partage',
+    surInstance(async (instance, request, reply) => {
+      if (!UUID.test(request.params.id)) return planInconnu(reply);
+      await getPlanComplet(db, instance, request.params.id);
+      return etatPartage(instance, request.params.id);
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/partage',
+    surInstance(async (instance, request, reply) => {
+      if (!UUID.test(request.params.id)) return planInconnu(reply);
+      const acteurId = (request.body as { acteurId?: unknown } | null)?.acteurId;
+      if (typeof acteurId !== 'string' || !UUID.test(acteurId)) {
+        return invalide(reply, 'Choisissez la personne du client.');
+      }
+      const a = await creerAcces(db, instance, request.params.id, { acteurId });
+      return { ...a, lien: lienPage(a.jeton) };
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/partage/publier',
+    surInstance(async (instance, request, reply) => {
+      if (!UUID.test(request.params.id)) return planInconnu(reply);
+      if (!partage.site) return invalide(reply, "Le site n'est pas configuré (SITE_PLAN_TOKEN).");
+      await getPlanComplet(db, instance, request.params.id);
+      await publierInstance(
+        db,
+        instance,
+        {
+          ...partage.site,
+          realWrites: partage.realWrites,
+          ...(partage.fetch ? { fetch: partage.fetch } : {}),
+        },
+        new Date(),
+        (e) => app.log.warn({ err: e }, 'plan page publication failed'),
+        request.params.id,
+      );
+      return etatPartage(instance, request.params.id);
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/partage/:accesId/renouveler',
+    surInstance(async (instance, request, reply) => {
+      const { id, accesId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(accesId)) return reply.code(404).send({ error: 'Accès introuvable' });
+      const a = await renouvelerAcces(db, instance, id, accesId);
+      return { ...a, lien: lienPage(a.jeton) };
+    }),
+  );
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/partage/:accesId',
+    surInstance(async (instance, request, reply) => {
+      const { id, accesId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(accesId)) return reply.code(404).send({ error: 'Accès introuvable' });
+      await revoquerAcces(db, instance, id, accesId);
+      return { ok: true };
+    }),
+  );
+
   const catalogue = () =>
     Object.entries(CATALOGUE).map(([mesure, fiche]) => ({ mesure, ...fiche }));
   app.get<Rt>(
