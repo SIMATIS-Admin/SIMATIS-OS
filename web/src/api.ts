@@ -4927,6 +4927,9 @@ export type AccesPartage = {
   publieLe: string | null;
   etat: 'jamais' | 'a_blanc' | 'publie';
   erreur: string | null;
+  canal: 'site' | 'relais';
+  // Identifiant de la personne dans le CRM du client (canal relais).
+  refClient: string | null;
 };
 export type RetourPartage = {
   recuLe: string;
@@ -4936,13 +4939,34 @@ export type RetourPartage = {
   resultat: 'applique' | 'en_attente' | 'refuse';
   detail: string | null;
 };
-export type PartagePlan = { mode: ModePartage; acces: AccesPartage[]; retours: RetourPartage[] };
+export type PartagePlan = {
+  mode: ModePartage;
+  // « relais » : le plan va dans le CRM du client relié ; « site » : pages à lien sur le site.
+  canal: 'site' | 'relais';
+  connexion: string | null;
+  acces: AccesPartage[];
+  retours: RetourPartage[];
+};
 // Le jeton n'est montré qu'à la création ou au renouvellement ; le lien est nul sans site configuré.
-export type NouvelAcces = { id: string; jeton: string; lien: string | null; expireLe: string };
+// Par le relais, il n'y a ni jeton ni lien : le plan part dans le CRM du client.
+export type NouvelAcces = {
+  id: string;
+  jeton: string | null;
+  lien: string | null;
+  expireLe: string;
+};
 export const fetchPartagePlan = (slug: string, id: string) =>
   getJson<PartagePlan>(planUrl(slug, id, '/partage'));
-export const ouvrirAccesPartage = (slug: string, id: string, acteurId: string) =>
-  sendJson<NouvelAcces>('POST', planUrl(slug, id, '/partage'), { acteurId });
+export const ouvrirAccesPartage = (
+  slug: string,
+  id: string,
+  acteurId: string,
+  refClient?: string,
+) =>
+  sendJson<NouvelAcces>('POST', planUrl(slug, id, '/partage'), {
+    acteurId,
+    ...(refClient ? { refClient } : {}),
+  });
 export const renouvelerAccesPartage = (slug: string, id: string, accesId: string) =>
   sendJson<NouvelAcces>('POST', planUrl(slug, id, `/partage/${accesId}/renouveler`), {});
 export const revoquerAccesPartage = (slug: string, id: string, accesId: string) =>

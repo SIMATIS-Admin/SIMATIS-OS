@@ -22,6 +22,8 @@ const acteurs = [
 
 const etat = (patch: Partial<PartagePlan> = {}): PartagePlan => ({
   mode: 'a_blanc',
+  canal: 'site',
+  connexion: null,
   acces: [
     {
       id: 'x1',
@@ -34,6 +36,8 @@ const etat = (patch: Partial<PartagePlan> = {}): PartagePlan => ({
       publieLe: null,
       etat: 'a_blanc',
       erreur: null,
+      canal: 'site',
+      refClient: null,
     },
   ],
   retours: [
@@ -163,6 +167,8 @@ describe('Plan d’action : onglet Partage', () => {
             publieLe: null,
             etat: 'jamais',
             erreur: null,
+            canal: 'site',
+            refClient: null,
           },
         ],
       }),
@@ -184,6 +190,69 @@ describe('Plan d’action : onglet Partage', () => {
     );
     rendre();
     expect(await screen.findByText(/dépôt refusé \(503\)/)).toBeTruthy();
+  });
+
+  describe('quand le CRM du client est relié (canal relais)', () => {
+    const relais = (patch: Partial<PartagePlan> = {}) =>
+      etat({
+        canal: 'relais',
+        connexion: 'Intranet fictif',
+        mode: 'reel',
+        acces: [],
+        ...patch,
+      });
+
+    it("explique que le plan part dans le CRM du client et demande l'identifiant de la personne", async () => {
+      api.fetchPartagePlan.mockResolvedValue(relais());
+      api.ouvrirAccesPartage.mockResolvedValue({
+        id: 'x9',
+        jeton: null,
+        lien: null,
+        expireLe: '2027-06-08T12:00:00.000Z',
+      });
+      rendre();
+      expect(await screen.findByText(/envoyé dans le CRM de .{1,2}Intranet fictif/i)).toBeTruthy();
+      const bouton = screen.getByRole('button', { name: 'Donner l’accès' });
+      fireEvent.change(screen.getByLabelText('Personne du client'), { target: { value: 'a2' } });
+      // Sans identifiant, le bouton reste fermé.
+      expect((bouton as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText(/Identifiant de la personne dans le CRM du client/), {
+        target: { value: 'u-42' },
+      });
+      fireEvent.click(bouton);
+      await waitFor(() =>
+        expect(api.ouvrirAccesPartage).toHaveBeenCalledWith('demo', 'p1', 'a2', 'u-42'),
+      );
+      // Pas de lien à transmettre : le plan part tout seul.
+      expect(await screen.findByText(/le plan part dans le CRM du client/i)).toBeTruthy();
+      expect(screen.queryByLabelText('Lien à transmettre')).toBeNull();
+      expect(screen.queryByLabelText('Jeton')).toBeNull();
+    });
+
+    it("dit que rien ne part en mode à blanc, et montre l'identifiant et l'envoi sur l'accès", async () => {
+      api.fetchPartagePlan.mockResolvedValue(
+        relais({
+          mode: 'a_blanc',
+          acces: [
+            {
+              ...etat().acces[0]!,
+              canal: 'relais',
+              refClient: 'u-42',
+              etat: 'publie',
+              publieLe: '2027-03-10T12:00:00.000Z',
+            },
+          ],
+        }),
+      );
+      rendre();
+      expect(await screen.findByText(/rien n.est envoyé au CRM du client/i)).toBeTruthy();
+      const acces = screen.getByRole('group', { name: /Dirigeante/ });
+      expect(
+        within(acces).getByText(/envoyé au CRM du client depuis le 10\/03\/2027/i),
+      ).toBeTruthy();
+      expect(within(acces).getByText(/u-42/)).toBeTruthy();
+      expect(within(acces).getByRole('button', { name: 'Prolonger' })).toBeTruthy();
+    });
   });
 
   it('un plan brouillon ne se partage pas encore', async () => {
