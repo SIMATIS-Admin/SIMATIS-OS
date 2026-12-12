@@ -4842,7 +4842,9 @@ export const marquerTacheFaite = (slug: string, id: string) =>
 // Miroir de PropositionSemaine (src/cockpit/semaine.ts) et SemaineDuCockpit (semaine-service.ts).
 export type TacheSemaine = {
   id: string;
-  actionId: string;
+  // null : un point de pilotage ou une mission à confier, qui n'est liée à aucune action du plan.
+  actionId: string | null;
+  genre?: 'pilotage' | 'mission';
   mandat: string;
   mandatNom: string;
   ref: string;

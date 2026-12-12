@@ -254,6 +254,38 @@ describe('Semaine à planifier', () => {
     expect(api.validerSemaine).not.toHaveBeenCalled();
   });
 
+  it('montre un point de pilotage et une mission comme des tâches du jour, sans message de report', async () => {
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine({}, [
+        tache({
+          id: 'pilotage:m',
+          actionId: null,
+          genre: 'pilotage',
+          ref: 'Pilotage',
+          titre: "Point de pilotage : 2 actions tenues par l'équipe",
+          minutes: 20,
+        }),
+        tache({
+          id: 'mission:m:i',
+          actionId: null,
+          genre: 'mission',
+          ref: 'Mission',
+          titre: 'Confier une mission : « Rendez-vous » recule',
+          minutes: 15,
+          jour: null,
+        }),
+      ]),
+    );
+    rendre();
+    const lundi = (await screen.findByRole('heading', { name: 'lundi 18 janvier' })).closest('li')!;
+    expect(
+      within(lundi).getByText("Point de pilotage : 2 actions tenues par l'équipe"),
+    ).toBeTruthy();
+    expect(within(lundi).getByText('Pilotage')).toBeTruthy();
+    expect(screen.getByText('Confier une mission : « Rendez-vous » recule')).toBeTruthy();
+    expect(screen.queryByText('Préparer un message de report au client')).toBeNull();
+  });
+
   it('ouvre la semaine demandée par le rappel', async () => {
     api.fetchSemaineCockpit.mockResolvedValue(semaine({}, []));
     render(<Semaine slug="simatis" lundi="2027-01-18" onFermer={() => undefined} />);

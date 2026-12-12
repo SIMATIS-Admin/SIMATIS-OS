@@ -358,9 +358,12 @@ export function Semaine({
                   onChange={(v) => setChoix((c) => ({ ...c, [t.id]: v }))}
                   onDuree={(m) => setDurees((d) => ({ ...d, [t.id]: m }))}
                 />
-                <li className="sem-tache-report">
-                  <ReportClient tache={t} lundi={semaine.lundi} />
-                </li>
+                {/* Un point de pilotage ou une mission n'est pas une action du plan : rien à reporter. */}
+                {t.actionId && (
+                  <li className="sem-tache-report">
+                    <ReportClient tache={t} lundi={semaine.lundi} />
+                  </li>
+                )}
               </Fragment>
             ))}
           </ul>

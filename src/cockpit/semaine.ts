@@ -7,6 +7,10 @@ const FUSEAU = 'Europe/Paris';
 const MINUTE = 60_000;
 // Une tâche sans durée connue prend une heure : on ajuste à la validation.
 export const DUREE_TACHE_DEFAUT = 60;
+// Le contrôle d'une équipe client est court : une lecture du plan, une mission à confier. Ces
+// durées restent sous 30 min pour que le programme les range dans les blocs d'actions.
+export const DUREE_POINT_PILOTAGE = 20;
+export const DUREE_MISSION = 15;
 // Part du temps libre d'un jour que les tâches des plans peuvent prendre : le reste va à la
 // prospection, aux relances et à l'imprévu. Une valeur de départ, à régler avec l'expérience.
 const PART_PLANS = 0.6;
@@ -27,6 +31,16 @@ export type ActionAPlanifier = {
   minutes: number;
 };
 
+// Ce que Marc pilote chez un mandat sans le mener : des actions tenues par l'équipe du client, et
+// les indicateurs du plan qui reculent. Il en sort un point de pilotage et, par indicateur, une
+// mission à confier.
+export type PilotageAPlanifier = {
+  mandat: string;
+  mandatNom: string;
+  actions: { ref: string; titre: string; retard: boolean }[];
+  indicateurs: { id: string; libelle: string }[];
+};
+
 export type JourPlanifiable = {
   jour: string;
   // Slug de l'espace du jour : un mandat (présence dans l'agenda) ou Mon activité.
@@ -37,8 +51,10 @@ export type JourPlanifiable = {
 
 export type TacheProposee = {
   // Une action donne une tâche : l'identifiant de l'action sert d'identifiant à la tâche proposée.
+  // Une tâche de pilotage ou de mission n'a pas d'action : cocher n'en fait avancer aucune.
   id: string;
-  actionId: string;
+  actionId: string | null;
+  genre?: 'pilotage' | 'mission';
   mandat: string;
   mandatNom: string;
   ref: string;
@@ -127,6 +143,7 @@ export function proposerSemaine(e: {
   monActivite: string;
   jours: JourPlanifiable[];
   actions: ActionAPlanifier[];
+  pilotages?: PilotageAPlanifier[];
   maintenant: Date;
 }): PropositionSemaine {
   const reste = new Map(e.jours.map((j) => [j.jour, j.capaciteMinutes]));
@@ -134,6 +151,48 @@ export function proposerSemaine(e: {
   const taches: TacheProposee[] = [];
   const premierJour = (minutes: number, espace: string) =>
     e.jours.find((j) => j.espace === espace && (reste.get(j.jour) ?? 0) >= minutes)?.jour ?? null;
+
+  const placer = (mandat: string, minutes: number) => {
+    const jour = premierJour(minutes, mandat) ?? premierJour(minutes, e.monActivite);
+    if (jour) {
+      reste.set(jour, (reste.get(jour) ?? 0) - minutes);
+      prevu.set(jour, (prevu.get(jour) ?? 0) + minutes);
+    }
+    return jour;
+  };
+  // Le contrôle passe avant le travail : il est court, et c'est lui qui dit si l'équipe client a
+  // besoin d'une mission. Un jour chez le mandat d'abord, sinon un jour de Mon activité.
+  for (const p of e.pilotages ?? []) {
+    const enRetard = p.actions.filter((a) => a.retard).length;
+    if (p.actions.length > 0)
+      taches.push({
+        id: `pilotage:${p.mandat}`,
+        actionId: null,
+        genre: 'pilotage',
+        mandat: p.mandat,
+        mandatNom: p.mandatNom,
+        ref: 'Pilotage',
+        titre: `Point de pilotage : ${p.actions.length} ${p.actions.length > 1 ? 'actions tenues' : 'action tenue'} par l'équipe${enRetard > 0 ? ` (dont ${enRetard} en retard)` : ''}`,
+        minutes: DUREE_POINT_PILOTAGE,
+        jour: placer(p.mandat, DUREE_POINT_PILOTAGE),
+        retard: enRetard > 0,
+        fin: null,
+      });
+    for (const i of p.indicateurs)
+      taches.push({
+        id: `mission:${p.mandat}:${i.id}`,
+        actionId: null,
+        genre: 'mission',
+        mandat: p.mandat,
+        mandatNom: p.mandatNom,
+        ref: 'Mission',
+        titre: `Confier une mission : « ${i.libelle} » recule`,
+        minutes: DUREE_MISSION,
+        jour: placer(p.mandat, DUREE_MISSION),
+        retard: false,
+        fin: null,
+      });
+  }
 
   for (const a of trier(e.actions)) {
     // D'abord un jour chez ce mandat ; sinon un jour de Mon activité (travail à distance). Jamais

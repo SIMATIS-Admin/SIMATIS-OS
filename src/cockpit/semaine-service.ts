@@ -17,6 +17,7 @@ import {
   planResponsabilites,
   plansAction,
 } from '../plan-action/schema.js';
+import { indicateursDuPlan } from '../plan-action/indicateurs.js';
 import { planActionActif } from '../plan-action/service.js';
 import { creerTacheLiee } from '../plan-action/taches.js';
 import { lireJour } from './jours.js';
@@ -31,6 +32,7 @@ import {
   prioriteDe,
   proposerSemaine,
   type ActionAPlanifier,
+  type PilotageAPlanifier,
   type PropositionSemaine,
 } from './semaine.js';
 import {
@@ -53,24 +55,41 @@ export type SemaineDuCockpit = {
   valideeLe: string | null;
 };
 
-// Les actions des plans formels actifs que Marc peut mener la semaine du `lundi`. Une action est
-// retenue quand elle n'est ni faite, ni abandonnée, ni continue (un rituel), qu'elle a commencé au
-// plus tard dans la semaine, qu'elle n'a pas de sous-actions (on prend alors les sous-actions) et
-// qu'aucune tâche ouverte ne la porte déjà. Une action est à Marc quand une responsabilité « R » ou
-// « A » revient au camp SIMATIS, ou quand personne n'en a la charge.
-export async function actionsDuPerimetre(
+// Qui tient une action : Marc la mène, la pilote (l'équipe du client la tient, Marc en répond), ou
+// elle ne le regarde pas. Marc la mène quand une responsabilité « R » revient au camp SIMATIS ; sans
+// aucun « R », quand personne n'a la charge ou qu'un « A » est à lui. Quand tous les « R » sont du
+// côté du client ou de tiers et qu'un « A » est à Marc, il pilote.
+export type Tenue = 'mene' | 'pilote' | 'autre';
+export function tenueDe(resp: { role: string; camp: string }[]): Tenue {
+  const r = resp.filter((x) => x.role === 'R');
+  const a = resp.filter((x) => x.role === 'A');
+  if (r.some((x) => x.camp === 'simatis')) return 'mene';
+  if (r.length > 0) return a.some((x) => x.camp === 'simatis') ? 'pilote' : 'autre';
+  return a.length === 0 || a.some((x) => x.camp === 'simatis') ? 'mene' : 'autre';
+}
+
+// Le travail des plans formels actifs la semaine du `lundi` : les actions que Marc mène, et ce qu'il
+// pilote chez chaque mandat (actions tenues par l'équipe du client, indicateurs qui reculent).
+// Une action à mener est retenue quand elle n'est ni faite, ni abandonnée, ni continue (un rituel),
+// qu'elle a commencé au plus tard dans la semaine, qu'elle n'a pas de sous-actions (on prend alors
+// les sous-actions) et qu'aucune tâche ouverte ne la porte déjà. Une action pilotée suit les mêmes
+// règles, sauf qu'un rituel ou une action bloquée compte et qu'une tâche ouverte n'y change rien.
+export async function travailDuPerimetre(
   db: Executor,
   liste: Instance[],
   lundi: string,
-): Promise<ActionAPlanifier[]> {
+  aujourdhui: string,
+): Promise<{ actions: ActionAPlanifier[]; pilotages: PilotageAPlanifier[] }> {
   const finSemaine = decaler(lundi, 6);
   const out: ActionAPlanifier[] = [];
+  const pilotages: PilotageAPlanifier[] = [];
   for (const instance of liste) {
     if (instance.type !== 'mandat' || !planActionActif(instance)) continue;
     await withInstance(db, instance.id, async (tx) => {
       const lignes = await tx
         .select({
           id: planActions.id,
+          planId: planActions.planId,
           parentId: planActions.parentId,
           ref: planActions.ref,
           titre: planActions.titre,
@@ -100,8 +119,14 @@ export async function actionsDuPerimetre(
           !parents.has(l.id) &&
           (l.debut === null || l.debut <= finSemaine),
       );
-      if (candidates.length === 0) return;
-      const ids = candidates.map((c) => c.id);
+      const suivies = lignes.filter(
+        (l) =>
+          (l.statut === 'a_venir' || l.statut === 'en_cours' || l.statut === 'bloquee') &&
+          !parents.has(l.id) &&
+          (l.debut === null || l.debut <= finSemaine),
+      );
+      if (suivies.length === 0) return;
+      const ids = suivies.map((c) => c.id);
       const portees = new Set(
         (
           await tx
@@ -110,7 +135,10 @@ export async function actionsDuPerimetre(
             .where(
               and(
                 eq(taches.instanceId, currentInstance),
-                inArray(taches.planActionId, ids),
+                inArray(
+                  taches.planActionId,
+                  candidates.map((c) => c.id),
+                ),
                 isNull(taches.faitAt),
               ),
             )
@@ -130,12 +158,10 @@ export async function actionsDuPerimetre(
             inArray(planResponsabilites.actionId, ids),
           ),
         );
-      const aMarc = (id: string) => {
-        const charge = resp.filter((r) => r.actionId === id && (r.role === 'R' || r.role === 'A'));
-        return charge.length === 0 || charge.some((r) => r.camp === 'simatis');
-      };
+      const tenue = (id: string) =>
+        tenueDe(resp.filter((r) => r.actionId === id).map((r) => ({ role: r.role, camp: r.camp })));
       for (const c of candidates) {
-        if (portees.has(c.id) || !aMarc(c.id)) continue;
+        if (portees.has(c.id) || tenue(c.id) !== 'mene') continue;
         out.push({
           actionId: c.id,
           mandat: instance.slug,
@@ -149,9 +175,26 @@ export async function actionsDuPerimetre(
           minutes: DUREE_TACHE_DEFAUT,
         });
       }
+      const pilotees = suivies.filter((l) => tenue(l.id) === 'pilote');
+      const planIds = [...new Set(lignes.map((l) => l.planId))];
+      const reculs = [];
+      for (const planId of planIds)
+        for (const ind of await indicateursDuPlan(tx, planId, aujourdhui))
+          if (ind.favorable === false) reculs.push({ id: ind.id, libelle: ind.libelle });
+      if (pilotees.length > 0 || reculs.length > 0)
+        pilotages.push({
+          mandat: instance.slug,
+          mandatNom: instance.nom,
+          actions: pilotees.map((l) => ({
+            ref: l.ref,
+            titre: l.titre,
+            retard: l.fin !== null && l.fin < lundi,
+          })),
+          indicateurs: reculs,
+        });
     });
   }
-  return out;
+  return { actions: out, pilotages };
 }
 
 async function calculer(
@@ -193,13 +236,19 @@ async function calculer(
       capaciteMinutes: capaciteDuJour(jour, objectif.heures, rdv),
     });
   }
-  const actions = await actionsDuPerimetre(db, liste, lundi);
+  const { actions, pilotages } = await travailDuPerimetre(
+    db,
+    liste,
+    lundi,
+    jourDe(maintenant, FUSEAU),
+  );
   return {
     proposition: proposerSemaine({
       lundi,
       monActivite: propre.slug,
       jours: planifiables,
       actions,
+      pilotages,
       maintenant,
     }),
     agenda: lecture.etat,
@@ -297,12 +346,15 @@ export async function validerSemaine(
     const instance = jour ? await getInstanceBySlug(db, t.mandat) : null;
     let tacheId = t.tacheId;
     if (jour && instance && !tacheId) {
-      tacheId = await tacheDeAction(db, instance, t.actionId, {
-        titre: t.titre,
-        echeance: zoned(jour, HEURE_ECHEANCE, FUSEAU).toISOString(),
-        dureeMinutes: minutes,
-        ref: t.ref,
-      });
+      const echeance = zoned(jour, HEURE_ECHEANCE, FUSEAU).toISOString();
+      tacheId = t.actionId
+        ? await tacheDeAction(db, instance, t.actionId, {
+            titre: t.titre,
+            echeance,
+            dureeMinutes: minutes,
+            ref: t.ref,
+          })
+        : await tacheDePilotage(db, instance, { titre: t.titre, echeance, dureeMinutes: minutes });
     }
     placees.push({ ...t, jour, minutes, ...(tacheId ? { tacheId } : {}) });
   }
@@ -315,6 +367,45 @@ export async function validerSemaine(
       .where(and(eq(cockpitSemaines.instanceId, propre.id), eq(cockpitSemaines.lundi, lundi))),
   );
   return vue(lundi, proposition, 'ok', valideeLe);
+}
+
+// Une tâche de pilotage ou de mission n'est liée à aucune action : cocher le point de pilotage ne
+// fait pas avancer une action que l'équipe du client tient. Rejouable : une tâche ouverte de même
+// titre est reprise.
+async function tacheDePilotage(
+  db: Executor,
+  instance: Instance,
+  t: { titre: string; echeance: string; dureeMinutes: number },
+): Promise<string> {
+  return withInstance(db, instance.id, async (tx) => {
+    const [existante] = await tx
+      .select({ id: taches.id })
+      .from(taches)
+      .where(
+        and(
+          eq(taches.instanceId, currentInstance),
+          eq(taches.titre, t.titre),
+          eq(taches.interne, true),
+          isNull(taches.planActionId),
+          isNull(taches.faitAt),
+        ),
+      );
+    if (existante) return existante.id;
+    const [ligne] = await tx
+      .insert(taches)
+      .values({
+        instanceId: currentInstance,
+        titre: t.titre,
+        canal: 'tache',
+        type: 'tache',
+        echeance: new Date(t.echeance),
+        dureeMinutes: t.dureeMinutes,
+        interne: true,
+      })
+      .returning({ id: taches.id });
+    if (!ligne) throw new Error('Tâche non créée');
+    return ligne.id;
+  });
 }
 
 async function tacheDeAction(
