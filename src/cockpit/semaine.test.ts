@@ -7,6 +7,7 @@ import {
   proposerSemaine,
   type ActionAPlanifier,
   type JourPlanifiable,
+  type PilotageAPlanifier,
 } from './semaine.js';
 
 const MAINTENANT = new Date('2026-12-11T13:00:00Z'); // vendredi 11 décembre 2026
@@ -173,5 +174,81 @@ describe('proposition de semaine', () => {
   it('est déterministe : deux calculs donnent le même résultat', () => {
     const a = [action({ actionId: 'a', priorite: 1 }), action({ actionId: 'b', priorite: 1 })];
     expect(proposer(a)).toEqual(proposer(a));
+  });
+});
+
+describe('pilotage d’une équipe client', () => {
+  const pilotage = (p: Partial<PilotageAPlanifier> = {}): PilotageAPlanifier => ({
+    mandat: 'mandat-a',
+    mandatNom: 'Mandat A',
+    actions: [{ ref: '2.1', titre: 'Cartographie', retard: false }],
+    indicateurs: [],
+    ...p,
+  });
+  const avec = (pilotages: PilotageAPlanifier[], actions: ActionAPlanifier[] = []) =>
+    proposerSemaine({
+      lundi: '2026-12-14',
+      monActivite: 'simatis',
+      jours: jours(),
+      actions,
+      pilotages,
+      maintenant: MAINTENANT,
+    });
+
+  it('propose un point de pilotage court par mandat, chez le mandat, sans action liée', () => {
+    const [t] = avec([pilotage()]).taches;
+    expect(t).toMatchObject({
+      id: 'pilotage:mandat-a',
+      genre: 'pilotage',
+      actionId: null,
+      jour: '2026-12-14',
+      minutes: 20,
+      retard: false,
+    });
+    expect(t?.titre).toBe("Point de pilotage : 1 action tenue par l'équipe");
+  });
+
+  it('compte les actions et signale celles en retard', () => {
+    const actions = [
+      { ref: '2.1', titre: 'A', retard: true },
+      { ref: '2.2', titre: 'B', retard: false },
+      { ref: '2.3', titre: 'C', retard: true },
+    ];
+    const [t] = avec([pilotage({ actions })]).taches;
+    expect(t?.titre).toBe("Point de pilotage : 3 actions tenues par l'équipe (dont 2 en retard)");
+    expect(t?.retard).toBe(true);
+  });
+
+  it('propose une mission à confier par indicateur qui recule', () => {
+    const r = avec([pilotage({ indicateurs: [{ id: 'i1', libelle: 'Rendez-vous' }] })]);
+    const mission = r.taches.find((t) => t.genre === 'mission');
+    expect(mission).toMatchObject({
+      id: 'mission:mandat-a:i1',
+      actionId: null,
+      minutes: 15,
+      titre: 'Confier une mission : « Rendez-vous » recule',
+    });
+  });
+
+  it('propose la mission même quand aucune action n’est tenue par l’équipe', () => {
+    const r = avec([pilotage({ actions: [], indicateurs: [{ id: 'i1', libelle: 'Appels' }] })]);
+    expect(r.taches.map((t) => t.genre)).toEqual(['mission']);
+  });
+
+  it('ne propose rien sans action ni indicateur', () => {
+    expect(avec([pilotage({ actions: [] })]).taches).toEqual([]);
+  });
+
+  it('place le contrôle avant les tâches des plans et ne dépasse jamais la capacité', () => {
+    const r = avec([pilotage()], [action({ actionId: 'a1', minutes: 240 })]);
+    expect(r.taches.map((t) => t.id)).toEqual(['pilotage:mandat-a', 'a1']);
+    // 240 min de capacité le lundi : le point (20 min) laisse 220 min, la tâche de 240 va le mardi.
+    expect(r.taches.map((t) => t.jour)).toEqual(['2026-12-14', '2026-12-15']);
+    for (const j of r.jours) expect(j.prevuMinutes).toBeLessThanOrEqual(240);
+  });
+
+  it('prend un jour de Mon activité quand le mandat n’a aucun jour de présence', () => {
+    const [t] = avec([pilotage({ mandat: 'autre', mandatNom: 'Autre' })]).taches;
+    expect(t?.jour).toBe('2026-12-16');
   });
 });
