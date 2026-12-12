@@ -37,11 +37,11 @@ function envelopper(donnees: Record<string, unknown>, sujet: string, texte: stri
 
 const donneeDe = (m: Message): Record<string, unknown> | null => {
   const part = m.parts.find((p) => p.kind === 'data');
-  return part && part.kind === 'data' ? (part.data as Record<string, unknown>) : null;
+  return part && part.kind === 'data' ? part.data : null;
 };
 
 export function estMessagePlan(m: Message): boolean {
-  const meta = m.metadata as Record<string, unknown> | undefined;
+  const meta = m.metadata;
   return meta?.['profil'] === PROFIL_PLAN && donneeDe(m)?.['profil'] === PROFIL_PLAN;
 }
 
@@ -159,7 +159,9 @@ export function lireRetourRecu(
   if (!d || d['profil'] !== PROFIL_PLAN || d['genre'] !== 'retour') {
     return { ok: false, raison: 'Pas un retour du profil plan/1' };
   }
-  const { profil: _p, genre: _g, ...corps } = d;
+  const corps = Object.fromEntries(
+    Object.entries(d).filter(([cle]) => cle !== 'profil' && cle !== 'genre'),
+  );
   const lu = retourRelaisSchema.safeParse(corps);
   if (!lu.success) {
     return { ok: false, raison: lu.error.issues[0]?.message ?? 'Retour mal formé' };

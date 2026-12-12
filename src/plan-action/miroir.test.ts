@@ -7,6 +7,7 @@ import {
   messageRetrait,
   messagesInstantane,
   PROFIL_PLAN,
+  type PartiePlan,
 } from './miroir.js';
 import type { ContenuPartage } from './partage-vue.js';
 
@@ -46,7 +47,16 @@ function contenu(nbActions: number, titreLong = 'x'): ContenuPartage {
   };
 }
 
-const donnee = (m: Message) => m.parts.find((p) => p.kind === 'data')?.data as Record<string, any>;
+const donnee = (m: Message): PartiePlan => {
+  const part = m.parts.find((p) => p.kind === 'data');
+  if (part?.kind !== 'data') throw new Error('partie data absente');
+  return part.data as unknown as PartiePlan;
+};
+const brut = (m: Message): Record<string, unknown> => {
+  const part = m.parts.find((p) => p.kind === 'data');
+  if (part?.kind !== 'data') throw new Error('partie data absente');
+  return part.data;
+};
 const cadre = {
   planId: UUID(500),
   refClient: 'utilisateur-17',
@@ -83,16 +93,16 @@ describe('Profil plan/1 : instantané', () => {
       expect(Buffer.byteLength(JSON.stringify(donnee(m)))).toBeLessThanOrEqual(12_000);
     }
     const parties = msgs.map((m) => donnee(m));
-    expect(new Set(parties.map((p) => p['instantane'])).size).toBe(1);
-    expect(parties.map((p) => p['partie'])).toEqual(parties.map((_, i) => i + 1));
-    expect(parties.every((p) => p['parties'] === msgs.length)).toBe(true);
-    const ids = parties.flatMap((p) => p['contenu'].actions.map((a: { id: string }) => a.id));
+    expect(new Set(parties.map((p) => p.instantane)).size).toBe(1);
+    expect(parties.map((p) => p.partie)).toEqual(parties.map((_, i) => i + 1));
+    expect(parties.every((p) => p.parties === msgs.length)).toBe(true);
+    const ids = parties.flatMap((p) => (p.contenu.actions ?? []).map((a) => a.id));
     expect(ids).toHaveLength(120);
     expect(new Set(ids).size).toBe(120);
     // Une responsabilité voyage avec son action.
     for (const p of parties) {
-      const dans = new Set(p['contenu'].actions.map((a: { id: string }) => a.id));
-      for (const r of p['contenu'].responsabilites ?? []) expect(dans.has(r.actionId)).toBe(true);
+      const dans = new Set((p.contenu.actions ?? []).map((a) => a.id));
+      for (const r of p.contenu.responsabilites ?? []) expect(dans.has(r.actionId)).toBe(true);
     }
   });
 
@@ -100,7 +110,7 @@ describe('Profil plan/1 : instantané', () => {
     const complet = contenu(60, 'z'.repeat(150));
     const msgs = messagesInstantane({ ...cadre, contenu: complet, tailleMax: 8_000 });
     const parties = msgs.map((m) => donnee(m)).reverse();
-    expect(assemblerInstantane(parties as never)).toEqual(complet);
+    expect(assemblerInstantane(parties)).toEqual(complet);
   });
 
   it("refuse d'assembler un instantané incomplet", () => {
@@ -110,7 +120,7 @@ describe('Profil plan/1 : instantané', () => {
       tailleMax: 8_000,
     });
     const parties = msgs.map((m) => donnee(m)).slice(1);
-    expect(() => assemblerInstantane(parties as never)).toThrow(/incomplet/i);
+    expect(() => assemblerInstantane(parties)).toThrow(/incomplet/i);
   });
 });
 
@@ -119,7 +129,7 @@ describe('Profil plan/1 : retrait', () => {
     const m = messageRetrait({ planId: cadre.planId, refClient: 'utilisateur-17' });
     expect(verifier('message', m)).toEqual([]);
     expect(estMessagePlan(m)).toBe(true);
-    expect(donnee(m)).toEqual({
+    expect(brut(m)).toEqual({
       profil: PROFIL_PLAN,
       genre: 'retrait',
       planId: cadre.planId,
@@ -139,7 +149,7 @@ describe('Profil plan/1 : retour reçu du client', () => {
         { kind: 'data', data: { profil: PROFIL_PLAN, genre: 'retour', ...data } },
       ],
       metadata: { type: 'info', sujet: 'Retour du plan', profil: PROFIL_PLAN },
-    }) as Message;
+    });
   const base = {
     id: 'ret-1',
     planId: UUID(500),
