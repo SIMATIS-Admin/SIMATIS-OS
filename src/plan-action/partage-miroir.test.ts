@@ -102,7 +102,7 @@ describe("Plan d'action : miroir chez le client, accès par le relais", () => {
       ).resolves.toMatchObject({ jeton: null });
     });
 
-    it("garde le canal « site » sans connexion client, et refuse un identifiant client alors", async () => {
+    it('garde le canal « site » sans connexion client, et refuse un identifiant client alors', async () => {
       const p = await plan(sans);
       await expect(
         creerAcces(db(), sans, p.planId, { acteurId: p.dir, refClient: 'u-9' }, T0),
