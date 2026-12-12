@@ -28,6 +28,8 @@ import { deposerSujet, type DepotSujet } from '../inbox/depot.js';
 import type { Instance, InstanceType } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
+import { estMessagePlan } from '../plan-action/miroir.js';
+import { recevoirRetourPlan } from '../plan-action/miroir-reception.js';
 import { canWriteReal, propose } from '../propositions/service.js';
 import { loadInstanceSecrets, writeInstanceSecret } from '../secrets.js';
 import { CheminRefuse, verifierChemin } from './mode-client.js';
@@ -828,7 +830,16 @@ export async function traiterEnveloppe(
         await recevoirEtat(tx, env);
         break;
       case 'message':
-        await recevoirNote(tx, env, echanges);
+        // Le profil « plan » (plan d'action chez le client) a son propre traitement.
+        if (estMessagePlan(env.corps as Message)) {
+          await recevoirRetourPlan(
+            tx,
+            instance,
+            env,
+            await partenaireDe(tx, env.connexion),
+            deps.realWrites,
+          );
+        } else await recevoirNote(tx, env, echanges);
         break;
       case 'connexion':
         await recevoirConnexion(tx, env);

@@ -7,9 +7,12 @@ import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { canWriteReal } from '../propositions/service.js';
 import { indicateursDuPlan } from './indicateurs.js';
+import { deposer, type Message } from 'os-agents-relay';
 import { partenaires } from '../partenaires/schema.js';
+import { stockageTx } from '../partenaires/stockage.js';
+import { messageRetrait, messagesInstantane } from './miroir.js';
 import { propositionsDeAcces } from './partage-retours.js';
-import { contenuPourActeur } from './partage-vue.js';
+import { contenuPourActeur, type ContenuPartage } from './partage-vue.js';
 import { planAccesExternes, planActeurs, plansAction, type PlanAccesExterne } from './schema.js';
 import {
   chargerPlan,
@@ -26,8 +29,9 @@ export const VALIDITE_JOURS = 90;
 const PUBLIABLES = ['valide', 'actif'];
 
 export type SiteDeps = {
-  url: string;
-  token: string;
+  // Sans site relié (ni adresse ni secret), seuls les accès par le relais sont traités.
+  url?: string | undefined;
+  token?: string | undefined;
   // Le verrou du serveur (REAL_WRITES) ; l'interrupteur de l'espace s'ajoute (canWriteReal).
   realWrites: boolean;
   fetch?: typeof fetch;
@@ -326,6 +330,78 @@ async function noter(
   );
 }
 
+// Le plan d'une personne dans le CRM du client : mêmes états, mêmes empreintes que sur le site, mais
+// les messages partent par la boîte d'envoi du relais, dans la transaction qui note l'état. Le plan
+// et la boîte restent ainsi d'accord, même si l'OS s'arrête entre deux passes.
+async function publierParRelais(
+  db: Executor,
+  instance: Instance,
+  w: Travail,
+  reel: boolean,
+  maintenant: Date,
+  bilan: ResultatPublication,
+): Promise<void> {
+  const { acces } = w;
+  await withInstance(db, instance.id, async (tx) => {
+    const maj = (valeurs: Partial<typeof planAccesExternes.$inferInsert>) =>
+      tx
+        .update(planAccesExternes)
+        .set({ ...valeurs, updatedAt: new Date() })
+        .where(eq(planAccesExternes.id, acces.id));
+    const [liaison] = acces.partenaireId
+      ? await tx
+          .select()
+          .from(partenaires)
+          .where(
+            and(eq(partenaires.id, acces.partenaireId), eq(partenaires.instanceId, instance.id)),
+          )
+      : [];
+    if (!liaison || liaison.statut !== 'active' || !acces.refClient) {
+      if (w.enLigne || acces.etat === 'publie') {
+        await maj({ erreur: 'La connexion au CRM du client est coupée : rien n’a été envoyé.' });
+      }
+      return;
+    }
+    const depose = (corps: Message) =>
+      deposer({
+        stockage: stockageTx(tx),
+        connexion: liaison.connexionId,
+        type: 'message',
+        corps,
+      });
+
+    if (!w.enLigne) {
+      // Rien à retirer tant qu'aucune copie n'est chez le client.
+      if (acces.etat !== 'publie' || !reel) return;
+      await depose(messageRetrait({ planId: acces.planId, refClient: acces.refClient }));
+      await maj({ etat: 'jamais', contenuHash: null, erreur: null });
+      bilan.effaces++;
+      return;
+    }
+    const aJour = reel ? acces.etat === 'publie' : acces.etat !== 'jamais';
+    if (aJour && acces.contenuHash === w.hash) {
+      if (acces.erreur) await maj({ erreur: null });
+      return;
+    }
+    if (!reel) {
+      await maj({ etat: 'a_blanc', contenuHash: w.hash, erreur: null });
+      bilan.aBlanc++;
+      return;
+    }
+    for (const corps of messagesInstantane({
+      planId: acces.planId,
+      refClient: acces.refClient,
+      publieLe: maintenant.toISOString(),
+      empreinte: w.hash!,
+      contenu: w.contenu as ContenuPartage,
+    })) {
+      await depose(corps);
+    }
+    await maj({ etat: 'publie', contenuHash: w.hash, publieLe: maintenant, erreur: null });
+    bilan.publies++;
+  });
+}
+
 // Dépose chaque page à jour sur le site, retire celles qui ne doivent plus y être. À blanc tant que les
 // deux verrous (serveur et espace) ne sont pas ouverts : on calcule, on note, on n'envoie rien.
 export async function publierInstance(
@@ -337,8 +413,12 @@ export async function publierInstance(
   seulementPlan?: string,
 ): Promise<ResultatPublication> {
   const http = deps.fetch ?? fetch;
-  const racine = `${base(deps.url)}/api/plan/acces`;
-  const entetes = { authorization: `Bearer ${deps.token}`, 'content-type': 'application/json' };
+  const site = deps.url && deps.token ? { url: deps.url, token: deps.token } : null;
+  const racine = site ? `${base(site.url)}/api/plan/acces` : '';
+  const entetes = {
+    authorization: `Bearer ${site?.token ?? ''}`,
+    'content-type': 'application/json',
+  };
   const reel = canWriteReal(instance, deps.realWrites);
   const bilan: ResultatPublication = { publies: 0, effaces: 0, aBlanc: 0 };
 
@@ -363,6 +443,12 @@ export async function publierInstance(
   for (const w of travaux) {
     const { acces } = w;
     try {
+      if (acces.canal === 'relais') {
+        await publierParRelais(db, instance, w, reel, maintenant, bilan);
+        continue;
+      }
+      // Les pages du site attendent que le site soit relié.
+      if (!site) continue;
       if (!w.enLigne) {
         // Rien à retirer tant qu'aucune copie n'est sur le site.
         if (acces.etat !== 'publie') continue;
