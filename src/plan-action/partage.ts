@@ -226,6 +226,27 @@ export async function revoquerAcces(
   });
 }
 
+// La connexion de type client active de l'instance, s'il y en a une : le plan va alors dans le CRM de
+// ce client, et non sur une page du site.
+export async function liaisonClient(
+  db: Executor,
+  instance: Instance,
+): Promise<{ nom: string } | null> {
+  return withInstance(db, instance.id, async (tx) => {
+    const [l] = await tx
+      .select({ nom: partenaires.nom })
+      .from(partenaires)
+      .where(
+        and(
+          eq(partenaires.instanceId, instance.id),
+          eq(partenaires.mode, 'client'),
+          eq(partenaires.statut, 'active'),
+        ),
+      );
+    return l ?? null;
+  });
+}
+
 export type AccesVue = {
   id: string;
   acteurId: string;

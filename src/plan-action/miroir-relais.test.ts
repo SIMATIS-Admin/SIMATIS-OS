@@ -81,7 +81,7 @@ describe("Plan d'action : miroir chez le client, par le relais", () => {
   };
 
   // Un plan validé : une action dont « Responsable » est R, « Observateur » est I, « Dirigeante » est A.
-  const monde = async () => {
+  const planNu = async () => {
     compteur++;
     const p = await createPlan(db(), mandat, { titre: 'Plan fictif', nature: 'formel' });
     const ch = await ajouterElement(db(), mandat, p.id, 'chantiers', { titre: 'Offre' });
@@ -109,6 +109,10 @@ describe("Plan d'action : miroir chez le client, par le relais", () => {
       });
     }
     await updatePlan(db(), mandat, p.id, { statut: 'valide' });
+    return { p, act, resp, obs, dir };
+  };
+  const monde = async () => {
+    const { p, act, resp, obs, dir } = await planNu();
     const ref = (nom: string) => `u-${compteur}-${nom}`;
     const aResp = await creerAcces(
       db(),
@@ -404,6 +408,55 @@ describe("Plan d'action : miroir chez le client, par le relais", () => {
       await tour();
       expect(await action(autre.planId, autre.action)).toMatchObject({ statut: 'a_venir' });
       expect((await retours(m.resp.id))[0]).toMatchObject({ resultat: 'refuse' });
+    });
+  });
+  describe("API de l'écran Partage", () => {
+    const partage = (planId: string) => `/api/i/mi-client/plans-action/${planId}/partage`;
+    const lire = async (planId: string) =>
+      (await app.inject({ method: 'GET', url: partage(planId) })).json<{
+        mode: string;
+        canal: string;
+        connexion: string | null;
+        acces: { canal: string; refClient: string | null; etat: string }[];
+      }>();
+
+    it('annonce que le plan part dans le CRM du client, même sans site relié', async () => {
+      const { p } = await planNu();
+      expect(await lire(p.id)).toMatchObject({
+        canal: 'relais',
+        connexion: 'Intranet fictif',
+        mode: 'reel',
+      });
+    });
+
+    it("ouvre un accès sans lien avec l'identifiant du client, le publie, et refuse sans identifiant", async () => {
+      const { p, resp } = await planNu();
+      const sans = await app.inject({
+        method: 'POST',
+        url: partage(p.id),
+        payload: { acteurId: resp.id },
+      });
+      expect(sans.statusCode).toBe(400);
+      expect(sans.json<{ error: string }>().error).toMatch(/identifiant/i);
+
+      const ok = await app.inject({
+        method: 'POST',
+        url: partage(p.id),
+        payload: { acteurId: resp.id, refClient: 'u-api-1' },
+      });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json()).toMatchObject({ jeton: null, lien: null, canal: 'relais' });
+
+      const pub = await app.inject({ method: 'POST', url: `${partage(p.id)}/publier` });
+      expect(pub.statusCode).toBe(200);
+      expect((await lire(p.id)).acces[0]).toMatchObject({
+        canal: 'relais',
+        refClient: 'u-api-1',
+        etat: 'publie',
+      });
+      await tour();
+      const msgs = await recus();
+      expect(msgs.map((m) => donnees(m)['personne'])).toContain('u-api-1');
     });
   });
 });
