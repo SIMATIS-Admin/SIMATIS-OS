@@ -362,9 +362,53 @@ describe("Plan d'action : plan ouvert", () => {
       expect(await screen.findByText('L’export PDF a échoué. Veuillez réessayer.')).toBeTruthy();
     });
 
+    it('s’ouvre en présentation : pas de poignée ; « Édition » les ajoute', async () => {
+      await ouvrirGantt();
+      expect(document.querySelector('[data-corps]')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Présentation' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: 'Édition' }));
+      expect(document.querySelector('[data-corps="a1"]')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Présentation' }));
+      expect(document.querySelector('[data-corps]')).toBeNull();
+    });
+
+    it('s’ouvre en synthèse ; « Détail » donne une ligne à chaque sous-action', async () => {
+      await ouvrirGantt();
+      const svg = () => document.querySelector('svg.gt')!.textContent ?? '';
+      expect(svg()).not.toContain('Sous-action fictive');
+      fireEvent.click(screen.getByRole('button', { name: 'Détail' }));
+      expect(svg()).toContain('Sous-action fictive');
+      fireEvent.click(screen.getByRole('button', { name: 'Synthèse' }));
+      expect(svg()).not.toContain('Sous-action fictive');
+    });
+
+    it('dit la période et les chiffres du plan au-dessus du diagramme', async () => {
+      await ouvrirGantt();
+      expect(screen.getByText(/^Du \d{2}\/\d{2}\/\d{4} au \d{2}\/\d{2}\/\d{4}\.$/)).toBeTruthy();
+      // Deux actions ; la sous-action ne compte pas.
+      expect(screen.getByText('actions').nextSibling?.textContent).toBe('2');
+      expect(screen.getByText('réalisé')).toBeTruthy();
+      expect(screen.getByText('en retard')).toBeTruthy();
+    });
+
+    it('un plan commercial s’ouvre en M1, M2… ; envoyé (figé), il n’a pas de mode Édition', async () => {
+      const c = planFictif();
+      c.plan.nature = 'commercial';
+      c.plan.statut = 'envoye';
+      api.fetchPlan.mockResolvedValue(c);
+      await ouvrirGantt();
+      expect(screen.getByText('M1')).toBeTruthy();
+      expect(screen.getByText(/^De M1 \(janvier 2027, par hypothèse\)/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Édition' })).toBeNull();
+      expect(document.querySelector('[data-corps]')).toBeNull();
+    });
+
     it('glisser une barre enregistre les nouvelles dates puis relit le plan', async () => {
       api.modifierElementPlan.mockResolvedValue({ id: 'a1' });
       await ouvrirGantt();
+      fireEvent.click(screen.getByRole('button', { name: 'Édition' }));
       const corps = document.querySelector('[data-corps="a1"]')!;
       fireEvent.pointerDown(corps, { clientX: 400 });
       fireEvent.pointerMove(window, { clientX: 400 + 3 * 4 });
@@ -381,6 +425,7 @@ describe("Plan d'action : plan ouvert", () => {
     it('un glisser refusé par le serveur affiche son message', async () => {
       api.modifierElementPlan.mockRejectedValue(new ApiErreur('La fin précède le début'));
       await ouvrirGantt();
+      fireEvent.click(screen.getByRole('button', { name: 'Édition' }));
       const poignee = document.querySelector('[data-poignee-fin="a1"]')!;
       fireEvent.pointerDown(poignee, { clientX: 400 });
       fireEvent.pointerMove(window, { clientX: 400 - 400 });

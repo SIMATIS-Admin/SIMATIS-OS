@@ -102,16 +102,20 @@ export type Segment = { debut: number; fin: number; camp: CampPlan | null; acteu
 
 // Une barre se découpe selon le responsable (R) du moment : chaque période de relais donne un segment
 // de la couleur du camp de cet acteur ; un jour sans R reste neutre. Les rôles A, C et I ne colorent pas.
+// Une sous-action sans R prend ceux de son action (`parent`), sur ses propres dates.
 export function segmentsAction(
   a: PlanActionDetail,
   responsabilites: PlanResponsabiliteLigne[],
   acteurs: PlanActeurLigne[],
+  parent?: PlanActionDetail,
 ): Segment[] {
   if (!a.debut || !a.fin) return [];
   const d = jourIndex(a.debut);
   const f = jourIndex(a.fin);
+  const aDesR = (id: string) => responsabilites.some((r) => r.actionId === id && r.role === 'R');
+  const source = parent && !aDesR(a.id) ? parent.id : a.id;
   const rs = responsabilites
-    .filter((r) => r.actionId === a.id && r.role === 'R')
+    .filter((r) => r.actionId === source && r.role === 'R')
     .map((r) => ({
       acteurId: r.acteurId,
       du: r.du ? jourIndex(r.du) : -Infinity,
@@ -159,42 +163,102 @@ export function glisser(
   return { debut, fin: jourDate(Math.max(f + delta, d)) };
 }
 
+// Une action continue (un rituel) sans fin court jusqu'au bout du diagramme.
+export const prolonger = (a: PlanActionDetail, finBornes: number): PlanActionDetail =>
+  a.continue && a.debut && !a.fin ? { ...a, fin: jourDate(finBornes) } : a;
+
+// En zoom mois, un jour prend la place disponible, entre 2 et 4 px : douze mois tiennent sur un écran
+// de bureau. Sans mesure (tests, export), on garde 4 px.
+export function pxAjuste(largeurDispo: number | null, b: Bornes): number {
+  if (!largeurDispo || largeurDispo <= 0) return PX_PAR_JOUR.mois;
+  const px = (largeurDispo - 300) / (b.fin - b.debut + 1);
+  return Math.min(PX_PAR_JOUR.mois, Math.max(2, px));
+}
+
 export type LigneGantt =
   | { type: 'chantier'; chantier: PlanChantierLigne; replie: boolean; nbActions: number }
-  | { type: 'action'; action: PlanActionDetail; niveau: 1 | 2 }
+  | {
+      type: 'action';
+      action: PlanActionDetail;
+      niveau: 1 | 2;
+      // Les actions dont la ligne porte les barres : elle-même, ou ses sous-actions en synthèse.
+      dessin: PlanActionDetail[];
+      // Les losanges de la ligne.
+      jalons: PlanJalonLigne[];
+    }
   | { type: 'titre-jalons' }
-  | { type: 'jalon'; jalon: PlanJalonLigne }
+  | { type: 'jalons-libres'; libelle: string; jalons: PlanJalonLigne[] }
   | { type: 'titre-contrat' }
   | { type: 'contrat'; date: DateContratPlan };
 
+const parDate = <T extends { date: string }>(xs: T[]) =>
+  [...xs].sort((a, b) => a.date.localeCompare(b.date));
+
+// Une décision (le bilan du mois 6, par exemple) se dessine en trait vertical, jamais dans une ligne.
+export const jalonsDecision = (c: PlanComplet): PlanJalonLigne[] =>
+  parDate(c.jalons.filter((j) => j.type === 'decision'));
+
 // Les lignes du diagramme, de haut en bas : chantiers (avec leurs actions et sous-actions sauf s'ils
-// sont repliés), puis les jalons par date, puis les dates du contrat.
+// sont repliés), puis les jalons sans action, une ligne par libellé, puis les dates du contrat.
+// En synthèse, une sous-action n'a pas de ligne : sa barre et ses jalons vont sur la ligne de l'action.
 export function lignesGantt(
   c: PlanComplet,
   replies: ReadonlySet<string>,
   contrat: DateContratPlan[] = [],
+  synthese = false,
 ): LigneGantt[] {
   const lignes: LigneGantt[] = [];
+  const jalons = parDate(c.jalons.filter((j) => j.type !== 'decision'));
+  const jalonsDe = (ids: string[]) => jalons.filter((j) => j.actionId && ids.includes(j.actionId));
   for (const chantier of [...c.chantiers].sort((a, b) => a.numero - b.numero)) {
     const siennes = c.actions.filter((a) => a.chantierId === chantier.id);
     const replie = replies.has(chantier.id);
     lignes.push({ type: 'chantier', chantier, replie, nbActions: siennes.length });
     if (replie) continue;
     for (const racine of siennes.filter((a) => !a.parentId)) {
-      lignes.push({ type: 'action', action: racine, niveau: 1 });
-      for (const sous of siennes.filter((a) => a.parentId === racine.id))
-        lignes.push({ type: 'action', action: sous, niveau: 2 });
+      const sous = siennes.filter((a) => a.parentId === racine.id);
+      if (synthese) {
+        const datees = sous.filter((a) => a.debut);
+        lignes.push({
+          type: 'action',
+          action: racine,
+          niveau: 1,
+          dessin: datees.length > 0 ? datees : [racine],
+          jalons: jalonsDe([racine.id, ...sous.map((a) => a.id)]),
+        });
+        continue;
+      }
+      lignes.push({
+        type: 'action',
+        action: racine,
+        niveau: 1,
+        dessin: [racine],
+        jalons: jalonsDe([racine.id]),
+      });
+      for (const a of sous)
+        lignes.push({
+          type: 'action',
+          action: a,
+          niveau: 2,
+          dessin: [a],
+          jalons: jalonsDe([a.id]),
+        });
     }
   }
-  if (c.jalons.length > 0) {
+  const libres = jalons.filter((j) => !j.actionId);
+  if (libres.length > 0) {
     lignes.push({ type: 'titre-jalons' });
-    for (const jalon of [...c.jalons].sort((a, b) => a.date.localeCompare(b.date)))
-      lignes.push({ type: 'jalon', jalon });
+    const libelles = [...new Set(libres.map((j) => j.libelle))];
+    for (const libelle of libelles)
+      lignes.push({
+        type: 'jalons-libres',
+        libelle,
+        jalons: libres.filter((j) => j.libelle === libelle),
+      });
   }
   if (contrat.length > 0) {
     lignes.push({ type: 'titre-contrat' });
-    for (const date of [...contrat].sort((a, b) => a.date.localeCompare(b.date)))
-      lignes.push({ type: 'contrat', date });
+    for (const date of parDate(contrat)) lignes.push({ type: 'contrat', date });
   }
   return lignes;
 }

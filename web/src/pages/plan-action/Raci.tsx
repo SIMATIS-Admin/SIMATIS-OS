@@ -64,7 +64,7 @@ export function Raci({ complet }: { complet: PlanComplet }) {
                   </tr>
                 );
               if (l.type !== 'action')
-                return <Fragment key={l.type === 'jalon' ? l.jalon.id : 'titre'} />;
+                return <Fragment key={l.type === 'jalons-libres' ? `j-${l.libelle}` : l.type} />;
               const a = l.action;
               return (
                 <tr key={a.id} className={l.niveau === 2 ? 'sous-action' : undefined}>

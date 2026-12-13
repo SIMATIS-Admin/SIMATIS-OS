@@ -28,8 +28,9 @@ const VENDREDI = new Date('2027-01-15T09:00:00Z');
 const LUNDI = '2027-01-18';
 const LUNDI_SUIVANT = '2027-01-25';
 
+type ElementJour = { titre: string; mission?: boolean; source: { type: string } };
 type Jour = {
-  programme: { elements: { titre: string; mission?: boolean; source: { type: string } }[] };
+  programme: { elements: ElementJour[]; debordement: ElementJour[] };
   missions: MissionDuCockpit[];
 };
 
@@ -357,7 +358,8 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
       etat: 'completed',
       dernierMessage: 'Cause trouvée : un poste vacant.',
     });
-    const sujet = jour.body.programme.elements.find(
+    // Après la journée de travail, le sujet part dans « déborde » : le test tourne à l'heure réelle.
+    const sujet = [...jour.body.programme.elements, ...jour.body.programme.debordement].find(
       (e) => e.source.type === 'sujet' && e.titre.includes('mission faite'),
     );
     expect(sujet).toBeDefined();
