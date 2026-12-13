@@ -330,10 +330,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       {cadreMac && (
         <aside className="autis-sidebar" aria-label="Notes Autis">
           <div className="autis-marque">
-            <picture>
-              <source media="(prefers-color-scheme: dark)" srcSet="/autis/logo-inverse.svg" />
-              <img src="/autis/logo.svg" alt="Autis" width="115" height="37" />
-            </picture>
+            <span className="autis-marque-app">
+              <img src="/autis/icone-ios-v2-180.png" alt="Autis" width="36" height="36" />
+              <span aria-hidden="true">autis</span>
+            </span>
             <span className="autis-prive">Espace privé</span>
           </div>
           <button
@@ -471,10 +471,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
             {reglages ? (
               'Réglages'
             ) : !cadreMac ? (
-              <picture className="autis-simple-marque">
-                <source media="(prefers-color-scheme: dark)" srcSet="/autis/logo-inverse.svg" />
-                <img src="/autis/logo.svg" alt="Autis" width="104" height="34" />
-              </picture>
+              <span className="autis-simple-marque autis-marque-app">
+                <img src="/autis/icone-ios-v2-180.png" alt="Autis" width="36" height="36" />
+                <span aria-hidden="true">autis</span>
+              </span>
             ) : aide ? (
               'Mode d’emploi'
             ) : archives ? (
