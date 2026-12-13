@@ -333,7 +333,8 @@ export type RetourVue = {
   personne: string;
   type: 'avancement' | 'proposition';
   resume: string;
-  resultat: 'applique' | 'en_attente' | 'refuse';
+  // « accepte » et « ecarte » : une proposition de date que Marc a décidée dans l'Inbox.
+  resultat: 'applique' | 'en_attente' | 'refuse' | 'accepte' | 'ecarte';
   detail: string | null;
 };
 
@@ -345,7 +346,12 @@ export async function listerRetours(
 ): Promise<RetourVue[]> {
   return withInstance(db, instance.id, async (tx) => {
     const lignes = await tx
-      .select({ r: planRetoursExternes, acteur: planActeurs, action: planActions })
+      .select({
+        r: planRetoursExternes,
+        acteur: planActeurs,
+        action: planActions,
+        decision: propositions.statut,
+      })
       .from(planRetoursExternes)
       .innerJoin(planAccesExternes, eq(planAccesExternes.id, planRetoursExternes.accesId))
       .innerJoin(planActeurs, eq(planActeurs.id, planAccesExternes.acteurId))
@@ -353,12 +359,13 @@ export async function listerRetours(
         planActions,
         sql`${planActions.id}::text = ${planRetoursExternes.contenu}->>'actionId'`,
       )
+      .leftJoin(propositions, eq(propositions.id, planRetoursExternes.propositionId))
       .where(
         and(eq(planRetoursExternes.instanceId, instance.id), eq(planAccesExternes.planId, planId)),
       )
       .orderBy(desc(planRetoursExternes.recuLe))
       .limit(30);
-    return lignes.map(({ r, acteur, action }) => {
+    return lignes.map(({ r, acteur, action, decision }) => {
       const nom = action ? `« ${action.ref} ${action.titre} »` : 'une action';
       const c = r.contenu;
       return {
@@ -369,7 +376,13 @@ export async function listerRetours(
           r.type === 'avancement'
             ? `${nom} : ${String(c['statut']).replace('_', ' ')}${typeof c['avancement'] === 'number' ? ` (${c['avancement']} %)` : ''}`
             : `${nom} : fin proposée au ${jourFr(String(c['nouvelleFin']))}`,
-        resultat: r.resultat,
+        // Tant que Marc n'a pas décidé, c'est « en attente » ; ensuite la décision prend le relais.
+        resultat:
+          r.resultat === 'en_attente' && decision === 'appliquee'
+            ? ('accepte' as const)
+            : r.resultat === 'en_attente' && decision === 'ecartee'
+              ? ('ecarte' as const)
+              : r.resultat,
         detail: r.detail,
       };
     });

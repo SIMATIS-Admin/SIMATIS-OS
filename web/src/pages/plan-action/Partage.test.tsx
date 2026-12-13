@@ -184,6 +184,32 @@ describe('Plan d’action : onglet Partage', () => {
     expect(options).toContain('Dirigeante (dirigeant)');
   });
 
+  it('montre une proposition de date décidée par Marc comme acceptée ou écartée', async () => {
+    const base = etat().retours[0]!;
+    api.fetchPartagePlan.mockResolvedValue(
+      etat({
+        retours: [
+          {
+            ...base,
+            type: 'proposition',
+            resume: '« 1.1 » : fin proposée au 15/04/2027',
+            resultat: 'accepte',
+          },
+          {
+            ...base,
+            type: 'proposition',
+            resume: '« 1.2 » : fin proposée au 01/05/2027',
+            resultat: 'ecarte',
+          },
+        ],
+      }),
+    );
+    rendre();
+    expect(await screen.findByText(/acceptée, la date est changée/)).toBeTruthy();
+    expect(screen.getByText('écartée')).toBeTruthy();
+    expect(screen.queryByText(/à valider dans l.Inbox/)).toBeNull();
+  });
+
   it('affiche l’erreur du site publiée sur un accès', async () => {
     api.fetchPartagePlan.mockResolvedValue(
       etat({ acces: [{ ...etat().acces[0]!, erreur: 'Site : dépôt refusé (503)' }] }),

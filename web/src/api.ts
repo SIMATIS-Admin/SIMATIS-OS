@@ -4936,7 +4936,8 @@ export type RetourPartage = {
   personne: string;
   type: 'avancement' | 'proposition';
   resume: string;
-  resultat: 'applique' | 'en_attente' | 'refuse';
+  // « accepte » et « ecarte » : proposition de date décidée par Marc dans l'Inbox.
+  resultat: 'applique' | 'en_attente' | 'refuse' | 'accepte' | 'ecarte';
   detail: string | null;
 };
 export type PartagePlan = {

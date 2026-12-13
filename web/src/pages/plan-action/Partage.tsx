@@ -55,6 +55,8 @@ const RESULTAT = {
   applique: 'pris en compte',
   en_attente: "à valider dans l'Inbox",
   refuse: 'refusé',
+  accepte: 'acceptée, la date est changée',
+  ecarte: 'écartée',
 } as const;
 
 // Mode dégradé : pour un client sans CRM branché, une page privée du plan publiée sur le site, un lien

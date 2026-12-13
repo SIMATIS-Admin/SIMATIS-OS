@@ -9,7 +9,7 @@ import { propositions } from '../propositions/schema.js';
 import { decide } from '../propositions/service.js';
 import { ajouterElement } from './elements.js';
 import { creerAcces, revoquerAcces } from './partage.js';
-import { releverRetours } from './partage-retours.js';
+import { listerRetours, releverRetours } from './partage-retours.js';
 import { planActions, planHistorique, planRetoursExternes } from './schema.js';
 import { createPlan, getPlanComplet, updatePlan } from './service.js';
 
@@ -221,6 +221,7 @@ describe("Plan d'action : retours du client par le site", () => {
     });
     expect(prop).toMatchObject({ statut: 'proposee', niveau: 'L1' });
     expect(sujet!.titre).toMatch(/Dirigeante.*Écrire l’offre.*15/);
+    expect((await listerRetours(db(), mandat, m.planId))[0]?.resultat).toBe('en_attente');
 
     await withInstance(db(), mandat.id, (tx) =>
       decide(tx, { instance: mandat, realWrites: false }, prop.id, {
@@ -229,10 +230,41 @@ describe("Plan d'action : retours du client par le site", () => {
       }),
     );
     expect((await action(m.planId, m.action)).fin).toBe('2027-04-15');
+    // La liste des retours suit la décision de Marc.
+    expect((await listerRetours(db(), mandat, m.planId))[0]?.resultat).toBe('accepte');
     const histo = await withInstance(db(), mandat.id, (tx) =>
       tx.select().from(planHistorique).where(eq(planHistorique.planId, m.planId)),
     );
     expect(histo.map((h) => h.resume).join('\n')).toMatch(/15\/04\/2027/);
+  });
+
+  it('une proposition écartée par Marc est montrée comme écartée, sans toucher la date', async () => {
+    const m = await monde();
+    const r = {
+      id: 'prop-ecartee',
+      accesId: m.dir.id,
+      recuLe: '2027-03-10T10:00:00Z',
+      type: 'proposition',
+      actionId: m.action,
+      nouvelleFin: '2027-05-01',
+      motif: 'Trop tard',
+    };
+    await releverRetours(db(), { ...SITE, fetch: fauxSite([r]).fetch }, T0);
+    const prop = await withInstance(db(), mandat.id, async (tx) => {
+      const lignes = await tx
+        .select()
+        .from(propositions)
+        .where(eq(propositions.type, 'plan.proposition-client'));
+      return lignes.at(-1)!;
+    });
+    await withInstance(db(), mandat.id, (tx) =>
+      decide(tx, { instance: mandat, realWrites: false }, prop.id, {
+        decision: 'ecarter',
+        par: 'marc',
+      }),
+    );
+    expect((await listerRetours(db(), mandat, m.planId))[0]?.resultat).toBe('ecarte');
+    expect((await action(m.planId, m.action)).fin).toBe('2027-04-01');
   });
 
   it("refuse la proposition d'une personne sans rôle R ou A, ou une date avant le début", async () => {
