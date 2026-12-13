@@ -40,6 +40,7 @@ import {
   PlanIndisponible,
   PlanIntrouvable,
   PlanInvalide,
+  verifier,
   updatePlan,
 } from './service.js';
 import { listerHistorique } from './historique.js';
