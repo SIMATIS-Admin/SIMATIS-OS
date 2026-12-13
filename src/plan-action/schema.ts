@@ -451,6 +451,33 @@ export const planAccesExternes = pgTable(
   ],
 );
 
+// Une partie du plan que Marc ouvre à un membre du client, en plus de la sienne (lot 6). La cible est
+// un chantier ou une action (cible_id) ; les indicateurs et l'avancement global s'ouvrent d'un bloc.
+export const CIBLES_OUVERTURE = ['chantier', 'action', 'indicateurs', 'avancement'] as const;
+export const NIVEAUX_OUVERTURE = ['apercu', 'detail'] as const;
+export const planOuvertures = pgTable(
+  'plan_ouvertures',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => plansAction.id, { onDelete: 'cascade' }),
+    acteurId: uuid('acteur_id')
+      .notNull()
+      .references(() => planActeurs.id, { onDelete: 'cascade' }),
+    cible: text('cible', { enum: CIBLES_OUVERTURE }).notNull(),
+    // Sans clé étrangère : un chantier ou une action supprimé laisse une ouverture sans effet.
+    cibleId: uuid('cible_id'),
+    niveau: text('niveau', { enum: NIVEAUX_OUVERTURE }).notNull().default('detail'),
+  },
+  (t) => [
+    index('plan_ouvertures_instance_idx').on(t.instanceId),
+    index('plan_ouvertures_plan_idx').on(t.planId),
+    instanceIsolation('plan_ouvertures'),
+  ],
+);
+
 // Un retour reçu du site (avancement ou proposition), gardé pour ne jamais le traiter deux fois.
 export const planRetoursExternes = pgTable(
   'plan_retours_externes',
@@ -476,4 +503,5 @@ export const planRetoursExternes = pgTable(
 );
 
 export type PlanAccesExterne = typeof planAccesExternes.$inferSelect;
+export type PlanOuverture = typeof planOuvertures.$inferSelect;
 export type PlanRetourExterne = typeof planRetoursExternes.$inferSelect;

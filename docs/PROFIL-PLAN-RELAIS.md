@@ -40,7 +40,11 @@ Tous les messages portent `profil: "plan/1"` et un `genre`.
 - `empreinte` est celle du contenu : deux instantanés de même empreinte sont identiques.
 - Contenu d'une action : `id`, `chantierId`, `parentId`, `ref`, `titre`, `livrable`, `debut`, `fin`, `continue`, `statut` (`a_venir`, `en_cours`, `faite`, `bloquee`…), `avancement` (0 à 100 ou `null`), `roles` (de cette personne : `R`, `A`, `C`, `I`) et `signalable` (vrai si elle est responsable `R` : seule cette personne signale l'avancement).
 - `propositions` : les propositions de date de cette personne avec leur issue (`en_attente`, `acceptee`, `ecartee`).
-- `indicateurs` n'est rempli que pour un dirigeant.
+- `indicateurs` n'est rempli que pour un dirigeant, ou pour un membre à qui Marc a ouvert les indicateurs.
+- **Parties ouvertes à un membre** (champs optionnels, absents tant que rien n'est ouvert : un CRM qui les ignore reste correct). Marc peut ouvrir à un membre, en plus de ses actions, un chantier, une action, les indicateurs ou l'avancement global. Une action reçue en plus porte alors les mêmes champs, avec `roles: []` et `signalable: false` (lecture seule), et :
+  - `niveau: "apercu"` quand elle n'est ouverte qu'en aperçu : seuls `titre`, `debut`, `fin`, `continue` et `statut` sont renseignés ; `livrable` et `avancement` valent `null`, ses sous-actions et ses responsabilités ne sont pas envoyées. Sans `niveau`, l'action est complète (détail).
+  - `avancementGlobal: { "faites": n, "total": m }` (dans la première partie) : actions principales faites sur le total, hors abandonnées ; envoyé au dirigeant, et à un membre à qui l'avancement a été ouvert.
+  - Une action où la personne a un rôle reste toujours complète et signalable, quelle que soit l'ouverture. Fermer une partie la retire de l'instantané suivant : la brique remplace la copie, elle n'a rien à supprimer elle-même.
 
 ### `retrait`
 

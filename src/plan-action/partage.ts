@@ -11,6 +11,7 @@ import { deposer, type Message } from 'os-agents-relay';
 import { partenaires } from '../partenaires/schema.js';
 import { stockageTx } from '../partenaires/stockage.js';
 import { messageRetrait, messagesInstantane } from './miroir.js';
+import { ouverturesDeActeur } from './ouvertures.js';
 import { propositionsDeAcces } from './partage-retours.js';
 import { contenuPourActeur, type ContenuPartage } from './partage-vue.js';
 import { planAccesExternes, planActeurs, plansAction, type PlanAccesExterne } from './schema.js';
@@ -325,6 +326,7 @@ async function preparer(
   const contenu = contenuPourActeur(complet, acteur.id, {
     indicateurs: await indicateursDuPlan(tx, acces.planId, aujourdhuiParis(maintenant)),
     propositions: await propositionsDeAcces(tx, acces.id),
+    ouvertures: await ouverturesDeActeur(tx, acces.planId, acteur.id),
   });
   return {
     acces,
