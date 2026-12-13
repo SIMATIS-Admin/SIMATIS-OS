@@ -53,7 +53,8 @@ export function EnteteGantt({
   aujourdhui: string;
   relatif: boolean;
 }) {
-  const vivantes = complet.actions.filter((a) => a.statut !== 'abandonnee');
+  // Comme sur les plannings remis aux clients, on compte les actions, pas leurs sous-actions.
+  const vivantes = complet.actions.filter((a) => !a.parentId && a.statut !== 'abandonnee');
   const faites = vivantes.filter((a) => a.statut === 'faite').length;
   const retard = vivantes.filter((a) => enRetard(a, aujourdhui)).length;
   const realise = vivantes.length ? Math.round((faites / vivantes.length) * 100) : 0;

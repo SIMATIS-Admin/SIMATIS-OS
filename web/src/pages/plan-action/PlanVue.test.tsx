@@ -387,7 +387,8 @@ describe("Plan d'action : plan ouvert", () => {
     it('dit la période et les chiffres du plan au-dessus du diagramme', async () => {
       await ouvrirGantt();
       expect(screen.getByText(/^Du \d{2}\/\d{2}\/\d{4} au \d{2}\/\d{2}\/\d{4}\.$/)).toBeTruthy();
-      expect(screen.getByText('actions')).toBeTruthy();
+      // Deux actions ; la sous-action ne compte pas.
+      expect(screen.getByText('actions').nextSibling?.textContent).toBe('2');
       expect(screen.getByText('réalisé')).toBeTruthy();
       expect(screen.getByText('en retard')).toBeTruthy();
     });

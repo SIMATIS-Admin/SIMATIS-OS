@@ -627,8 +627,9 @@ export function GanttVue({
                   <text className="gt-numero-chantier" x={22} y={y + 26} textAnchor="middle">
                     {l.chantier.numero}
                   </text>
+                  {/* Rien n'est dessiné sur la ligne d'un chantier : son titre peut déborder sur la frise. */}
                   <text className="gt-texte-chantier" x={40} y={y + 27}>
-                    {coupe(l.chantier.titre, 34)}
+                    {coupe(l.chantier.titre, l.replie ? 34 : 90)}
                   </text>
                   {l.replie && (
                     <text className="gt-texte-compte" x={LABEL_W - 12} y={y + 27} textAnchor="end">
