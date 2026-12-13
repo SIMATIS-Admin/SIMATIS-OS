@@ -55,6 +55,8 @@ export type TacheProposee = {
   id: string;
   actionId: string | null;
   genre?: 'pilotage' | 'mission';
+  // Mission : l'indicateur du plan dont le recul a produit la tâche (le lien suit la tâche créée).
+  indicateurId?: string;
   mandat: string;
   mandatNom: string;
   ref: string;
@@ -183,6 +185,7 @@ export function proposerSemaine(e: {
         id: `mission:${p.mandat}:${i.id}`,
         actionId: null,
         genre: 'mission',
+        indicateurId: i.id,
         mandat: p.mandat,
         mandatNom: p.mandatNom,
         ref: 'Mission',

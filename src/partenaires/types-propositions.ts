@@ -19,6 +19,9 @@ export const missionPartenaire = z.object({
   titre: z.string().trim().min(1).max(200).nullish(),
   consigne: z.string().trim().min(1).max(10_000),
   contexte: z.record(z.string(), z.unknown()).nullish(),
+  // Ce qui, dans l'OS, a donné la mission (cockpit : la tâche et l'indicateur du plan). Reste ici,
+  // jamais envoyé au partenaire.
+  origine: z.object({ tacheId: z.uuid(), indicateurId: z.uuid() }).nullish(),
 });
 
 // A mission received from a partner, at L0 or L1: validate = accept it, set aside = refuse it.

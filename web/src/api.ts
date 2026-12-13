@@ -4760,6 +4760,8 @@ export type ElementProgramme = {
   retard: boolean;
   objectif?: number;
   ecran?: string;
+  // Tâche « Confier une mission » : le bouton qui l'envoie à l'équipe du client s'y affiche.
+  mission?: boolean;
 };
 export type ProgrammeJour = {
   jour: string;
@@ -4787,6 +4789,35 @@ export type RythmeCockpit = {
 export type TempsEspaceCockpit = { slug: string; nom: string; prevu: number; realise: number };
 type PeriodeTemps = { debut: string; fin: string; espaces: TempsEspaceCockpit[] };
 export type TempsCockpit = { semaine: PeriodeTemps; mois: PeriodeTemps };
+export type EtatMissionCockpit =
+  | 'simulation'
+  | 'submitted'
+  | 'working'
+  | 'input-required'
+  | 'completed'
+  | 'failed'
+  | 'canceled'
+  | 'rejected';
+// Une mission confiée à l'équipe d'un client (miroir de MissionDuCockpit, src/cockpit/mission.ts).
+export type MissionCockpit = {
+  id: string;
+  mandat: string;
+  mandatNom: string;
+  titre: string;
+  partenaire: string;
+  etat: EtatMissionCockpit;
+  // Texte venu du partenaire : à afficher comme texte brut.
+  dernierMessage: string | null;
+  majLe: string;
+};
+export type BrouillonMissionCockpit = {
+  tacheId: string;
+  mandat: { slug: string; nom: string };
+  titre: string;
+  consigne: string;
+  partenaires: { id: string; nom: string; mode: string }[];
+};
+export type MissionConfieeCockpit = { mission: string; etat: string; titre: string };
 export type JourCockpit = {
   programme: ProgrammeJour;
   presence: { slug: string | null; inconnus: string[]; autres: string[] };
@@ -4815,6 +4846,8 @@ export type JourCockpit = {
   mandatChoisi: string | null;
   // Lundi de la semaine dont la proposition attend sa validation (rappel dans le cockpit).
   semaineAValider?: string | null;
+  // Missions ouvertes chez les équipes des clients, et celles revenues depuis moins de 7 jours.
+  missions: MissionCockpit[];
 };
 const cockpitJour = (slug: string, path = '') => inst(slug, `cockpit/jour${path}`);
 export const fetchJourCockpit = (slug: string, jour: string) =>
@@ -4833,6 +4866,22 @@ export const marquerSeance = (slug: string, jour: string, cle: CleSeanceCockpit,
     cockpitJour(slug, `/seances/${encodeURIComponent(cle)}/fait`),
     { jour, fait },
   );
+// Le texte de départ de la mission d'une tâche « Confier une mission » et les partenaires du mandat.
+// `espace` : le slug du mandat de la tâche.
+export const fetchBrouillonMission = (slug: string, espace: string, tache: string) =>
+  getJson<BrouillonMissionCockpit>(
+    `${inst(slug, 'cockpit/mission')}?espace=${encodeURIComponent(espace)}&tache=${encodeURIComponent(tache)}`,
+  );
+export const confierMissionCockpit = (
+  slug: string,
+  mission: {
+    espace: string;
+    tacheId: string;
+    partenaireId: string;
+    titre: string;
+    consigne: string;
+  },
+) => sendJson<MissionConfieeCockpit>('POST', inst(slug, 'cockpit/mission'), mission);
 // Coche une tâche : `slug` est celui de l'espace de la tâche, pas celui de Mon activité.
 export const marquerTacheFaite = (slug: string, id: string) =>
   sendJson<unknown>('POST', inst(slug, `taches/${encodeURIComponent(id)}/fait`), {});

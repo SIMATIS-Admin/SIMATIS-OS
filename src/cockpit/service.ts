@@ -123,6 +123,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           echeance: taches.echeance,
           dureeMinutes: taches.dureeMinutes,
           planActionId: taches.planActionId,
+          missionIndicateurId: taches.missionIndicateurId,
         })
         .from(taches)
         .where(
@@ -137,10 +138,11 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
         .from(sujets)
         .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.statut, 'a_traiter')));
       lignesTaches.push(
-        ...t.map(({ planActionId, ...x }) => ({
+        ...t.map(({ planActionId, missionIndicateurId, ...x }) => ({
           ...x,
           slug: instance.slug,
           ...(planActionId ? { planifiee: true } : {}),
+          ...(missionIndicateurId ? { mission: true } : {}),
         })),
       );
       lignesSujets.push(...s.map((x) => ({ ...x, slug: instance.slug })));
