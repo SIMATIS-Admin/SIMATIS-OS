@@ -16,6 +16,7 @@ const rendre = (extra: Partial<Parameters<typeof GanttVue>[0]> = {}, complet = p
       zoom="mois"
       relatif={false}
       replies={new Set()}
+      synthese={false}
       onModifier={onModifier}
       onBasculer={onBasculer}
       {...extra}
@@ -105,15 +106,116 @@ describe('Gantt : dessin', () => {
     expect(document.querySelector('polygon[data-jalon="j1"]')).toBeTruthy();
   });
 
-  it('affiche la légende des camps', () => {
+  it('la légende ne cite que les camps et repères présents', () => {
     rendre();
-    for (const t of ['SIMATIS', 'Client', 'Tiers', 'Sans responsable', 'En retard'])
+    for (const t of [
+      'SIMATIS conçoit, lance ou mène',
+      'Tenu par l’équipe du client',
+      'Sans responsable',
+      'Action continue',
+      'Jalon, bilan ou revue',
+      'En retard',
+    ])
       expect(screen.getAllByText(t).length).toBeGreaterThan(0);
+    // Le prestataire tiers n'est responsable de rien : pas de puce « Tiers ».
+    expect(screen.queryByText('Tiers')).toBeNull();
   });
 
   it('ne montre aucune note privée', () => {
     rendre();
     expect(document.body.textContent).not.toContain('NOTE PRIVEE');
+  });
+});
+
+describe('Gantt : au style des rendus clients', () => {
+  afterEach(() => cleanup());
+  const synth = (extra: Partial<Parameters<typeof GanttVue>[0]> = {}, complet = planGantt()) =>
+    rendre({ synthese: true, ...extra }, complet);
+
+  it('coupe le libellé de phase au « : » en titre et sous-titre', () => {
+    const p = planGantt();
+    p.phases[0]!.libelle = 'Semestre 1 : installer le système';
+    synth({}, p);
+    expect(screen.getByText('Semestre 1')).toBeTruthy();
+    expect(screen.getByText('installer le système')).toBeTruthy();
+  });
+
+  it('écrit les mois sur deux lignes : M1 puis janv. en relatif, janv. puis 2027 en dates', () => {
+    const { unmount } = synth({ relatif: true });
+    expect(screen.getByText('M1')).toBeTruthy();
+    expect(screen.getAllByText('janv.').length).toBeGreaterThan(0);
+    unmount();
+    synth();
+    expect(screen.getAllByText('2027').length).toBeGreaterThan(0);
+  });
+
+  it('numérote le chantier dans une pastille et dessine des barres en pilule', () => {
+    synth();
+    expect(document.querySelector('circle.gt-pastille-chantier')).toBeTruthy();
+    const barre = barres('a4')[0]!;
+    expect(Number(barre.getAttribute('rx'))).toBe(Number(barre.getAttribute('height')) / 2);
+  });
+
+  it('en synthèse, la sous-action se dessine sur la ligne de son action, sans ligne propre', () => {
+    synth();
+    expect(screen.queryByText('Sous-action fictive')).toBeNull();
+    expect(barres('a2').length).toBeGreaterThan(0);
+    expect(barres('a1')).toHaveLength(0);
+    // Sans responsable propre, elle prend celui de son action au même moment (SIMATIS en janvier).
+    expect(barres('a2')[0]!.getAttribute('class')).toContain('gt-camp-simatis');
+  });
+
+  it('pose le losange d’un jalon sur la ligne de son action, et une décision en trait vertical', () => {
+    const p = planGantt();
+    p.jalons.push(
+      {
+        id: 'j2',
+        date: '2027-02-15',
+        libelle: 'Point fictif',
+        type: 'jalon',
+        actionId: 'a4',
+        atteintLe: null,
+      },
+      {
+        id: 'j3',
+        date: '2027-04-01',
+        libelle: 'Décision fictive',
+        type: 'decision',
+        actionId: null,
+        atteintLe: null,
+      },
+    );
+    synth({}, p);
+    const ligne = document.querySelector('[data-jalon="j2"]')!.closest('g.gt-ligne')!;
+    expect(ligne.textContent).toContain('Rituel hebdomadaire');
+    expect(document.querySelector('line[data-decision="j3"]')).toBeTruthy();
+    expect(screen.getByText('Décision fictive')).toBeTruthy();
+    expect(document.querySelector('[data-jalon="j3"]')).toBeNull();
+  });
+
+  it('une action continue sans fin court jusqu’au bout, sans poignée', () => {
+    const p = planGantt();
+    p.actions.find((a) => a.id === 'a4')!.fin = null;
+    synth({}, p);
+    expect(barres('a4').length).toBeGreaterThan(0);
+    expect(document.querySelector('[data-corps="a4"]')).toBeNull();
+  });
+
+  it('« Cliquer pour placer » n’apparaît qu’en édition', () => {
+    const { unmount } = synth();
+    expect(screen.getByText('Cliquer pour placer')).toBeTruthy();
+    unmount();
+    synth({ onModifier: undefined });
+    expect(screen.queryByText('Cliquer pour placer')).toBeNull();
+  });
+
+  it('montre l’avancement saisi par une partie hachurée', () => {
+    const p = planGantt();
+    p.actions.find((a) => a.id === 'a4')!.avancement = 50;
+    synth({}, p);
+    const fait = document.querySelector('rect[data-avancement="a4"]')!;
+    const largeur = barres('a4').reduce((t, b) => t + Number(b.getAttribute('width')), 0);
+    expect(Number(fait.getAttribute('width'))).toBe(largeur / 2);
   });
 });
 
