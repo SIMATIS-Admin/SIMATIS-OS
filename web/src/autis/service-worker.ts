@@ -21,7 +21,9 @@ worker.addEventListener('install', (event) => {
           '/autis/logo.svg',
           '/autis/logo-inverse.svg',
           '/autis/symbole.svg',
-          '/autis/icone-192.png',
+          '/autis/icone-ios-v2-180.png',
+          '/autis/icone-ios-v2-192.png',
+          '/autis/icone-ios-v2-512.png',
         ]),
       ),
   );

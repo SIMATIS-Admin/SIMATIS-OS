@@ -124,12 +124,22 @@ p {
   justify-content: space-between;
   gap: 12px;
 }
-.autis-marque img {
+.autis-marque-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--encre);
+  font-size: 1.65rem;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+.autis-marque-app img {
   display: block;
-  width: 104px;
-  height: 34px;
-  object-fit: contain;
-  object-position: left;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
 }
 .autis-prive {
   font-size: 0.75rem;
