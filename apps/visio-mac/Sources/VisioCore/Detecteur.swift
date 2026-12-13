@@ -16,6 +16,7 @@ public func appsDeReunion(_ bundles: [String]) -> [String] {
 public enum ActionDetecteur: Equatable, Sendable {
     case proposer([String])
     case arreter
+    case retirerProposition
 }
 
 // Décide, à partir d'échantillons réguliers des applis qui utilisent le micro, quand proposer un
@@ -31,16 +32,18 @@ public struct Detecteur: Sendable {
 
     public init() {}
 
-    public mutating func echantillon(apps: [String], enregistre: Bool, maintenant: Date) -> ActionDetecteur? {
+    public mutating func echantillon(apps: [String], enregistre: Bool, maintenant: Date, peutProposer: Bool = true) -> ActionDetecteur? {
         if enregistre {
             vuDepuis = nil
             if !apps.isEmpty {
                 reunionVue = true
+                propose = true
                 absentDepuis = nil
             } else if reunionVue {
                 absentDepuis = absentDepuis ?? maintenant
                 if maintenant.timeIntervalSince(absentDepuis!) >= delaiFin {
                     reunionVue = false
+                    propose = false
                     absentDepuis = nil
                     return .arreter
                 }
@@ -48,14 +51,22 @@ public struct Detecteur: Sendable {
             return nil
         }
         reunionVue = false
-        absentDepuis = nil
         if apps.isEmpty {
             vuDepuis = nil
-            propose = false
+            if propose {
+                // Une brève coupure du micro ne doit ni fermer la carte, ni reposer la question.
+                absentDepuis = absentDepuis ?? maintenant
+                if maintenant.timeIntervalSince(absentDepuis!) >= delaiFin {
+                    propose = false
+                    absentDepuis = nil
+                    return .retirerProposition
+                }
+            }
             return nil
         }
+        absentDepuis = nil
         vuDepuis = vuDepuis ?? maintenant
-        if !propose, maintenant.timeIntervalSince(vuDepuis!) >= delaiProposition {
+        if !propose, peutProposer, maintenant.timeIntervalSince(vuDepuis!) >= delaiProposition {
             propose = true
             return .proposer(apps)
         }

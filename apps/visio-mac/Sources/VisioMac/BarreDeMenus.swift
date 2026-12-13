@@ -16,17 +16,24 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     private var raccourci: RaccourciDictee?
     private var barreDictee: BarreDictee?
     private var observationDictee: AnyCancellable?
+    private var propositionReunion: PropositionReunion?
+    private var observationReunion: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Notifications : « Réunion détectée » avec les boutons Enregistrer et Ignorer.
         let centre = UNUserNotificationCenter.current()
         centre.delegate = self
-        centre.setNotificationCategories([
-            UNNotificationCategory(identifier: "REUNION", actions: [
-                UNNotificationAction(identifier: "ENREGISTRER", title: "Enregistrer", options: [.foreground]),
-                UNNotificationAction(identifier: "IGNORER", title: "Ignorer", options: []),
-            ], intentIdentifiers: [])
-        ])
+        // Les anciennes bannières ne doivent plus proposer de démarrer une réunion déjà terminée.
+        centre.setNotificationCategories([])
+        Task {
+            let anciennes = await centre.deliveredNotifications()
+            centre.removeDeliveredNotifications(withIdentifiers: anciennes.filter {
+                $0.request.content.categoryIdentifier == "REUNION"
+            }.map { $0.request.identifier })
+        }
+        propositionReunion = PropositionReunion(modele: modele)
+        observationReunion = modele.$propositionReunion.receive(on: DispatchQueue.main).sink { [weak self] visible in
+            self?.propositionReunion?.afficher(visible)
+        }
         centre.requestAuthorization(options: [.alert, .sound]) { _, _ in }
         let raccourci = RaccourciDictee()
         self.raccourci = raccourci
@@ -58,13 +65,6 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
         [.banner, .sound]
-    }
-
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive reponse: UNNotificationResponse) async {
-        guard reponse.notification.request.content.categoryIdentifier == "REUNION",
-              reponse.actionIdentifier != "IGNORER", reponse.actionIdentifier != UNNotificationDismissActionIdentifier
-        else { return }
-        await MainActor.run { modele.demarrerPourLaReunionEnCours() }
     }
 
     // Un clic sur l'icône du Dock rouvre la fenêtre.
@@ -130,9 +130,9 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             // Visible aussi dans le Dock, au cas où l'icône de la barre de menus est cachée par l'encoche.
             NSApp.dockTile.badgeLabel = temps
         } else {
-            if let image = AutisIdentite.image("autis-menu") {
-                image.size = NSSize(width: 19, height: 19)
-                image.isTemplate = true
+            if let image = AutisIdentite.image("autis-icone-macos") {
+                image.size = NSSize(width: 22, height: 22)
+                image.isTemplate = false
                 bouton?.image = image
             } else {
                 bouton?.image = NSImage(systemSymbolName: "doc.text", accessibilityDescription: "Autis")
