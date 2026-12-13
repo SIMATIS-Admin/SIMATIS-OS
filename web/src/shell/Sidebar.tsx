@@ -23,9 +23,10 @@ type Props = {
   onMoveFavori: (id: string, cibleId: string, apres: boolean) => void;
 };
 
-// Le Cockpit et l'Agenda sont épinglés tout en haut du menu, en plus de leur place dans Mon espace.
+// Le Cockpit et l'Agenda sont épinglés tout en haut du menu : Mon espace ne les répète pas.
 const COCKPIT = allItems().find((it) => it.id === 'cockpit')!;
 const AGENDA = allItems().find((it) => it.id === 'agenda')!;
+const EPINGLES = [COCKPIT.id, AGENDA.id];
 
 // Own MIME type, so a favourite is never mistaken for a pipeline card.
 const FAV_MIME = 'application/x-simatis-fav';
@@ -169,6 +170,7 @@ export function Sidebar({
     .map((id) => allItems().find((it) => it.id === id))
     .filter((it): it is NavItem => !!it && allowed(it, current.modules));
   const isPortefeuille = view === 'portefeuille';
+  const raccourcisVisibles = favItems.length > 0 && !favorisReplie;
 
   return (
     <aside className={['side', open ? 'open' : '', reduite ? 'reduite' : ''].join(' ')}>
@@ -286,8 +288,14 @@ export function Sidebar({
         </button>
         {!espaceReplie &&
           NAV.map((g) => {
-            // Un favori est un doublon : il reste à sa place dans Mon espace.
-            const items = g.items.filter((it) => allowed(it, current.modules));
+            // Chaque écran n'apparaît qu'une fois : un raccourci quitte Mon espace, sauf quand
+            // Mes raccourcis est replié (il disparaîtrait alors du menu).
+            const items = g.items.filter(
+              (it) =>
+                allowed(it, current.modules) &&
+                !EPINGLES.includes(it.id) &&
+                !(raccourcisVisibles && favoris.includes(it.id)),
+            );
             if (items.length === 0) return null;
             const ouvert = ouverts[g.title] ?? !g.later;
             return (
