@@ -122,3 +122,7 @@ Forme des réglages, migrations, écrans, découpage des plans de chaque lot.
 Elle demande le concours de son auteur : son OS doit se reconnecter par une invitation du nouveau relais et changer l'adresse du relais dans sa configuration. Marc héberge alors aussi ces échanges : cela se dit à l'auteur avant, avec la date et la marche arrière.
 
 Ordre : le nouveau relais est vérifié ; les deux OS se connectent dessus ; un message et une fiche d'essai passent dans les deux sens ; l'ancienne connexion n'est coupée qu'après. Tant que ce n'est pas fait, SIMATIS OS reste sur l'ancien relais et rien ne change pour le partenaire. Les enveloppes encore en attente sur l'ancien relais sont relevées avant de le quitter. La marche arrière consiste à remettre l'ancienne adresse.
+
+### Réalisation du lot 2 bis (13 décembre 2026)
+
+La bascule garde la ligne du partenaire (`partenaires.id`) : seuls changent sa connexion et son nœud, en base, et l'identité de l'instance sur le relais, dans ses secrets. Deux emplacements d'identité cohabitent (le courant, et « l'autre » préparé sur le nouveau relais) ; basculer les échange, revenir en arrière les échange encore, et finaliser coupe l'ancienne liaison. Les références des fiches partagées restent telles quelles. Le mode d'emploi est dans `docs/EXPLOITATION.md`, « Changer le relais d'un partenaire déjà connecté ».

@@ -18,6 +18,14 @@ import { diagnosticProjets } from '../diagnostic/schema.js';
 import { proposerRapprochements } from '../diagnostic/rapprochement.js';
 import { currentInstance } from '../db/columns.js';
 import { loadInstanceSecrets, writeGoogleToken } from '../secrets.js';
+import {
+  abandonnerPreparation,
+  basculerRelais,
+  etatBascule,
+  finaliserBascule,
+  preparerBascule,
+} from '../partenaires/bascule.js';
+import type { RelaisDeps } from '../partenaires/service.js';
 import { separerContacts } from '../crm/separer-contacts.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
 import type { InstanceType } from '../instances/schema.js';
@@ -54,7 +62,12 @@ export const USAGE = `Commandes :
   connexion:set --slug <slug> --kind crm|messagerie|agenda --fournisseur <f> [--frequence 5min|15min|1h|3h|1j|manuel]
   connexion:list --slug <slug>
   connexion:sync --slug <slug> --kind crm|messagerie|agenda
-  google:connect --slug <slug>   (sur l'ordinateur de l'OS, avec un navigateur)`;
+  google:connect --slug <slug>   (sur l'ordinateur de l'OS, avec un navigateur)
+  relais:etat --slug <slug>   (bascule du relais d'un partenaire : où elle en est)
+  relais:preparer --slug <slug> --url <nouveau relais>   (clé d'inscription dans RELAIS_NOUVEAU_CLE_INSCRIPTION ; donne le lien à remettre au partenaire)
+  relais:abandonner --slug <slug>   (défait une préparation que le partenaire n'a pas utilisée)
+  relais:basculer --slug <slug> [--connexion <id>] [--partenaire <id>]   (après que le partenaire a rejoint : relève le relais actuel puis change d'identité ; refaite, elle revient en arrière)
+  relais:finaliser --slug <slug>   (coupe l'ancienne liaison après un essai concluant ; ne se défait pas)`;
 
 type GoogleConnect = (options: {
   clientId: string;
@@ -73,7 +86,25 @@ type Deps = {
   realWrites?: boolean;
   openUrl?: (url: string) => void;
   connectGoogle?: GoogleConnect;
+  // Relais en service (RELAIS_URL) et clé d'inscription du relais vers lequel on bascule ; les
+  // `fetch` servent aux essais.
+  relais?: {
+    url: string;
+    nouvelleCleInscription?: string;
+    fetch?: typeof fetch;
+    fetchNouveau?: typeof fetch;
+  };
 };
+
+function relaisEnService(deps: Deps): RelaisDeps {
+  if (!deps.relais?.url) throw new Error('RELAIS_URL absente : aucun relais en service.');
+  return {
+    url: deps.relais.url,
+    secretsDir: deps.secretsDir ?? './secrets/instances',
+    realWrites: deps.realWrites ?? false,
+    ...(deps.relais.fetch ? { fetch: deps.relais.fetch } : {}),
+  };
+}
 
 async function requireActive(db: Database, slug: string) {
   const instance = (await listInstances(db)).find((i) => i.slug === slug);
@@ -105,10 +136,23 @@ export async function runCommand(argv: string[], deps: Deps): Promise<number> {
       module: { type: 'string' },
       fichier: { type: 'string' },
       appliquer: { type: 'boolean', default: false },
+      url: { type: 'string' },
+      connexion: { type: 'string' },
+      partenaire: { type: 'string' },
     },
   });
   const need = (
-    name: 'slug' | 'nom' | 'type' | 'phase' | 'id' | 'kind' | 'fournisseur' | 'module' | 'fichier',
+    name:
+      | 'slug'
+      | 'nom'
+      | 'type'
+      | 'phase'
+      | 'id'
+      | 'kind'
+      | 'fournisseur'
+      | 'module'
+      | 'fichier'
+      | 'url',
   ): string => {
     const value = values[name];
     if (!value) throw new Error(`Option manquante : --${name}`);
@@ -360,6 +404,74 @@ export async function runCommand(argv: string[], deps: Deps): Promise<number> {
         await withInstance(db, instance.id, brancherGoogle);
         out(`Google connecté pour ${instance.slug} : messagerie et agenda branchés.`);
         return 0;
+      }
+      case 'relais:etat':
+      case 'relais:preparer':
+      case 'relais:abandonner':
+      case 'relais:basculer':
+      case 'relais:finaliser': {
+        const instance = await requireActive(db, need('slug'));
+        const relais = relaisEnService(deps);
+        const par = 'admin';
+        switch (positionals[0]) {
+          case 'relais:etat': {
+            const e = await etatBascule(db, instance, relais);
+            out(`Relais en service : ${e.urlCourante}`);
+            out(
+              e.etat === 'aucune'
+                ? 'Aucune bascule en cours.'
+                : e.etat === 'attente'
+                  ? `Bascule préparée vers ${e.urlAutre} : le partenaire n'a pas encore rejoint.`
+                  : `Bascule faite : l'autre liaison (${e.urlAutre}) est gardée jusqu'à la finalisation.`,
+            );
+            if (e.partenaire) {
+              out(`Partenaire : ${e.partenaire.nom} (connexion ${e.partenaire.connexionId}).`);
+            }
+            return 0;
+          }
+          case 'relais:preparer': {
+            const prepare = await preparerBascule(
+              db,
+              instance,
+              relais,
+              {
+                url: need('url'),
+                ...(deps.relais?.nouvelleCleInscription
+                  ? { cleInscription: deps.relais.nouvelleCleInscription }
+                  : {}),
+                ...(deps.relais?.fetchNouveau ? { fetch: deps.relais.fetchNouveau } : {}),
+              },
+              par,
+              values.partenaire,
+            );
+            out(
+              `Lien à remettre au partenaire (valable jusqu'au ${prepare.expireLe.toISOString()}) :`,
+            );
+            out(prepare.lien);
+            out(`Son OS doit rejoindre ce lien en pointant sur ${prepare.url}.`);
+            return 0;
+          }
+          case 'relais:abandonner':
+            await abandonnerPreparation(db, instance, relais, par, deps.relais?.fetchNouveau);
+            out('Préparation abandonnée : rien n’a changé.');
+            return 0;
+          case 'relais:basculer': {
+            const r = await basculerRelais(db, instance, relais, par, {
+              ...(values.partenaire ? { partenaireId: values.partenaire } : {}),
+              ...(values.connexion ? { connexionId: values.connexion } : {}),
+              ...(deps.relais?.fetchNouveau ? { fetchAutre: deps.relais.fetchNouveau } : {}),
+            });
+            out(`Relais changé pour ${r.partenaire}.`);
+            out(
+              `À faire maintenant : RELAIS_URL=${r.urlCourante} dans le .env du serveur, puis relancer l'OS. L'ancien relais (${r.urlAutre}) est gardé jusqu'à « relais:finaliser ».`,
+            );
+            return 0;
+          }
+          default:
+            await finaliserBascule(db, instance, relais, par, deps.relais?.fetchNouveau);
+            out('Ancienne liaison coupée : la bascule est terminée.');
+            return 0;
+        }
       }
       case 'connexion:sync': {
         const report = await syncNow(db, need('slug'), need('kind') as Kind, {
