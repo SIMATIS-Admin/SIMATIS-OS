@@ -24,7 +24,8 @@
     "runner": "tsx --env-file=.env src/runner/runner.ts",
     "alerte": "tsx --env-file=.env src/alerte/veille.ts",
     "visio-mac:test": "sh apps/visio-mac/test.sh",
-    "visio-mac:installer": "sh apps/visio-mac/build.sh --installer"
+    "visio-mac:installer": "sh apps/visio-mac/build.sh --installer",
+    "essai:miroir-client": "tsx src/essais/banc-miroir-client.ts"
   },
   "dependencies": {
     "@fastify/static": "^10.1.5",
