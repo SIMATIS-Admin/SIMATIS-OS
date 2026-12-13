@@ -523,6 +523,22 @@ describe('Journee', () => {
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
+  it('garde les signaux, la colonne et les onglets quand le programme est indisponible', async () => {
+    api.fetchJourCockpit.mockRejectedValue(new Error('serveur injoignable'));
+    render(
+      <Journee
+        slug="simatis"
+        signaux={<button type="button">Inbox 2</button>}
+        colonne={<p>État commercial factice</p>}
+        onglets={[{ id: 'a', titre: 'Relances', contenu: <p>Relances factices</p> }]}
+      />,
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain('serveur injoignable');
+    expect(screen.getByRole('button', { name: 'Inbox 2' })).toBeTruthy();
+    expect(screen.getByText('État commercial factice')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Relances' })).toBeTruthy();
+  });
+
   it('range « Temps par espace » en troisième onglet, après ceux du cockpit', async () => {
     api.fetchJourCockpit.mockResolvedValue(jour());
     render(

@@ -83,15 +83,35 @@ export function Journee({
       .finally(() => setEnCours(false));
   };
 
+  const date = new Date().toLocaleDateString('fr-FR', {
+    timeZone: 'Europe/Paris',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+
+  // Sans le programme, le reste du cockpit (signaux, état commercial, onglets) reste utilisable.
   if (!donnees) {
-    return erreur ? (
-      <p className="alert amber" role="alert">
-        Programme du jour indisponible : {erreur}
-      </p>
-    ) : (
-      <p className="muted" role="status">
-        Chargement du programme du jour
-      </p>
+    return (
+      <section className="cockpit-jour" aria-label="Programme du jour">
+        <header className="cockpit-jour-entete">
+          <div className="cockpit-jour-titre">
+            <h2 className="cockpit-date">{date}</h2>
+          </div>
+          <div className="cockpit-signaux">{signaux}</div>
+        </header>
+        {erreur ? (
+          <p className="alert amber" role="alert">
+            Programme du jour indisponible : {erreur}
+          </p>
+        ) : (
+          <p className="muted" role="status">
+            Chargement du programme du jour
+          </p>
+        )}
+        {colonne}
+        {onglets.length > 0 && <Onglets onglets={onglets} label="Suivi" />}
+      </section>
     );
   }
 
@@ -317,14 +337,7 @@ export function Journee({
     <section className="cockpit-jour" aria-label="Programme du jour">
       <header className="cockpit-jour-entete">
         <div className="cockpit-jour-titre">
-          <h2 className="cockpit-date">
-            {new Date().toLocaleDateString('fr-FR', {
-              timeZone: 'Europe/Paris',
-              weekday: 'long',
-              day: 'numeric',
-              month: 'long',
-            })}
-          </h2>
+          <h2 className="cockpit-date">{date}</h2>
           <div className="cockpit-jour-mandat">
             <label>
               <span>Mandat du jour</span>
