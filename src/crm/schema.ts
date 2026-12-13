@@ -165,6 +165,10 @@ export const taches = pgTable(
     // importe déjà celui du CRM. La clé étrangère (suppression de l'action = lien effacé) est dans
     // la migration, et le service du plan d'action en est le seul écrivain.
     planActionId: uuid('plan_action_id'),
+    // Indicateur du plan dont le recul a donné cette tâche « Confier une mission » (cockpit, lot 3b).
+    // Même raison que ci-dessus pour l'absence de `.references()` : la clé étrangère est dans la
+    // migration.
+    missionIndicateurId: uuid('mission_indicateur_id'),
   },
   (t) => [
     index('taches_instance_echeance_idx').on(t.instanceId, t.echeance),

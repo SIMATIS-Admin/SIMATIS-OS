@@ -21,6 +21,7 @@ import { indicateursDuPlan } from '../plan-action/indicateurs.js';
 import { planActionActif } from '../plan-action/service.js';
 import { creerTacheLiee } from '../plan-action/taches.js';
 import { lireJour } from './jours.js';
+import { indicateursEnMission } from './mission.js';
 import { mandatDuJour } from './presence.js';
 import { objectifEffectif } from './objectif.js';
 import { cockpitSemaines } from './schema.js';
@@ -178,9 +179,12 @@ export async function travailDuPerimetre(
       const pilotees = suivies.filter((l) => tenue(l.id) === 'pilote');
       const planIds = [...new Set(lignes.map((l) => l.planId))];
       const reculs = [];
+      // Une mission déjà ouverte sur un indicateur (lot 3b) : pas de nouvelle tâche tant qu'elle n'est pas close.
+      const enMission = await indicateursEnMission(tx);
       for (const planId of planIds)
         for (const ind of await indicateursDuPlan(tx, planId, aujourdhui))
-          if (ind.favorable === false) reculs.push({ id: ind.id, libelle: ind.libelle });
+          if (ind.favorable === false && !enMission.has(ind.id))
+            reculs.push({ id: ind.id, libelle: ind.libelle });
       if (pilotees.length > 0 || reculs.length > 0)
         pilotages.push({
           mandat: instance.slug,
@@ -354,7 +358,12 @@ export async function validerSemaine(
             dureeMinutes: minutes,
             ref: t.ref,
           })
-        : await tacheDePilotage(db, instance, { titre: t.titre, echeance, dureeMinutes: minutes });
+        : await tacheDePilotage(db, instance, {
+            titre: t.titre,
+            echeance,
+            dureeMinutes: minutes,
+            ...(t.indicateurId ? { indicateurId: t.indicateurId } : {}),
+          });
     }
     placees.push({ ...t, jour, minutes, ...(tacheId ? { tacheId } : {}) });
   }
@@ -375,7 +384,7 @@ export async function validerSemaine(
 async function tacheDePilotage(
   db: Executor,
   instance: Instance,
-  t: { titre: string; echeance: string; dureeMinutes: number },
+  t: { titre: string; echeance: string; dureeMinutes: number; indicateurId?: string },
 ): Promise<string> {
   return withInstance(db, instance.id, async (tx) => {
     const [existante] = await tx
@@ -390,7 +399,14 @@ async function tacheDePilotage(
           isNull(taches.faitAt),
         ),
       );
-    if (existante) return existante.id;
+    if (existante) {
+      if (t.indicateurId)
+        await tx
+          .update(taches)
+          .set({ missionIndicateurId: t.indicateurId })
+          .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, existante.id)));
+      return existante.id;
+    }
     const [ligne] = await tx
       .insert(taches)
       .values({
@@ -401,6 +417,8 @@ async function tacheDePilotage(
         echeance: new Date(t.echeance),
         dureeMinutes: t.dureeMinutes,
         interne: true,
+        // Une tâche de mission porte l'indicateur : le cockpit y met le bouton « Confier ».
+        ...(t.indicateurId ? { missionIndicateurId: t.indicateurId } : {}),
       })
       .returning({ id: taches.id });
     if (!ligne) throw new Error('Tâche non créée');

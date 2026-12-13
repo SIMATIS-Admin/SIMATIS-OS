@@ -13,6 +13,7 @@ import {
 } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { heureParis, jourParis } from '../taches/creneaux.js';
+import { ConfierMission, MissionsConfiees } from './ConfierMission.js';
 import { Maintenant } from './Maintenant.js';
 import { Onglets, type Onglet } from './Onglets.js';
 import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
@@ -57,6 +58,8 @@ export function Journee({
   const [erreurAction, setErreurAction] = useState<string | null>(null);
   // Lundi de la semaine dont la fenêtre de validation est ouverte.
   const [semaineOuverte, setSemaineOuverte] = useState<string | null>(null);
+  // Tâche « Confier une mission » dont la fenêtre est ouverte (espace = mandat de la tâche).
+  const [missionOuverte, setMissionOuverte] = useState<{ espace: string; id: string } | null>(null);
   // Le serveur retire à la lecture les tâches faites ; ceci ne sert que si la relecture qui suit
   // une case cochée échoue, pour que la case ne revienne pas décochée à l'écran.
   const [faits, setFaits] = useState<Set<string>>(() => new Set());
@@ -198,6 +201,21 @@ export function Journee({
     );
   };
 
+  // Une tâche « Confier une mission » (lot 3b) : le bouton ouvre la fenêtre qui l'envoie au client.
+  const boutonMission = (e: ElementProgramme) =>
+    e.mission &&
+    e.source.type === 'tache' && (
+      <button
+        type="button"
+        className="btn sm"
+        disabled={enCours}
+        aria-label={`Confier la mission : ${e.titre}`}
+        onClick={() => setMissionOuverte({ espace: e.source.slug, id: e.source.id })}
+      >
+        Confier la mission
+      </button>
+    );
+
   const etiquettes = (e: ElementProgramme) => (
     <>
       {e.espace !== programme.espaceDuJour && (
@@ -248,6 +266,7 @@ export function Journee({
                     {caseTravail(a)}
                     <span>{a.titre}</span>
                     {etiquettes(a)}
+                    {boutonMission(a)}
                   </li>
                 ))}
               </ul>
@@ -319,6 +338,7 @@ export function Journee({
             Reporter à {jourOuvreSuivant(jour)}
           </button>
         )}
+        {boutonMission(e)}
         {e.genre !== 'rdv' && caseTravail(e)}
       </li>
     );
@@ -416,6 +436,18 @@ export function Journee({
           onFermer={() => setSemaineOuverte(null)}
         />
       )}
+      {missionOuverte && (
+        <ConfierMission
+          slug={slug}
+          espace={missionOuverte.espace}
+          tacheId={missionOuverte.id}
+          onConfiee={() => {
+            setMissionOuverte(null);
+            void charger();
+          }}
+          onFermer={() => setMissionOuverte(null)}
+        />
+      )}
       {erreurAction && (
         <p className="alert amber" role="alert">
           {erreurAction}
@@ -434,7 +466,12 @@ export function Journee({
             seancesFaites={seancesFaites}
             enCours={enCours}
             rienDePrevu={rangees.length === 0}
-            etiquettes={etiquettes}
+            etiquettes={(e) => (
+              <>
+                {etiquettes(e)}
+                {boutonMission(e)}
+              </>
+            )}
             caseTravail={caseTravail}
             onFait={cocherTravail}
             onSeance={cocherSeance}
@@ -494,6 +531,7 @@ export function Journee({
             mandats={mandats}
             onReglages={() => void charger()}
           />
+          <MissionsConfiees missions={donnees.missions} />
           {colonne}
         </div>
       </div>

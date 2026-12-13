@@ -72,6 +72,7 @@ const jour = (modif: Partial<JourCockpit> = {}): JourCockpit => ({
   seancesFaites: [],
   mandats: [{ slug: 'mandat-a', nom: 'Mandat Alpha', nomAgenda: null }],
   mandatChoisi: null,
+  missions: [],
   ...modif,
 });
 

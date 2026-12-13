@@ -1437,6 +1437,34 @@
   }
 }
 
+/* Missions confiées aux équipes des clients (lot 3b) : une ligne par mission, l'état en badge. */
+.cockpit-missions-liste {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.cockpit-missions-liste li {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+.cockpit-missions-titre {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cockpit-mission-formulaire input,
+.cockpit-mission-formulaire textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.cockpit-mission-formulaire textarea {
+  resize: vertical;
+}
 /* Refonte du cockpit (13/12) : un en-tête de signaux, la carte « Maintenant », des onglets en bas. */
 .cockpit-jour-mandat {
   display: flex;
