@@ -14,7 +14,10 @@ import {
 import { Icon } from '../../icons.js';
 import { heureParis, jourParis } from '../taches/creneaux.js';
 import { ConfierMission, MissionsConfiees } from './ConfierMission.js';
-import { OuJenSuis } from './OuJenSuis.js';
+import { Maintenant } from './Maintenant.js';
+import { Onglets, type Onglet } from './Onglets.js';
+import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
+import { UNITES, duree, estCleSeance, fin } from './outils.js';
 import { Semaine } from './Semaine.js';
 
 // Valeur du sélecteur qui force Mon activité, quel que soit l'agenda (voir src/cockpit/service.ts).
@@ -22,18 +25,6 @@ const MON_ACTIVITE = 'mon-activite';
 // Option qui annule un choix forcé : l'agenda redécide (`slug: null` côté serveur).
 const SELON_AGENDA = '';
 
-const UNITES: Record<CleSeanceCockpit, [string, string]> = {
-  mails: ['mail', 'mails'],
-  salesnav: ['demande', 'demandes'],
-  marketing: ['envoi', 'envois'],
-};
-const estCleSeance = (id: string): id is CleSeanceCockpit => Object.hasOwn(UNITES, id);
-
-const duree = (minutes: number) => {
-  if (minutes < 60) return `${minutes} min`;
-  const reste = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
-};
 // Le jour ouvré qui suit `jour`, en toutes lettres (« lundi ») : ce que le bouton Reporter annonce.
 const jourOuvreSuivant = (jour: string) => {
   const d = new Date(`${jour}T12:00:00Z`);
@@ -43,19 +34,28 @@ const jourOuvreSuivant = (jour: string) => {
 };
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-// Le programme du jour de Mon activité : le mandat du jour, les éléments placés heure par heure,
-// ce qui reste à placer ou déborde, et « Où j'en suis » à côté.
-// `rail` : ce qui s'affiche sous « Où j'en suis » dans la colonne de droite (raccourcis du cockpit).
-export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
+// Le cockpit de Mon activité : l'en-tête (date, mandat du jour, signaux), la carte « Maintenant »,
+// la journée heure par heure, le cap du mois à droite et les onglets du bas.
+// `signaux` : pastilles de l'en-tête fournies par le cockpit (Inbox, rendez-vous à confirmer…).
+// `colonne` : ce qui s'affiche sous le cap du mois. `onglets` : les onglets du bas, auxquels la
+// journée ajoute « Temps par espace » en troisième position.
+export function Journee({
+  slug,
+  signaux,
+  colonne,
+  onglets = [],
+}: {
+  slug: string;
+  signaux?: ReactNode;
+  colonne?: ReactNode;
+  onglets?: Onglet[];
+}) {
   // Le jour du cockpit est celui de Paris, quel que soit le fuseau du navigateur.
   const [jour] = useState(() => jourParis(new Date().toISOString()));
   const [donnees, setDonnees] = useState<JourCockpit | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
-  // Espace dont on ne veut voir que le travail (slug) ; vide = tous. Un simple regard : le
-  // programme calculé par le serveur ne change pas.
-  const [filtre, setFiltre] = useState('');
   // Lundi de la semaine dont la fenêtre de validation est ouverte.
   const [semaineOuverte, setSemaineOuverte] = useState<string | null>(null);
   // Tâche « Confier une mission » dont la fenêtre est ouverte (espace = mandat de la tâche).
@@ -86,15 +86,35 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
       .finally(() => setEnCours(false));
   };
 
+  const date = new Date().toLocaleDateString('fr-FR', {
+    timeZone: 'Europe/Paris',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+
+  // Sans le programme, le reste du cockpit (signaux, état commercial, onglets) reste utilisable.
   if (!donnees) {
-    return erreur ? (
-      <p className="alert amber" role="alert">
-        Programme du jour indisponible : {erreur}
-      </p>
-    ) : (
-      <p className="muted" role="status">
-        Chargement du programme du jour
-      </p>
+    return (
+      <section className="cockpit-jour" aria-label="Programme du jour">
+        <header className="cockpit-jour-entete">
+          <div className="cockpit-jour-titre">
+            <h2 className="cockpit-date">{date}</h2>
+          </div>
+          <div className="cockpit-signaux">{signaux}</div>
+        </header>
+        {erreur ? (
+          <p className="alert amber" role="alert">
+            Programme du jour indisponible : {erreur}
+          </p>
+        ) : (
+          <p className="muted" role="status">
+            Chargement du programme du jour
+          </p>
+        )}
+        {colonne}
+        {onglets.length > 0 && <Onglets onglets={onglets} label="Suivi" />}
+      </section>
     );
   }
 
@@ -106,23 +126,7 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
   const dapresAgenda =
     mandatChoisi === null && presence.slug !== null && presence.slug === programme.espaceDuJour;
 
-  // Un filtre sur un espace disparu (mandat retiré) ne cache rien.
-  const espaceFiltre =
-    filtre && (filtre === slug || mandats.some((m) => m.slug === filtre)) ? filtre : '';
-  const duEspace = (e: ElementProgramme) => !espaceFiltre || e.espace === espaceFiltre;
-  // Un bloc d'actions reste tant qu'il en contient une de l'espace ; ses autres actions se taisent.
-  const garder = (liste: ElementProgramme[]) =>
-    liste.filter((e) =>
-      e.genre === 'bloc'
-        ? !espaceFiltre ||
-          liste.some(
-            (a) => a.genre === 'action' && a.debut === e.debut && a.espace === espaceFiltre,
-          )
-        : duEspace(e),
-    );
-  const elements = garder(programme.elements);
-  const aPlacer = garder(programme.aPlacer);
-  const debordement = garder(programme.debordement);
+  const { elements, aPlacer, debordement } = programme;
 
   // Le temps d'une action est déjà compté dans son bloc : on ne l'additionne pas deux fois.
   const prevu = elements.filter((e) => e.genre !== 'action').reduce((s, e) => s + e.minutes, 0);
@@ -155,11 +159,27 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
       setDonnees(await appel);
     });
 
-  // Le bloc d'actions dont on a besoin maintenant (en cours, sinon le prochain) s'ouvre seul ; les
-  // autres restent repliés sur « N actions à faire ».
-  const blocOuvert = blocs
-    .filter((b) => b.debut && Date.parse(b.debut) + b.minutes * 60_000 > maintenant)
-    .sort((x, y) => (x.debut ?? '').localeCompare(y.debut ?? ''))[0];
+  // Fini : un bloc dont toutes les actions sont cochées, une séance marquée, une tâche cochée. Un
+  // rendez-vous n'est jamais « fait » : il sort de la carte quand son créneau est passé.
+  const termine = (e: ElementProgramme) => {
+    if (e.genre === 'bloc') return actionsDe(e).every((a) => faits.has(a.id));
+    if (e.genre === 'seance')
+      return estCleSeance(e.source.id) && seancesFaites.includes(e.source.id);
+    return faits.has(e.id);
+  };
+  // La carte « Maintenant » : ce qui est en cours, sinon le prochain élément pas encore fait, sinon
+  // ce qui est resté en retard plus tôt dans la journée (un rendez-vous passé, lui, ne l'est pas).
+  const dates = rangees.filter((e) => e.debut && !termine(e));
+  const focus =
+    dates.find((e) => Date.parse(e.debut ?? '') <= maintenant && maintenant < fin(e)) ??
+    dates.find((e) => Date.parse(e.debut ?? '') > maintenant) ??
+    dates.find((e) => e.genre !== 'rdv' && fin(e) <= maintenant) ??
+    null;
+  const ensuite = focus
+    ? (dates.find(
+        (e) => e !== focus && Date.parse(e.debut ?? '') >= Math.max(fin(focus), maintenant),
+      ) ?? null)
+    : null;
   // L'élément dont le créneau contient l'heure actuelle (la ligne mise en évidence dans la frise).
   const enCoursDe = (e: ElementProgramme) => {
     if (!e.debut) return false;
@@ -212,18 +232,33 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
     if (e.genre === 'bloc') {
       const actions = actionsDe(e);
       const restantes = actions.filter((a) => !faits.has(a.id)).length;
+      const resume = (
+        <>
+          <strong>Actions · {duree(e.minutes)}</strong>
+          <span className="muted small">
+            {actions.length === 0
+              ? 'aucune action'
+              : `${restantes} action${restantes > 1 ? 's' : ''} à faire`}
+          </span>
+        </>
+      );
+      // Le bloc affiché dans la carte « Maintenant » n'y est pas répété : une ligne suffit.
+      if (e.id === focus?.id) {
+        return (
+          <li key={e.id} className="cockpit-jour-element bloc maintenant">
+            {heure}
+            <div className="cockpit-jour-corps cockpit-jour-resume">
+              {resume}
+              <span className="badge teal">dans la carte Maintenant</span>
+            </div>
+          </li>
+        );
+      }
       return (
         <li key={e.id} className={`cockpit-jour-element bloc${enCoursDe(e) ? ' maintenant' : ''}`}>
           {heure}
-          <details className="cockpit-jour-corps" open={e.id === blocOuvert?.id || undefined}>
-            <summary>
-              <strong>Actions · {duree(e.minutes)}</strong>
-              <span className="muted small">
-                {actions.length === 0
-                  ? 'aucune action'
-                  : `${restantes} action${restantes > 1 ? 's' : ''} à faire`}
-              </span>
-            </summary>
+          <details className="cockpit-jour-corps">
+            <summary>{resume}</summary>
             {actions.length > 0 && (
               <ul className="cockpit-jour-actions">
                 {actions.map((a) => (
@@ -310,57 +345,67 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
   };
 
   const nDebord = debordement.length;
+  const semaine = donnees.semaineAValider;
+  const tousOnglets: Onglet[] = [...onglets];
+  tousOnglets.splice(Math.min(2, tousOnglets.length), 0, {
+    id: 'temps',
+    titre: 'Temps par espace',
+    contenu: <TempsParEspace temps={donnees.ouJenSuis.temps} />,
+  });
 
   return (
     <section className="cockpit-jour" aria-label="Programme du jour">
       <header className="cockpit-jour-entete">
         <div className="cockpit-jour-titre">
-          <h2 className="cockpit-date">
-            {new Date().toLocaleDateString('fr-FR', {
-              timeZone: 'Europe/Paris',
-              weekday: 'long',
-              day: 'numeric',
-              month: 'long',
-            })}
-          </h2>
-          <p>
-            {nomEspace(programme.espaceDuJour)}
-            {dapresAgenda && (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span>d&apos;après l&apos;agenda</span>
-              </>
-            )}
-          </p>
+          <h2 className="cockpit-date">{date}</h2>
+          <div className="cockpit-jour-mandat">
+            <label>
+              <span>Mandat du jour</span>
+              <select
+                value={choix}
+                disabled={enCours}
+                onChange={(ev) => {
+                  const v = ev.target.value;
+                  remplacer(choisirMandatDuJour(slug, jour, v === SELON_AGENDA ? null : v));
+                }}
+              >
+                <option value={SELON_AGENDA}>Selon l&apos;agenda</option>
+                <option value={MON_ACTIVITE}>Mon activité</option>
+                {mandats.map((m) => (
+                  <option key={m.slug} value={m.slug}>
+                    {m.nom}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="muted small">
+              {dapresAgenda
+                ? `${nomEspace(programme.espaceDuJour)}, d'après l'agenda`
+                : mandatChoisi !== null
+                  ? 'choisi par vous'
+                  : ''}
+            </span>
+          </div>
         </div>
-        <label>
-          <span>Mandat du jour</span>
-          <select
-            value={choix}
-            disabled={enCours}
-            onChange={(ev) => {
-              const v = ev.target.value;
-              remplacer(choisirMandatDuJour(slug, jour, v === SELON_AGENDA ? null : v));
-            }}
-          >
-            <option value={SELON_AGENDA}>Selon l&apos;agenda</option>
-            <option value={MON_ACTIVITE}>Mon activité</option>
-            {mandats.map((m) => (
-              <option key={m.slug} value={m.slug}>
-                {m.nom}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          className="btn sm"
-          disabled={enCours}
-          onClick={() => remplacer(reorganiserJour(slug, jour))}
-        >
-          <Icon name="refresh" />
-          Réorganiser la suite de la journée
-        </button>
+        <div className="cockpit-signaux">
+          {semaine && (
+            <button
+              type="button"
+              className="cockpit-signal attention"
+              onClick={() => setSemaineOuverte(semaine)}
+            >
+              <Icon name="cal" />
+              Semaine du{' '}
+              {new Date(`${semaine}T12:00:00Z`).toLocaleDateString('fr-FR', {
+                timeZone: 'UTC',
+                day: 'numeric',
+                month: 'long',
+              })}{' '}
+              à valider
+            </button>
+          )}
+          {signaux}
+        </div>
       </header>
 
       {agenda === 'erreur' && (
@@ -383,26 +428,6 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
           {`Autre présence ce jour : ${nomEspace(autre)} — la plus longue a été retenue`}
         </p>
       ))}
-      {donnees.semaineAValider && (
-        <p className="alert blue cockpit-jour-rappel" role="status">
-          <span>
-            La semaine du{' '}
-            {new Date(`${donnees.semaineAValider}T12:00:00Z`).toLocaleDateString('fr-FR', {
-              timeZone: 'UTC',
-              day: 'numeric',
-              month: 'long',
-            })}{' '}
-            n&apos;est pas validée.
-          </span>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => setSemaineOuverte(donnees.semaineAValider ?? null)}
-          >
-            Valider la semaine
-          </button>
-        </p>
-      )}
       {semaineOuverte && (
         <Semaine
           slug={slug}
@@ -430,67 +455,87 @@ export function Journee({ slug, rail }: { slug: string; rail?: ReactNode }) {
       )}
 
       <div className="cockpit-jour-colonnes">
-        <section className="cockpit-jour-programme" aria-label="Programme">
-          <div className="cockpit-jour-programme-tete">
-            <h3>
-              Ma journée <span className="muted small">{duree(prevu)} prévues</span>
-            </h3>
-            <label className="cockpit-jour-filtre">
-              <span>Espace affiché</span>
-              <select value={espaceFiltre} onChange={(ev) => setFiltre(ev.target.value)}>
-                <option value="">Tous les espaces</option>
-                <option value={slug}>Mon activité</option>
-                {mandats.map((m) => (
-                  <option key={m.slug} value={m.slug}>
-                    {m.nom}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {rangees.length === 0 ? (
-            <p className="muted">
-              {espaceFiltre
-                ? `Rien de prévu aujourd'hui pour ${nomEspace(espaceFiltre)}.`
-                : "Rien de prévu aujourd'hui."}
-            </p>
-          ) : (
-            <ol className="cockpit-jour-liste">{rangees.map((e) => ligne(e, true))}</ol>
-          )}
-          {nDebord > 0 && (
-            <p className="cockpit-jour-debord" role="status">
-              {nDebord === 1
-                ? '1 élément ne tient pas dans la journée'
-                : `${nDebord} éléments ne tiennent pas dans la journée`}
-            </p>
-          )}
-          {aPlacer.length > 0 && (
-            <details className="cockpit-jour-replie">
-              <summary>À placer ({aPlacer.length})</summary>
-              <ul className="cockpit-jour-liste">{aPlacer.map((e) => ligne(e, false))}</ul>
-            </details>
-          )}
-          {nDebord > 0 && (
-            <details className="cockpit-jour-replie">
-              <summary>Débordement ({nDebord})</summary>
-              <ul className="cockpit-jour-liste">
-                {debordement.map((e) => ligne(e, false, true))}
-              </ul>
-            </details>
-          )}
-        </section>
+        <div className="cockpit-jour-principal">
+          <Maintenant
+            slug={slug}
+            focus={focus}
+            ensuite={ensuite}
+            actions={focus?.genre === 'bloc' ? actionsDe(focus) : []}
+            maintenant={maintenant}
+            faits={faits}
+            seancesFaites={seancesFaites}
+            enCours={enCours}
+            rienDePrevu={rangees.length === 0}
+            etiquettes={(e) => (
+              <>
+                {etiquettes(e)}
+                {boutonMission(e)}
+              </>
+            )}
+            caseTravail={caseTravail}
+            onFait={cocherTravail}
+            onSeance={cocherSeance}
+          />
+          <section className="cockpit-jour-programme" aria-label="Programme">
+            <div className="cockpit-jour-programme-tete">
+              <h3>
+                Ma journée <span className="muted small">{duree(prevu)} prévues</span>
+              </h3>
+              <button
+                type="button"
+                className="btn sm ghost"
+                disabled={enCours}
+                onClick={() => remplacer(reorganiserJour(slug, jour))}
+              >
+                <Icon name="refresh" />
+                Réorganiser la suite
+              </button>
+            </div>
+            {mandats.length > 0 && (
+              <p className="cockpit-jour-legende muted small">
+                Le travail des autres espaces porte leur nom.
+              </p>
+            )}
+            {rangees.length === 0 ? (
+              <p className="muted">Rien de prévu aujourd&apos;hui.</p>
+            ) : (
+              <ol className="cockpit-jour-liste">{rangees.map((e) => ligne(e, true))}</ol>
+            )}
+            {aPlacer.length > 0 && (
+              <details className="cockpit-jour-replie">
+                <summary>À placer ({aPlacer.length})</summary>
+                <ul className="cockpit-jour-liste">{aPlacer.map((e) => ligne(e, false))}</ul>
+              </details>
+            )}
+            {nDebord > 0 && (
+              <details className="cockpit-jour-replie debord">
+                <summary>
+                  Ne tient pas aujourd&apos;hui ({nDebord})
+                  <span className="sr-only">
+                    {nDebord === 1
+                      ? ' : 1 élément ne tient pas dans la journée'
+                      : ` : ${nDebord} éléments ne tiennent pas dans la journée`}
+                  </span>
+                </summary>
+                <ul className="cockpit-jour-liste">
+                  {debordement.map((e) => ligne(e, false, true))}
+                </ul>
+              </details>
+            )}
+          </section>
+        </div>
         <div className="cockpit-jour-rail">
           <OuJenSuis
             donnees={donnees.ouJenSuis}
             slug={slug}
             mandats={mandats}
-            espace={espaceFiltre}
             onReglages={() => void charger()}
           />
           <MissionsConfiees missions={donnees.missions} />
-          {rail}
+          {colonne}
         </div>
       </div>
+      <Onglets onglets={tousOnglets} label="Suivi" />
     </section>
   );
 }

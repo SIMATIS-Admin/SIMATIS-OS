@@ -460,25 +460,28 @@ export function Prospection({ slug, ouvrir }: { slug: string; ouvrir?: string | 
   );
 }
 
-// Panneau du Brief du jour : mêmes chiffres que l'accueil. Il disparaît si l'API ne répond pas :
-// le Brief reste utilisable sans lui.
+// Onglet « Prospection du jour » du cockpit : mêmes chiffres que l'accueil. Si l'API ne répond pas,
+// l'onglet le dit et le reste du cockpit reste utilisable.
 export function PanneauProspection({ slug }: { slug: string }) {
   const [stats, setStats] = useState<StatsProspection | null>(null);
+  const [erreur, setErreur] = useState(false);
 
   useEffect(() => {
     fetchProspection(slug).then(
       (v) => setStats(v.stats),
-      () => setStats(null),
+      () => setErreur(true),
     );
   }, [slug]);
 
-  if (!stats) return null;
+  if (!stats)
+    return (
+      <p className="muted" role="status">
+        {erreur ? 'Prospection momentanément indisponible.' : 'Chargement de la prospection…'}
+      </p>
+    );
   return (
-    <details className="panel brief-historique">
-      <summary>
-        Prospection du jour <Icon name="down" />
-      </summary>
-      <div className="panel-b">
+    <div className="cockpit-prospection">
+      <div>
         <JaugeJour jour={stats.jour} objectif={stats.objectif} />
         <p className="small" style={{ margin: '10px 0 0' }}>
           Relances faites aujourd'hui : <b className="num">{stats.relancesFaites}</b> · restantes :{' '}
@@ -493,6 +496,6 @@ export function PanneauProspection({ slug }: { slug: string }) {
           </a>
         </p>
       </div>
-    </details>
+    </div>
   );
 }

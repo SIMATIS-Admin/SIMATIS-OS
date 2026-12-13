@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   fetchBrief,
   fetchCompteurRdv,
@@ -7,7 +7,6 @@ import {
   type Compte,
 } from '../api.js';
 import { Icon } from '../icons.js';
-import { PanneauProspection } from './Prospection.js';
 import { Tip } from './widgets.js';
 
 const heure = (iso: string) =>
@@ -68,7 +67,9 @@ function Periode({
   );
 }
 
-export function Brief({ slug, children }: { slug: string; children?: ReactNode }) {
+// Le haut du brief d'un mandat : le prochain rendez-vous et les repères du jour. L'activité récente
+// et la prospection vivent dans les onglets du cockpit.
+export function Brief({ slug }: { slug: string }) {
   const [data, setData] = useState<BriefData | null>(null);
   const [maintenant, setMaintenant] = useState(() => Date.now());
   const [message, setMessage] = useState<string | null>(null);
@@ -134,7 +135,6 @@ export function Brief({ slug, children }: { slug: string; children?: ReactNode }
 
   const { retard, jour } = data.aFaire;
   const taches = `#/${slug}/taches`;
-  const veille = data.realisees.veille;
   const prochain =
     data.rdvEtat === 'ok'
       ? data.rdv
@@ -196,47 +196,64 @@ export function Brief({ slug, children }: { slug: string; children?: ReactNode }
           </a>
         )}
       </div>
-      {children && <div className="brief-intermede">{children}</div>}
-      <div className="brief-details">
-        <details className="panel brief-historique">
-          <summary>
-            Mon activité récente <Icon name="down" />
-          </summary>
-          <div className="panel-h">
-            <h2>
-              Activité{' '}
-              <Tip text="Tâches marquées faites, par canal, et rendez-vous tenus : terminés, avec au moins un invité, hors événements sur la journée entière. Jours comptés à l'heure de Paris." />
-            </h2>
-            {data.realisees.aujourdhui.total > 0 && (
-              <span className="small muted">
-                Aujourd'hui : <b className="num">{data.realisees.aujourdhui.total}</b>
-              </span>
-            )}
-          </div>
-          <div className="panel-b activ">
-            <Periode
-              titre="Dernier jour ouvré"
-              sous={jourCourt(veille.jour)}
-              c={veille}
-              rdv={data.rdvTenus?.veille ?? null}
-            />
-            <Periode
-              titre="7 derniers jours"
-              sous="avec aujourd'hui"
-              c={data.realisees.semaine}
-              rdv={data.rdvTenus?.semaine ?? null}
-            />
-            <Periode
-              titre="30 derniers jours"
-              sous="avec aujourd'hui"
-              c={data.realisees.mois}
-              rdv={data.rdvTenus?.mois ?? null}
-            />
-          </div>
-        </details>
+    </div>
+  );
+}
+
+// L'activité récente (tâches faites par canal, rendez-vous tenus) : un onglet du cockpit.
+export function ActiviteRecente({ slug }: { slug: string }) {
+  const [data, setData] = useState<BriefData | null>(null);
+  const [erreur, setErreur] = useState(false);
+  useEffect(() => {
+    let actif = true;
+    fetchBrief(slug).then(
+      (d) => actif && setData(d),
+      () => actif && setErreur(true),
+    );
+    return () => {
+      actif = false;
+    };
+  }, [slug]);
+
+  if (!data)
+    return (
+      <p className="muted" role="status">
+        {erreur ? 'Activité momentanément indisponible.' : 'Chargement de l’activité…'}
+      </p>
+    );
+  const veille = data.realisees.veille;
+  return (
+    <div className="brief-historique">
+      <div className="panel-h">
+        <h3>
+          Activité{' '}
+          <Tip text="Tâches marquées faites, par canal, et rendez-vous tenus : terminés, avec au moins un invité, hors événements sur la journée entière. Jours comptés à l'heure de Paris." />
+        </h3>
+        {data.realisees.aujourdhui.total > 0 && (
+          <span className="small muted">
+            Aujourd'hui : <b className="num">{data.realisees.aujourdhui.total}</b>
+          </span>
+        )}
       </div>
-      <div className="brief-details">
-        <PanneauProspection slug={slug} />
+      <div className="panel-b activ">
+        <Periode
+          titre="Dernier jour ouvré"
+          sous={jourCourt(veille.jour)}
+          c={veille}
+          rdv={data.rdvTenus?.veille ?? null}
+        />
+        <Periode
+          titre="7 derniers jours"
+          sous="avec aujourd'hui"
+          c={data.realisees.semaine}
+          rdv={data.rdvTenus?.semaine ?? null}
+        />
+        <Periode
+          titre="30 derniers jours"
+          sous="avec aujourd'hui"
+          c={data.realisees.mois}
+          rdv={data.rdvTenus?.mois ?? null}
+        />
       </div>
     </div>
   );
