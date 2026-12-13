@@ -19,6 +19,8 @@ export type TacheOuverte = {
   // Tâche créée par la validation de la semaine (liée à une action d'un plan) : Marc l'a choisie
   // pour ce jour, elle passe avant le reste.
   planifiee?: boolean;
+  // Tâche « Confier une mission » (lot 3b) : l'écran y met le bouton qui l'envoie au client.
+  mission?: boolean;
 };
 
 // Les consommateurs distinguent les éléments par `genre`, jamais par `source.type` : un bloc
@@ -36,6 +38,8 @@ export type Element = {
   objectif?: number;
   // `#/<slug>/prospection`, `#/<slug>/radar` ou `#/<slug>/publications`.
   ecran?: string;
+  // Tâche de mission à confier au client : le bouton « Confier la mission » s'y affiche.
+  mission?: boolean;
 };
 
 // Même règle pour les listes du programme : temps prévu = somme hors `genre === 'action'`.
@@ -194,6 +198,7 @@ export function construireProgramme(e: EntreesProgramme): Programme {
         minutes,
         source: { type: 'tache', id: t.id, slug: t.slug },
         retard: t.echeance !== null && jourDe(t.echeance, FUSEAU) < e.jour,
+        ...(t.mission ? { mission: true } : {}),
       },
       echeance: t.echeance?.getTime() ?? null,
       duJour: chezMandat && t.slug === e.espaceDuJour,
