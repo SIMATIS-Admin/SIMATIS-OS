@@ -217,11 +217,11 @@ describe('Semaine à planifier', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Serveur indisponible');
   });
 
-  it('le bandeau n’appelle le serveur qu’à l’ouverture de la fenêtre', async () => {
+  it('la pastille n’appelle le serveur qu’à l’ouverture de la fenêtre', async () => {
     api.fetchSemaineCockpit.mockResolvedValue(semaine({}, []));
     render(<PlanifierSemaine slug="simatis" />);
     expect(api.fetchSemaineCockpit).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Planifier' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Planifier la semaine' }));
     expect(await screen.findByRole('dialog', { name: 'Planifier la semaine' })).toBeTruthy();
     expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis', undefined);
   });

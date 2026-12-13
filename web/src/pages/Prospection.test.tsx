@@ -156,10 +156,11 @@ describe('PanneauProspection (Brief du jour)', () => {
     expect(lien.getAttribute('href')).toBe('#/simatis/prospection');
   });
 
-  it("disparaît sans erreur quand l'API échoue", async () => {
+  it("dit simplement que la prospection est indisponible quand l'API échoue", async () => {
     reponse = () => Promise.resolve(new Response('{}', { status: 500 }));
     const { container } = render(<PanneauProspection slug="simatis" />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(container.textContent).toBe('');
+    await waitFor(() =>
+      expect(container.textContent).toBe('Prospection momentanément indisponible.'),
+    );
   });
 });

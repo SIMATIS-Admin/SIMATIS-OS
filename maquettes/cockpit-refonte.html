@@ -1,0 +1,1692 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cockpit — maquette de la refonte</title>
+    <meta
+      name="claude:search"
+      content="Maquette cliquable d'un tableau de bord commercial du jour : une carte « Maintenant » pour l'action en cours, une frise de la journée, le cap du mois et des indicateurs commerciaux. Interface claire bleu marine et menthe, avec données fictives. On coche des actions, filtre la journée et ouvre une fenêtre latérale."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap"
+    />
+    <style>
+      /* Jetons repris de web/src/styles.css : la maquette garde l'identité de l'OS. */
+      :root {
+        /* L'OS n'a qu'un thème clair : la maquette le garde même si le lecteur est en sombre. */
+        color-scheme: light;
+        --navy: #0c376b;
+        --navy-2: #0a2d58;
+        --navy-3: #164a88;
+        --mint: #9ff7e8;
+        --mint-bg: #e9fbf7;
+        --teal: #41a594;
+        --teal-ink: #2a7a6c;
+        --ink: #12253f;
+        --ink-2: #4a5b72;
+        --ink-3: #5a687d;
+        --line: #dce3ec;
+        --line-2: #ebf0f5;
+        --bg: #f3f6f9;
+        --white: #fff;
+        --amber: #865704;
+        --amber-bg: #fff4dc;
+        --red: #c0442e;
+        --red-bg: #fcebe7;
+        --green: #2f8f5b;
+        --green-bg: #e5f5ec;
+        --blue-bg: #e8f0fa;
+        --on-navy-2: #bccde4;
+        --f: 'Archivo', system-ui, sans-serif;
+        --f-num: 'IBM Plex Mono', ui-monospace, monospace;
+        --r-s: 6px;
+        --r-m: 10px;
+        --ombre: 0 1px 2px rgba(18, 37, 63, 0.05), 0 4px 14px -6px rgba(18, 37, 63, 0.1);
+      }
+      * {
+        box-sizing: border-box;
+        scrollbar-color: var(--ink-3) var(--line-2);
+        scrollbar-width: thin;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        font: 15px/1.5 var(--f);
+        color: var(--ink);
+        background: var(--bg);
+        -webkit-font-smoothing: antialiased;
+        caret-color: var(--teal);
+      }
+      ::selection {
+        background: var(--mint);
+        color: var(--navy-2);
+      }
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
+      }
+      p {
+        margin: 0;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      a {
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--teal);
+        outline-offset: 2px;
+        border-radius: var(--r-s);
+      }
+      /* Les display des composants ne doivent pas faire réapparaître un élément masqué. */
+      [hidden] {
+        display: none !important;
+      }
+      #toutes-etapes > summary {
+        list-style: none;
+      }
+      #toutes-etapes > summary::-webkit-details-marker {
+        display: none;
+      }
+      .num {
+        font-family: var(--f-num);
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+      }
+      .muted {
+        color: var(--ink-3);
+      }
+      svg.i {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* ---------- Coquille de l'OS (simplifiée, pour situer l'écran) ---------- */
+      .app {
+        display: grid;
+        grid-template-columns: 232px 1fr;
+        min-height: 100vh;
+      }
+      .side {
+        background: var(--navy);
+        color: #dbe6f4;
+        padding: 18px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .logo {
+        font-weight: 800;
+        color: #fff;
+        font-size: 17px;
+        padding: 4px 10px 18px;
+        letter-spacing: 0.02em;
+      }
+      .logo span {
+        color: var(--mint);
+        font-weight: 600;
+      }
+      .side a {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 10px;
+        border-radius: var(--r-s);
+        text-decoration: none;
+        font-size: 14px;
+      }
+      .side a:hover {
+        background: rgba(255, 255, 255, 0.07);
+      }
+      .side a.on {
+        background: var(--mint);
+        color: var(--navy-2);
+        font-weight: 600;
+      }
+      .side .grp {
+        font-size: 12px;
+        color: #93a9c6;
+        padding: 14px 10px 4px;
+      }
+      .main {
+        min-width: 0;
+      }
+      .top {
+        height: 60px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 0 28px;
+        background: var(--white);
+        border-bottom: 1px solid var(--line);
+        position: sticky;
+        top: 0;
+        z-index: 5;
+      }
+      .top h1 {
+        font-size: 20px;
+      }
+      .recherche {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: min(420px, 40vw);
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--r-s);
+        color: var(--ink-3);
+        font-size: 14px;
+        background: var(--bg);
+      }
+
+      /* ---------- Page ---------- */
+      .page {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 28px 28px 120px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 22px;
+      }
+
+      /* En-tête : la date, le mandat du jour, les signaux. */
+      .entete {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 14px 24px;
+      }
+      .entete h2 {
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+      }
+      .mandat {
+        margin-top: 6px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--ink-2);
+        font-size: 14px;
+      }
+      .mandat select {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--white)
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a5b72' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+          no-repeat right 8px center / 16px;
+        border-radius: 999px;
+        padding: 5px 30px 5px 12px;
+        font-weight: 600;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .mandat .source {
+        color: var(--ink-3);
+      }
+      .signaux {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .signal {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 6px 8px 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--white);
+        font-size: 14px;
+        cursor: pointer;
+        transition: border-color 0.15s;
+      }
+      .signal:hover {
+        border-color: var(--ink-3);
+      }
+      .signal .pastille {
+        min-width: 24px;
+        height: 24px;
+        padding: 0 7px;
+        border-radius: 999px;
+        display: inline-grid;
+        place-items: center;
+        font: 600 13px var(--f-num);
+        background: var(--navy);
+        color: #fff;
+      }
+      .signal.attention {
+        background: var(--amber-bg);
+        border-color: #f0d9a8;
+        color: #6b4705;
+      }
+      .signal.attention .pastille {
+        background: var(--amber);
+      }
+      .signal .fleche {
+        color: var(--ink-3);
+      }
+
+      /* Grille principale : le travail à gauche, le cap à droite. */
+      .grille {
+        display: grid;
+        grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+        gap: 22px;
+        align-items: start;
+      }
+      .col {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 22px;
+      }
+      .bloc {
+        background: var(--white);
+        border: 1px solid var(--line);
+        border-radius: var(--r-m);
+        box-shadow: var(--ombre);
+      }
+      .bloc-tete {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 18px 20px 12px;
+      }
+      .bloc-tete h3 {
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .bloc-tete .aside {
+        margin-left: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      /* Boutons (repris de .btn de l'OS) */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 40px;
+        padding: 7px 14px;
+        border-radius: var(--r-s);
+        border: 1px solid var(--line);
+        background: var(--white);
+        font-weight: 600;
+        font-size: 14px;
+        white-space: nowrap;
+        cursor: pointer;
+        text-decoration: none;
+        transition:
+          background 0.15s,
+          border-color 0.15s;
+      }
+      .btn:hover {
+        border-color: var(--ink-3);
+      }
+      .btn.ghost {
+        border-color: transparent;
+        color: var(--ink-2);
+        background: none;
+      }
+      .btn.ghost:hover {
+        background: var(--line-2);
+      }
+      .btn.primary {
+        background: var(--navy);
+        border-color: var(--navy);
+        color: #fff;
+      }
+      .btn.primary:hover {
+        background: var(--navy-3);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      /* ---------- Maintenant ---------- */
+      .maintenant {
+        background: var(--navy);
+        color: #fff;
+        border-radius: var(--r-m);
+        padding: 22px 24px 20px;
+        box-shadow: 0 10px 30px -14px rgba(10, 45, 88, 0.55);
+        display: grid;
+        gap: 16px;
+      }
+      .maintenant-tete {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        color: var(--on-navy-2);
+      }
+      .direct {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--mint);
+        font-weight: 600;
+      }
+      .direct::before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--mint);
+      }
+      .maintenant h3 {
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .maintenant h3 + p {
+        color: var(--on-navy-2);
+        margin-top: 4px;
+      }
+      .avance {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--on-navy-2);
+      }
+      .avance .rail {
+        flex: 1;
+        height: 6px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.14);
+        overflow: hidden;
+      }
+      .avance .rail i {
+        display: block;
+        height: 100%;
+        background: var(--mint);
+        border-radius: 3px;
+        transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .actions-now {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 2px;
+      }
+      .actions-now li {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 12px;
+        border-radius: var(--r-s);
+        background: rgba(255, 255, 255, 0.06);
+        transition: background 0.15s;
+      }
+      .actions-now li:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+      .actions-now .quoi {
+        flex: 1;
+        min-width: 0;
+      }
+      .actions-now .quoi small {
+        display: block;
+        color: var(--on-navy-2);
+        font-size: 13px;
+      }
+      .actions-now li.fait .quoi > span {
+        text-decoration: line-through;
+        text-decoration-color: var(--mint);
+        color: var(--on-navy-2);
+      }
+      .canal {
+        font-size: 12px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(159, 247, 232, 0.14);
+        color: var(--mint);
+        white-space: nowrap;
+      }
+      .maintenant-pied {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+      .btn.lancer {
+        background: var(--mint);
+        border-color: var(--mint);
+        color: var(--navy-2);
+        min-height: 46px;
+        padding: 9px 20px;
+        font-size: 15px;
+      }
+      .btn.lancer:hover {
+        background: #c3fbf1;
+      }
+      .btn.sur-navy {
+        background: transparent;
+        border-color: rgba(255, 255, 255, 0.25);
+        color: #fff;
+      }
+      .btn.sur-navy:hover {
+        border-color: rgba(255, 255, 255, 0.6);
+      }
+      .maintenant-pied .apres {
+        margin-left: auto;
+        font-size: 13px;
+        color: var(--on-navy-2);
+      }
+
+      .retour {
+        font-size: 14px;
+        color: var(--mint);
+      }
+      .retour:empty {
+        display: none;
+      }
+      .etq-sombre {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        color: #fff;
+        white-space: nowrap;
+      }
+      .alerte-agenda {
+        margin: 0 20px 8px;
+        padding: 10px 12px;
+        border-radius: var(--r-s);
+        background: var(--amber-bg);
+        color: #5c3c03;
+        font-size: 14px;
+      }
+      .alerte-agenda a {
+        font-weight: 600;
+        text-underline-offset: 3px;
+      }
+      .menu-mobile {
+        display: none;
+      }
+
+      /* Cases à cocher */
+      .case {
+        appearance: none;
+        width: 22px;
+        height: 22px;
+        flex: none;
+        margin: 0;
+        border-radius: 6px;
+        border: 2px solid var(--line);
+        background: var(--white);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition:
+          background 0.15s,
+          border-color 0.15s;
+      }
+      .case::after {
+        content: '';
+        width: 10px;
+        height: 6px;
+        border: solid #fff;
+        border-width: 0 0 2.5px 2.5px;
+        transform: translateY(-1px) rotate(-45deg) scale(0);
+        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .case:checked {
+        background: var(--teal);
+        border-color: var(--teal);
+      }
+      .case:checked::after {
+        transform: translateY(-1px) rotate(-45deg) scale(1);
+      }
+      .case:hover:not(:checked) {
+        border-color: var(--ink-3);
+      }
+      .maintenant .case {
+        border-color: rgba(255, 255, 255, 0.4);
+        background: transparent;
+      }
+      .maintenant .case:checked {
+        background: var(--mint);
+        border-color: var(--mint);
+      }
+      .maintenant .case::after {
+        border-color: var(--navy-2);
+      }
+
+      /* ---------- Ma journée (frise) ---------- */
+      .filtres {
+        display: flex;
+        gap: 4px;
+        padding: 3px;
+        background: var(--line-2);
+        border-radius: 999px;
+      }
+      .filtres button {
+        border: 0;
+        background: none;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink-2);
+        cursor: pointer;
+      }
+      .filtres button[aria-pressed='true'] {
+        background: var(--white);
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(18, 37, 63, 0.12);
+      }
+      .resume {
+        padding: 0 20px 8px;
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+      .frise {
+        list-style: none;
+        margin: 0;
+        padding: 6px 12px 12px;
+      }
+      .ev {
+        display: grid;
+        grid-template-columns: 54px 32px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 8px;
+        border-radius: var(--r-s);
+        position: relative;
+      }
+      .ev + .ev {
+        border-top: 1px solid var(--line-2);
+      }
+      .ev .h {
+        font: 500 13px var(--f-num);
+        color: var(--ink-2);
+      }
+      .ev .pic {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--line-2);
+        color: var(--ink-2);
+      }
+      .ev .pic svg.i {
+        width: 16px;
+        height: 16px;
+      }
+      .ev.rdv .pic {
+        background: var(--blue-bg);
+        color: var(--navy-3);
+      }
+      .ev.seance .pic {
+        background: var(--mint-bg);
+        color: var(--teal-ink);
+      }
+      .ev .titre {
+        font-weight: 600;
+      }
+      .ev .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        font-size: 13px;
+        color: var(--ink-3);
+      }
+      .ev .droite {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .ev.encours {
+        background: var(--mint-bg);
+        border-top-color: transparent;
+      }
+      .ev.encours + .ev {
+        border-top-color: transparent;
+      }
+      .ev.passe .titre,
+      .ev.passe .h {
+        color: var(--ink-3);
+      }
+      .ev.fait .titre {
+        text-decoration: line-through;
+        color: var(--ink-3);
+      }
+      .etq {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--line-2);
+        color: var(--ink-2);
+        white-space: nowrap;
+      }
+      .etq.espace {
+        background: var(--blue-bg);
+        color: var(--navy-3);
+      }
+      .etq.retard {
+        background: var(--amber-bg);
+        color: var(--amber);
+      }
+      .etq.encours {
+        background: var(--teal-ink);
+        color: #fff;
+      }
+      .ligne-maintenant {
+        list-style: none;
+        display: grid;
+        grid-template-columns: 54px 1fr;
+        align-items: center;
+        gap: 12px;
+        padding: 0 8px;
+        margin: -1px 0;
+        position: relative;
+        z-index: 1;
+      }
+      .ligne-maintenant span {
+        font: 600 12px var(--f-num);
+        color: var(--teal-ink);
+      }
+      .ligne-maintenant i {
+        height: 2px;
+        background: var(--teal);
+        border-radius: 2px;
+        position: relative;
+      }
+      .ligne-maintenant i::before {
+        content: '';
+        position: absolute;
+        left: -4px;
+        top: -3px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--teal);
+      }
+      .frise-pied {
+        border-top: 1px solid var(--line);
+        display: grid;
+      }
+      .frise-pied details {
+        border-top: 1px solid var(--line-2);
+      }
+      .frise-pied details:first-child {
+        border-top: 0;
+      }
+      .frise-pied summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 20px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .frise-pied summary::-webkit-details-marker {
+        display: none;
+      }
+      .frise-pied summary .chev {
+        margin-left: auto;
+        color: var(--ink-3);
+        transition: transform 0.2s;
+      }
+      .frise-pied details[open] .chev {
+        transform: rotate(180deg);
+      }
+      .frise-pied summary .muted {
+        font-weight: 400;
+      }
+      .frise-pied ul {
+        list-style: none;
+        margin: 0;
+        padding: 0 12px 12px;
+      }
+      .compte {
+        font: 600 12px var(--f-num);
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--line-2);
+      }
+      .compte.attention {
+        background: var(--amber-bg);
+        color: var(--amber);
+      }
+
+      /* ---------- Cap du mois ---------- */
+      .cap {
+        padding: 0 20px 20px;
+        display: grid;
+        gap: 14px;
+      }
+      .objectif-valeur {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+      .objectif-valeur strong {
+        font: 600 30px var(--f-num);
+        letter-spacing: -0.04em;
+      }
+      .jauge {
+        height: 10px;
+        border-radius: 5px;
+        background: var(--line-2);
+        position: relative;
+        overflow: hidden;
+      }
+      .jauge i {
+        position: absolute;
+        inset: 0 auto 0 0;
+        background: var(--teal);
+        border-radius: 5px;
+      }
+      .jauge b {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: var(--ink);
+        opacity: 0.4;
+      }
+      .cap .legende {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        color: var(--ink-3);
+      }
+      .rythme {
+        border-top: 1px solid var(--line-2);
+        padding-top: 14px;
+        display: grid;
+        gap: 10px;
+      }
+      .rythme h4 {
+        margin: 0;
+        font-size: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+      .rythme h4 span {
+        font-weight: 400;
+        font-size: 13px;
+        color: var(--ink-3);
+      }
+      .etape {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 4px 12px;
+        font-size: 14px;
+      }
+      .etape .barre {
+        grid-column: 1 / -1;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line-2);
+        overflow: hidden;
+      }
+      .etape .barre i {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background: var(--teal);
+      }
+      .etape.retard .barre i {
+        background: var(--amber);
+      }
+      .etape.retard .v {
+        color: var(--amber);
+      }
+      .lien {
+        border: 0;
+        background: none;
+        padding: 0;
+        color: var(--navy-3);
+        font-weight: 600;
+        font-size: 14px;
+        cursor: pointer;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        text-decoration-color: var(--line);
+        justify-self: start;
+      }
+      .lien:hover {
+        text-decoration-color: currentColor;
+      }
+      .vide-objectif {
+        display: grid;
+        gap: 12px;
+        padding: 16px;
+        border-radius: var(--r-s);
+        background: var(--bg);
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+      .vide-objectif strong {
+        color: var(--ink);
+        font-size: 15px;
+      }
+
+      /* ---------- Commercial ---------- */
+      .indic {
+        list-style: none;
+        margin: 0;
+        padding: 0 8px 8px;
+      }
+      .indic a {
+        display: grid;
+        grid-template-columns: 32px 1fr auto 18px;
+        align-items: center;
+        gap: 12px;
+        padding: 12px;
+        border-radius: var(--r-s);
+        text-decoration: none;
+        transition: background 0.15s;
+      }
+      .indic li + li a {
+        border-top: 1px solid var(--line-2);
+      }
+      .indic a:hover {
+        background: var(--bg);
+      }
+      .indic .pic {
+        width: 32px;
+        height: 32px;
+        border-radius: var(--r-s);
+        display: grid;
+        place-items: center;
+        background: var(--line-2);
+        color: var(--ink-2);
+      }
+      .indic .nom {
+        font-weight: 600;
+      }
+      .indic .nom small {
+        display: block;
+        font-weight: 400;
+        font-size: 13px;
+        color: var(--ink-3);
+      }
+      .indic .chiffres {
+        text-align: right;
+        font-size: 13px;
+        color: var(--ink-3);
+      }
+      .indic .chiffres strong {
+        display: block;
+        font: 600 18px var(--f-num);
+        color: var(--ink);
+      }
+      .indic .chiffres .attention {
+        color: var(--amber);
+      }
+      .indic .fl {
+        color: var(--ink-3);
+      }
+
+      /* ---------- Onglets du bas ---------- */
+      .onglets {
+        display: flex;
+        gap: 4px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+      }
+      .onglets button {
+        border: 0;
+        background: none;
+        padding: 16px 12px 14px;
+        font-weight: 600;
+        font-size: 14px;
+        color: var(--ink-3);
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+        white-space: nowrap;
+      }
+      .onglets button[aria-selected='true'] {
+        color: var(--ink);
+        border-bottom-color: var(--teal);
+      }
+      .onglets button:hover {
+        color: var(--ink);
+      }
+      .panneau {
+        padding: 20px;
+      }
+      .periodes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0;
+      }
+      .periode {
+        padding: 0 20px;
+      }
+      .periode + .periode {
+        border-left: 1px solid var(--line-2);
+      }
+      .periode:first-child {
+        padding-left: 0;
+      }
+      .periode h4 {
+        margin: 0 0 2px;
+        font-size: 14px;
+      }
+      .periode p {
+        font-size: 13px;
+        color: var(--ink-3);
+        margin-bottom: 10px;
+      }
+      .periode dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 6px 12px;
+        font-size: 14px;
+      }
+      .periode dt {
+        color: var(--ink-2);
+      }
+      .periode dd {
+        margin: 0;
+        font-family: var(--f-num);
+        font-weight: 600;
+        text-align: right;
+      }
+      .tableau-temps {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+      }
+      .tableau-temps th {
+        text-align: left;
+        font-weight: 600;
+        font-size: 13px;
+        color: var(--ink-3);
+        padding: 0 0 8px;
+      }
+      .tableau-temps td {
+        padding: 10px 0;
+        border-top: 1px solid var(--line-2);
+      }
+      .tableau-temps td.num {
+        text-align: right;
+        white-space: nowrap;
+        width: 140px;
+      }
+      .tableau-temps .barre {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line-2);
+        overflow: hidden;
+        margin: 0 20px;
+      }
+      .tableau-temps .barre i {
+        display: block;
+        height: 100%;
+        background: var(--teal);
+      }
+
+      /* ---------- Fenêtre latérale (Inbox, semaine) ---------- */
+      .voile {
+        position: fixed;
+        inset: 0;
+        background: rgba(10, 45, 88, 0.28);
+        z-index: 20;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s;
+      }
+      .tiroir {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(520px, 92vw);
+        background: var(--white);
+        z-index: 21;
+        box-shadow: -12px 0 40px -12px rgba(10, 45, 88, 0.35);
+        transform: translateX(100%);
+        /* Masquée fermée : sinon son ombre déborde et le clavier y entre. */
+        visibility: hidden;
+        transition:
+          transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+          visibility 0s 0.3s;
+        display: flex;
+        flex-direction: column;
+      }
+      body.tiroir-ouvert .voile {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      body.tiroir-ouvert .tiroir {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .tiroir header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 18px 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      .tiroir header h3 {
+        font-size: 18px;
+      }
+      .tiroir header .btn {
+        margin-left: auto;
+      }
+      .tiroir .corps {
+        padding: 16px 20px;
+        overflow: auto;
+        display: grid;
+        gap: 10px;
+        align-content: start;
+      }
+      .sujet {
+        border: 1px solid var(--line);
+        border-radius: var(--r-s);
+        padding: 14px;
+        display: grid;
+        gap: 6px;
+      }
+      .sujet p {
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+
+      /* ---------- Bandeau de maquette ---------- */
+      .maquette {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 8px 10px 8px 16px;
+        background: var(--ink);
+        color: #e4ebf4;
+        border-radius: 999px;
+        font-size: 13px;
+        box-shadow: 0 10px 30px -10px rgba(18, 37, 63, 0.6);
+      }
+      .maquette label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      .maquette input {
+        accent-color: var(--mint);
+      }
+      .maquette b {
+        color: var(--mint);
+      }
+
+      @media (max-width: 1080px) {
+        .grille {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .periodes {
+          grid-template-columns: 1fr;
+          gap: 16px;
+        }
+        .periode {
+          padding: 0;
+        }
+        .periode + .periode {
+          border-left: 0;
+          border-top: 1px solid var(--line-2);
+          padding-top: 16px;
+        }
+      }
+      @media (max-width: 760px) {
+        .app {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .recherche {
+          display: none;
+        }
+        .menu-mobile {
+          display: inline-flex;
+          margin-left: -10px;
+        }
+        .top {
+          padding: 0 14px;
+          gap: 6px;
+        }
+        /* Les signaux tiennent sur une ligne qui défile : la carte « Maintenant » reste dans le premier écran. */
+        .signaux {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          width: 100%;
+          padding-bottom: 2px;
+        }
+        .signal {
+          flex: none;
+        }
+        .entete h2 {
+          font-size: 24px;
+        }
+        .maquette {
+          position: static;
+          transform: none;
+          margin: 0 14px 20px;
+        }
+        .page {
+          padding-bottom: 20px;
+        }
+        .bloc-tete {
+          flex-wrap: wrap;
+        }
+        .bloc-tete .aside {
+          margin-left: 0;
+          flex-wrap: wrap;
+        }
+        .maintenant-pied .apres {
+          margin-left: 0;
+        }
+        .side {
+          display: none;
+        }
+        .page {
+          padding: 18px 14px 120px;
+        }
+        .ev {
+          grid-template-columns: 46px minmax(0, 1fr) auto;
+        }
+        .ev .pic {
+          display: none;
+        }
+        .maquette {
+          flex-wrap: wrap;
+          border-radius: var(--r-m);
+          width: calc(100% - 24px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <!-- Tracés repris de web/src/icons.tsx -->
+      <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v7H2v-7z"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+      <symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></symbol>
+      <symbol id="i-kanban" viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="3" width="5" height="12" rx="1"/><rect x="17" y="3" width="4" height="8" rx="1"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+    </svg>
+
+    <div class="app">
+      <nav class="side" aria-label="Menu principal">
+        <div class="logo">SIMATIS <span>OS</span></div>
+        <a class="on" href="#" aria-current="page"><svg class="i"><use href="#i-sun" /></svg>Cockpit</a>
+        <a href="#"><svg class="i"><use href="#i-cal" /></svg>Agenda</a>
+        <div class="grp">Vendre</div>
+        <a href="#"><svg class="i"><use href="#i-radar" /></svg>Radar</a>
+        <a href="#"><svg class="i"><use href="#i-kanban" /></svg>Pipeline</a>
+        <a href="#"><svg class="i"><use href="#i-file" /></svg>Devis</a>
+        <div class="grp">Ma base</div>
+        <a href="#"><svg class="i"><use href="#i-users" /></svg>Contacts</a>
+        <a href="#"><svg class="i"><use href="#i-gear" /></svg>Paramètres</a>
+      </nav>
+
+      <div class="main">
+        <div class="top">
+          <button class="btn ghost menu-mobile" type="button" aria-label="Ouvrir le menu"><svg class="i"><use href="#i-list" /></svg></button>
+          <h1>Cockpit</h1>
+          <div class="recherche"><svg class="i"><use href="#i-search" /></svg>Rechercher affaires, personnes, organisations…</div>
+        </div>
+
+        <main class="page">
+          <!-- 1. En-tête : une seule date, un seul choix de mandat, les signaux en une ligne -->
+          <header class="entete">
+            <div>
+              <h2>Lundi 14 décembre</h2>
+              <div class="mandat">
+                <label for="mandat">Mandat du jour</label>
+                <select id="mandat">
+                  <option>Mon activité</option>
+                  <option>Mandat Démo</option>
+                </select>
+                <span class="source" id="mandat-source">d’après l’agenda</span>
+              </div>
+            </div>
+            <div class="signaux" aria-label="À regarder">
+              <button class="signal attention" type="button" data-tiroir="semaine" id="sig-semaine">
+                <svg class="i"><use href="#i-cal" /></svg>Semaine du 21 déc. à valider
+                <svg class="i fleche"><use href="#i-right" /></svg>
+              </button>
+              <button class="signal" type="button" data-tiroir="inbox">
+                <svg class="i"><use href="#i-inbox" /></svg>Inbox <span class="pastille">2</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="grille">
+            <!-- 2. Colonne de travail -->
+            <div class="col">
+              <section class="maintenant" aria-labelledby="now-titre">
+                <div class="maintenant-tete">
+                  <span class="direct">En cours</span>
+                  <span class="num">09:00 – 09:40</span>
+                </div>
+                <div>
+                  <h3 id="now-titre">Relances du matin</h3>
+                  <p>Cinq relances. Chaque brouillon s’ouvre pour relecture : rien ne part sans votre clic.</p>
+                </div>
+                <div class="avance">
+                  <span id="now-compte" class="num">1 sur 5 faite</span>
+                  <span class="rail" aria-hidden="true"><i id="now-rail" style="width: 20%"></i></span>
+                </div>
+                <div class="maintenant-pied">
+                  <button class="btn lancer" type="button" id="lancer"><svg class="i"><use href="#i-play" /></svg><span id="lancer-texte">Appeler Paul Girard</span></button>
+                  <span class="apres">Ensuite : <b class="num">10:30</b> Visio Atelier Nord</span>
+                </div>
+                <p class="retour" id="retour" role="status"></p>
+                <ul class="actions-now" id="actions-now">
+                  <li class="fait" data-canal="Mail" data-qui="Julie Martin">
+                    <input class="case" type="checkbox" checked aria-label="Fait : Relancer Julie Martin" />
+                    <span class="quoi"><span>Relancer Julie Martin</span><small>Brasserie Alpine · devis envoyé il y a 9 jours</small></span>
+                    <span class="canal">Mail</span>
+                  </li>
+                  <li data-canal="Appel" data-qui="Paul Girard">
+                    <input class="case" type="checkbox" aria-label="Fait : Rappeler Paul Girard" />
+                    <span class="quoi"><span>Rappeler Paul Girard</span><small>Atelier Nord · a répondu vendredi</small></span>
+                    <span class="canal">Appel</span>
+                  </li>
+                  <li data-canal="Mail" data-qui="Léa Bernard">
+                    <input class="case" type="checkbox" aria-label="Fait : Relancer Léa Bernard" />
+                    <span class="quoi"><span>Relancer Léa Bernard <span class="etq-sombre">Mandat Démo</span></span><small>Fromagerie Vidal · 2e relance</small></span>
+                    <span class="canal">Mail</span>
+                  </li>
+                  <li data-canal="Mail" data-qui="Sophie Leroy">
+                    <input class="case" type="checkbox" aria-label="Fait : Relancer Sophie Leroy" />
+                    <span class="quoi"><span>Relancer Sophie Leroy</span><small>Cabinet Roux · 1re relance</small></span>
+                    <span class="canal">Mail</span>
+                  </li>
+                  <li data-canal="Appel" data-qui="Thomas Morel">
+                    <input class="case" type="checkbox" aria-label="Fait : Appeler Thomas Morel" />
+                    <span class="quoi"><span>Appeler Thomas Morel</span><small>Garage Morel · rappel promis pour lundi</small></span>
+                    <span class="canal">Appel</span>
+                  </li>
+                </ul>
+              </section>
+
+              <section class="bloc" aria-labelledby="jour-titre">
+                <div class="bloc-tete">
+                  <h3 id="jour-titre">Ma journée</h3>
+                  <div class="aside">
+                    <button class="btn ghost" type="button" title="Replace ce qui n’est pas fait dans les créneaux libres">
+                      <svg class="i"><use href="#i-refresh" /></svg>Réorganiser
+                    </button>
+                  </div>
+                </div>
+                <p class="resume"><span class="num">5 h 10</span> prévues · <span class="num">1</span> rendez-vous fixe · fin vers <span class="num">17:40</span> · le travail des autres mandats porte leur nom</p>
+                <p class="alerte-agenda" id="alerte-agenda" role="status" hidden>Agenda non connecté : des rendez-vous peuvent manquer dans cette journée. <a href="#">Connecter l’agenda</a></p>
+                <ol class="frise" id="frise">
+                  <li class="ev seance passe fait" data-espace="moi">
+                    <span class="h">08:30</span>
+                    <span class="pic"><svg class="i"><use href="#i-inbox" /></svg></span>
+                    <div><div class="titre">Trier l’Inbox</div><div class="meta"><span>20 min</span></div></div>
+                    <div class="droite"><input class="case" type="checkbox" checked aria-label="Fait : Trier l’Inbox" /></div>
+                  </li>
+                  <li class="ev encours" data-espace="moi">
+                    <span class="h">09:00</span>
+                    <span class="pic"><svg class="i"><use href="#i-list" /></svg></span>
+                    <div><div class="titre">Relances du matin</div><div class="meta"><span>40 min</span><span>5 actions</span></div></div>
+                    <div class="droite"><span class="etq encours">En cours</span></div>
+                  </li>
+                  <li class="ev rdv" data-espace="demo">
+                    <span class="h">10:30</span>
+                    <span class="pic"><svg class="i"><use href="#i-cal" /></svg></span>
+                    <div><div class="titre">Visio · Atelier Nord</div><div class="meta"><span>1 h</span><span class="etq">fixe</span></div></div>
+                    <div class="droite"><a class="btn" href="#">Préparer la visio</a></div>
+                  </li>
+                  <li class="ev" data-espace="demo">
+                    <span class="h">14:00</span>
+                    <span class="pic"><svg class="i"><use href="#i-check" /></svg></span>
+                    <div><div class="titre">Préparer le devis Fromagerie Vidal</div><div class="meta"><span>1 h</span><span class="etq espace">Mandat Démo</span><span class="etq retard">attendu depuis 3 jours</span></div></div>
+                    <div class="droite"><input class="case" type="checkbox" aria-label="Fait : Préparer le devis Fromagerie Vidal" /></div>
+                  </li>
+                  <li class="ev seance" data-espace="moi">
+                    <span class="h">15:00</span>
+                    <span class="pic"><svg class="i"><use href="#i-send" /></svg></span>
+                    <div><div class="titre">Séance Sales Navigator</div><div class="meta"><span>45 min</span><span>objectif 10 demandes</span></div></div>
+                    <div class="droite"><a class="btn" href="#">Ouvrir Sales Navigator</a><input class="case" type="checkbox" aria-label="Fait : Séance Sales Navigator" /></div>
+                  </li>
+                  <li class="ev seance" data-espace="moi">
+                    <span class="h">16:00</span>
+                    <span class="pic"><svg class="i"><use href="#i-send" /></svg></span>
+                    <div><div class="titre">Séance mails de prospection</div><div class="meta"><span>1 h</span><span>objectif 8 mails</span></div></div>
+                    <div class="droite"><a class="btn" href="#">Ouvrir les campagnes</a><input class="case" type="checkbox" aria-label="Fait : Séance mails de prospection" /></div>
+                  </li>
+                  <li class="ev" data-espace="moi">
+                    <span class="h">17:10</span>
+                    <span class="pic"><svg class="i"><use href="#i-check" /></svg></span>
+                    <div><div class="titre">Mettre à jour le pipeline</div><div class="meta"><span>30 min</span></div></div>
+                    <div class="droite"><input class="case" type="checkbox" aria-label="Fait : Mettre à jour le pipeline" /></div>
+                  </li>
+                </ol>
+                <div class="frise-pied">
+                  <details>
+                    <summary>À placer <span class="compte">3</span><span class="muted">sans heure, à caser dans un trou</span><svg class="i chev"><use href="#i-down" /></svg></summary>
+                    <ul>
+                      <li class="ev"><span class="h">—</span><span class="pic"><svg class="i"><use href="#i-check" /></svg></span><div><div class="titre">Envoyer le compte rendu à Paul Girard</div><div class="meta"><span>15 min</span></div></div><div class="droite"><input class="case" type="checkbox" aria-label="Fait : Envoyer le compte rendu" /></div></li>
+                      <li class="ev"><span class="h">—</span><span class="pic"><svg class="i"><use href="#i-check" /></svg></span><div><div class="titre">Qualifier les 4 nouveaux suspects</div><div class="meta"><span>20 min</span></div></div><div class="droite"><input class="case" type="checkbox" aria-label="Fait : Qualifier les suspects" /></div></li>
+                      <li class="ev"><span class="h">—</span><span class="pic"><svg class="i"><use href="#i-check" /></svg></span><div><div class="titre">Relire la publication de jeudi</div><div class="meta"><span>10 min</span></div></div><div class="droite"><input class="case" type="checkbox" aria-label="Fait : Relire la publication" /></div></li>
+                    </ul>
+                  </details>
+                  <details>
+                    <summary>Ne tient pas aujourd’hui <span class="compte attention">1</span><svg class="i chev"><use href="#i-down" /></svg></summary>
+                    <ul>
+                      <li class="ev"><span class="h">—</span><span class="pic"><svg class="i"><use href="#i-check" /></svg></span><div><div class="titre">Préparer l’atelier stratégie</div><div class="meta"><span>1 h 30</span><span class="etq espace">Mandat Démo</span></div></div><div class="droite"><button class="btn" type="button">Reporter à mardi</button></div></li>
+                    </ul>
+                  </details>
+                </div>
+              </section>
+            </div>
+
+            <!-- 3. Colonne du cap -->
+            <div class="col">
+              <section class="bloc" aria-labelledby="cap-titre">
+                <div class="bloc-tete">
+                  <h3 id="cap-titre">Cap du mois</h3>
+                  <div class="aside"><button class="btn ghost" type="button" aria-label="Réglages de l’objectif"><svg class="i"><use href="#i-gear" /></svg>Régler</button></div>
+                </div>
+                <div class="cap" id="cap-defini">
+                  <div>
+                    <div class="objectif-valeur"><strong class="num">7 500 €</strong><span class="muted">sur <span class="num">12 000 €</span> par mois</span></div>
+                  </div>
+                  <div class="jauge" role="img" aria-label="63 % de l’objectif mensuel, la mi-mois est à 45 %">
+                    <i style="width: 63%"></i><b style="left: 45%"></b>
+                  </div>
+                  <div class="legende"><span>2 mandats en cours · 1 à signer</span><span class="num">63 %</span></div>
+                  <div class="rythme">
+                    <h4>Rythme de la semaine <span>il manque surtout des contacts</span></h4>
+                    <div class="etape retard">
+                      <span>Contacts</span><span class="v num">12 / 25</span>
+                      <span class="barre"><i style="width: 48%"></i></span>
+                    </div>
+                    <div class="etape">
+                      <span>Rendez-vous</span><span class="v num">2 / 2</span>
+                      <span class="barre"><i style="width: 100%"></i></span>
+                    </div>
+                    <details id="toutes-etapes">
+                      <summary class="lien">Voir les 5 étapes et les taux</summary>
+                      <div class="rythme" style="border: 0; padding-top: 10px">
+                        <div class="etape"><span>Réponses</span><span class="v num">3 / 4</span><span class="barre"><i style="width: 75%"></i></span></div>
+                        <div class="etape"><span>Propositions</span><span class="v num">1 / 1</span><span class="barre"><i style="width: 100%"></i></span></div>
+                        <div class="etape"><span>Signatures</span><span class="v num">0 / 0,3</span><span class="barre"><i style="width: 0%"></i></span></div>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+                <div class="cap" id="cap-vide" hidden>
+                  <div class="vide-objectif">
+                    <strong>Fixez votre objectif du mois</strong>
+                    <span>Le cockpit en déduit le nombre de contacts, de rendez-vous et de signatures à tenir chaque semaine.</span>
+                    <button class="btn primary" type="button" style="justify-self: start">Définir l’objectif</button>
+                  </div>
+                  <p class="muted" style="font-size: 13px">Déjà en cours : <span class="num">7 500 €</span> par mois, 2 mandats.</p>
+                </div>
+              </section>
+
+              <section class="bloc" aria-labelledby="com-titre">
+                <div class="bloc-tete">
+                  <h3 id="com-titre">Commercial</h3>
+                  <div class="aside"><a class="lien" href="#">Vue d’ensemble</a></div>
+                </div>
+                <ul class="indic">
+                  <li>
+                    <a href="#">
+                      <span class="pic"><svg class="i"><use href="#i-radar" /></svg></span>
+                      <span class="nom">Radar<small>69 affaires actives</small></span>
+                      <span class="chiffres"><strong class="attention">18</strong>à relancer</span>
+                      <svg class="i fl"><use href="#i-right" /></svg>
+                    </a>
+                  </li>
+                  <li>
+                    <a href="#">
+                      <span class="pic"><svg class="i"><use href="#i-kanban" /></svg></span>
+                      <span class="nom">Pipeline<small>4 affaires ouvertes</small></span>
+                      <span class="chiffres"><strong class="attention">2</strong>inactives</span>
+                      <svg class="i fl"><use href="#i-right" /></svg>
+                    </a>
+                  </li>
+                  <li>
+                    <a href="#">
+                      <span class="pic"><svg class="i"><use href="#i-send" /></svg></span>
+                      <span class="nom">Sales Navigator<small>7 jours : 18 demandes, 4 réponses</small></span>
+                      <span class="chiffres"><strong>3 / 10</strong>aujourd’hui</span>
+                      <svg class="i fl"><use href="#i-right" /></svg>
+                    </a>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </div>
+
+          <!-- 4. Le détail, en onglets -->
+          <section class="bloc" aria-label="Détail">
+            <div class="onglets" role="tablist">
+              <button role="tab" aria-selected="true" aria-controls="p-activite" id="t-activite">Activité récente</button>
+              <button role="tab" aria-selected="false" aria-controls="p-temps" id="t-temps" tabindex="-1">Temps par espace</button>
+              <button role="tab" aria-selected="false" aria-controls="p-prospection" id="t-prospection" tabindex="-1">Prospection du jour</button>
+              <button role="tab" aria-selected="false" aria-controls="p-enreg" id="t-enreg" tabindex="-1">Enregistrements</button>
+            </div>
+            <div class="panneau" role="tabpanel" id="p-activite" aria-labelledby="t-activite">
+              <div class="periodes">
+                <div class="periode"><h4>Vendredi 11 décembre</h4><p>Dernier jour ouvré</p><dl><dt>Mails</dt><dd>6</dd><dt>Appels</dt><dd>2</dd><dt>LinkedIn</dt><dd>10</dd><dt>Rendez-vous tenus</dt><dd>1</dd></dl></div>
+                <div class="periode"><h4>7 derniers jours</h4><p>Avec aujourd’hui</p><dl><dt>Mails</dt><dd>21</dd><dt>Appels</dt><dd>7</dd><dt>LinkedIn</dt><dd>38</dd><dt>Rendez-vous tenus</dt><dd>3</dd></dl></div>
+                <div class="periode"><h4>30 derniers jours</h4><p>Avec aujourd’hui</p><dl><dt>Mails</dt><dd>84</dd><dt>Appels</dt><dd>25</dd><dt>LinkedIn</dt><dd>142</dd><dt>Rendez-vous tenus</dt><dd>11</dd></dl></div>
+              </div>
+            </div>
+            <div class="panneau" role="tabpanel" id="p-temps" aria-labelledby="t-temps" hidden>
+              <table class="tableau-temps">
+                <thead><tr><th>Cette semaine, du 14 au 18 décembre</th><th></th><th style="text-align: right">Fait / prévu</th></tr></thead>
+                <tbody>
+                  <tr><td>Mon activité</td><td><div class="barre"><i style="width: 35%"></i></div></td><td class="num">3 h 30 / 10 h</td></tr>
+                  <tr><td>Mandat Démo</td><td><div class="barre"><i style="width: 20%"></i></div></td><td class="num">1 h 05 / 5 h 30</td></tr>
+                  <tr><td>Atelier Nord</td><td><div class="barre"><i style="width: 0%"></i></div></td><td class="num">0 min / 2 h</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="panneau" role="tabpanel" id="p-prospection" aria-labelledby="t-prospection" hidden>
+              <p class="muted">La liste des suspects à contacter aujourd’hui, telle que le panneau « Prospection du jour » l’affiche déjà.</p>
+            </div>
+            <div class="panneau" role="tabpanel" id="p-enreg" aria-labelledby="t-enreg" hidden>
+              <p class="muted">Rien à revoir. Les visios enregistrées par Autis apparaissent ici, à relier à leur rendez-vous.</p>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- Fenêtre latérale : l'Inbox et la validation de semaine s'ouvrent sans quitter le cockpit -->
+    <div class="voile" id="voile"></div>
+    <aside class="tiroir" id="tiroir" aria-labelledby="tiroir-titre" role="dialog" aria-modal="true">
+      <header>
+        <h3 id="tiroir-titre">Inbox</h3>
+        <button class="btn ghost" type="button" id="fermer" aria-label="Fermer"><svg class="i"><use href="#i-x" /></svg></button>
+      </header>
+      <div class="corps" id="tiroir-corps"></div>
+    </aside>
+
+    <div class="maquette" role="region" aria-label="Commandes de la maquette">
+      <span><b>Maquette</b> · données fictives</span>
+      <label><input type="checkbox" id="m-objectif" checked /> Objectif défini</label>
+      <label><input type="checkbox" id="m-agenda" /> Agenda déconnecté</label>
+    </div>
+
+    <script>
+      // Maintenant : le bouton principal nomme la prochaine action (appeler ou ouvrir le brouillon),
+      // et cocher une action fait avancer la barre.
+      const casesNow = [...document.querySelectorAll('#actions-now .case')];
+      const total = casesNow.length;
+      const retourNow = document.getElementById("retour");
+      const prochaine = () => casesNow.find((c) => !c.checked)?.closest('li');
+      const majNow = () => {
+        const faites = casesNow.filter((c) => c.checked).length;
+        document.getElementById('now-compte').textContent = `${faites} sur ${total} faite${faites > 1 ? 's' : ''}`;
+        document.getElementById('now-rail').style.width = `${(faites / total) * 100}%`;
+        const li = prochaine();
+        const bouton = document.getElementById('lancer');
+        bouton.disabled = !li;
+        document.getElementById('lancer-texte').textContent = !li
+          ? 'Relances terminées'
+          : li.dataset.canal === 'Appel'
+            ? `Appeler ${li.dataset.qui}`
+            : `Ouvrir le brouillon pour ${li.dataset.qui}`;
+      };
+      casesNow.forEach((c) =>
+        c.addEventListener('change', () => {
+          c.closest('li').classList.toggle('fait', c.checked);
+          retourNow.textContent = "";
+          majNow();
+        }),
+      );
+      document.getElementById('lancer').addEventListener('click', () => {
+        const li = prochaine();
+        if (!li) return;
+        retourNow.textContent =
+          li.dataset.canal === 'Appel'
+            ? `Fiche de ${li.dataset.qui} ouverte avec son numéro (simulation). Cochez la ligne une fois l’appel passé.`
+            : `Brouillon pour ${li.dataset.qui} ouvert dans la messagerie (simulation). Cochez la ligne une fois envoyé.`;
+      });
+      majNow();
+
+      // Frise : cocher barre l'élément.
+      document.querySelectorAll('.frise .case, .frise-pied .case').forEach((c) =>
+        c.addEventListener('change', () => c.closest('.ev').classList.toggle('fait', c.checked)),
+      );
+
+      // Mandat du jour : un choix forcé n'est plus « d'après l'agenda ».
+      document.getElementById('mandat').addEventListener('change', (e) => {
+        document.getElementById('mandat-source').textContent =
+          e.target.selectedIndex === 0 ? 'd’après l’agenda' : 'choisi par vous';
+      });
+
+      // Onglets (flèches gauche/droite au clavier).
+      const onglets = [...document.querySelectorAll('[role=tab]')];
+      const choisir = (t) => {
+        onglets.forEach((o) => {
+          const on = o === t;
+          o.setAttribute('aria-selected', on);
+          o.tabIndex = on ? 0 : -1;
+          document.getElementById(o.getAttribute('aria-controls')).hidden = !on;
+        });
+        t.focus();
+      };
+      onglets.forEach((t, i) => {
+        t.addEventListener('click', () => choisir(t));
+        t.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') choisir(onglets[(i + 1) % onglets.length]);
+          if (e.key === 'ArrowLeft') choisir(onglets[(i - 1 + onglets.length) % onglets.length]);
+        });
+      });
+
+      // Fenêtre latérale.
+      const contenus = {
+        inbox: {
+          titre: 'Inbox · 2 à traiter',
+          html: `<div class="sujet"><strong>Nouvelle demande via le site</strong><p>Hugo Petit, Imprimerie Petit · « Pouvez-vous me rappeler cette semaine ? »</p><div><button class="btn primary" type="button">Créer la tâche de rappel</button></div></div>
+                 <div class="sujet"><strong>Compte rendu à rédiger</strong><p>Visio de vendredi avec Cabinet Roux, enregistrée par Autis.</p><div><button class="btn" type="button">Rédiger le compte rendu</button></div></div>`,
+        },
+        semaine: {
+          titre: 'Semaine du 21 décembre',
+          html: `<p class="muted">Placez les tâches de la semaine prochaine dans vos créneaux, puis validez.</p>
+                 <div class="sujet"><strong>12 tâches · 9 h 40 prévues</strong><p>2 rendez-vous fixes, 3 séances de prospection.</p></div>
+                 <div><button class="btn primary" type="button" id="valider-semaine">Valider la semaine</button></div>`,
+        },
+      };
+      let retour = null;
+      const ouvrir = (cle, depuis) => {
+        retour = depuis;
+        document.getElementById('tiroir-titre').textContent = contenus[cle].titre;
+        document.getElementById('tiroir-corps').innerHTML = contenus[cle].html;
+        document.body.classList.add('tiroir-ouvert');
+        document.getElementById('fermer').focus();
+        const v = document.getElementById('valider-semaine');
+        if (v)
+          v.addEventListener('click', () => {
+            document.getElementById('sig-semaine').hidden = true;
+            fermer();
+          });
+      };
+      const fermer = () => {
+        document.body.classList.remove('tiroir-ouvert');
+        if (retour && !retour.hidden) retour.focus();
+      };
+      document.querySelectorAll('[data-tiroir]').forEach((b) => b.addEventListener('click', () => ouvrir(b.dataset.tiroir, b)));
+      document.getElementById('fermer').addEventListener('click', fermer);
+      document.getElementById('voile').addEventListener('click', fermer);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.body.classList.contains('tiroir-ouvert')) fermer();
+      });
+
+      // Commandes de la maquette : voir les états sans objectif et sans agenda.
+      document.getElementById('m-objectif').addEventListener('change', (e) => {
+        document.getElementById('cap-defini').hidden = !e.target.checked;
+        document.getElementById('cap-vide').hidden = e.target.checked;
+      });
+      document.getElementById('m-agenda').addEventListener('change', (e) => {
+        document.getElementById('alerte-agenda').hidden = !e.target.checked;
+      });
+    </script>
+  </body>
+</html>
