@@ -1,7 +1,14 @@
 import type { Zoom } from './calcul.js';
 
-// Les réglages d'affichage du Gantt : zoom, dates ou M1…, plier et déplier les chantiers.
+export type ModeGantt = 'presentation' | 'edition';
+
+// Les réglages d'affichage du Gantt : présentation ou édition, synthèse ou détail, zoom, dates ou
+// M1…, plier et déplier les chantiers.
 export function BarreGantt({
+  mode,
+  onMode,
+  synthese,
+  onSynthese,
   zoom,
   onZoom,
   relatif,
@@ -12,6 +19,11 @@ export function BarreGantt({
   onExporter,
   ecart,
 }: {
+  mode: ModeGantt;
+  // Absent quand le plan est figé : il ne se présente qu'en lecture.
+  onMode?: ((m: ModeGantt) => void) | undefined;
+  synthese: boolean;
+  onSynthese: (s: boolean) => void;
   zoom: Zoom;
   onZoom: (z: Zoom) => void;
   relatif: boolean;
@@ -26,7 +38,7 @@ export function BarreGantt({
   const choix = (actif: boolean, libelle: string, onClick: () => void) => (
     <button
       type="button"
-      className={actif ? 'btn go' : 'btn'}
+      className={actif ? 'gt-seg-choix actif' : 'gt-seg-choix'}
       aria-pressed={actif}
       onClick={onClick}
     >
@@ -35,34 +47,51 @@ export function BarreGantt({
   );
   return (
     <div className="gt-barre-outils">
-      <span className="gt-groupe" role="group" aria-label="Zoom">
+      {onMode && (
+        <span className="gt-seg" role="group" aria-label="Mode">
+          {choix(mode === 'presentation', 'Présentation', () => onMode('presentation'))}
+          {choix(mode === 'edition', 'Édition', () => onMode('edition'))}
+        </span>
+      )}
+      <span className="gt-seg" role="group" aria-label="Niveau de détail">
+        {choix(synthese, 'Synthèse', () => onSynthese(true))}
+        {choix(!synthese, 'Détail', () => onSynthese(false))}
+      </span>
+      <span className="gt-seg" role="group" aria-label="Zoom">
         {choix(zoom === 'mois', 'Mois', () => onZoom('mois'))}
         {choix(zoom === 'semaine', 'Semaine', () => onZoom('semaine'))}
       </span>
       {avecDemarrage && (
-        <span className="gt-groupe" role="group" aria-label="Graduation">
-          {choix(!relatif, 'Dates', () => onRelatif(false))}
+        <span className="gt-seg" role="group" aria-label="Graduation">
           {choix(relatif, 'M1, M2…', () => onRelatif(true))}
+          {choix(!relatif, 'Dates', () => onRelatif(false))}
         </span>
       )}
       <span className="gt-groupe">
-        <button type="button" className="btn" onClick={onToutReplier}>
+        <button type="button" className="gt-lien" onClick={onToutReplier}>
           Tout replier
         </button>
-        <button type="button" className="btn" onClick={onToutDeplier}>
+        <button type="button" className="gt-lien" onClick={onToutDeplier}>
           Tout déplier
         </button>
       </span>
-      {ecart && (
-        <span className="gt-groupe">
-          {choix(ecart.actif, 'Écart avec la référence', ecart.onBasculer)}
-        </span>
-      )}
-      {onExporter && (
-        <button type="button" className="btn gt-export" onClick={onExporter}>
-          Exporter en PDF
-        </button>
-      )}
+      <span className="gt-groupe gt-export">
+        {ecart && (
+          <button
+            type="button"
+            className={ecart.actif ? 'btn go' : 'btn'}
+            aria-pressed={ecart.actif}
+            onClick={ecart.onBasculer}
+          >
+            Écart avec la référence
+          </button>
+        )}
+        {onExporter && (
+          <button type="button" className="btn go" onClick={onExporter}>
+            Exporter en PDF
+          </button>
+        )}
+      </span>
     </div>
   );
 }

@@ -6,8 +6,11 @@ import {
   glisser,
   graduations,
   jourDate,
+  jalonsDecision,
   jourIndex,
   lignesGantt,
+  prolonger,
+  pxAjuste,
   PX_PAR_JOUR,
   segmentsAction,
 } from './calcul.js';
@@ -214,7 +217,12 @@ describe('Gantt : glisser', () => {
 describe('Gantt : lignes', () => {
   const types = (l: ReturnType<typeof lignesGantt>) =>
     l.map((x) => (x.type === 'action' ? `${x.type}:${x.action.ref}` : x.type));
-  it('chantier, actions avec leur sous-action dessous, puis titre et lignes des jalons', () => {
+  const ligne = (l: ReturnType<typeof lignesGantt>, ref: string) =>
+    l.find((x) => x.type === 'action' && x.action.ref === ref) as Extract<
+      ReturnType<typeof lignesGantt>[number],
+      { type: 'action' }
+    >;
+  it('en détail : chantier, actions avec leur sous-action dessous, puis les jalons libres', () => {
     expect(types(lignesGantt(c, new Set()))).toEqual([
       'chantier',
       'action:1.1',
@@ -223,22 +231,143 @@ describe('Gantt : lignes', () => {
       'action:1.3',
       'action:1.4',
       'titre-jalons',
-      'jalon',
+      'jalons-libres',
     ]);
-    expect(
-      lignesGantt(c, new Set()).find((l) => l.type === 'action' && l.action.ref === '1.1.1'),
-    ).toMatchObject({
-      niveau: 2,
-    });
+    const l = lignesGantt(c, new Set());
+    expect(ligne(l, '1.1.1')).toMatchObject({ niveau: 2 });
+    expect(ligne(l, '1.1').dessin.map((a) => a.id)).toEqual(['a1']);
+    expect(ligne(l, '1.1.1').dessin.map((a) => a.id)).toEqual(['a2']);
+  });
+  it('en synthèse : la sous-action n’a pas de ligne, sa barre se dessine sur celle de l’action', () => {
+    const l = lignesGantt(c, new Set(), [], true);
+    expect(types(l)).not.toContain('action:1.1.1');
+    expect(ligne(l, '1.1').dessin.map((a) => a.id)).toEqual(['a2']);
+    expect(ligne(l, '1.3').dessin.map((a) => a.id)).toEqual(['a4']);
+  });
+  it('en synthèse, des sous-actions toutes sans date : on dessine l’action elle-même', () => {
+    const p = planGantt();
+    p.actions.find((a) => a.id === 'a2')!.debut = null;
+    expect(ligne(lignesGantt(p, new Set(), [], true), '1.1').dessin.map((a) => a.id)).toEqual([
+      'a1',
+    ]);
+  });
+  it('un jalon rattaché va sur la ligne de son action, ou de l’action parente en synthèse', () => {
+    const p = planGantt();
+    p.jalons.push(
+      {
+        id: 'j2',
+        date: '2027-02-10',
+        libelle: 'Point',
+        type: 'jalon',
+        actionId: 'a1',
+        atteintLe: null,
+      },
+      {
+        id: 'j3',
+        date: '2027-01-15',
+        libelle: 'Bilan',
+        type: 'bilan',
+        actionId: 'a2',
+        atteintLe: null,
+      },
+    );
+    const detail = lignesGantt(p, new Set());
+    expect(ligne(detail, '1.1').jalons.map((j) => j.id)).toEqual(['j2']);
+    expect(ligne(detail, '1.1.1').jalons.map((j) => j.id)).toEqual(['j3']);
+    const synthese = lignesGantt(p, new Set(), [], true);
+    expect(ligne(synthese, '1.1').jalons.map((j) => j.id)).toEqual(['j3', 'j2']);
+  });
+  it('les jalons libres se regroupent par libellé ; une décision n’est dans aucune ligne', () => {
+    const p = planGantt();
+    p.jalons.push(
+      {
+        id: 'j2',
+        date: '2027-06-30',
+        libelle: 'Revue fictive',
+        type: 'revue',
+        actionId: null,
+        atteintLe: null,
+      },
+      {
+        id: 'j3',
+        date: '2027-04-30',
+        libelle: 'Décision fictive',
+        type: 'decision',
+        actionId: null,
+        atteintLe: null,
+      },
+    );
+    const libres = lignesGantt(p, new Set()).filter((l) => l.type === 'jalons-libres');
+    expect(libres).toHaveLength(1);
+    expect(libres[0]).toMatchObject({ libelle: 'Revue fictive' });
+    expect((libres[0] as { jalons: { id: string }[] }).jalons.map((j) => j.id)).toEqual([
+      'j1',
+      'j2',
+    ]);
+    expect(jalonsDecision(p).map((j) => j.id)).toEqual(['j3']);
   });
   it('un chantier replié masque ses actions et garde son compte', () => {
     const l = lignesGantt(c, new Set(['c1']));
-    expect(types(l)).toEqual(['chantier', 'titre-jalons', 'jalon']);
+    expect(types(l)).toEqual(['chantier', 'titre-jalons', 'jalons-libres']);
     expect(l[0]).toMatchObject({ type: 'chantier', replie: true, nbActions: 5 });
   });
-  it('sans jalon, pas de titre de jalons', () => {
+  it('sans jalon libre, pas de titre de jalons', () => {
     const sans = planGantt();
     sans.jalons = [];
     expect(types(lignesGantt(sans, new Set())).includes('titre-jalons')).toBe(false);
+  });
+});
+
+describe('Gantt : sous-action sans responsable', () => {
+  it('prend le responsable de son action au même moment', () => {
+    const p = planGantt();
+    const sous = {
+      ...p.actions.find((a) => a.id === 'a2')!,
+      debut: '2027-01-25',
+      fin: '2027-02-05',
+    };
+    const parent = p.actions.find((a) => a.id === 'a1')!;
+    const s = segmentsAction(sous, p.responsabilites, p.acteurs, parent);
+    expect(s.map((x) => [jourDate(x.debut), jourDate(x.fin), x.camp])).toEqual([
+      ['2027-01-25', '2027-01-31', 'simatis'],
+      ['2027-02-01', '2027-02-05', 'client'],
+    ]);
+  });
+  it('garde son propre responsable quand elle en a un', () => {
+    const p = planGantt();
+    p.responsabilites.push({
+      id: 'r9',
+      actionId: 'a2',
+      acteurId: 'u3',
+      role: 'R',
+      du: null,
+      au: null,
+    });
+    const parent = p.actions.find((a) => a.id === 'a1')!;
+    const s = segmentsAction(
+      p.actions.find((a) => a.id === 'a2')!,
+      p.responsabilites,
+      p.acteurs,
+      parent,
+    );
+    expect(s.map((x) => x.camp)).toEqual(['tiers']);
+  });
+});
+
+describe('Gantt : action continue et largeur', () => {
+  it('une action continue sans fin va jusqu’au bout du diagramme ; les autres ne changent pas', () => {
+    const a = { ...action('a4'), fin: null };
+    expect(prolonger(a, jourIndex('2027-06-30')).fin).toBe('2027-06-30');
+    expect(prolonger(action('a1'), jourIndex('2027-06-30'))).toBe(action('a1'));
+    const ponctuelle = { ...action('a1'), fin: null };
+    expect(prolonger(ponctuelle, jourIndex('2027-06-30')).fin).toBeNull();
+  });
+  it('la largeur d’un jour s’adapte à la place, entre 2 et 4 px ; 4 px sans mesure', () => {
+    const b = { debut: jourIndex('2027-01-01'), fin: jourIndex('2027-12-31') }; // 365 jours
+    expect(pxAjuste(null, b)).toBe(PX_PAR_JOUR.mois);
+    expect(pxAjuste(0, b)).toBe(PX_PAR_JOUR.mois);
+    expect(pxAjuste(900, b)).toBe(2);
+    expect(pxAjuste(300 + 365 * 3, b)).toBe(3);
+    expect(pxAjuste(5000, b)).toBe(4);
   });
 });
