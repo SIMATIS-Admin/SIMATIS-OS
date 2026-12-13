@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ActeurNonPartageable, contenuPourActeur } from './partage-vue.js';
+import { ActeurNonPartageable, contenuPourActeur, type OuverturePartage } from './partage-vue.js';
 import type { PlanComplet } from './service.js';
 
 // Plan fictif : deux chantiers, trois actions, un dirigeant et un membre du client.
@@ -139,5 +139,172 @@ describe("Plan d'action : contenu partagé avec une personne du client", () => {
       ['x2', 'Conseiller', 'R'],
       ['x2', 'Responsable A', 'I'],
     ]);
+  });
+});
+
+// Les parties que Marc ouvre à un membre, en plus de la sienne : un chantier, une action, les
+// indicateurs, l'avancement global ; en aperçu (titre, dates, statut) ou en détail.
+describe("Plan d'action : parties ouvertes à un membre", () => {
+  const avecChantierEnPlus = (): PlanComplet => {
+    const c = complet();
+    c.chantiers.push(ligne({ id: 'c3', numero: 3, titre: 'Gestion', ordre: 2 }));
+    c.actions.push(
+      ligne({
+        id: 'x4',
+        chantierId: 'c3',
+        parentId: null,
+        ref: '3.1',
+        titre: 'Piloter le budget',
+        livrable: 'Tableau budgétaire',
+        debut: '2027-01-11',
+        fin: '2027-04-01',
+        statut: 'en_cours',
+        avancement: 60,
+        continue: false,
+        notePrivee: null,
+      }),
+      ligne({
+        id: 'x5',
+        chantierId: 'c3',
+        parentId: 'x4',
+        ref: '3.1.1',
+        titre: 'Relever les dépenses',
+        livrable: null,
+        fin: '2027-02-01',
+        statut: 'faite',
+        avancement: 100,
+        continue: false,
+        notePrivee: null,
+      }),
+    );
+    c.responsabilites.push(ligne({ id: 'r5', actionId: 'x4', acteurId: 'a-sim', role: 'R' }));
+    c.jalons.push(
+      ligne({
+        id: 'j3',
+        date: '2027-04-01',
+        libelle: 'Budget bouclé',
+        type: 'jalon',
+        actionId: 'x4',
+        atteintLe: null,
+      }),
+    );
+    return c;
+  };
+  const ouvrir = (...o: OuverturePartage[]) => ({ ouvertures: o });
+  const chantier3 = (niveau: 'apercu' | 'detail'): OuverturePartage => ({
+    cible: 'chantier',
+    cibleId: 'c3',
+    niveau,
+  });
+
+  it('par défaut, rien de plus que sa partie', () => {
+    const c = contenuPourActeur(avecChantierEnPlus(), 'a-mem');
+    expect(c.actions.map((x) => x.ref)).toEqual(['1.1', '2.1']);
+    expect(c.indicateurs).toEqual([]);
+    expect(c.avancementGlobal).toBeUndefined();
+  });
+
+  it('un chantier ouvert en aperçu montre titre, dates et statut, sans livrable ni responsables ni sous-actions', () => {
+    const c = contenuPourActeur(avecChantierEnPlus(), 'a-mem', ouvrir(chantier3('apercu')));
+    const x4 = c.actions.find((x) => x.ref === '3.1');
+    expect(x4).toMatchObject({
+      titre: 'Piloter le budget',
+      fin: '2027-04-01',
+      statut: 'en_cours',
+      niveau: 'apercu',
+      livrable: null,
+      avancement: null,
+      roles: [],
+      signalable: false,
+    });
+    expect(c.actions.map((x) => x.ref)).not.toContain('3.1.1');
+    expect(c.chantiers.map((x) => x.titre)).toContain('Gestion');
+    expect(c.responsabilites.some((r) => r.actionId === 'x4')).toBe(false);
+    // Le jalon d'une action visible l'est aussi.
+    expect(c.jalons.map((j) => j.libelle)).toContain('Budget bouclé');
+    expect(JSON.stringify(c)).not.toContain('Tableau budgétaire');
+  });
+
+  it('un chantier ouvert en détail montre livrable, avancement, sous-actions et responsables, en lecture seule', () => {
+    const c = contenuPourActeur(avecChantierEnPlus(), 'a-mem', ouvrir(chantier3('detail')));
+    expect(c.actions.map((x) => x.ref)).toEqual(['1.1', '2.1', '3.1', '3.1.1']);
+    const x4 = c.actions.find((x) => x.ref === '3.1')!;
+    expect(x4).toMatchObject({
+      livrable: 'Tableau budgétaire',
+      avancement: 60,
+      roles: [],
+      signalable: false,
+    });
+    expect(x4.niveau).toBeUndefined();
+    expect(c.responsabilites.some((r) => r.actionId === 'x4')).toBe(true);
+  });
+
+  it('une action ouverte seule : elle et rien d’autre de son chantier ; ses sous-actions seulement en détail', () => {
+    const apercu = contenuPourActeur(
+      avecChantierEnPlus(),
+      'a-mem',
+      ouvrir({ cible: 'action', cibleId: 'x4', niveau: 'apercu' }),
+    );
+    expect(apercu.actions.map((x) => x.ref)).toEqual(['1.1', '2.1', '3.1']);
+    const detail = contenuPourActeur(
+      avecChantierEnPlus(),
+      'a-mem',
+      ouvrir({ cible: 'action', cibleId: 'x4', niveau: 'detail' }),
+    );
+    expect(detail.actions.map((x) => x.ref)).toEqual(['1.1', '2.1', '3.1', '3.1.1']);
+  });
+
+  it('sur une action où il a un rôle, sa propre partie reste toujours en détail et signalable', () => {
+    const c = contenuPourActeur(
+      avecChantierEnPlus(),
+      'a-mem',
+      ouvrir({ cible: 'action', cibleId: 'x1', niveau: 'apercu' }),
+    );
+    expect(c.actions.find((x) => x.ref === '1.1')).toMatchObject({
+      roles: ['R'],
+      signalable: true,
+      avancement: 40,
+    });
+    expect(c.actions.find((x) => x.ref === '1.1')?.niveau).toBeUndefined();
+  });
+
+  it('plusieurs ouvertures sur la même action : le niveau le plus large l’emporte', () => {
+    const c = contenuPourActeur(
+      avecChantierEnPlus(),
+      'a-mem',
+      ouvrir(chantier3('apercu'), { cible: 'action', cibleId: 'x4', niveau: 'detail' }),
+    );
+    expect(c.actions.find((x) => x.ref === '3.1')?.livrable).toBe('Tableau budgétaire');
+  });
+
+  it('les indicateurs et l’avancement global ne viennent qu’avec leur ouverture', () => {
+    const indicateurs = [
+      { libelle: 'Rendez-vous', unite: 'rdv', derniere: { valeur: 4 }, cible: 10 },
+    ] as never;
+    const sans = contenuPourActeur(avecChantierEnPlus(), 'a-mem', { indicateurs });
+    expect(sans.indicateurs).toEqual([]);
+    expect(sans.avancementGlobal).toBeUndefined();
+    const avec = contenuPourActeur(avecChantierEnPlus(), 'a-mem', {
+      indicateurs,
+      ...ouvrir(
+        { cible: 'indicateurs', cibleId: null, niveau: 'detail' },
+        { cible: 'avancement', cibleId: null, niveau: 'detail' },
+      ),
+    });
+    expect(avec.indicateurs.map((i) => i.libelle)).toEqual(['Rendez-vous']);
+    // 5 actions au plan dont 1 sous-action faite : on compte les actions principales (1.1, 2.1, 3.1).
+    expect(avec.avancementGlobal).toEqual({ faites: 0, total: 3 });
+  });
+
+  it('une ouverture visant un élément absent du plan, ou un dirigeant, ne change rien', () => {
+    const c = contenuPourActeur(
+      avecChantierEnPlus(),
+      'a-mem',
+      ouvrir({ cible: 'chantier', cibleId: 'fantome', niveau: 'detail' }),
+    );
+    expect(c.actions.map((x) => x.ref)).toEqual(['1.1', '2.1']);
+    const dir = contenuPourActeur(avecChantierEnPlus(), 'a-dir', ouvrir(chantier3('apercu')));
+    expect(dir.actions.every((x) => x.niveau === undefined)).toBe(true);
+    expect(dir.avancementGlobal).toEqual({ faites: 0, total: 3 });
   });
 });
