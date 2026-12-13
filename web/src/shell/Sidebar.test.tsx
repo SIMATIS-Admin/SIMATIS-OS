@@ -78,13 +78,12 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: /Gestion/ })).toBeNull();
   });
 
-  it('groups Mon espace along the sales cycle, with the day first', () => {
+  it('groups Mon espace along the sales cycle, without the pinned day entries', () => {
     const { container } = renderSidebar(simatis, []);
     const titres = [...container.querySelectorAll('.nav-group > .later-btn')].map((b) =>
       b.textContent?.trim(),
     );
     expect(titres).toEqual([
-      'Ma journée',
       'Détecter',
       'Vendre',
       'Marketing',
@@ -95,11 +94,10 @@ describe('Sidebar', () => {
     const groupes = [...container.querySelectorAll('.nav-group:not(.cockpit-fixe)')];
     const libelles = (i: number) =>
       [...(groupes[i]?.querySelectorAll('.lbl') ?? [])].map((n) => n.textContent);
-    expect(libelles(0)).toEqual(['Cockpit', 'Agenda']);
-    expect(libelles(1)).toEqual(['Radar', 'Recherches', 'ICP', 'Campagnes', 'Base des suspects']);
-    expect(libelles(2)).toContain('Pipeline');
-    expect(libelles(3)).toContain('Supports');
-    expect(libelles(4)).toEqual(['Entreprises', 'Contacts']);
+    expect(libelles(0)).toEqual(['Radar', 'Recherches', 'ICP', 'Campagnes', 'Base des suspects']);
+    expect(libelles(1)).toContain('Pipeline');
+    expect(libelles(2)).toContain('Supports');
+    expect(libelles(3)).toEqual(['Entreprises', 'Contacts']);
   });
 
   it('pins the Agenda right under the Cockpit, above Mon espace', () => {
@@ -108,13 +106,14 @@ describe('Sidebar', () => {
     expect(fixes).toEqual(['Cockpit', 'Agenda']);
   });
 
-  it('pins the Cockpit above Mon espace, which also lists it', () => {
+  it('pins the Cockpit and the Agenda above Mon espace, each listed once', () => {
     const { container } = renderSidebar(simatis, []);
     const nav = container.querySelector('nav')!;
     const premier = nav.querySelector('a');
     expect(premier?.textContent).toContain('Cockpit');
     expect(nav.querySelector('.nav-espace-titre')?.textContent).toBe('Mon espace');
-    expect(screen.getAllByRole('link', { name: /Cockpit/ })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: /Cockpit/ })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: /^Agenda/ })).toHaveLength(1);
   });
 
   it('shows Campagnes and the Base des suspects as their own entries, lit only on their own screen', () => {
@@ -137,15 +136,21 @@ describe('Sidebar', () => {
     expect(container.querySelectorAll('.nav a.on')).toHaveLength(1);
   });
 
-  it('keeps a favourite in its section: it appears twice, above and in Mon espace', () => {
+  it('lists a favourite once, in Mes raccourcis, and no longer in Mon espace', () => {
+    localStorage.removeItem('simatis.nav.favoris-replie');
     renderSidebar(simatis, ['pipeline']);
-    expect(screen.getAllByText('Pipeline')).toHaveLength(2);
-    const favs = document.querySelector('.nav-group.favs');
-    expect(favs?.textContent).toContain('Pipeline');
-    const dansEspace = [...document.querySelectorAll('.nav-group:not(.favs) a')].filter((a) =>
-      a.textContent?.includes('Pipeline'),
-    );
-    expect(dansEspace).toHaveLength(1);
+    expect(screen.getAllByText('Pipeline')).toHaveLength(1);
+    expect(document.querySelector('.nav-group.favs')?.textContent).toContain('Pipeline');
+    // Le reste de la rubrique Vendre reste à sa place.
+    expect(screen.getByRole('link', { name: /Rendez-vous/ })).toBeTruthy();
+  });
+
+  it('puts a favourite back in Mon espace while Mes raccourcis is folded', () => {
+    localStorage.setItem('simatis.nav.favoris-replie', '1');
+    renderSidebar(simatis, ['pipeline']);
+    expect(document.querySelector('.nav-group.favs a')).toBeNull();
+    expect(screen.getAllByRole('link', { name: /Pipeline/ })).toHaveLength(1);
+    localStorage.removeItem('simatis.nav.favoris-replie');
   });
 
   it('folds and unfolds « Mes raccourcis » like Mon espace, and remembers it', () => {
