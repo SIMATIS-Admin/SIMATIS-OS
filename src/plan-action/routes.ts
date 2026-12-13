@@ -81,6 +81,13 @@ import {
   revoquerAcces,
 } from './partage.js';
 import { listerRetours } from './partage-retours.js';
+import {
+  fermerPartie,
+  listerOuvertures,
+  OuvertureIntrouvable,
+  ouvrirPartie,
+} from './ouvertures.js';
+import { CIBLES_OUVERTURE, NIVEAUX_OUVERTURE } from './schema.js';
 import type { Instance } from '../instances/schema.js';
 import { canWriteReal } from '../propositions/service.js';
 import { figerVersion, lireVersion, listerVersions } from './versions.js';
@@ -95,7 +102,8 @@ const erreur = (e: unknown, reply: FastifyReply) => {
     e instanceof RevueIntrouvable ||
     e instanceof DateContratIntrouvable ||
     e instanceof IndicateurIntrouvable ||
-    e instanceof AccesIntrouvable
+    e instanceof AccesIntrouvable ||
+    e instanceof OuvertureIntrouvable
   )
     return reply.code(404).send({ error: e.message });
   if (e instanceof PlanInvalide || e instanceof EntrepriseIntrouvable)
@@ -129,6 +137,7 @@ export function registerPlanActionRoutes(
       indId: string;
       periode: string;
       accesId: string;
+      ouvertureId: string;
     };
     Body: unknown;
   };
@@ -375,6 +384,8 @@ export function registerPlanActionRoutes(
       connexion: liaison?.nom ?? null,
       acces: await listerAcces(db, instance, planId),
       retours: await listerRetours(db, instance, planId),
+      // Ce que Marc a ouvert à des membres en plus de leur partie.
+      ouvertures: await listerOuvertures(db, instance, planId),
     };
   };
   app.get<Rt>(
@@ -402,6 +413,57 @@ export function registerPlanActionRoutes(
         ...(typeof corps?.refClient === 'string' ? { refClient: corps.refClient } : {}),
       });
       return { ...a, lien: a.jeton ? lienPage(a.jeton) : null };
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/plans-action/:id/partage/ouvertures',
+    surInstance(async (instance, request, reply) => {
+      verifier(instance);
+      if (!UUID.test(request.params.id)) return planInconnu(reply);
+      const corps = request.body as {
+        acteurId?: unknown;
+        cible?: unknown;
+        cibleId?: unknown;
+        niveau?: unknown;
+      } | null;
+      if (typeof corps?.acteurId !== 'string' || !UUID.test(corps.acteurId)) {
+        return invalide(reply, 'Choisissez la personne du client.');
+      }
+      if (typeof corps.cible !== 'string' || !CIBLES_OUVERTURE.some((c) => c === corps.cible)) {
+        return invalide(reply, 'Choisissez la partie à ouvrir.');
+      }
+      if (
+        corps.niveau !== undefined &&
+        (typeof corps.niveau !== 'string' || !NIVEAUX_OUVERTURE.some((n) => n === corps.niveau))
+      ) {
+        return invalide(reply, 'Choisissez un niveau : aperçu ou détail.');
+      }
+      if (
+        corps.cibleId !== undefined &&
+        corps.cibleId !== null &&
+        (typeof corps.cibleId !== 'string' || !UUID.test(corps.cibleId))
+      ) {
+        return invalide(reply, 'Partie inconnue.');
+      }
+      await ouvrirPartie(db, instance, request.params.id, {
+        acteurId: corps.acteurId,
+        cible: corps.cible as (typeof CIBLES_OUVERTURE)[number],
+        cibleId: typeof corps.cibleId === 'string' ? corps.cibleId : null,
+        ...(typeof corps.niveau === 'string'
+          ? { niveau: corps.niveau as (typeof NIVEAUX_OUVERTURE)[number] }
+          : {}),
+      });
+      return etatPartage(instance, request.params.id);
+    }),
+  );
+  app.delete<Rt>(
+    '/api/i/:slug/plans-action/:id/partage/ouvertures/:ouvertureId',
+    surInstance(async (instance, request, reply) => {
+      const { id, ouvertureId } = request.params;
+      if (!UUID.test(id)) return planInconnu(reply);
+      if (!UUID.test(ouvertureId)) return reply.code(404).send({ error: 'Partie introuvable' });
+      await fermerPartie(db, instance, id, ouvertureId);
+      return etatPartage(instance, id);
     }),
   );
   app.post<Rt>(
