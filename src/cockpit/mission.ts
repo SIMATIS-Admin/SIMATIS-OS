@@ -114,7 +114,9 @@ async function tacheDeMission(tx: Tx, tacheId: string) {
   const [t] = await tx
     .select({ id: taches.id, indicateurId: taches.missionIndicateurId, faitAt: taches.faitAt })
     .from(taches)
-    .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, tacheId)));
+    .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, tacheId)))
+    // Verrou le temps de la transaction : un double clic ne confie pas la mission deux fois.
+    .for('update');
   if (!t?.indicateurId) throw new CockpitRefuse("Cette tâche n'est pas une mission à confier");
   if (t.faitAt) throw new CockpitRefuse('Cette mission est déjà confiée');
   return { id: t.id, indicateurId: t.indicateurId };

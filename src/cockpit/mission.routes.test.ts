@@ -377,15 +377,20 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
     const [tache] = (await tachesMission()).filter((x) => x.faitAt === null);
     const p = await partenaire();
     const avant = appelsRelais.length;
-    const r = await api<MissionConfiee>(ferme, 'POST', 'mission', {
-      espace: 'mis-mandat',
-      tacheId: tache!.id,
-      partenaireId: p.id,
-      titre: 'Essai à blanc',
-      consigne: 'Rien ne doit partir.',
-    });
-    expect(r.status).toBe(200);
+    const envoi = () =>
+      api<MissionConfiee>(ferme, 'POST', 'mission', {
+        espace: 'mis-mandat',
+        tacheId: tache!.id,
+        partenaireId: p.id,
+        titre: 'Essai à blanc',
+        consigne: 'Rien ne doit partir.',
+      });
+    // Un double clic : une seule mission est créée, l'autre envoi est refusé.
+    const [a, b] = await Promise.all([envoi(), envoi()]);
+    expect([a.status, b.status].sort()).toEqual([200, 400]);
+    const r = a.status === 200 ? a : b;
     expect(r.body.etat).toBe('simulation');
+    expect((await missionsEnBase()).filter((m) => m.etat === 'simulation')).toHaveLength(1);
     expect(appelsRelais.length).toBe(avant);
     await passerRelais();
     expect(await releverAlpes()).toEqual([]);
