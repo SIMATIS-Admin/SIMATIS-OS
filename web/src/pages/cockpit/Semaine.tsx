@@ -421,18 +421,15 @@ export function PlanifierSemaine({ slug, onValide }: { slug: string; onValide?: 
   const [ouvert, setOuvert] = useState(false);
   return (
     <>
-      <section className="cockpit-bandeau" aria-label="Semaine à planifier">
-        <span className="cockpit-bandeau-icone">
-          <Icon name="cal" />
-        </span>
-        <span className="cockpit-bandeau-texte">
-          <strong>Semaine suivante</strong>
-          <span>Placer les tâches des plans d’action</span>
-        </span>
-        <button className="btn sm" onClick={() => setOuvert(true)}>
-          Planifier
-        </button>
-      </section>
+      <button
+        type="button"
+        className="cockpit-signal"
+        title="Placer les tâches des plans d’action dans la semaine suivante"
+        onClick={() => setOuvert(true)}
+      >
+        <Icon name="cal" />
+        Planifier la semaine
+      </button>
       {ouvert && (
         <Semaine
           slug={slug}

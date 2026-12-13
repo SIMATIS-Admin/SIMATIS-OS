@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Brief } from './Brief.js';
+import { ActiviteRecente, Brief } from './Brief.js';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
@@ -69,8 +69,7 @@ describe('pilot screens', () => {
   });
 
   it('brief: activity with tasks done and meetings held per period', async () => {
-    render(<Brief slug="simatis" />);
-    fireEvent.click(await screen.findByText('Mon activité récente'));
+    render(<ActiviteRecente slug="simatis" />);
     await screen.findByText('30 derniers jours');
     const mois = screen.getByText('30 derniers jours').closest('.activ-row');
     expect(mois?.textContent).toMatch(/30.*tâches.*17 RDV tenus/);

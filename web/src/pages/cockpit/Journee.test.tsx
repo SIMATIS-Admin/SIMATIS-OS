@@ -250,7 +250,11 @@ describe('Journee', () => {
     await waitFor(() =>
       expect(api.choisirMandatDuJour).toHaveBeenCalledWith('simatis', aujourdhui, 'mandat-a'),
     );
-    expect(await screen.findByText('Atelier')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: 'Programme' })).getByText('Atelier'),
+      ).toBeTruthy(),
+    );
     expect((choix as HTMLSelectElement).value).toBe('mandat-a');
   });
 
@@ -262,16 +266,14 @@ describe('Journee', () => {
       }),
     );
     render(<Journee slug="simatis" />);
-    expect(await screen.findByText("d'après l'agenda")).toBeTruthy();
+    expect(await screen.findByText("Mandat Alpha, d'après l'agenda")).toBeTruthy();
   });
 
   it('réorganise la suite de la journée', async () => {
     api.fetchJourCockpit.mockResolvedValue(jour());
     api.reorganiserJour.mockResolvedValue(jour());
     render(<Journee slug="simatis" />);
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Réorganiser la suite de la journée' }),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Réorganiser la suite' }));
     await waitFor(() => expect(api.reorganiserJour).toHaveBeenCalledWith('simatis', aujourdhui));
   });
 
@@ -289,7 +291,8 @@ describe('Journee', () => {
       },
     });
     render(<Journee slug="simatis" />);
-    expect(await screen.findByText('2 éléments ne tiennent pas dans la journée')).toBeTruthy();
+    const replie = await screen.findByText(/Ne tient pas aujourd'hui \(2\)/);
+    expect(replie.textContent).toContain('2 éléments ne tiennent pas dans la journée');
     expect(screen.getByText('À placer (1)')).toBeTruthy();
   });
 
@@ -345,7 +348,7 @@ describe('Journee', () => {
       },
     });
     render(<Journee slug="simatis" />);
-    const bloc = await screen.findByRole('region', { name: "Où j'en suis" });
+    const bloc = await screen.findByRole('region', { name: 'Cap du mois' });
     expect(bloc.textContent).toContain('7 derniers jours');
     // Le rythme est une fenêtre glissante, jamais la semaine du calendrier (le temps par espace, lui, l'est).
     expect(within(bloc).getByRole('heading', { name: 'Rythme, 7 derniers jours' })).toBeTruthy();
@@ -368,7 +371,8 @@ describe('Journee', () => {
     );
     render(<Journee slug="simatis" />);
     await programme();
-    expect(screen.queryByText("d'après l'agenda")).toBeNull();
+    expect(screen.queryByText(/d'après l'agenda/)).toBeNull();
+    expect(screen.getByText('choisi par vous')).toBeTruthy();
   });
 
   it("« Selon l'agenda » annule le choix forcé (slug null)", async () => {
@@ -443,8 +447,9 @@ describe('Journee', () => {
     );
     api.marquerTacheFaite.mockResolvedValue({});
     render(<Journee slug="simatis" />);
-    const liste = await programme();
-    const bloc = within(liste).getByText('Actions · 20 min').closest('li')!;
+    await programme();
+    // Le bloc, passé sans être fini, est dans la carte « Maintenant » avec ses cases.
+    const bloc = screen.getByRole('region', { name: /Bloc d'actions/ });
     fireEvent.click(within(bloc).getByRole('checkbox', { name: 'Fait : Relance du mandat' }));
     await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', 'a1'));
     await waitFor(() => expect(api.fetchJourCockpit).toHaveBeenCalledTimes(2));
@@ -498,20 +503,50 @@ describe('Journee', () => {
     ).toBeTruthy();
   });
 
-  it("met la date et l'espace du jour en tête, et range le rail sous « Où j'en suis »", async () => {
+  it('met la date, le mandat du jour et les signaux en tête, la colonne sous le cap du mois', async () => {
     api.fetchJourCockpit.mockResolvedValue(jour());
-    render(<Journee slug="simatis" rail={<p>Raccourcis du jour</p>} />);
+    render(
+      <Journee
+        slug="simatis"
+        signaux={<button type="button">Inbox 2</button>}
+        colonne={<p>État commercial factice</p>}
+      />,
+    );
     await programme();
     const entete = screen.getByRole('banner');
     expect(within(entete).getByRole('heading', { level: 2 }).textContent).toMatch(/\d/);
-    expect(entete.textContent).toContain('Mon activité');
-    const rail = screen.getByText('Raccourcis du jour').parentElement!;
-    expect(rail.contains(screen.getByRole('region', { name: "Où j'en suis" }))).toBe(true);
+    expect(within(entete).getByRole('combobox', { name: 'Mandat du jour' })).toBeTruthy();
+    expect(within(entete).getByRole('button', { name: 'Inbox 2' })).toBeTruthy();
+    const colonne = screen.getByText('État commercial factice').parentElement!;
+    expect(colonne.contains(screen.getByRole('region', { name: 'Cap du mois' }))).toBe(true);
+    // Plus de second sélecteur d'espace : un seul choix de mandat dans l'écran.
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
-  it("ouvre seulement le bloc d'actions en cours ou le prochain, les autres restent repliés", async () => {
+  it('range « Temps par espace » en troisième onglet, après ceux du cockpit', async () => {
+    api.fetchJourCockpit.mockResolvedValue(jour());
+    render(
+      <Journee
+        slug="simatis"
+        onglets={[
+          { id: 'a', titre: 'Relances', contenu: <p>Relances</p> },
+          { id: 'b', titre: 'Activité récente', contenu: <p>Activité</p> },
+          { id: 'c', titre: 'Enregistrements', contenu: <p>Enregistrements</p> },
+        ]}
+      />,
+    );
+    await programme();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Relances',
+      'Activité récente',
+      'Temps par espace',
+      'Enregistrements',
+    ]);
+  });
+
+  describe('carte « Maintenant »', () => {
     const dans = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
-    const bloc = (n: number, debut: string, action: string) => [
+    const bloc = (n: number, debut: string, actions: string[]) => [
       el({
         id: `bloc:${n}`,
         genre: 'bloc',
@@ -520,25 +555,138 @@ describe('Journee', () => {
         debut,
         source: { type: 'seance', id: `bloc-${n}`, slug: 'simatis' },
       }),
-      el({
-        id: `tache:${n}`,
-        genre: 'action',
-        titre: action,
-        minutes: 5,
-        debut,
-        source: { type: 'tache', id: String(n), slug: 'simatis' },
-      }),
+      ...actions.map((titre, i) =>
+        el({
+          id: `tache:${n}-${i}`,
+          genre: 'action',
+          titre,
+          minutes: 5,
+          debut,
+          source: { type: 'tache', id: `${n}-${i}`, slug: 'simatis' },
+        }),
+      ),
     ];
-    api.fetchJourCockpit.mockResolvedValue(
-      avec([...bloc(1, dans(-5), 'Action en cours'), ...bloc(2, dans(90), 'Action plus tard')]),
-    );
-    render(<Journee slug="simatis" />);
-    const liste = await programme();
-    const blocs = [...liste.querySelectorAll('details.cockpit-jour-corps')] as HTMLDetailsElement[];
-    expect(blocs.map((b) => b.open)).toEqual([true, false]);
-    expect(blocs[1]?.textContent).toContain('1 action à faire');
-    // La ligne dont le créneau contient l'heure actuelle est mise en évidence.
-    expect(liste.querySelectorAll('.maintenant')).toHaveLength(1);
+    const carte = () =>
+      screen.findByRole('region', { name: /Bloc d'actions|Rien|Plus rien|Point|Mails|Dossier/ });
+
+    it('montre le bloc en cours avec ses actions, et le gros bouton coche la prochaine', async () => {
+      api.fetchJourCockpit.mockResolvedValue(
+        avec([
+          ...bloc(1, dans(-5), ['Relancer Alpha', 'Relancer Bravo']),
+          ...bloc(2, dans(90), ['Action plus tard']),
+        ]),
+      );
+      api.marquerTacheFaite.mockResolvedValue({});
+      render(<Journee slug="simatis" />);
+      const c = await carte();
+      expect(c.textContent).toContain('En cours');
+      expect(c.textContent).toContain('0 sur 2 faite');
+      expect(within(c).getByRole('checkbox', { name: 'Fait : Relancer Bravo' })).toBeTruthy();
+      expect(c.textContent).toMatch(/Ensuite : \d\d:\d\d Bloc d'actions/);
+      // Dans la frise, le bloc en cours tient sur une ligne, sans répéter ses cases.
+      const liste = await programme();
+      expect(within(liste).queryByRole('checkbox', { name: 'Fait : Relancer Alpha' })).toBeNull();
+      expect(liste.textContent).toContain('dans la carte Maintenant');
+      expect(liste.querySelectorAll('details.cockpit-jour-corps')).toHaveLength(1);
+      fireEvent.click(within(c).getByRole('button', { name: "C'est fait : Relancer Alpha" }));
+      await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('simatis', '1-0'));
+    });
+
+    it('passe au prochain élément quand rien n’est en cours', async () => {
+      api.fetchJourCockpit.mockResolvedValue(
+        avec([el({ id: 'tache:t1', genre: 'tache', titre: 'Dossier', debut: dans(30) })]),
+      );
+      api.marquerTacheFaite.mockResolvedValue({});
+      render(<Journee slug="simatis" />);
+      const c = await carte();
+      expect(c.textContent).toContain('À suivre');
+      fireEvent.click(within(c).getByRole('button', { name: "C'est fait : Dossier" }));
+      await waitFor(() =>
+        expect(api.marquerTacheFaite).toHaveBeenCalledWith('simatis', 'tache:t1'),
+      );
+    });
+
+    it("ouvre l'écran d'une séance et la marque faite", async () => {
+      api.fetchJourCockpit.mockResolvedValue(
+        avec([
+          el({
+            id: 'seance:simatis:mails',
+            genre: 'seance',
+            titre: 'Mails de prospection',
+            minutes: 60,
+            objectif: 8,
+            ecran: '#/simatis/prospection',
+            debut: dans(-10),
+            source: { type: 'seance', id: 'mails', slug: 'simatis' },
+          }),
+        ]),
+      );
+      api.marquerSeance.mockResolvedValue({ seancesFaites: ['mails'] });
+      render(<Journee slug="simatis" />);
+      const c = await carte();
+      expect(c.textContent).toContain('Objectif : 8 mails');
+      expect(
+        within(c).getByRole('link', { name: 'Ouvrir Mails de prospection' }).getAttribute('href'),
+      ).toBe('#/simatis/prospection');
+      fireEvent.click(within(c).getByRole('checkbox', { name: 'Séance faite' }));
+      await waitFor(() =>
+        expect(api.marquerSeance).toHaveBeenCalledWith('simatis', aujourdhui, 'mails', true),
+      );
+    });
+
+    it("mène un rendez-vous vers l'agenda", async () => {
+      api.fetchJourCockpit.mockResolvedValue(
+        avec([
+          el({
+            id: 'evenement:1',
+            genre: 'rdv',
+            titre: 'Point dirigeant',
+            debut: dans(20),
+            source: { type: 'evenement', id: '1', slug: 'simatis' },
+          }),
+        ]),
+      );
+      render(<Journee slug="simatis" />);
+      const c = await carte();
+      expect(within(c).getByRole('link', { name: "Ouvrir l'agenda" }).getAttribute('href')).toBe(
+        '#/simatis/agenda',
+      );
+    });
+
+    it('rappelle ce qui est resté en retard plus tôt dans la journée', async () => {
+      api.fetchJourCockpit.mockResolvedValue(
+        avec([
+          ...bloc(1, dans(-120), ['Relancer Alpha']),
+          el({
+            id: 'evenement:1',
+            genre: 'rdv',
+            titre: 'Point passé',
+            debut: dans(-60),
+            source: { type: 'evenement', id: '1', slug: 'simatis' },
+          }),
+        ]),
+      );
+      render(<Journee slug="simatis" />);
+      const c = await carte();
+      expect(c.textContent).toContain('En retard');
+      expect(within(c).getByRole('button', { name: "C'est fait : Relancer Alpha" })).toBeTruthy();
+    });
+
+    it('dit quand plus rien n’est prévu', async () => {
+      api.fetchJourCockpit.mockResolvedValue(
+        avec([
+          el({
+            id: 'evenement:1',
+            genre: 'rdv',
+            titre: 'Point passé',
+            debut: dans(-600),
+            source: { type: 'evenement', id: '1', slug: 'simatis' },
+          }),
+        ]),
+      );
+      render(<Journee slug="simatis" />);
+      expect((await carte()).textContent).toContain("Plus rien de prévu aujourd'hui");
+    });
   });
 
   it('dessine l’objectif et le rythme en barres lisibles par un lecteur d’écran', async () => {
@@ -546,7 +694,26 @@ describe('Journee', () => {
     render(<Journee slug="simatis" />);
     await programme();
     expect(screen.getByRole('img', { name: "50 % de l'objectif" })).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Contacts : 18 sur 40' })).toBeTruthy();
+    // Les contacts sont en retard : ils figurent dans le résumé et dans le détail des cinq étapes.
+    expect(screen.getAllByRole('img', { name: 'Contacts : 18 sur 40' })).toHaveLength(2);
+    expect(screen.getByText('En retard sur le rythme')).toBeTruthy();
+  });
+
+  it("propose de fixer l'objectif quand il n'est pas défini, au lieu de barres vides", async () => {
+    const j = jour();
+    api.fetchJourCockpit.mockResolvedValue({
+      ...j,
+      ouJenSuis: { ...j.ouJenSuis, objectifMensuel: 0, rythme: null },
+    });
+    api.fetchObjectifCockpit.mockReturnValue(new Promise(() => undefined));
+    api.fetchPipeline.mockReturnValue(new Promise(() => undefined));
+    render(<Journee slug="simatis" />);
+    const cap = await screen.findByRole('region', { name: 'Cap du mois' });
+    expect(cap.textContent).toContain('Fixez votre objectif du mois');
+    expect(cap.textContent).toMatch(/Déjà en cours : 3\s000\s€ par mois, 2 mandats/);
+    expect(within(cap).queryByRole('img', { name: /% de l'objectif/ })).toBeNull();
+    fireEvent.click(within(cap).getByRole('button', { name: "Définir l'objectif" }));
+    expect(screen.getByRole('dialog', { name: "Réglages de l'objectif" })).toBeTruthy();
   });
 
   it('propose de reporter une tâche qui déborde au prochain jour ouvré, puis recharge le jour', async () => {
@@ -564,14 +731,14 @@ describe('Journee', () => {
     api.reporterTacheDuJour.mockResolvedValue(base);
     render(<Journee slug="simatis" />);
     await programme();
-    fireEvent.click(screen.getByText(/Débordement \(1\)/));
+    fireEvent.click(screen.getByText(/Ne tient pas aujourd'hui \(1\)/));
     const bouton = screen.getByRole('button', { name: 'Reporter : Tâche qui déborde' });
     expect(bouton.textContent).toMatch(/^Reporter à (lundi|mardi|mercredi|jeudi|vendredi)$/);
     fireEvent.click(bouton);
     await waitFor(() =>
       expect(api.reporterTacheDuJour).toHaveBeenCalledWith('simatis', aujourdhui, 'mandat-a', 't9'),
     );
-    await waitFor(() => expect(screen.queryByText(/Débordement/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Ne tient pas/)).toBeNull());
   });
 
   it('rappelle de valider la semaine et ouvre la fenêtre sur la bonne semaine', async () => {
@@ -584,8 +751,7 @@ describe('Journee', () => {
       proposition: { lundi: '2027-01-18', jours: [], taches: [], genereAt: '2027-01-15T09:00:00Z' },
     });
     render(<Journee slug="simatis" />);
-    expect(await screen.findByText(/La semaine du 18 janvier n.est pas validée/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Valider la semaine' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Semaine du 18 janvier à valider' }));
     expect(await screen.findByRole('dialog', { name: 'Planifier la semaine' })).toBeTruthy();
     expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis', '2027-01-18');
   });
@@ -594,7 +760,7 @@ describe('Journee', () => {
     api.fetchJourCockpit.mockResolvedValue({ ...jour(), semaineAValider: null });
     render(<Journee slug="simatis" />);
     await programme();
-    expect(screen.queryByText(/n.est pas validée/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /à valider/ })).toBeNull();
   });
 
   describe('temps par espace', () => {
@@ -656,157 +822,31 @@ describe('Journee', () => {
     });
   });
 
-  describe('filtre par espace', () => {
-    const debut = '2026-12-11T07:30:00Z';
-    const mixte = () =>
-      avec(
-        [
-          el({
-            id: 'bloc:1',
-            genre: 'bloc',
-            titre: "Bloc d'actions",
-            minutes: 20,
-            debut,
-            source: { type: 'seance', id: 'bloc-1', slug: 'simatis' },
-          }),
-          el({ id: 'tache:a1', genre: 'action', titre: 'Appel Alpha', minutes: 10, debut }),
-          el({
-            id: 'tache:a2',
-            genre: 'action',
-            titre: 'Appel Mandat',
-            minutes: 10,
-            debut,
-            espace: 'mandat-a',
-            source: { type: 'tache', id: 'a2', slug: 'mandat-a' },
-          }),
-          el({ id: 'tache:t1', genre: 'tache', titre: 'Dossier Activité', minutes: 60 }),
-          el({
-            id: 'tache:t2',
-            genre: 'tache',
-            titre: 'Dossier Mandat',
-            minutes: 90,
-            espace: 'mandat-a',
-            source: { type: 'tache', id: 't2', slug: 'mandat-a' },
-          }),
-        ],
-        {
-          programme: {
-            jour: aujourdhui,
-            espaceDuJour: 'simatis',
-            elements: [],
-            genereAt: '2026-12-11T06:45:00.000Z',
-            aPlacer: [
-              el({
-                id: 'tache:p1',
-                genre: 'tache',
-                titre: 'À placer Mandat',
-                espace: 'mandat-a',
-                source: { type: 'tache', id: 'p1', slug: 'mandat-a' },
-              }),
-              el({ id: 'tache:p2', genre: 'tache', titre: 'À placer Activité' }),
-            ],
-            debordement: [
-              el({
-                id: 'tache:d1',
-                genre: 'tache',
-                titre: 'Déborde Mandat',
-                espace: 'mandat-a',
-                source: { type: 'tache', id: 'd1', slug: 'mandat-a' },
-              }),
-              el({ id: 'tache:d2', genre: 'tache', titre: 'Déborde Activité' }),
-            ],
-          },
-        },
-      );
-    const ouvrir = async () => {
-      api.fetchJourCockpit.mockResolvedValue(mixte());
-      render(<Journee slug="simatis" />);
-      await programme();
-    };
-    const choisir = (valeur: string) =>
-      fireEvent.change(screen.getByLabelText('Espace affiché'), { target: { value: valeur } });
-
-    it('montre tout par défaut', async () => {
-      await ouvrir();
-      expect(screen.getByLabelText<HTMLSelectElement>('Espace affiché').value).toBe('');
-      expect(screen.getByText('Dossier Activité')).toBeTruthy();
-      expect(screen.getByText('Dossier Mandat')).toBeTruthy();
-      expect(screen.getByText('Appel Alpha')).toBeTruthy();
-      expect(screen.getByText('Appel Mandat')).toBeTruthy();
-    });
-
-    it('réduit le programme, le bloc d’actions, ce qui est à placer et le débordement à un mandat', async () => {
-      await ouvrir();
-      choisir('mandat-a');
-      expect(screen.getByText('Dossier Mandat')).toBeTruthy();
-      expect(screen.getByText('Appel Mandat')).toBeTruthy();
-      expect(screen.queryByText('Dossier Activité')).toBeNull();
-      expect(screen.queryByText('Appel Alpha')).toBeNull();
-      // Le bloc ne compte plus que l'action du mandat.
-      expect(screen.getByText('1 action à faire')).toBeTruthy();
-      expect(screen.getByText('À placer (1)')).toBeTruthy();
-      expect(screen.getByText('Débordement (1)')).toBeTruthy();
-      expect(screen.getByText('1 élément ne tient pas dans la journée')).toBeTruthy();
-      // Le temps prévu suit : le bloc (20 min) et le dossier du mandat (1 h 30).
-      expect(screen.getByText('1 h 50 prévues')).toBeTruthy();
-    });
-
-    it('réduit à Mon activité, et laisse un bloc sans action de cet espace se retirer', async () => {
-      await ouvrir();
-      choisir('simatis');
-      expect(screen.getByText('Dossier Activité')).toBeTruthy();
-      expect(screen.getByText('Appel Alpha')).toBeTruthy();
-      expect(screen.queryByText('Dossier Mandat')).toBeNull();
-      expect(screen.queryByText('Appel Mandat')).toBeNull();
-    });
-
-    it('retire le bloc d’actions quand l’espace n’y a aucune action', async () => {
-      const j = mixte();
-      api.fetchJourCockpit.mockResolvedValue({
-        ...j,
-        mandats: [...j.mandats, { slug: 'mandat-b', nom: 'Mandat Bravo', nomAgenda: null }],
-      });
-      render(<Journee slug="simatis" />);
-      await programme();
-      choisir('mandat-b');
-      expect(screen.queryByText(/Actions ·/)).toBeNull();
-      expect(screen.getByText("Rien de prévu aujourd'hui pour Mandat Bravo.")).toBeTruthy();
-    });
-
-    it('revient à tout avec « Tous les espaces »', async () => {
-      await ouvrir();
-      choisir('mandat-a');
-      choisir('');
-      expect(screen.getByText('Dossier Activité')).toBeTruthy();
-      expect(screen.getByText('Dossier Mandat')).toBeTruthy();
-    });
-
-    it('réduit aussi le temps par espace à la ligne de l’espace choisi', async () => {
-      const j = mixte();
-      api.fetchJourCockpit.mockResolvedValue({
-        ...j,
-        ouJenSuis: {
-          ...j.ouJenSuis,
-          temps: {
-            semaine: {
-              debut: '2027-01-18',
-              fin: '2027-01-24',
-              espaces: [
-                { slug: 'mandat-a', nom: 'Mandat Alpha', prevu: 210, realise: 120 },
-                { slug: 'simatis', nom: 'Mon activité', prevu: 45, realise: 0 },
-              ],
-            },
-            mois: j.ouJenSuis.temps.mois,
-          },
-        },
-      });
-      render(<Journee slug="simatis" />);
-      await programme();
-      expect(screen.getByText('2 h / 3 h 30')).toBeTruthy();
-      expect(screen.getByText('0 min / 45 min')).toBeTruthy();
-      choisir('mandat-a');
-      expect(screen.getByText('2 h / 3 h 30')).toBeTruthy();
-      expect(screen.queryByText('0 min / 45 min')).toBeNull();
-    });
+  it("nomme le travail des autres espaces, sans filtre d'espace à régler", async () => {
+    api.fetchJourCockpit.mockResolvedValue(
+      avec([
+        el({
+          id: 'tache:t1',
+          genre: 'tache',
+          titre: 'Dossier Activité',
+          debut: '2026-12-11T09:00:00Z',
+        }),
+        el({
+          id: 'tache:t2',
+          genre: 'tache',
+          titre: 'Dossier Mandat',
+          espace: 'mandat-a',
+          debut: '2026-12-11T10:00:00Z',
+          source: { type: 'tache', id: 't2', slug: 'mandat-a' },
+        }),
+      ]),
+    );
+    render(<Journee slug="simatis" />);
+    const liste = await programme();
+    expect(screen.queryByLabelText('Espace affiché')).toBeNull();
+    const mandat = within(liste).getByText('Dossier Mandat').closest('li')!;
+    expect(mandat.textContent).toContain('Mandat Alpha');
+    const maison = within(liste).getByText('Dossier Activité').closest('li')!;
+    expect(maison.querySelector('.badge.blue')).toBeNull();
   });
 });

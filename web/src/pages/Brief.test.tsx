@@ -9,9 +9,8 @@ const api = vi.hoisted(() => ({
   fetchCompteurRdv: vi.fn(),
 }));
 vi.mock('../api.js', () => api);
-vi.mock('./Prospection.js', () => ({ PanneauProspection: () => <p>Prospection du jour</p> }));
 
-import { Brief } from './Brief.js';
+import { ActiviteRecente, Brief } from './Brief.js';
 
 const compte = (total: number) => ({ email: total, appel: 0, autre: 0, total });
 const brief = (retard: number): BriefData => ({
@@ -49,7 +48,7 @@ describe('Brief', () => {
     expect(screen.queryByText('À confirmer')).toBeNull();
   });
 
-  it('résume la journée en quatre tuiles, détails repliés', async () => {
+  it('résume la journée en quatre tuiles, sans les détails (rangés dans les onglets)', async () => {
     api.fetchBrief.mockResolvedValue(brief(2));
     api.fetchRadar.mockResolvedValue({ ontRepondu: { total: 3 } });
     api.fetchCompteurRdv.mockResolvedValue(0);
@@ -61,10 +60,15 @@ describe('Brief', () => {
     expect(tuile('En retard').textContent).toContain('2');
     expect(tuile('En retard').classList.contains('alerte')).toBe(true);
     expect(tuile('Tâches du jour').textContent).toContain('4');
-    // Les détails sont repliés : un clic les ouvre, ils n'allongent pas la page.
-    const details = document.querySelectorAll('details');
-    expect(details.length).toBeGreaterThan(0);
-    details.forEach((d) => expect(d.open).toBe(false));
+    expect(screen.queryByText('Mon activité récente')).toBeNull();
+  });
+
+  it("montre l'activité récente sur trois périodes dans son onglet", async () => {
+    api.fetchBrief.mockResolvedValue(brief(0));
+    render(<ActiviteRecente slug="simatis" />);
+    expect(await screen.findByText('Dernier jour ouvré')).toBeTruthy();
+    expect(screen.getByText('7 derniers jours')).toBeTruthy();
+    expect(screen.getByText('30 derniers jours')).toBeTruthy();
   });
 
   it('garde les autres tuiles quand le Radar ne répond pas', async () => {
