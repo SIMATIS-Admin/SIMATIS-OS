@@ -44,8 +44,8 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
   let client: Instance;
   let alpes: Client;
   let indicateurId: string;
-  // L'horloge du cockpit : la proposition de semaine part de vendredi, le retour d'une mission se
-  // lit à la date réelle (la mission est datée de maintenant dans la base).
+  // L'horloge du cockpit : la proposition de semaine part de vendredi, et le retour d'une mission
+  // se lit le même jour (voir plus bas).
   let maintenant = VENDREDI;
   const appelsRelais: string[] = [];
 
@@ -348,12 +348,13 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
       }),
     });
     await passerRelais();
-    maintenant = new Date();
-    const jour = await api<Jour>(
-      ouvert,
-      'GET',
-      `jour?jour=${new Date().toISOString().slice(0, 10)}`,
-    );
+    // La mission est datée de l'instant réel dans la base : on la date de l'horloge du test, pour
+    // que la lecture ne dépende ni du jour ni de l'heure où tourne la suite.
+    await t.owner.db
+      .update(missions)
+      .set({ updatedAt: VENDREDI })
+      .where(eq(missions.sens, 'envoyee'));
+    const jour = await api<Jour>(ouvert, 'GET', `jour?jour=${VENDREDI.toISOString().slice(0, 10)}`);
     expect(jour.body.missions[0]).toMatchObject({
       etat: 'completed',
       dernierMessage: 'Cause trouvée : un poste vacant.',

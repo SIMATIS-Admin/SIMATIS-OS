@@ -90,7 +90,7 @@ export async function clientPour(instance: Instance, deps: RelaisDeps): Promise<
 }
 
 // Writing to the relay is writing to a third-party system: same double lock as the other tools.
-function verifierEcriture(instance: Instance, deps: RelaisDeps): void {
+export function verifierEcriture(instance: Instance, deps: RelaisDeps): void {
   if (!estPorteuse(instance)) {
     throw new PartenaireRefuse(
       'Un OS partenaire se connecte depuis l’instance de son client (un mandat).',
@@ -145,7 +145,7 @@ async function enregistrerPartenaire(
   return { partenaire: existant, cree: false };
 }
 
-function identite(instance: Instance) {
+export function identite(instance: Instance) {
   const nom = `SIMATIS OS · ${instance.nom}`;
   return {
     nom,

@@ -21,6 +21,18 @@ const code = await runCommand(process.argv.slice(2), {
     ? `${process.env.SECRETS_DIR}/../archives-hubspot`
     : undefined,
   realWrites: process.env.REAL_WRITES === 'on',
+  // Bascule du relais : RELAIS_URL est celui en service ; la clé du nouveau relais ne passe que
+  // par l'environnement de cette commande, jamais par la ligne de commande.
+  ...(process.env.RELAIS_URL
+    ? {
+        relais: {
+          url: process.env.RELAIS_URL,
+          ...(process.env.RELAIS_NOUVEAU_CLE_INSCRIPTION
+            ? { nouvelleCleInscription: process.env.RELAIS_NOUVEAU_CLE_INSCRIPTION }
+            : {}),
+        },
+      }
+    : {}),
   // google:connect: opens the consent page in the browser of this computer.
   openUrl: (url) => {
     if (process.platform === 'darwin')
