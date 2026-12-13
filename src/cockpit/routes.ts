@@ -4,8 +4,9 @@ import type { FetchLike } from '../connecteurs/google/oauth.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import type { Database } from '../db.js';
 import type { Instance } from '../instances/schema.js';
-import { getInstanceBySlug } from '../instances/service.js';
+import { getInstanceBySlug, perimetre } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
+import { brouillonMission, confierMission, missionsDuPerimetre } from './mission.js';
 import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
 import { lundiProchain } from './semaine.js';
 import { semaineAValider, semaineDuCockpit, validerSemaine } from './semaine-service.js';
@@ -103,6 +104,14 @@ const reportSchema = z.object({
   id: z.uuid(),
 });
 const seanceSchema = z.object({ jour: zJour, fait: z.boolean() });
+const brouillonSchema = z.object({ espace: z.string().max(80), tache: z.uuid() });
+const missionSchema = z.object({
+  espace: z.string().max(80),
+  tacheId: z.uuid(),
+  partenaireId: z.uuid(),
+  titre: z.string().trim().min(1).max(200),
+  consigne: z.string().trim().min(1).max(10_000),
+});
 const nomsSchema = z.object({
   noms: z.array(z.object({ slug: z.string().max(80), nom: z.string().max(120) })).max(200),
 });
@@ -125,7 +134,7 @@ export function registerCockpitRoutes(
   };
   type Rt = {
     Params: { slug: string; cle: string };
-    Querystring: { jour?: string; lundi?: string };
+    Querystring: { jour?: string; lundi?: string; espace?: string; tache?: string };
     Body: unknown;
   };
 
@@ -142,10 +151,12 @@ export function registerCockpitRoutes(
         throw e;
       }
     };
-  // Chaque réponse du jour dit aussi si une semaine attend sa validation : l'écran le rappelle.
+  // Chaque réponse du jour dit aussi si une semaine attend sa validation (l'écran le rappelle) et
+  // où en sont les missions confiées aux équipes des clients.
   const avecSemaine = async (instance: Instance, jour: string, lecture: Promise<object>) => ({
     ...(await lecture),
     semaineAValider: await semaineAValider(db, instance, jour),
+    missions: await missionsDuPerimetre(db, await perimetre(db, instance), horloge()),
   });
   const invalide = (reply: FastifyReply, message?: string) =>
     reply.code(400).send({ error: message ?? 'Demande invalide' });
@@ -200,6 +211,26 @@ export function registerCockpitRoutes(
         p.data.jour,
         reporterTache(db, instance, cockpitDeps, p.data, horloge()),
       );
+    }),
+  );
+
+  // Le texte de départ de la mission et les partenaires du mandat, pour la fenêtre « Confier la mission ».
+  app.get<Rt>(
+    '/api/i/:slug/cockpit/mission',
+    surPropre((instance, request, reply) => {
+      const p = brouillonSchema.safeParse(request.query);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return brouillonMission(db, instance, p.data.espace, p.data.tache, horloge());
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/mission',
+    surPropre((instance, request, reply) => {
+      const p = missionSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      const { espace, ...mission } = p.data;
+      return confierMission(db, instance, cockpitDeps, { slug: espace, ...mission }, horloge());
     }),
   );
 
