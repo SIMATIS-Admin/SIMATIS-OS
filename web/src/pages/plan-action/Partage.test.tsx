@@ -58,12 +58,24 @@ const etat = (patch: Partial<PartagePlan> = {}): PartagePlan => ({
       detail: 'Seule la personne responsable (R) signale l’avancement',
     },
   ],
+  ouvertures: [],
   ...patch,
 });
 
+const chantiers = [{ id: 'c1', numero: 1, titre: 'Offre' }];
+const actions = [{ id: 'x1', ref: '1.1', titre: 'Écrire l’offre' }];
+
 const rendre = (statut: 'brouillon' | 'valide' = 'valide', onErreur = vi.fn()) =>
   render(
-    <Partage slug="demo" id="p1" statut={statut} acteurs={[...acteurs]} onErreur={onErreur} />,
+    <Partage
+      slug="demo"
+      id="p1"
+      statut={statut}
+      acteurs={[...acteurs]}
+      chantiers={chantiers}
+      actions={actions}
+      onErreur={onErreur}
+    />,
   );
 
 describe('Plan d’action : onglet Partage', () => {
@@ -294,5 +306,15 @@ describe('Plan d’action : onglet Partage', () => {
     rendre('valide', onErreur);
     fireEvent.click(await screen.findByRole('button', { name: 'Publier maintenant' }));
     await waitFor(() => expect(onErreur).toHaveBeenCalledWith("Le site n'est pas configuré"));
+  });
+});
+
+describe('Plan d’action : onglet Partage, parties ouvertes', () => {
+  it('montre le bloc des parties en plus, avec seulement les membres du client', async () => {
+    api.fetchPartagePlan.mockResolvedValue(etat());
+    rendre();
+    expect(await screen.findByText('Parties en plus pour un membre')).toBeTruthy();
+    const membre = screen.getByLabelText<HTMLSelectElement>('Membre');
+    expect([...membre.options].map((o) => o.text)).toEqual(['Choisir…', 'Responsable A']);
   });
 });

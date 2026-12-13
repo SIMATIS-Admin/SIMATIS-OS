@@ -416,6 +416,8 @@ export function PlanVue({
           id={id}
           statut={plan.statut}
           acteurs={complet.acteurs}
+          chantiers={complet.chantiers}
+          actions={complet.actions.filter((a) => a.parentId === null)}
           onErreur={setErreur}
         />
       )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { PartiesOuvertes } from './PartiesOuvertes.js';
 import {
   fetchPartagePlan,
   ouvrirAccesPartage,
@@ -66,12 +67,16 @@ export function Partage({
   id,
   statut,
   acteurs,
+  chantiers = [],
+  actions = [],
   onErreur,
 }: {
   slug: string;
   id: string;
   statut: StatutPlan;
   acteurs: ActeurPartageable[];
+  chantiers?: { id: string; numero: number; titre: string }[];
+  actions?: { id: string; ref: string; titre: string }[];
   onErreur: (message: string) => void;
 }) {
   const [etat, setEtat] = useState<PartagePlan | null>(null);
@@ -290,6 +295,17 @@ export function Partage({
       >
         Publier maintenant
       </button>
+
+      <PartiesOuvertes
+        slug={slug}
+        id={id}
+        ouvertures={etat.ouvertures}
+        membres={acteurs.filter((a) => a.camp === 'client' && a.profil === 'membre')}
+        chantiers={chantiers}
+        actions={actions}
+        onChange={setEtat}
+        onErreur={onErreur}
+      />
 
       <div className="panel plan-bloc">
         <h4>Retours du client</h4>

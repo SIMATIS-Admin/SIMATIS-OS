@@ -4989,6 +4989,17 @@ export type RetourPartage = {
   resultat: 'applique' | 'en_attente' | 'refuse' | 'accepte' | 'ecarte';
   detail: string | null;
 };
+// Une partie du plan que Marc ouvre à un membre du client, en plus de la sienne.
+export type CibleOuverture = 'chantier' | 'action' | 'indicateurs' | 'avancement';
+export type OuverturePartageVue = {
+  id: string;
+  acteurId: string;
+  personne: string;
+  cible: CibleOuverture;
+  cibleId: string | null;
+  libelle: string;
+  niveau: 'apercu' | 'detail';
+};
 export type PartagePlan = {
   mode: ModePartage;
   // « relais » : le plan va dans le CRM du client relié ; « site » : pages à lien sur le site.
@@ -4996,6 +5007,7 @@ export type PartagePlan = {
   connexion: string | null;
   acces: AccesPartage[];
   retours: RetourPartage[];
+  ouvertures: OuverturePartageVue[];
 };
 // Le jeton n'est montré qu'à la création ou au renouvellement ; le lien est nul sans site configuré.
 // Par le relais, il n'y a ni jeton ni lien : le plan part dans le CRM du client.
@@ -5021,5 +5033,17 @@ export const renouvelerAccesPartage = (slug: string, id: string, accesId: string
   sendJson<NouvelAcces>('POST', planUrl(slug, id, `/partage/${accesId}/renouveler`), {});
 export const revoquerAccesPartage = (slug: string, id: string, accesId: string) =>
   sendJson<{ ok: true }>('DELETE', planUrl(slug, id, `/partage/${accesId}`), {});
+export const ouvrirPartie = (
+  slug: string,
+  id: string,
+  partie: {
+    acteurId: string;
+    cible: CibleOuverture;
+    cibleId?: string;
+    niveau?: 'apercu' | 'detail';
+  },
+) => sendJson<PartagePlan>('POST', planUrl(slug, id, '/partage/ouvertures'), partie);
+export const fermerPartie = (slug: string, id: string, ouvertureId: string) =>
+  sendJson<PartagePlan>('DELETE', planUrl(slug, id, `/partage/ouvertures/${ouvertureId}`), {});
 export const publierPartagePlan = (slug: string, id: string) =>
   sendJson<PartagePlan>('POST', planUrl(slug, id, '/partage/publier'), {});
