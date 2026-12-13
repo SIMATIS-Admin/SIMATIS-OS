@@ -28,8 +28,9 @@ const VENDREDI = new Date('2027-01-15T09:00:00Z');
 const LUNDI = '2027-01-18';
 const LUNDI_SUIVANT = '2027-01-25';
 
+type ElementJour = { titre: string; mission?: boolean; source: { type: string } };
 type Jour = {
-  programme: { elements: { titre: string; mission?: boolean; source: { type: string } }[] };
+  programme: { elements: ElementJour[]; debordement: ElementJour[] };
   missions: MissionDuCockpit[];
 };
 
@@ -43,8 +44,8 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
   let client: Instance;
   let alpes: Client;
   let indicateurId: string;
-  // L'horloge du cockpit : la proposition de semaine part de vendredi, et le retour d'une mission
-  // se lit le même jour (voir plus bas).
+  // L'horloge du cockpit : la proposition de semaine part de vendredi, le retour d'une mission se
+  // lit à la date réelle (la mission est datée de maintenant dans la base).
   let maintenant = VENDREDI;
   const appelsRelais: string[] = [];
 
@@ -347,18 +348,18 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
       }),
     });
     await passerRelais();
-    // La mission est datée de l'instant réel dans la base : on la date de l'horloge du test, pour
-    // que la lecture ne dépende ni du jour ni de l'heure où tourne la suite.
-    await t.owner.db
-      .update(missions)
-      .set({ updatedAt: VENDREDI })
-      .where(eq(missions.sens, 'envoyee'));
-    const jour = await api<Jour>(ouvert, 'GET', `jour?jour=${VENDREDI.toISOString().slice(0, 10)}`);
+    maintenant = new Date();
+    const jour = await api<Jour>(
+      ouvert,
+      'GET',
+      `jour?jour=${new Date().toISOString().slice(0, 10)}`,
+    );
     expect(jour.body.missions[0]).toMatchObject({
       etat: 'completed',
       dernierMessage: 'Cause trouvée : un poste vacant.',
     });
-    const sujet = jour.body.programme.elements.find(
+    // Après la journée de travail, le sujet part dans « déborde » : le test tourne à l'heure réelle.
+    const sujet = [...jour.body.programme.elements, ...jour.body.programme.debordement].find(
       (e) => e.source.type === 'sujet' && e.titre.includes('mission faite'),
     );
     expect(sujet).toBeDefined();

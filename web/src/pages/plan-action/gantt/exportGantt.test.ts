@@ -19,21 +19,27 @@ describe('Export PDF du Gantt : le document', () => {
     expect(doc().querySelector('h1')?.textContent).toBe('Plan fictif');
   });
 
-  it('rappelle la nature, le démarrage et la date d’export, puis la légende', () => {
-    const texte = doc().body.textContent ?? '';
-    expect(texte).toContain('Plan formel');
+  it('reprend l’en-tête et le pied des rendus clients : nature, période, démarrage, export', () => {
+    const d = doc();
+    expect(d.querySelector('.gt-export-surtitre')?.textContent).toBe('Plan d’action · Plan formel');
+    const texte = d.body.textContent ?? '';
+    expect(texte).toMatch(/Du \d{2}\/\d{2}\/\d{4} au \d{2}\/\d{2}\/\d{4}\./);
     expect(texte).toContain('Démarrage : 04/01/2027');
-    expect(texte).toContain('Exporté le 20/01/2027');
     expect(texte).toContain('Sans responsable');
+    expect(d.querySelector('.gt-export-pied')?.textContent).toBe(
+      'SIMATIS Conseil & FormationPlan fictif · exporté le 20/01/2027',
+    );
   });
 
-  it('dessine toutes les actions datées, chantiers dépliés, en zoom mois, sans glisser', () => {
+  it('dessine en synthèse, chantiers dépliés, en zoom mois, sans glisser', () => {
     const d = doc();
     const ids = new Set(
       Array.from(d.querySelectorAll('rect[data-action]')).map((r) => r.getAttribute('data-action')),
     );
-    expect([...ids].sort()).toEqual(['a1', 'a2', 'a4', 'a5']);
+    // La sous-action a2 se dessine sur la ligne de son action 1.1, qui n'a pas de barre propre.
+    expect([...ids].sort()).toEqual(['a2', 'a4', 'a5']);
     expect(d.body.textContent).toContain('Première action');
+    expect(d.body.textContent).not.toContain('Sous-action fictive');
     expect(d.querySelector('[data-corps]')).toBeNull();
     expect(d.querySelector('[data-poignee-fin]')).toBeNull();
   });

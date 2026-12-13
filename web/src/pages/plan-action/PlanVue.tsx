@@ -16,9 +16,10 @@ import {
   type TacheDeAction,
 } from '../../api.js';
 import { Acteurs } from './Acteurs.js';
-import { BarreGantt } from './gantt/BarreGantt.js';
+import { BarreGantt, type ModeGantt } from './gantt/BarreGantt.js';
 import type { Zoom } from './gantt/calcul.js';
 import { EcartReference } from './gantt/EcartReference.js';
+import { EnteteGantt } from './gantt/EnteteGantt.js';
 import { ecartReference } from './gantt/ecart.js';
 import { exporterGanttPdf } from './gantt/exportGantt.js';
 import { GanttVue } from './gantt/GanttVue.js';
@@ -59,7 +60,11 @@ export function PlanVue({
     'tableau' | 'gantt' | 'raci' | 'suivi' | 'revues' | 'indicateurs' | 'partage'
   >('tableau');
   const [zoom, setZoom] = useState<Zoom>('mois');
-  const [relatif, setRelatif] = useState(false);
+  // Tant que Marc n'a pas choisi, un plan commercial se lit en M1, M2… comme dans l'offre.
+  const [relatifChoisi, setRelatif] = useState<boolean | null>(null);
+  // Le Gantt s'ouvre en présentation, en synthèse : le rendu remis au client.
+  const [modeGantt, setModeGantt] = useState<ModeGantt>('presentation');
+  const [synthese, setSynthese] = useState(true);
   const [replies, setReplies] = useState<ReadonlySet<string>>(new Set());
 
   const [taches, setTaches] = useState<Record<string, TacheDeAction[]>>({});
@@ -169,6 +174,7 @@ export function PlanVue({
     );
   }
   const { plan } = complet;
+  const relatif = relatifChoisi ?? plan.nature === 'commercial';
   // Un plan commercial envoyé est « ce qui a été vendu » : plus rien ne s'y modifie.
   const fige = plan.nature === 'commercial' && plan.statut === 'envoye';
   const changerStatut = (statut: string) => {
@@ -321,6 +327,10 @@ export function PlanVue({
       {onglet === 'gantt' && (
         <section className="panel plan-bloc">
           <BarreGantt
+            mode={fige ? 'presentation' : modeGantt}
+            onMode={fige ? undefined : setModeGantt}
+            synthese={synthese}
+            onSynthese={setSynthese}
             zoom={zoom}
             onZoom={setZoom}
             relatif={relatif}
@@ -339,12 +349,18 @@ export function PlanVue({
               )
             }
           />
+          <EnteteGantt
+            complet={complet}
+            aujourdhui={aujourdhui}
+            relatif={relatif && !!plan.demarrage}
+          />
           <GanttVue
             complet={complet}
             aujourdhui={aujourdhui}
             zoom={zoom}
             relatif={relatif && !!plan.demarrage}
             replies={replies}
+            synthese={synthese}
             reference={ecartActif ? (reference?.complet ?? null) : null}
             contrat={contrat}
             onBasculer={(chantierId) =>
@@ -356,7 +372,9 @@ export function PlanVue({
               })
             }
             onModifier={
-              fige ? undefined : (actionId, patch) => edition.sauver('actions', actionId, patch)
+              fige || modeGantt !== 'edition'
+                ? undefined
+                : (actionId, patch) => edition.sauver('actions', actionId, patch)
             }
           />
           {ecartActif && reference && (
