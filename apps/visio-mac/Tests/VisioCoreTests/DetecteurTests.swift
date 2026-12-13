@@ -24,10 +24,11 @@ import Foundation
         _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(0))
         #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(10)) != nil)
         #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(20)) == nil)
-        // Le micro se libère, une autre réunion commence : nouvelle proposition.
+        // Une autre réunion n'est proposée qu'après une vraie fin, pas une brève coupure du micro.
         _ = d.echantillon(apps: [], enregistre: false, maintenant: apres(30))
-        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(40))
-        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(50)) != nil)
+        #expect(d.echantillon(apps: [], enregistre: false, maintenant: apres(61)) == .retirerProposition)
+        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(70))
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(80)) == .proposer(["us.zoom.xos"]))
     }
 
     @Test func ignoreUnMicroOccupeTropBrievement() {
@@ -59,4 +60,47 @@ import Foundation
             #expect(d.echantillon(apps: [], enregistre: true, maintenant: apres(s)) == nil)
         }
     }
+    @Test func gardeLaPropositionPendantUneLongueReunion() {
+        var d = Detecteur()
+        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(0))
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(9)) == .proposer(["us.zoom.xos"]))
+        for s in [30.0, 60.0, 300.0, 1800.0] {
+            #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(s)) == nil)
+        }
+    }
+
+    @Test func uneBreveCoupureNeFermePasLaPropositionEtNeLaRepetePas() {
+        var d = Detecteur()
+        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(0))
+        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(9))
+        #expect(d.echantillon(apps: [], enregistre: false, maintenant: apres(10)) == nil)
+        #expect(d.echantillon(apps: [], enregistre: false, maintenant: apres(29)) == nil)
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(30)) == nil)
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(90)) == nil)
+    }
+
+    @Test func retireUneSeuleFoisLaPropositionQuandLaReunionEstTerminee() {
+        var d = Detecteur()
+        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(0))
+        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(9))
+        _ = d.echantillon(apps: [], enregistre: false, maintenant: apres(10))
+        #expect(d.echantillon(apps: [], enregistre: false, maintenant: apres(39)) == nil)
+        #expect(d.echantillon(apps: [], enregistre: false, maintenant: apres(40)) == .retirerProposition)
+        #expect(d.echantillon(apps: [], enregistre: false, maintenant: apres(60)) == nil)
+    }
+
+    @Test func attendLaDisponibiliteAvantDeProposer() {
+        var d = Detecteur()
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(0), peutProposer: false) == nil)
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(20), peutProposer: false) == nil)
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(22)) == .proposer(["us.zoom.xos"]))
+    }
+
+    @Test func neReproposePasApresUnArretManuelDansLaMemeReunion() {
+        var d = Detecteur()
+        _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: true, maintenant: apres(0))
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(10)) == nil)
+        #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(90)) == nil)
+    }
+
 }

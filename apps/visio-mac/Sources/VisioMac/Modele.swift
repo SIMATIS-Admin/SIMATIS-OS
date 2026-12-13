@@ -21,6 +21,7 @@ final class Modele: ObservableObject {
     @Published var noteChoisie: String?
     @Published var notesEnAttente = 0
     @Published var captureCarnet = false
+    @Published var propositionReunion = false
     @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
         didSet {
             UserDefaults.standard.set(raccourciDictee, forKey: "raccourciDictee")
@@ -134,6 +135,7 @@ final class Modele: ObservableObject {
             message = "Terminez la dictée avant de démarrer une visio."
             return
         }
+        propositionReunion = false
         occupe = true
         message = nil
         Task {
@@ -167,16 +169,28 @@ final class Modele: ObservableObject {
 
     private func surveiller() {
         let apps = appsDeReunion(applisUtilisantLeMicro())
-        switch detecteur.echantillon(apps: apps, enregistre: enregistre, maintenant: Date()) {
+        let disponible = !occupe && !captureCarnet && !dictee.actif
+        if !disponible { propositionReunion = false }
+        switch detecteur.echantillon(apps: apps, enregistre: enregistre, maintenant: Date(), peutProposer: disponible) {
         case .proposer:
-            notifier("Réunion détectée", "Voulez-vous l'enregistrer ?", proposition: true)
+            propositionReunion = true
+        case .retirerProposition:
+            propositionReunion = false
         case .arreter:
+            propositionReunion = false
             arreter()
             notifier("Enregistrement arrêté", "La réunion est terminée.")
         case nil:
             break
         }
     }
+
+    func accepterReunion() {
+        guard propositionReunion else { return }
+        demarrerPourLaReunionEnCours()
+    }
+
+    func ignorerReunion() { propositionReunion = false }
 
     // Le rendez-vous de l'agenda qui a lieu maintenant, sinon un enregistrement libre.
     func demarrerPourLaReunionEnCours() {
@@ -185,12 +199,11 @@ final class Modele: ObservableObject {
         demarrer(rendezVousId: rdv?.id, titre: rdv?.titre ?? "Enregistrement libre")
     }
 
-    func notifier(_ titre: String, _ texte: String, proposition: Bool = false) {
+    func notifier(_ titre: String, _ texte: String) {
         let contenu = UNMutableNotificationContent()
         contenu.title = titre
         contenu.body = texte
         contenu.sound = .default
-        if proposition { contenu.categoryIdentifier = "REUNION" }
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: UUID().uuidString, content: contenu, trigger: nil))
     }
