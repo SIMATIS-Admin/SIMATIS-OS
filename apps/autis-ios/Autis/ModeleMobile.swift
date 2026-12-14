@@ -25,6 +25,7 @@ final class ModeleMobile: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var limite: Task<Void, Never>?
     private var sauvegarde: Task<Void, Never>?
     private var avantDictee = ""
+    private var veilleAvantCapture: Bool?
 
     override init() {
         super.init()
@@ -36,6 +37,11 @@ final class ModeleMobile: NSObject, ObservableObject, AVAudioRecorderDelegate {
             bibliotheque = b
             texte = try b.brouillon()
             notes = try b.charger()
+            let attente = b.dossier.appendingPathComponent("session-en-attente.m4a")
+            if FileManager.default.fileExists(atPath: attente.path) {
+                audioTemporaire = attente
+                message = "Une prise interrompue a été retrouvée. Sauvegardez-la avant de commencer une nouvelle session."
+            }
         } catch { message = "Vos notes n’ont pas pu être ouvertes. Aucun contenu n’a été remplacé." }
         NotificationCenter.default.addObserver(self, selector: #selector(interruptionAudio), name: AVAudioSession.interruptionNotification, object: nil)
     }
@@ -71,12 +77,14 @@ final class ModeleMobile: NSObject, ObservableObject, AVAudioRecorderDelegate {
                 try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
                 try audio.setActive(true)
                 if dictee { try commencerDictee(id) } else { try commencerNote() }
+                veilleAvantCapture = UIApplication.shared.isIdleTimerDisabled
+                UIApplication.shared.isIdleTimerDisabled = true
                 debut = Date()
-                limite = Task {
-                    try? await Task.sleep(nanoseconds: dictee ? 55_000_000_000 : 3_600_000_000_000)
+                if dictee { limite = Task {
+                    try? await Task.sleep(nanoseconds: 55_000_000_000)
                     guard !Task.isCancelled, session == id else { return }
                     arreter()
-                }
+                } }
             } catch {
                 guard session == id else { return }
                 message = (error as? Echec)?.texte ?? "Le micro est indisponible. Réessayez."
@@ -122,16 +130,20 @@ final class ModeleMobile: NSObject, ObservableObject, AVAudioRecorderDelegate {
     }
 
     private func commencerNote() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("autis-\(UUID().uuidString).m4a")
+        guard let bibliotheque else { throw Echec("Stockage des sessions indisponible.") }
+        let url = bibliotheque.dossier.appendingPathComponent("session-en-attente.m4a")
         audioTemporaire = url
         let r = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue])
         r.delegate = self
+        // Le fichier doit rester accessible lorsque l’iPhone se verrouille pendant une session.
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
         enregistreur = r
         guard r.record() else { throw Echec("L’enregistrement n’a pas pu commencer.") }
         etat = .noteVocale
     }
 
     func arreter() {
+        relacherVeille()
         limite?.cancel()
         limite = nil
         debut = nil
@@ -184,6 +196,7 @@ final class ModeleMobile: NSObject, ObservableObject, AVAudioRecorderDelegate {
     }
 
     private func nettoyer() {
+        relacherVeille()
         session = nil
         limite?.cancel(); limite = nil
         moteur?.stop(); moteur?.inputNode.removeTap(onBus: 0); moteur = nil
@@ -225,17 +238,26 @@ final class ModeleMobile: NSObject, ObservableObject, AVAudioRecorderDelegate {
         }
     }
     func passerEnArrierePlan() {
-        if etat == .dictee || etat == .noteVocale { arreter() }
+        if etat == .dictee { arreter() }
         sauverBrouillon()
     }
-    @objc private func interruptionAudio() {
-        if etat == .dictee || etat == .noteVocale { arreter() }
+    private func relacherVeille() {
+        if let avant = veilleAvantCapture { UIApplication.shared.isIdleTimerDisabled = avant }
+        veilleAvantCapture = nil
+    }
+    @objc private func interruptionAudio(_ notification: Notification) {
+        guard let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              type == AVAudioSession.InterruptionType.began.rawValue else { return }
+        if etat == .dictee || etat == .noteVocale {
+            arreter()
+            message = "Le système a interrompu le microphone. La prise a été sauvegardée ; démarrez une nouvelle prise pour continuer."
+        }
     }
     nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
         Task { @MainActor in
             guard self.enregistreur === recorder else { return }
+            self.arreter()
             self.message = "L’enregistrement a été interrompu."
-            self.nettoyer()
         }
     }
     private struct Echec: Error { let texte: String; init(_ texte: String) { self.texte = texte } }

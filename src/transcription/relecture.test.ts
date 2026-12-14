@@ -98,3 +98,16 @@ it('utilise le contrat Anthropic, conserve le contexte et refuse une réponse tr
   );
   await expect(relire('Un texte complet.')).rejects.toThrow('incomplète');
 });
+
+it('sépare la synthèse de la correction et demande de distinguer hypothèses et décisions', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => reponse('### Décisions explicites\n\nAucune.'));
+  const relire = creerRelecture({ cle: 'fictive', modele: 'test' }, transport);
+  const texte = 'Une hypothèse fictive à explorer. '.repeat(30);
+  await expect(relire(texte, { usage: 'synthese' })).resolves.toContain('Aucune.');
+  const corps = JSON.parse(transport.mock.calls[0]![1]!.body as string) as { instructions: string };
+  expect(corps.instructions).toContain("Une idée évoquée n'est pas une décision");
+  expect(corps.instructions).toContain("N'invente aucun fait");
+  await expect(relire(texte)).rejects.toThrow('réessayée');
+});

@@ -33,6 +33,9 @@ it('sauvegarde et vérifie textes et sons sans modifier les originaux, puis dét
   await writeFile(path.join(outils, 'sha256sum'), '#!/bin/sh\nexec shasum -a 256 "$@"\n', {
     mode: 0o755,
   });
+  await mkdir(path.join(source, 'suppressions'));
+  await writeFile(path.join(source, 'suppressions/abcd-1234.json'), '{"id":"abcd-1234"}');
+  await writeFile(path.join(source, 'notes/abcd-1234.json'), '{"texte":"Supprimé"}');
   const ancienPath = process.env.PATH;
   process.env.PATH = `${outils}:${ancienPath}`;
   try {
@@ -41,6 +44,12 @@ it('sauvegarde et vérifie textes et sons sans modifier les originaux, puis dét
     expect(await readFile(path.join(copie, 'autis/reglages-relecture.json'), 'utf8')).toContain(
       'anthropic',
     );
+    expect(await readFile(path.join(copie, 'autis/suppressions/abcd-1234.json'), 'utf8')).toContain(
+      'abcd-1234',
+    );
+    await expect(readFile(path.join(copie, 'autis/notes/abcd-1234.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
     await writeFile(path.join(copie, 'autis/audio/demo/0.audio'), 'Tronqué');
     await expect(run('verifier_autis "$2"')).rejects.toBeDefined();
     expect(await readFile(path.join(source, 'audio/demo/0.audio'), 'utf8')).toBe('Son fictif');

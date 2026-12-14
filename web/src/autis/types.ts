@@ -1,5 +1,12 @@
 export type Note = {
-  nature?: 'idee' | 'reunion';
+  nature?: 'idee' | 'reunion' | 'session';
+  parties?: { id: string; titre: string; creeLe: string; debut: number; nombre: number }[];
+  synthese?: {
+    etat: 'attente' | 'en_cours' | 'prete' | 'echec';
+    revision: number;
+    texte: string;
+    erreur?: string;
+  };
   sourceVisio?: { empreinte: string };
   relecture?: {
     etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle';

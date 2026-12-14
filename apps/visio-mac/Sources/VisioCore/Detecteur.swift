@@ -15,13 +15,12 @@ public func appsDeReunion(_ bundles: [String]) -> [String] {
 
 public enum ActionDetecteur: Equatable, Sendable {
     case proposer([String])
-    case arreter
+    case signalerFin
     case retirerProposition
 }
 
 // Décide, à partir d'échantillons réguliers des applis qui utilisent le micro, quand proposer un
-// enregistrement et quand l'arrêter. Un enregistrement lancé sans réunion détectée n'est jamais
-// arrêté automatiquement : seul Marc l'arrête.
+// enregistrement et quand signaler une fin probable. Seul l’utilisateur termine la capture.
 public struct Detecteur: Sendable {
     public var delaiProposition: TimeInterval = 8
     public var delaiFin: TimeInterval = 30
@@ -45,7 +44,7 @@ public struct Detecteur: Sendable {
                     reunionVue = false
                     propose = false
                     absentDepuis = nil
-                    return .arreter
+                    return .signalerFin
                 }
             }
             return nil

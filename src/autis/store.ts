@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readdir, readFile, rename } from 'node:fs/promises';
+import { access, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 export type Morceau = {
@@ -28,7 +28,16 @@ export type Relecture = {
 export const relectureEnCours = (n: { relecture?: Relecture }) =>
   n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours';
 export type NoteAutis = {
-  nature?: 'idee' | 'reunion';
+  nature?: 'idee' | 'reunion' | 'session';
+  parties?: { id: string; titre: string; creeLe: string; debut: number; nombre: number }[];
+  fusion?: string;
+  baseCapture?: { nombre: number; texte: string };
+  synthese?: {
+    etat: 'attente' | 'en_cours' | 'prete' | 'echec';
+    revision: number;
+    texte: string;
+    erreur?: string;
+  };
   relecture?: Relecture;
   id: string;
   titre: string;
@@ -91,7 +100,21 @@ export class NotesAutis {
     verifierId(id);
     return path.join(this.dossier, 'audio', id, `${rang}.audio`);
   }
+  private suppression(id: string) {
+    verifierId(id);
+    return path.join(this.dossier, 'suppressions', `${id}.json`);
+  }
+  private async verifierNonSupprimee(id: string) {
+    try {
+      await access(this.suppression(id));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw e;
+    }
+    throw new ErreurAutis('Cet enregistrement a été supprimé sur un appareil.', 410);
+  }
   async lire(id: string): Promise<NoteAutis> {
+    await this.verifierNonSupprimee(id);
     try {
       return JSON.parse(await readFile(this.chemin(id), 'utf8')) as NoteAutis;
     } catch (e) {
@@ -104,43 +127,57 @@ export class NotesAutis {
     await mkdir(path.join(this.dossier, 'notes'), { recursive: true });
     const fichiers = await readdir(path.join(this.dossier, 'notes'));
     const notes = await Promise.all(
-      fichiers.filter((f) => /^[0-9a-f-]+\.json$/i.test(f)).map((f) => this.lire(f.slice(0, -5))),
+      fichiers
+        .filter((f) => /^[0-9a-f-]+\.json$/i.test(f))
+        .map(async (f) => {
+          try {
+            return await this.lire(f.slice(0, -5));
+          } catch (e) {
+            if (e instanceof ErreurAutis && [404, 410].includes(e.statut)) return null;
+            throw e;
+          }
+        }),
     );
-    return notes.sort((a, b) => b.modifieLe.localeCompare(a.modifieLe));
+    return notes
+      .filter((n): n is NoteAutis => n !== null)
+      .sort((a, b) => b.modifieLe.localeCompare(a.modifieLe));
+  }
+  private async exclusif<T>(ids: string[], action: () => Promise<T>): Promise<T> {
+    ids.forEach(verifierId);
+    const avant = ids.map((id) => this.files.get(id) ?? Promise.resolve());
+    const courant = Promise.allSettled(avant).then(action);
+    ids.forEach((id) => this.files.set(id, courant));
+    try {
+      return await courant;
+    } finally {
+      ids.forEach((id) => {
+        if (this.files.get(id) === courant) this.files.delete(id);
+      });
+    }
   }
   async modifier(
     id: string,
     action: (note: NoteAutis | null) => Promise<NoteAutis> | NoteAutis,
   ): Promise<NoteAutis> {
-    verifierId(id);
-    const avant = this.files.get(id) ?? Promise.resolve();
-    const courant = avant
-      .catch(() => undefined)
-      .then(async () => {
-        let note: NoteAutis | null;
-        try {
-          note = await this.lire(id);
-        } catch (e) {
-          if (e instanceof ErreurAutis && e.statut === 404) note = null;
-          else throw e;
-        }
-        const resultat = await action(note);
-        if (resultat !== note) await ecrireAtomique(this.chemin(id), JSON.stringify(resultat));
-        return resultat;
-      });
-    this.files.set(id, courant);
-    try {
-      return await courant;
-    } finally {
-      if (this.files.get(id) === courant) this.files.delete(id);
-    }
+    return this.exclusif([id], async () => {
+      let note: NoteAutis | null;
+      try {
+        note = await this.lire(id);
+      } catch (e) {
+        if (e instanceof ErreurAutis && e.statut === 404) note = null;
+        else throw e;
+      }
+      const resultat = await action(note);
+      if (resultat !== note) await ecrireAtomique(this.chemin(id), JSON.stringify(resultat));
+      return resultat;
+    });
   }
   async sauver(
     id: string,
     titre: string,
     texte: string,
     revision: number,
-    nature?: 'idee' | 'reunion',
+    nature?: 'idee' | 'reunion' | 'session',
   ) {
     return this.modifier(id, (n) => {
       const maintenant = new Date().toISOString();
@@ -175,11 +212,152 @@ export class NotesAutis {
       };
     });
   }
+  async renommer(id: string, titre: string, revision: number) {
+    return this.modifier(id, (n) => {
+      if (!n) throw new ErreurAutis('Note introuvable.', 404);
+      if (n.revision !== revision)
+        throw new ErreurAutis(
+          'Cet enregistrement a changé. Rechargez-le avant de le renommer.',
+          409,
+        );
+      if (!titre.trim()) throw new ErreurAutis('Donnez un nom à cet enregistrement.');
+      return {
+        ...n,
+        titre: titre.trim(),
+        ...(n.relecture?.etat === 'en_cours'
+          ? { relecture: { ...n.relecture, etat: 'attente' as const } }
+          : {}),
+        revision: n.revision + 1,
+        modifieLe: new Date().toISOString(),
+      };
+    });
+  }
+  async continuer(id: string, revision: number) {
+    return this.modifier(id, (n) => {
+      if (!n) throw new ErreurAutis('Note introuvable.', 404);
+      this.verifierDisponible(n);
+      if (n.archive || n.revision !== revision || n.morceaux.some((m) => m.etat !== 'pret'))
+        throw new ErreurAutis(
+          'Rechargez la session et terminez son traitement avant de reprendre.',
+          409,
+        );
+      return {
+        ...n,
+        termine: false,
+        baseCapture: { nombre: n.morceaux.length, texte: n.texte },
+        relecture: undefined,
+        modifieLe: new Date().toISOString(),
+      };
+    });
+  }
+  async supprimer(id: string, revision: number) {
+    return this.exclusif([id], async () => {
+      let n: NoteAutis;
+      try {
+        n = await this.lire(id);
+      } catch (e) {
+        if (!(e instanceof ErreurAutis && e.statut === 410)) throw e;
+        await rm(this.chemin(id), { force: true });
+        await rm(path.dirname(this.audio(id, 0)), { recursive: true, force: true });
+        return;
+      }
+      if (n.revision !== revision)
+        throw new ErreurAutis(
+          'Cet enregistrement a changé. Rechargez-le avant de le supprimer.',
+          409,
+        );
+      this.verifierDisponible(n);
+      // Seul l’identifiant est gardé : un appareil hors ligne ne doit pas recréer le contenu supprimé.
+      await ecrireAtomique(this.suppression(id), JSON.stringify({ id }));
+      await rm(this.chemin(id), { force: true });
+      await rm(path.dirname(this.audio(id, 0)), { recursive: true, force: true });
+    });
+  }
+  private verifierDisponible(n: NoteAutis) {
+    if (
+      !n.termine ||
+      n.morceaux.some((m) => ['attente', 'en_cours'].includes(m.etat)) ||
+      relectureEnCours(n) ||
+      ['attente', 'en_cours'].includes(n.synthese?.etat ?? '') ||
+      ['attente', 'en_cours'].includes(n.envoi?.etat ?? '')
+    )
+      throw new ErreurAutis('Terminez l’enregistrement et son traitement avant cette action.', 409);
+  }
+  async fusionner(id: string, titre: string, sources: { id: string; revision: number }[]) {
+    const ids = sources.map((s) => s.id);
+    if (new Set([id, ...ids]).size !== ids.length + 1)
+      throw new ErreurAutis('Choisissez des enregistrements différents.');
+    const signature = empreinte(JSON.stringify({ titre: titre.trim(), sources }));
+    return this.exclusif([id, ...ids], async () => {
+      await this.verifierNonSupprimee(id);
+      try {
+        const existante = await this.lire(id);
+        if (existante.fusion === signature) return existante;
+        throw new ErreurAutis('Cette session existe déjà.', 409);
+      } catch (e) {
+        if (!(e instanceof ErreurAutis && e.statut === 404)) throw e;
+      }
+      const originales = await Promise.all(ids.map((source) => this.lire(source)));
+      originales.forEach((n, i) => {
+        this.verifierDisponible(n);
+        if (n.revision !== sources[i]!.revision || n.morceaux.some((m) => m.etat !== 'pret'))
+          throw new ErreurAutis(
+            'Un enregistrement a changé ou attend sa transcription. Rechargez la liste.',
+            409,
+          );
+      });
+      const texte = originales
+        .map((n) => `## ${n.titre || 'Sans titre'}\n\n${n.texte}`)
+        .join('\n\n');
+      if (texte.length > 200_000)
+        throw new ErreurAutis(
+          'Cette sélection est trop volumineuse. Fusionnez moins d’enregistrements.',
+        );
+      const morceaux: Morceau[] = [];
+      const parties: NonNullable<NoteAutis['parties']> = [];
+      try {
+        for (const n of originales) {
+          parties.push({
+            id: n.id,
+            titre: n.titre,
+            creeLe: n.creeLe,
+            debut: morceaux.length,
+            nombre: n.morceaux.length,
+          });
+          for (const m of n.morceaux) {
+            const son = await readFile(this.audio(n.id, m.rang));
+            await ecrireAtomique(this.audio(id, morceaux.length), son);
+            morceaux.push({ ...m, rang: morceaux.length });
+          }
+        }
+        const maintenant = new Date().toISOString();
+        const fusion: NoteAutis = {
+          id,
+          titre: titre.trim(),
+          texte,
+          nature: 'session',
+          parties,
+          fusion: signature,
+          revision: 1,
+          creeLe: maintenant,
+          modifieLe: maintenant,
+          archive: false,
+          termine: true,
+          morceaux,
+        };
+        await ecrireAtomique(this.chemin(id), JSON.stringify(fusion));
+        return fusion;
+      } catch (e) {
+        await rm(path.dirname(this.audio(id, 0)), { recursive: true, force: true });
+        throw e;
+      }
+    });
+  }
   async ajouterAudio(id: string, rang: number, mime: string, audio: Buffer) {
     return this.modifier(id, async (n) => {
       if (!n) throw new ErreurAutis('Enregistrez le brouillon avant le son.', 404);
       if (n.archive) throw new ErreurAutis('Restaurez cette note avant de dicter.', 409);
-      if (!n.morceaux.length && n.texte.trim())
+      if (!n.morceaux.length && n.texte.trim() && !n.baseCapture)
         throw new ErreurAutis('Créez une nouvelle note pour commencer une dictée.', 409);
       const hash = empreinte(audio);
       const existant = n.morceaux.find((m) => m.rang === rang);

@@ -19,6 +19,9 @@ export class TravailleurAutis {
         ...(actuel!.relecture?.etat === 'en_cours'
           ? { relecture: { ...actuel!.relecture, etat: 'attente' as const } }
           : {}),
+        ...(actuel!.synthese?.etat === 'en_cours'
+          ? { synthese: { ...actuel!.synthese, etat: 'attente' as const } }
+          : {}),
         morceaux: actuel!.morceaux.map((m) =>
           m.etat === 'en_cours' ? { ...m, etat: 'attente' } : m,
         ),
@@ -53,8 +56,12 @@ export class TravailleurAutis {
                 return {
                   ...a!,
                   morceaux,
-                  texte: morceaux
-                    .map((m) => m.texte)
+                  texte: [
+                    a!.baseCapture?.texte,
+                    ...morceaux
+                      .filter((m) => m.rang >= (a!.baseCapture?.nombre ?? 0))
+                      .map((m) => m.texte),
+                  ]
                     .filter(Boolean)
                     .join('\n\n'),
                   revision: a!.revision + 1,
@@ -128,6 +135,33 @@ export class TravailleurAutis {
           }
         }
         const actuel = await this.notes.lire(n.id);
+        if (this.relire && actuel.synthese?.etat === 'attente') {
+          const revision = actuel.revision;
+          await this.notes.modifier(n.id, (a) => ({
+            ...a!,
+            synthese: { ...a!.synthese!, etat: 'en_cours' },
+          }));
+          try {
+            const texte = await this.relire(actuel.texte, {
+              titre: actuel.titre,
+              usage: 'synthese',
+            });
+            await this.notes.modifier(n.id, (a) => ({
+              ...a!,
+              synthese: { etat: 'prete', revision, texte },
+            }));
+          } catch {
+            await this.notes.modifier(n.id, (a) => ({
+              ...a!,
+              synthese: {
+                ...a!.synthese!,
+                etat: 'echec',
+                erreur:
+                  'La synthèse n’a pas abouti. La transcription et l’audio sont conservés ; réessayez.',
+              },
+            }));
+          }
+        }
         if (this.exporter && actuel.envoi?.etat === 'attente') {
           await this.notes.modifier(n.id, (a) => ({
             ...a!,

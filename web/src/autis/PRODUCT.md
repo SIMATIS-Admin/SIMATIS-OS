@@ -16,11 +16,11 @@ Dicter, relire et conserver des notes, puis les envoyer volontairement dans l’
 
 ## Operating Context
 
-Bibliothèque commune à l’application Mac et au téléphone, avec les mêmes commandes de relecture et d’envoi au second cerveau. Hébergement sur le serveur Mac mini. Fonctionnement indépendant du MacBook. Application web installable depuis Safari ; dictée au premier plan.
+Bibliothèque commune à l’application Mac et au téléphone, avec les mêmes commandes de relecture et d’envoi au second cerveau. Hébergement sur le serveur Mac mini. Fonctionnement indépendant du MacBook. Application web installable depuis Safari ; dictée rapide et sessions longues, avec maintien de l’écran allumé lorsque le système l’autorise.
 
 ## Capabilities and Constraints
 
-Sauvegarde progressive sur l’appareil et le serveur, transcription locale sur le serveur, file persistante, reprise après interruption, export Markdown versionné et protection contre les doublons. L’utilisateur confirme la destination Inbox. Aucun envoi spontané. Le web ne fournit pas de clavier système iOS ni de garantie d’enregistrement écran verrouillé.
+Sauvegarde progressive sur l’appareil et le serveur, transcription locale sur le serveur, file persistante, pause et reprise, fusion réversible avec originaux conservés, renommage, suppression synchronisée, synthèse volontaire et export Markdown versionné et protection contre les doublons. L’utilisateur confirme la destination Inbox. Aucun envoi spontané. Le web ne fournit pas de clavier système iOS ni de garantie d’enregistrement écran verrouillé.
 
 ## Brand Commitments
 

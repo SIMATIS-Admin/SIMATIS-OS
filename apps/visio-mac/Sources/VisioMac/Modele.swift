@@ -20,7 +20,19 @@ final class Modele: ObservableObject {
     @Published var onglet = "notes"
     @Published var noteChoisie: String?
     @Published var notesEnAttente = 0
-    @Published var captureCarnet = false
+    @Published var captureCarnet = false {
+        didSet {
+            if captureCarnet {
+                if debutCarnet == nil { debutCarnet = Date() }
+                veilleCarnet.activer()
+            } else {
+                debutCarnet = nil
+                veilleCarnet.relacher()
+            }
+        }
+    }
+    @Published private(set) var debutCarnet: Date?
+    private let veilleCarnet = ResteEveille()
     @Published var propositionReunion = false
     @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
         didSet {
@@ -176,10 +188,9 @@ final class Modele: ObservableObject {
             propositionReunion = true
         case .retirerProposition:
             propositionReunion = false
-        case .arreter:
+        case .signalerFin:
             propositionReunion = false
-            arreter()
-            notifier("Enregistrement arrêté", "La réunion est terminée.")
+            notifier("La réunion semble terminée", "L’enregistrement continue. Terminez-le manuellement dans Autis.")
         case nil:
             break
         }
