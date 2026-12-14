@@ -41,7 +41,7 @@ struct VueDictaphone: View {
                                   systemImage: dictee.etat == .ecoute ? "stop.fill" : "mic.fill")
                         }
                         .buttonStyle(BoutonAutis(principal: true, destructif: dictee.etat == .ecoute))
-                        .disabled(dictee.etat == .preparation || dictee.etat == .transcription || modele.occupe)
+                        .disabled(dictee.etat == .preparation || dictee.etat == .transcription || modele.occupe || modele.captureCarnet)
                         if dictee.actif { Button("Annuler") { dictee.annuler() } }
                     }
                     Text("Sauvegarde dans Mes notes · Transcription sur le Mac mini · 2 minutes par dictée")

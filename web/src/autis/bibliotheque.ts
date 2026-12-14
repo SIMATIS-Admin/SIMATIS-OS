@@ -32,13 +32,13 @@ export class BibliothequeAutis {
     this.notifier();
     await this.synchroniser();
   }
-  async nouvelle(nature?: 'idee' | 'reunion') {
+  async nouvelle(nature?: 'idee' | 'reunion' | 'session') {
     const maintenant = new Date().toISOString();
     const n: Brouillon = {
       id: crypto.randomUUID(),
       nature,
       titre: nature
-        ? `${nature === 'reunion' ? 'Réunion' : 'Idée'} du ${new Date().toLocaleDateString('fr-FR')}`
+        ? `${nature === 'session' ? 'Session' : nature === 'reunion' ? 'Réunion' : 'Idée'} du ${new Date().toLocaleDateString('fr-FR')}`
         : '',
       texte: '',
       revision: 0,
@@ -67,9 +67,22 @@ export class BibliothequeAutis {
       this.notifier();
     });
   }
-  async debut(id: string) {
+  async debut(id: string, continuer = false) {
+    const active = this.notes.get(id)!;
+    if (active.capture && !active.capture.terminee) return;
+    if (continuer) {
+      await this.sauver();
+      const n = this.notes.get(id)!;
+      if (!this.connecte || n.local || n.conflit)
+        throw new Error('Reconnectez cet appareil pour reprendre cette session.');
+      await this.operation(async () => {
+        await this.enregistrer(
+          await this.appeler<Note>(`/notes/${id}/continuer`, json({ revision: n.revision })),
+        );
+      });
+    }
     const n = this.notes.get(id)!;
-    await this.enregistrer({ ...n, capture: { nombre: 0, terminee: false } });
+    await this.enregistrer({ ...n, capture: { nombre: n.morceaux.length, terminee: false } });
   }
   async piece(id: string, son: Blob) {
     const n = this.notes.get(id)!;
@@ -121,7 +134,11 @@ export class BibliothequeAutis {
               : { local: false }),
           });
         } catch (e) {
-          if (e instanceof ErreurAPI && e.statut === 409) {
+          if (e instanceof ErreurAPI && e.statut === 410) {
+            await this.retirerNote(n.id);
+            this.message =
+              'Un enregistrement supprimé sur un autre appareil a été retiré de ce carnet.';
+          } else if (e instanceof ErreurAPI && e.statut === 409) {
             await this.enregistrer({ ...this.notes.get(n.id)!, conflit: true });
             this.message =
               'Une note a changé ailleurs. Votre brouillon est conservé sur cet appareil.';
@@ -149,6 +166,10 @@ export class BibliothequeAutis {
         await this.enregistrer(retour);
       }
       const distantes = await this.appeler<Note[]>('/notes');
+      const ids = new Set(distantes.map((n) => n.id));
+      for (const n of this.notes.values()) {
+        if (!ids.has(n.id) && !n.local && !n.conflit && !n.capture) await this.retirerNote(n.id);
+      }
       for (const n of distantes) {
         const local = this.notes.get(n.id);
         if (local?.local || local?.conflit || local?.capture) {
@@ -162,6 +183,68 @@ export class BibliothequeAutis {
     }
     this.notifier();
   }
+  private async retirerNote(id: string) {
+    await this.stockage.supprimer(id);
+    this.notes.delete(id);
+    this.notifier();
+  }
+  private async operation<T>(action: () => Promise<T>): Promise<T> {
+    const tache = (this.synchronisation ?? Promise.resolve()).then(action);
+    const suivi = tache.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.synchronisation = suivi;
+    try {
+      return await tache;
+    } finally {
+      if (this.synchronisation === suivi) this.synchronisation = null;
+    }
+  }
+  async renommer(id: string, titre: string) {
+    await this.sauver();
+    const n = this.notes.get(id)!;
+    if (n.local || n.conflit || !this.connecte)
+      throw new Error('Reconnectez cet appareil avant de renommer cet enregistrement.');
+    await this.operation(async () => {
+      const retour = await this.appeler<Note>(
+        `/notes/${id}/titre`,
+        json({ titre, revision: n.revision }),
+      );
+      await this.enregistrer({ ...retour, ...(n.capture ? { capture: n.capture } : {}) });
+    });
+  }
+  async supprimer(id: string) {
+    await this.sauver();
+    const n = this.notes.get(id)!;
+    if (n.capture && !n.capture.terminee)
+      throw new Error('Terminez cet enregistrement avant de le supprimer.');
+    if (!this.connecte || n.conflit)
+      throw new Error('Reconnectez cet appareil avant de supprimer cet enregistrement.');
+    await this.operation(async () => {
+      await this.appeler(`/notes/${id}`, {
+        ...json({ confirmer: true, revision: n.revision }),
+        method: 'DELETE',
+      });
+      await this.retirerNote(id);
+    });
+  }
+  async fusionner(ids: string[], titre: string, id: string = crypto.randomUUID()) {
+    await this.sauver();
+    const sources = ids.map((source) => this.notes.get(source)!);
+    if (!this.connecte || sources.some((n) => !n || n.local || n.conflit || n.capture))
+      throw new Error(
+        'Attendez la sauvegarde et la transcription des enregistrements sélectionnés.',
+      );
+    return this.operation(async () => {
+      const retour = await this.appeler<Note>(
+        '/notes/fusion',
+        json({ id, titre, sources: sources.map((n) => ({ id: n.id, revision: n.revision })) }),
+      );
+      await this.enregistrer(retour);
+      return retour.id;
+    });
+  }
   async envoyer(id: string) {
     await this.sauver();
     const n = this.notes.get(id)!;
@@ -173,7 +256,11 @@ export class BibliothequeAutis {
     );
     await this.enregistrer(retour);
   }
-  async action(id: string, action: 'reprendre' | 'archive' | 'relecture', archive = true) {
+  async action(
+    id: string,
+    action: 'reprendre' | 'archive' | 'relecture' | 'synthese',
+    archive = true,
+  ) {
     if (action === 'relecture' && (this.notes.get(id)?.local || this.notes.get(id)?.conflit))
       throw new Error('Enregistrez la dernière version de la note avant la relecture.');
     const retour = await this.appeler<Note>(
@@ -181,7 +268,7 @@ export class BibliothequeAutis {
       json(
         action === 'archive'
           ? { archive }
-          : action === 'relecture'
+          : action === 'relecture' || action === 'synthese'
             ? { revision: this.notes.get(id)!.revision }
             : {},
       ),

@@ -32,6 +32,7 @@ final class Dictaphone: ObservableObject {
     private var limite: Task<Void, Never>?
     private var session: UUID?
     private var cible: CibleInsertion?
+    private let veille = ResteEveille()
 
     init(os: OsClient, notes: FileNotesAutis?) { self.os = os; self.notes = notes }
     var actif: Bool { etat != .repos }
@@ -61,6 +62,7 @@ final class Dictaphone: ObservableObject {
                 capture = c
                 if microVisio { relais.installer(c) } else { try c.demarrerMicro() }
                 etat = .ecoute
+                veille.activer()
                 debut = Date()
                 limite = Task {
                     try? await Task.sleep(nanoseconds: 120_000_000_000)
@@ -83,6 +85,7 @@ final class Dictaphone: ObservableObject {
         limite?.cancel()
         limite = nil
         debut = nil
+        veille.relacher()
         etat = .transcription
         tache = Task {
             do {
@@ -123,6 +126,7 @@ final class Dictaphone: ObservableObject {
     }
 
     private func nettoyer() {
+        veille.relacher()
         relais.installer(nil)
         limite?.cancel()
         limite = nil

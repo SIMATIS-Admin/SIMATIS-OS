@@ -19,6 +19,7 @@ function carnet() {
     audio: vi.fn().mockResolvedValue([]),
     piece: vi.fn().mockResolvedValue(undefined),
     retirer: vi.fn().mockResolvedValue(undefined),
+    supprimer: vi.fn().mockResolvedValue(undefined),
   };
   const b = new BibliothequeAutis(stockage, () => {});
   vi.spyOn(b, 'charger').mockResolvedValue();

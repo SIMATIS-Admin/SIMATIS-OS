@@ -121,7 +121,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             bouton?.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Dictée en cours")
             bouton?.contentTintColor = modele.dictee.etat == .ecoute ? .systemRed : nil
             bouton?.title = modele.dictee.etat == .ecoute ? " Autis · Dictée" : " Autis …"
-        } else if let debut = modele.debut {
+        } else if let debut = modele.debutCarnet ?? modele.debut {
             let s = Int(Date().timeIntervalSince(debut))
             let temps = String(format: "%02d:%02d", s / 60, s % 60)
             bouton?.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: "Enregistrement en cours")
@@ -159,7 +159,10 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             menu.addItem(withTitle: message, action: nil, keyEquivalent: "")
             menu.addItem(.separator())
         }
-        if modele.enregistre {
+        if modele.captureCarnet {
+            menu.addItem(withTitle: "Session en cours · Écran maintenu allumé", action: nil, keyEquivalent: "")
+            ajouter("Revenir à la session", #selector(ouvrirNotes))
+        } else if modele.enregistre {
             menu.addItem(withTitle: "En cours : \(modele.enCours ?? "")", action: nil, keyEquivalent: "")
             ajouter("Arrêter l'enregistrement", #selector(arreter))
         } else {
@@ -181,6 +184,16 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     @objc private func voirOS() { NSWorkspace.shared.open(modele.adresseCockpit) }
 
     @objc private func quitter() {
+        guard !modele.captureCarnet else {
+            modele.onglet = "notes"
+            montrerFenetre()
+            let alerte = NSAlert()
+            alerte.messageText = "Une session est en cours."
+            alerte.informativeText = "Terminez la session dans le carnet avant de quitter Autis pour conserver le dernier morceau."
+            alerte.addButton(withTitle: "Revenir à la session")
+            alerte.runModal()
+            return
+        }
         modele.dictee.annuler()
         guard modele.enregistre else { NSApplication.shared.terminate(nil); return }
         modele.arreter()

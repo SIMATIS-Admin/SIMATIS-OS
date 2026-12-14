@@ -19,6 +19,10 @@ class Memoire implements Stockage {
     await this.sauver(n);
     this.a.set(a.cle, a);
   }
+  async supprimer(id: string) {
+    this.n.delete(id);
+    for (const [cle, a] of this.a) if (a.note === id) this.a.delete(cle);
+  }
   async retirer(cle: string) {
     this.a.delete(cle);
   }

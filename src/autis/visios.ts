@@ -5,7 +5,7 @@ import { currentInstance } from '../db/columns.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { rendezVous } from '../crm/schema.js';
 import { enregistrementsVisio } from '../visio/schema.js';
-import { empreinte, type NotesAutis } from './store.js';
+import { empreinte, ErreurAutis, type NotesAutis } from './store.js';
 
 type VisioAutis = { id: string; titre: string; texte: string; debut: Date };
 
@@ -13,36 +13,41 @@ type VisioAutis = { id: string; titre: string; texte: string; debut: Date };
 // priorité sur les mises à jour de la transcription, comme pour une note dictée sur téléphone.
 export async function ajouterVisio(notes: NotesAutis, visio: VisioAutis) {
   const hash = empreinte(`${visio.titre}\n${visio.texte}`);
-  await notes.modifier(visio.id, (n) => {
-    if (n) {
-      if (
-        !n.sourceVisio ||
-        n.sourceVisio.empreinte === hash ||
-        empreinte(`${n.titre}\n${n.texte}`) !== n.sourceVisio.empreinte
-      )
-        return n;
+  await notes
+    .modifier(visio.id, (n) => {
+      if (n) {
+        if (
+          !n.sourceVisio ||
+          n.sourceVisio.empreinte === hash ||
+          empreinte(`${n.titre}\n${n.texte}`) !== n.sourceVisio.empreinte
+        )
+          return n;
+        return {
+          ...n,
+          titre: visio.titre,
+          texte: visio.texte,
+          revision: n.revision + 1,
+          modifieLe: new Date().toISOString(),
+          sourceVisio: { empreinte: hash },
+        };
+      }
       return {
-        ...n,
+        id: visio.id,
         titre: visio.titre,
         texte: visio.texte,
-        revision: n.revision + 1,
-        modifieLe: new Date().toISOString(),
+        revision: 1,
+        creeLe: visio.debut.toISOString(),
+        modifieLe: visio.debut.toISOString(),
+        archive: false,
+        termine: true,
+        morceaux: [],
         sourceVisio: { empreinte: hash },
       };
-    }
-    return {
-      id: visio.id,
-      titre: visio.titre,
-      texte: visio.texte,
-      revision: 1,
-      creeLe: visio.debut.toISOString(),
-      modifieLe: visio.debut.toISOString(),
-      archive: false,
-      termine: true,
-      morceaux: [],
-      sourceVisio: { empreinte: hash },
-    };
-  });
+    })
+    .catch((e: unknown) => {
+      // Une suppression du carnet est définitive, y compris au prochain import des visios.
+      if (!(e instanceof ErreurAutis && e.statut === 410)) throw e;
+    });
 }
 
 export async function importerVisios(db: Database, notes: NotesAutis, slug: string) {

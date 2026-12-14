@@ -65,7 +65,7 @@ struct VueMobile: View {
                 List {
                     Section {
                         commandes(dictee: false)
-                        Text("Enregistre le microphone de l’iPhone. Arrêt automatique au passage en arrière-plan.")
+                        Text("Session longue : le microphone continue en arrière-plan. L’écran reste allumé au premier plan ; vous terminez manuellement.")
                             .font(.footnote).foregroundStyle(.secondary)
                         if modele.audioEnAttente {
                             Button("Réessayer la sauvegarde audio") { modele.sauverAudioEnAttente() }.frame(minHeight: 44)
@@ -124,7 +124,7 @@ struct VueMobile: View {
                     joueur?.stop()
                     if ecoute { modele.arreter() } else { modele.demarrer(dictee: dictee) }
                 } label: {
-                    Label(ecoute ? (dictee ? "Terminer la dictée" : "Arrêter la note vocale") : (dictee ? "Dicter" : "Nouvelle note vocale"), systemImage: ecoute ? "stop.fill" : "mic.fill")
+                    Label(ecoute ? (dictee ? "Terminer la dictée" : "Terminer la session") : (dictee ? "Dicter" : "Enregistrer une session"), systemImage: ecoute ? "stop.fill" : "mic.fill")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)

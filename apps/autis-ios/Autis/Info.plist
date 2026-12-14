@@ -12,6 +12,7 @@
 <key>NSMicrophoneUsageDescription</key><string>Autis utilise le micro pour vos dictées et vos notes vocales.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Autis transforme votre voix en texte en français, sur cet iPhone, lorsque la reconnaissance locale est disponible.</string>
 <key>UILaunchScreen</key><dict/>
+<key>UIBackgroundModes</key><array><string>audio</string></array>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>

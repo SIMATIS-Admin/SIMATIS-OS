@@ -1108,3 +1108,207 @@ p {
   color: var(--sur-marine);
   border-color: var(--marine);
 }
+
+.autis-gestion {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -12px 0 20px;
+}
+.autis-supprimer {
+  color: var(--danger);
+}
+.autis-parties,
+.autis-audio {
+  margin: 20px 0 28px;
+  font-size: 0.875rem;
+}
+.autis-parties summary,
+.autis-audio summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 12px 0;
+}
+.autis-parties p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.autis-parties time,
+.autis-audio p {
+  color: var(--secondaire);
+}
+.autis-audio audio {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+.autis-audio label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.autis-audio select {
+  background: var(--fond);
+  color: var(--encre);
+  border: 1px solid var(--trait);
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px;
+}
+.autis-dialogue {
+  color: var(--encre);
+  background: var(--fond);
+  border: 1px solid var(--trait);
+  border-radius: 12px;
+  padding: 28px;
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+.autis-dialogue::backdrop {
+  background: rgb(16 29 45 / 60%);
+}
+.autis-dialogue h2 {
+  margin: 0 0 24px;
+  font-size: 1.4rem;
+  line-height: 1.4;
+}
+.autis-dialogue form > label {
+  display: grid;
+  gap: 10px;
+}
+.autis-dialogue input:not([type='checkbox']) {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--trait);
+  background: var(--fond);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 1rem;
+}
+.autis-dialogue fieldset {
+  border: 0;
+  padding: 0;
+  margin: 24px 0;
+}
+.autis-dialogue legend {
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.autis-choix-session {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--trait);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.autis-choix-session input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.autis-choix-session small {
+  display: block;
+  color: var(--secondaire);
+  margin-top: 4px;
+}
+.autis-ordre ol {
+  padding-left: 24px;
+}
+.autis-ordre li {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.autis-ordre li > span {
+  display: block;
+  margin-bottom: 8px;
+}
+.autis-ordre button {
+  margin-right: 8px;
+}
+.autis-dialogue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 28px;
+}
+.autis-capture {
+  flex-wrap: wrap;
+}
+.autis-capture > div {
+  flex: 1 1 200px;
+}
+.autis-capture-titre {
+  overflow-wrap: anywhere;
+}
+.autis-capture.ecoute::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--menthe);
+  flex-shrink: 0;
+}
+.autis-capture > button:not(.autis-dicter) {
+  background: transparent;
+  color: var(--sur-marine);
+  border-color: var(--detail-marine);
+}
+.autis-capture > button:not(.autis-dicter):hover {
+  background: rgb(255 255 255 / 12%);
+}
+.autis-capture button:focus-visible {
+  outline-color: var(--sur-marine);
+}
+@media (max-width: 600px) {
+  .autis-capture > div {
+    flex-basis: calc(100% - 32px);
+  }
+  .autis-capture .autis-dicter {
+    flex: 1;
+  }
+  .autis-dialogue {
+    padding: 20px;
+  }
+  .autis-dialogue-actions {
+    flex-direction: column-reverse;
+  }
+  .autis-dialogue-actions button {
+    width: 100%;
+  }
+}
+
+.autis-synthese {
+  margin: 28px 0;
+  padding: 24px 0;
+  border-top: 1px solid var(--trait);
+  border-bottom: 1px solid var(--trait);
+}
+.autis-synthese h2 {
+  font-size: 1.125rem;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+.autis-synthese h3 {
+  font-size: 1rem;
+  margin: 24px 0 8px;
+}
+.autis-synthese p {
+  font-size: 0.875rem;
+  color: var(--secondaire);
+}
+.autis-synthese details {
+  margin-top: 20px;
+}
+.autis-synthese summary {
+  min-height: 44px;
+  cursor: pointer;
+  padding: 12px 0;
+}

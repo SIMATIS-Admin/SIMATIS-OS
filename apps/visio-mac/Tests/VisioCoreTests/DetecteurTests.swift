@@ -38,12 +38,12 @@ import Foundation
         #expect(d.echantillon(apps: ["us.zoom.xos"], enregistre: false, maintenant: apres(6)) == nil)
     }
 
-    @Test func arreteQuandLaReunionSeTermineApresAvoirEteVue() {
+    @Test func signaleQuandLaReunionSeTermineApresAvoirEteVue() {
         var d = Detecteur()
         _ = d.echantillon(apps: ["us.zoom.xos"], enregistre: true, maintenant: apres(0))
         #expect(d.echantillon(apps: [], enregistre: true, maintenant: apres(10)) == nil)
         #expect(d.echantillon(apps: [], enregistre: true, maintenant: apres(25)) == nil)
-        #expect(d.echantillon(apps: [], enregistre: true, maintenant: apres(41)) == .arreter)
+        #expect(d.echantillon(apps: [], enregistre: true, maintenant: apres(41)) == .signalerFin)
     }
 
     @Test func nArretePasSiLaReunionRepart() {

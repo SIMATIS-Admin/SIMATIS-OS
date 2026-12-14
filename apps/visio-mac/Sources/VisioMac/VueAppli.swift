@@ -126,7 +126,6 @@ struct VueAppli: View {
                             in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .disabled(modele.captureCarnet || modele.dictee.actif)
         .accessibilityAddTraits(modele.onglet == onglet ? .isSelected : [])
     }
 
@@ -135,6 +134,12 @@ struct VueAppli: View {
             Text(modele.onglet == "dictee" ? "Dictée dans les apps" : modele.onglet == "reglages" ? "Réglages" : "Visios")
                 .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
             Spacer()
+            if modele.captureCarnet {
+                Button { modele.onglet = "notes" } label: {
+                    Label("Session en cours · Ouvrir", systemImage: "record.circle.fill")
+                }
+                .foregroundStyle(AutisIdentite.danger)
+            }
             if modele.enregistre, let debut = modele.debut {
                 TimelineView(.periodic(from: .now, by: 1)) { contexte in
                     Label(contexte.date.timeIntervalSince(debut).dureeAutis, systemImage: "record.circle.fill")

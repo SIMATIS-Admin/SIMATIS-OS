@@ -5,6 +5,7 @@ export interface Stockage {
   audio(): Promise<Audio[]>;
   piece(note: Brouillon, audio: Audio): Promise<void>;
   retirer(cle: string): Promise<void>;
+  supprimer(id: string): Promise<void>;
 }
 export class StockageLocal implements Stockage {
   private base: Promise<IDBDatabase>;
@@ -60,6 +61,18 @@ export class StockageLocal implements Stockage {
   retirer(cle: string) {
     return this.ecrire(['audio'], (tx) => {
       tx.objectStore('audio').delete(cle);
+    });
+  }
+  supprimer(id: string) {
+    return this.ecrire(['notes', 'audio'], (tx) => {
+      tx.objectStore('notes').delete(id);
+      const curseur = tx.objectStore('audio').openCursor();
+      curseur.onsuccess = () => {
+        const c = curseur.result;
+        if (!c) return;
+        if ((c.value as Audio).note === id) c.delete();
+        c.continue();
+      };
     });
   }
 }

@@ -8,11 +8,11 @@ import { ErreurAutis, type NoteAutis, type NotesAutis } from './store.js';
 const contenu = z.object({
   titre: z.string().max(200),
   texte: z.string().max(200_000),
-  nature: z.enum(['idee', 'reunion']).optional(),
+  nature: z.enum(['idee', 'reunion', 'session']).optional(),
   revision: z.number().int().min(0),
 });
 const idParams = z.object({ id: z.string().uuid() });
-const audioParams = idParams.extend({ rang: z.coerce.number().int().min(0).max(999) });
+const audioParams = idParams.extend({ rang: z.coerce.number().int().min(0).max(1_000_000) });
 const mimes = /^audio\/(mp4|webm|ogg|wav|x-wav|mpeg)(?:;.*)?$/i;
 const voir = (n: NoteAutis) => ({
   ...n,
@@ -72,6 +72,75 @@ export function registerAutisRoutes(
         return reglages.sauver(c.data.revision, c.data.fournisseur, c.data.cle);
       });
       a.get('/notes', async () => (await notes.liste()).map(voir));
+      a.post<{ Params: { id: string } }>('/notes/:id/synthese', async (r) => {
+        if (!etat().relecture)
+          throw new ErreurAutis('Configurez la relecture IA avant de générer une synthèse.', 503);
+        const { revision } = z.object({ revision: z.number().int().min(0) }).parse(r.body);
+        return voir(
+          await notes.modifier(idParams.parse(r.params).id, (n) => {
+            if (!n) throw new ErreurAutis('Note introuvable.', 404);
+            if (
+              n.revision !== revision ||
+              !n.termine ||
+              n.morceaux.some((m) => m.etat !== 'pret') ||
+              ['attente', 'en_cours'].includes(n.relecture?.etat ?? '') ||
+              !n.texte.trim()
+            )
+              throw new ErreurAutis(
+                'Attendez la transcription et sauvegardez le texte avant la synthèse.',
+                409,
+              );
+            if (['attente', 'en_cours'].includes(n.synthese?.etat ?? '')) return n;
+            return {
+              ...n,
+              synthese: { etat: 'attente', revision, texte: n.synthese?.texte ?? '' },
+            };
+          }),
+        );
+      });
+      a.post('/notes/fusion', async (r) => {
+        const c = z
+          .object({
+            id: z.string().uuid(),
+            titre: z.string().trim().min(1).max(200),
+            sources: z
+              .array(z.object({ id: z.string().uuid(), revision: z.number().int().min(0) }))
+              .min(2)
+              .max(50),
+          })
+          .parse(r.body);
+        return voir(await notes.fusionner(c.id, c.titre, c.sources));
+      });
+      a.post<{ Params: { id: string } }>('/notes/:id/titre', async (r) => {
+        const c = z
+          .object({ titre: z.string().trim().min(1).max(200), revision: z.number().int().min(0) })
+          .parse(r.body);
+        return voir(await notes.renommer(idParams.parse(r.params).id, c.titre, c.revision));
+      });
+      a.post<{ Params: { id: string } }>('/notes/:id/continuer', async (r) => {
+        const c = z.object({ revision: z.number().int().min(0) }).parse(r.body);
+        return voir(await notes.continuer(idParams.parse(r.params).id, c.revision));
+      });
+      a.delete<{ Params: { id: string } }>('/notes/:id', async (r) => {
+        const c = z
+          .object({ confirmer: z.literal(true), revision: z.number().int().min(0) })
+          .parse(r.body);
+        await notes.supprimer(idParams.parse(r.params).id, c.revision);
+        return { supprime: true };
+      });
+      a.get<{ Params: { id: string; rang: string } }>(
+        '/notes/:id/morceaux/:rang/audio',
+        async (r, reply) => {
+          const { id, rang } = audioParams.parse(r.params);
+          const n = await notes.lire(id);
+          const m = n.morceaux.find((m) => m.rang === rang);
+          if (!m) throw new ErreurAutis('Morceau audio introuvable.', 404);
+          return reply
+            .type(m.mime)
+            .header('X-Content-Type-Options', 'nosniff')
+            .send(await readFile(notes.audio(id, rang)));
+        },
+      );
       a.get<{ Params: { id: string } }>('/notes/:id', async (r) =>
         voir(await notes.lire(idParams.parse(r.params).id)),
       );
@@ -106,7 +175,9 @@ export function registerAutisRoutes(
         },
       );
       a.post<{ Params: { id: string } }>('/notes/:id/terminer', async (r) => {
-        const { nombre } = z.object({ nombre: z.number().int().min(0).max(1000) }).parse(r.body);
+        const { nombre } = z
+          .object({ nombre: z.number().int().min(0).max(1_000_001) })
+          .parse(r.body);
         return voir(await notes.terminer(idParams.parse(r.params).id, nombre));
       });
       a.post<{ Params: { id: string } }>('/notes/:id/envoi', async (r) => {
