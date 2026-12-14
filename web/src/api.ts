@@ -3162,6 +3162,10 @@ export type PlanComplet = {
 const planUrl = (slug: string, id?: string, suite = '') =>
   inst(slug, `plans-action${id ? `/${encodeURIComponent(id)}` : ''}${suite}`);
 export const fetchPlans = (slug: string) => getJson<PlanListe[]>(planUrl(slug));
+// Dans l'espace de Marc : les plans de ses mandats actifs, chacun avec l'espace où il vit.
+export type PlanDeMandat = PlanListe & { instanceSlug: string; instanceNom: string };
+export const fetchPlansDesMandats = (slug: string) =>
+  getJson<PlanDeMandat[]>(`${planUrl(slug)}/mandats`);
 export const fetchPlan = (slug: string, id: string) => getJson<PlanComplet>(planUrl(slug, id));
 export const creerPlan = (
   slug: string,

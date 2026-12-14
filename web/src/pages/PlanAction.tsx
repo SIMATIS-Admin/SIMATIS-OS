@@ -6,10 +6,12 @@ import {
   fetchEntreprises,
   fetchPlans,
   fetchPlansCommerciaux,
+  fetchPlansDesMandats,
   supprimerPlan,
   type Entreprise,
   type NaturePlan,
   type PlanCommercialDisponible,
+  type PlanDeMandat,
   type PlanListe,
   type StatutPlan,
 } from '../api.js';
@@ -35,7 +37,8 @@ const NATURES: Record<NaturePlan, string> = {
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
 // Accueil du module : les plans de l'espace. Dans l'espace de Marc, ce sont des plans commerciaux
-// (avant la signature, rattachés à une entreprise) ; dans un mandat, des plans formels.
+// (avant la signature, rattachés à une entreprise), suivis des plans de ses mandats actifs ; dans un
+// mandat, ses plans formels.
 export function PlanAction({
   slug,
   instanceType,
@@ -52,6 +55,9 @@ export function PlanAction({
   const [plans, setPlans] = useState<PlanListe[] | null>(null);
   const [entreprises, setEntreprises] = useState<Entreprise[]>([]);
   const [ouvert, setOuvert] = useState<string | null>(ouvrir ?? null);
+  const [desMandats, setDesMandats] = useState<PlanDeMandat[]>([]);
+  // Un plan de mandat s'ouvre dans son propre espace (ses routes, ses règles de plan formel).
+  const [ouvertMandat, setOuvertMandat] = useState<PlanDeMandat | null>(null);
   const [modale, setModale] = useState(false);
   const [commerciaux, setCommerciaux] = useState<PlanCommercialDisponible[]>([]);
   const [depuisCommercial, setDepuisCommercial] = useState(false);
@@ -60,7 +66,10 @@ export function PlanAction({
   const charger = async () => {
     try {
       setPlans(await fetchPlans(slug));
-      if (nature === 'commercial') setEntreprises(await fetchEntreprises(slug, ''));
+      if (nature === 'commercial') {
+        setEntreprises(await fetchEntreprises(slug, ''));
+        setDesMandats(await fetchPlansDesMandats(slug));
+      }
       // À la signature, le plan formel naît du plan commercial envoyé avec l'offre.
       else setCommerciaux((await fetchPlansCommerciaux(slug)).filter((p) => !p.dejaCopie));
     } catch (err) {
@@ -100,6 +109,23 @@ export function PlanAction({
       </button>
     </div>
   );
+
+  if (ouvertMandat) {
+    return (
+      <div className="stack">
+        {alerte}
+        <PlanVue
+          slug={ouvertMandat.instanceSlug}
+          id={ouvertMandat.id}
+          onTitre={onTitre}
+          onRetour={() => {
+            setOuvertMandat(null);
+            void charger();
+          }}
+        />
+      </div>
+    );
+  }
 
   if (ouvert) {
     return (
@@ -182,6 +208,37 @@ export function PlanAction({
                     onClick={() => void supprimer(p)}
                   >
                     <Icon name="trash" />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {desMandats.length > 0 && (
+        <div className="panel">
+          <h3>Plans des mandats</h3>
+          <ul className="plan-liste">
+            {desMandats.map((p) => (
+              <li key={p.id}>
+                <span>
+                  <b>{p.titre}</b>
+                  <span className="small muted">
+                    {' '}
+                    · {p.instanceNom} · {NATURES[p.nature]} · {STATUTS[p.statut]} ·{' '}
+                    {pluriel(p.nbChantiers, 'chantier')} · {pluriel(p.nbActions, 'action')} ·
+                    modifié le {date(p.updatedAt)}
+                    {p.prochainJalon &&
+                      ` · prochain jalon : ${p.prochainJalon.libelle}, ${date(p.prochainJalon.date)}`}
+                  </span>
+                  {p.nbRetards > 0 && (
+                    <span className="plan-badge-retard"> {p.nbRetards} en retard</span>
+                  )}
+                </span>
+                <span className="plan-liste-actions">
+                  <button className="btn" type="button" onClick={() => setOuvertMandat(p)}>
+                    Ouvrir
                   </button>
                 </span>
               </li>

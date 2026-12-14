@@ -11,14 +11,16 @@ const api = vi.hoisted(() => ({
   creerPlanExemple: vi.fn(),
   supprimerPlan: vi.fn(),
   fetchPlansCommerciaux: vi.fn(),
+  fetchPlansDesMandats: vi.fn(),
   creerPlanFormel: vi.fn(),
 }));
 vi.mock('../api.js', () => api);
 // Le plan ouvert a ses propres tests : ici seuls comptent ce que l'accueil lui passe et le retour.
 vi.mock('./plan-action/PlanVue.js', () => ({
-  PlanVue: ({ id, onRetour }: { id: string; onRetour: () => void }) => (
+  PlanVue: ({ slug, id, onRetour }: { slug: string; id: string; onRetour: () => void }) => (
     <div>
       <span>Vue plan {id}</span>
+      <span>Espace {slug}</span>
       <button onClick={onRetour}>← Plans d’action</button>
     </div>
   ),
@@ -52,6 +54,7 @@ describe("Plan d'action : accueil", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.fetchPlansCommerciaux.mockResolvedValue([]);
+    api.fetchPlansDesMandats.mockResolvedValue([]);
   });
   afterEach(() => cleanup());
 
@@ -245,6 +248,40 @@ describe("Plan d'action : accueil", () => {
       render(<PlanAction slug="demo" instanceType="propre" />);
       await screen.findByText('Aucun plan d’action pour l’instant.');
       expect(api.fetchPlansCommerciaux).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('plans des mandats dans l’espace de Marc', () => {
+    it('liste les plans des mandats avec leur espace et ouvre le plan dans cet espace', async () => {
+      charger([plan(1, { nature: 'commercial' })]);
+      api.fetchPlansDesMandats.mockResolvedValue([
+        {
+          ...plan(7, { titre: 'Plan de commercialisation fictif', statut: 'valide' }),
+          instanceSlug: 'mandat-fictif',
+          instanceNom: 'Mandat Fictif',
+        },
+      ]);
+      render(<PlanAction slug="demo" instanceType="propre" />);
+      const section = (await screen.findByRole('heading', { name: 'Plans des mandats' })).closest(
+        '.panel',
+      ) as HTMLElement;
+      expect(within(section).getByText('Plan de commercialisation fictif')).toBeTruthy();
+      expect(within(section).getByText(/Mandat Fictif · Plan formel · Validé/)).toBeTruthy();
+      // Pas de suppression depuis l'espace de Marc : elle se fait dans l'espace du mandat.
+      expect(within(section).queryByRole('button', { name: 'Supprimer le plan' })).toBeNull();
+      fireEvent.click(within(section).getByRole('button', { name: 'Ouvrir' }));
+      expect(await screen.findByText('Vue plan p7')).toBeTruthy();
+      expect(screen.getByText('Espace mandat-fictif')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '← Plans d’action' }));
+      expect(await screen.findByRole('heading', { name: 'Plans des mandats' })).toBeTruthy();
+    });
+
+    it('dans un mandat, ne cherche pas les plans des autres mandats', async () => {
+      charger([]);
+      render(<PlanAction slug="demo" instanceType="mandat" />);
+      await screen.findByText('Aucun plan d’action pour l’instant.');
+      expect(api.fetchPlansDesMandats).not.toHaveBeenCalled();
+      expect(screen.queryByRole('heading', { name: 'Plans des mandats' })).toBeNull();
     });
   });
 });

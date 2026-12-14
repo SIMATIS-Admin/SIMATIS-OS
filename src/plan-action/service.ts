@@ -4,6 +4,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { entreprises } from '../crm/schema.js';
 import type { Instance } from '../instances/schema.js';
+import { perimetre } from '../instances/service.js';
 import {
   estFige,
   MESSAGE_FIGE,
@@ -198,6 +199,24 @@ export async function chargerPlan(tx: Tx, instanceId: string, id: string): Promi
         .orderBy(asc(planResponsabilites.createdAt))
     : [];
   return { plan, phases, acteurs, chantiers, actions, responsabilites, jalons };
+}
+
+// L'espace de Marc montre aussi les plans de ses mandats actifs (même périmètre que l'Inbox),
+// chacun avec l'espace où il vit : il s'ouvre et se modifie là-bas. Un mandat ne voit que les siens.
+export type PlanDeMandat = PlanListe & { instanceSlug: string; instanceNom: string };
+
+export async function listPlansDesMandats(db: Executor, propre: Instance): Promise<PlanDeMandat[]> {
+  verifier(propre);
+  if (propre.type !== 'propre') return [];
+  const mandats = (await perimetre(db, propre)).filter(
+    (i) => i.id !== propre.id && planActionActif(i),
+  );
+  const listes = await Promise.all(
+    mandats.map(async (m) =>
+      (await listPlans(db, m)).map((p) => ({ ...p, instanceSlug: m.slug, instanceNom: m.nom })),
+    ),
+  );
+  return listes.flat();
 }
 
 export async function getPlanComplet(

@@ -37,6 +37,7 @@ import {
   EntrepriseIntrouvable,
   getPlanComplet,
   listPlans,
+  listPlansDesMandats,
   PlanIndisponible,
   PlanIntrouvable,
   PlanInvalide,
@@ -179,6 +180,12 @@ export function registerPlanActionRoutes(
       if (!parsed.success) return invalide(reply, parsed.error.issues[0]?.message);
       return createPlan(db, instance, parsed.data);
     }),
+  );
+
+  // Dans l'espace de Marc : les plans de ses mandats actifs, à ouvrir dans leur espace.
+  app.get<Rt>(
+    '/api/i/:slug/plans-action/mandats',
+    surInstance((instance) => listPlansDesMandats(db, instance)),
   );
 
   // Un plan fictif pour essayer le module ; une seule route de plus que les plans eux-mêmes.
