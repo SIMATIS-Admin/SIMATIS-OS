@@ -78,11 +78,12 @@ const HEURE_SECOND_BLOC = '13:30';
 const HEURE_SEANCES = '14:00';
 // Sous ce seuil, une tâche CRM se traite d'un geste : c'est une action, rangée dans un bloc.
 const SEUIL_TACHE_MINUTES = 30;
-const DUREE_TACHE_DEFAUT = 60;
-const DUREE_ACTION_DEFAUT = 5;
+const DUREE_TACHE_DEFAUT = 30;
+const DUREE_APPEL_DEFAUT = 10;
+const DUREE_MAIL_DEFAUT = 5;
 const DUREE_SUJET = 5;
 
-const SEANCES: Record<CleSeance, { titre: string; ecran: string }> = {
+export const SEANCES: Record<CleSeance, { titre: string; ecran: string }> = {
   mails: { titre: 'Mails de prospection', ecran: 'prospection' },
   salesnav: { titre: 'Sales Navigator', ecran: 'radar' },
   marketing: { titre: 'Marketing à arbitrer', ecran: 'publications' },
@@ -141,7 +142,13 @@ export function classerTache(t: Pick<TacheOuverte, 'type' | 'dureeMinutes'>): {
     t.type === 'appel' ||
     t.type === 'email' ||
     (t.dureeMinutes !== null && t.dureeMinutes < SEUIL_TACHE_MINUTES);
-  return { action, minutes: t.dureeMinutes ?? (action ? DUREE_ACTION_DEFAUT : DUREE_TACHE_DEFAUT) };
+  const usage =
+    t.type === 'email'
+      ? DUREE_MAIL_DEFAUT
+      : t.type === 'appel'
+        ? DUREE_APPEL_DEFAUT
+        : DUREE_TACHE_DEFAUT;
+  return { action, minutes: t.dureeMinutes ?? usage };
 }
 
 export function construireProgramme(e: EntreesProgramme): Programme {

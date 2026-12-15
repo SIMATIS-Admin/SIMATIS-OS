@@ -11,7 +11,6 @@ import { createInstance } from '../instances/service.js';
 import type { Instance } from '../instances/schema.js';
 import { registerCockpitRoutes } from './routes.js';
 import { cockpitSemaines } from './schema.js';
-import { jourOuvreSuivant } from './service.js';
 
 // Vendredi 15 janvier 2027, 10 h à Paris : la semaine du lundi 18 attend sa validation.
 const VENDREDI = new Date('2027-01-15T09:00:00Z');
@@ -98,18 +97,11 @@ describe('Cockpit : report d’une tâche et rappel de la semaine à valider', (
     await rm(secretsDir, { recursive: true, force: true });
   });
 
-  it('le prochain jour ouvré saute le week-end', () => {
-    expect(jourOuvreSuivant('2027-01-14')).toBe('2027-01-15');
-    expect(jourOuvreSuivant('2027-01-15')).toBe('2027-01-18');
-    expect(jourOuvreSuivant('2027-01-16')).toBe('2027-01-18');
-  });
-
   it('reporte la tâche au lundi, dans l’OS seul : elle sort du jour, la date du CRM reste', async () => {
     expect(titres(await get('2027-01-15'))).toContain('Relancer le client fictif');
     const { status, body } = await post('rp-propre', 'jour/reporter', {
       jour: '2027-01-15',
-      slug: 'rp-mandat',
-      id: idTache,
+      taches: [{ slug: 'rp-mandat', id: idTache }],
     });
     expect(status).toBe(200);
     expect(titres(body)).not.toContain('Relancer le client fictif');
@@ -125,26 +117,27 @@ describe('Cockpit : report d’une tâche et rappel de la semaine à valider', (
   it('refuse un espace hors périmètre, une tâche inconnue, une demande invalide', async () => {
     const hors = await post('rp-propre', 'jour/reporter', {
       jour: '2027-01-15',
-      slug: 'inconnu',
-      id: idTache,
+      taches: [{ slug: 'inconnu', id: idTache }],
     });
     expect(hors.status).toBe(400);
     const inconnue = await post('rp-propre', 'jour/reporter', {
       jour: '2027-01-15',
-      slug: 'rp-mandat',
-      id: '00000000-0000-4000-8000-000000000000',
+      taches: [{ slug: 'rp-mandat', id: '00000000-0000-4000-8000-000000000000' }],
     });
     expect(inconnue.status).toBe(400);
     expect(
-      (await post('rp-propre', 'jour/reporter', { jour: '2027-01-15', slug: 'rp-mandat', id: 'x' }))
-        .status,
+      (
+        await post('rp-propre', 'jour/reporter', {
+          jour: '2027-01-15',
+          taches: [{ slug: 'rp-mandat', id: 'x' }],
+        })
+      ).status,
     ).toBe(400);
     expect(
       (
         await post('rp-mandat', 'jour/reporter', {
           jour: '2027-01-15',
-          slug: 'rp-mandat',
-          id: idTache,
+          taches: [{ slug: 'rp-mandat', id: idTache }],
         })
       ).status,
     ).toBe(404);

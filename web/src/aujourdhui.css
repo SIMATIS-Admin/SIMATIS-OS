@@ -1,0 +1,504 @@
+/* Cockpit de Mon activité : trois repères, le temps disponible, trois colonnes. Les blocs sont
+   opaques : les ambiances posent une photo derrière la page. */
+.aj {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  font-size: 15px;
+}
+.aj .alert {
+  margin: 0;
+}
+.aj-panneau,
+.aj-temps {
+  border-radius: 14px;
+  background: var(--white);
+}
+.aj-tete {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.aj-tete h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+}
+.aj-tete > div:first-child {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  min-width: 0;
+}
+.aj-tete p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.aj-plus {
+  position: relative;
+  flex: none;
+}
+.aj-plus-liste {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 250px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  box-shadow: 0 12px 30px rgba(12, 37, 63, 0.18);
+}
+.aj-plus-liste button {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.aj-plus-liste button:hover {
+  background: var(--surface-subtle);
+}
+
+.aj-reperes {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+.aj-reperes button {
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 20px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.aj-reperes button:disabled {
+  cursor: default;
+}
+.aj-reperes button + button {
+  box-shadow: inset 1px 0 var(--line);
+}
+.aj-reperes button > span,
+.aj-reperes [role='status'] > span {
+  display: block;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.aj-reperes strong {
+  display: block;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.aj-reperes [role='status'] strong::first-letter {
+  text-transform: uppercase;
+}
+.aj-reperes button:hover:not(:disabled) strong {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.aj-alerte,
+.aj-alertes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.aj-alerte {
+  margin: 0;
+  padding: 6px 20px;
+  border-radius: 12px;
+  background: var(--amber-bg);
+  color: #6b4705;
+}
+.aj-alertes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aj-alertes li {
+  justify-content: space-between;
+  padding: 6px 0;
+}
+.aj-alertes li + li {
+  border-top: 1px solid var(--line);
+}
+.main .aj-alerte :is(a, button),
+.main .aj-alertes :is(a, button),
+.main .aj-lien,
+.main .aj-deplier {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.aj-temps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  min-height: 68px;
+  padding: 12px 20px;
+}
+.aj-temps h3,
+.aj-colonne h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.aj-choix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aj-choix button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--ink-3);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.aj-choix button:hover {
+  background: var(--surface-subtle);
+}
+.aj-choix button[aria-pressed='true'] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: var(--white);
+  font-weight: 600;
+}
+
+.aj-colonnes {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.aj-colonne {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 16px 14px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+}
+.aj-colonne.attente {
+  min-height: 260px;
+}
+.aj-colonne h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 4px 12px;
+}
+/* Reçoit le focus par le code quand la carte active disparaît : ce n'est pas un arrêt du clavier. */
+.main .aj-colonne h3:focus-visible {
+  outline: none;
+}
+.aj-colonne h3 small {
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+.aj-liste {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aj-carte {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--white);
+  transition: opacity 160ms ease;
+}
+.aj-carte[aria-busy='true'] {
+  opacity: 0.6;
+}
+.aj-carte p {
+  margin: 0;
+}
+.aj-espace {
+  color: var(--teal);
+  font-size: 14px;
+  font-weight: 600;
+}
+li.aj-carte:not(.faite) {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: center;
+  padding-block: 10px;
+}
+.aj-carte > input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--teal);
+  cursor: pointer;
+}
+.main .aj-reporter {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.aj-reporter:hover {
+  color: var(--ink);
+}
+.aj-titre {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.aj-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+/* Le texte et le champ partagent la même case : corriger une durée ne déplace rien. */
+.aj-duree.modifiable {
+  display: inline-grid;
+  align-items: center;
+  min-width: 102px;
+  height: 32px;
+}
+.aj-duree > button {
+  justify-self: start;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.aj-duree > button:hover {
+  color: var(--ink);
+}
+.main .aj-duree input {
+  width: 64px;
+  height: 30px;
+  min-height: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--ink-3);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+}
+.aj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.aj-carte.secondaire .aj-titre {
+  font-size: 15px;
+}
+.aj-carte.faite {
+  padding: 10px 14px;
+}
+.aj-carte.faite .aj-titre {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.aj-carte.active .aj-titre {
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.aj-carte.active .aj-lien {
+  color: var(--navy);
+}
+.aj-vide {
+  margin: 0;
+  padding: 4px 4px 10px;
+  color: var(--ink-2);
+}
+.aj-vide p {
+  margin: 0;
+}
+.aj-urgence {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--amber-bg);
+  color: #6b4705;
+  font-size: 14px;
+}
+.aj-ajout {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.main .aj-ajout input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px dashed var(--ink-3);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.main .aj-ajout input:focus {
+  border-style: solid;
+  background: var(--white);
+}
+.aj-ajout input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.main .aj-deplier {
+  margin-top: 4px;
+  padding-inline: 4px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.aj-message {
+  position: fixed;
+  right: 16px;
+  bottom: 64px;
+  left: 16px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  margin-inline: auto;
+  padding: 6px 18px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--white);
+}
+.aj-message:not(.visible) {
+  padding: 0;
+}
+.aj-message button {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.main .aj-message button:focus-visible {
+  outline-color: var(--white);
+}
+
+.aj-agenda {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aj-agenda li {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+}
+.aj-agenda li + li {
+  border-top: 1px solid var(--line);
+}
+.aj-agenda .num {
+  font-weight: 600;
+}
+.aj-discret {
+  display: block;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+@container (max-width: 400px) {
+  .aj-carte .aj-carte-texte + .btn {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 4px;
+  }
+}
+@media (max-width: 1000px) {
+  .aj-colonnes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Ce qui est commencé d'abord ; vide, la colonne laisse la place à la liste. */
+  .aj-colonnes.occupee .en-cours {
+    order: -1;
+  }
+  .aj-colonnes:not(.occupee) .en-cours {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .aj-reperes {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .aj-reperes button:first-child {
+    grid-column: 1 / -1;
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .aj-reperes button:nth-child(2) {
+    box-shadow: none;
+  }
+  .aj-agenda li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aj-carte {
+    transition: none;
+  }
+}

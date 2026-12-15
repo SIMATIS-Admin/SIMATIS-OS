@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../api.js', () => api);
 
-import { PlanifierSemaine, Semaine } from './Semaine.js';
+import { Semaine } from './Semaine.js';
 
 const tache = (t: Partial<TacheSemaine> & Pick<TacheSemaine, 'id' | 'titre'>): TacheSemaine => ({
   actionId: t.id,
@@ -215,15 +215,6 @@ describe('Semaine à planifier', () => {
     api.fetchSemaineCockpit.mockRejectedValue(new Error('Serveur indisponible'));
     rendre();
     expect((await screen.findByRole('alert')).textContent).toBe('Serveur indisponible');
-  });
-
-  it('la pastille n’appelle le serveur qu’à l’ouverture de la fenêtre', async () => {
-    api.fetchSemaineCockpit.mockResolvedValue(semaine({}, []));
-    render(<PlanifierSemaine slug="simatis" />);
-    expect(api.fetchSemaineCockpit).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Planifier la semaine' }));
-    expect(await screen.findByRole('dialog', { name: 'Planifier la semaine' })).toBeTruthy();
-    expect(api.fetchSemaineCockpit).toHaveBeenCalledWith('simatis', undefined);
   });
 
   it('prépare un message de report au client pour une tâche hors de la semaine, sans rien envoyer', async () => {

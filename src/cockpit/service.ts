@@ -1,7 +1,7 @@
 // Assemblage du cockpit de Mon activité : lit les sources (agenda, tâches et sujets du périmètre,
 // publications, objectif, mesures), place le programme du jour et l'enregistre. L'agenda Google
 // n'est jamais écrit : seule la lecture des événements (`rendezVous`) y touche.
-import { and, eq, gte, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, lte, ne, or } from 'drizzle-orm';
 import type { GoogleOptions } from '../connecteurs/google/google.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { connexions } from '../connexions/schema.js';
@@ -16,9 +16,10 @@ import { instances, type Instance } from '../instances/schema.js';
 import { listInstances, perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { marketingPublications } from '../marketing/schema.js';
-import { rendezVous } from '../pilotage/brief.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
-import { ecrireJour, lireJour } from './jours.js';
+import { agendaDuPilote } from './agenda-pilote.js';
+import { classerEvenement, estJourOff, HORIZON_JOURS, prochainJourTravaille } from './agenda.js';
+import { ecrireJour, lireJour, type JourCockpit } from './jours.js';
 import { affairesRecurrentes, compterEntonnoir, quotaSalesnav, rythmeReel } from './mesures.js';
 import {
   calculerRythme,
@@ -34,8 +35,10 @@ import {
 } from './objectif.js';
 import { mandatDuJour, type Presence } from './presence.js';
 import { periodesDuTemps, repartirTemps, type TacheDuTemps, type TempsCockpit } from './temps.js';
+import { trierCandidats, type Candidat, type TacheCandidate } from './selection.js';
 import {
   construireProgramme,
+  SEANCES,
   seancesDuJour,
   type CleSeance,
   type Element,
@@ -57,13 +60,39 @@ const SEUIL_RETARD = 0.5;
 // Semaine glissante : une semaine calendaire mettrait chaque lundi en retard (0 contact à l'aube).
 const JOURS_SEMAINE = 7;
 
-export type CockpitDeps = ConnexionDeps & GoogleOptions;
+// `prenom` : celui du pilote dans les titres de son agenda (« B - Marc »), propre au déploiement.
+export type CockpitDeps = ConnexionDeps & GoogleOptions & { prenom?: string };
+export const prenomDuPilote = (deps: CockpitDeps) => deps.prenom ?? 'Marc';
 
 export class CockpitRefuse extends Error {}
 
 export type MandatCockpit = { slug: string; nom: string; nomAgenda: string | null };
 
+export type ElementFait = {
+  id: string;
+  genre: Candidat['genre'];
+  sourceId: string;
+  espace: string;
+  titre: string;
+  faitAt: string;
+};
+
+// Ce que l'écran affiche : les cartes possibles, triées, et de quoi calculer le temps disponible.
+export type SelectionDuJour = {
+  candidats: Candidat[];
+  enCours: (Candidat & { depuis: string }) | null;
+  // Les plus récents d'abord.
+  faits: ElementFait[];
+  // Rendez-vous et créneaux réservés du jour, dans l'ordre.
+  agenda: { titre: string; debut: string; fin: string; reserve: boolean }[];
+  heures: { debut: string; fin: string };
+  off: boolean;
+  // Jour ouvré vers lequel « reporter » envoie une tâche (jours off sautés).
+  reporterAu: string;
+};
+
 export type JourDuCockpit = {
+  selection: SelectionDuJour;
   programme: Programme;
   presence: Presence;
   agenda: 'ok' | 'non_configure' | 'erreur';
@@ -110,9 +139,11 @@ export function espaceDuJour(
 // Tâches ouvertes échues au plus tard ce jour (comme le Brief) et sujets à traiter de chaque espace
 // du périmètre. Chaque espace est lu dans son propre contexte d'instance (isolation par RLS).
 async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string) {
+  const debutJour = zoned(jour, '00:00', FUSEAU);
   const finJour = zoned(decaler(jour, 1), '00:00', FUSEAU);
-  const lignesTaches: EntreesProgramme['taches'] = [];
-  const lignesSujets: EntreesProgramme['sujets'] = [];
+  const lignesTaches: TacheCandidate[] = [];
+  const lignesSujets: (EntreesProgramme['sujets'][number] & { echeance: Date | null })[] = [];
+  const faits: ElementFait[] = [];
   for (const instance of liste) {
     await withInstance(db, instance.id, async (tx) => {
       const t = await tx
@@ -124,6 +155,11 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           dureeMinutes: taches.dureeMinutes,
           planActionId: taches.planActionId,
           missionIndicateurId: taches.missionIndicateurId,
+          avecHeure: taches.avecHeure,
+          echeanceChoisie: taches.echeanceChoisie,
+          contactId: taches.contactId,
+          opportuniteId: taches.opportuniteId,
+          entrepriseId: taches.entrepriseId,
         })
         .from(taches)
         .where(
@@ -134,9 +170,56 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           ),
         );
       const s = await tx
-        .select({ id: sujets.id, titre: sujets.titre })
+        .select({ id: sujets.id, titre: sujets.titre, echeance: sujets.echeance })
         .from(sujets)
-        .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.statut, 'a_traiter')));
+        .where(
+          and(
+            eq(sujets.instanceId, currentInstance),
+            eq(sujets.statut, 'a_traiter'),
+            // Une proposition se valide ou s'écarte dans l'Inbox : elle n'a pas de case à cocher.
+            ne(sujets.type, 'a_valider'),
+          ),
+        );
+      const tachesFaites = await tx
+        .select({ id: taches.id, titre: taches.titre, faitAt: taches.faitAt })
+        .from(taches)
+        .where(
+          and(
+            eq(taches.instanceId, currentInstance),
+            gte(taches.faitAt, debutJour),
+            lt(taches.faitAt, finJour),
+          ),
+        );
+      // Les sujets refermés par une routine ne sont pas le travail du pilote.
+      const sujetsTraites = await tx
+        .select({ id: sujets.id, titre: sujets.titre, faitAt: sujets.traiteAt })
+        .from(sujets)
+        .where(
+          and(
+            eq(sujets.instanceId, currentInstance),
+            eq(sujets.statut, 'traite'),
+            eq(sujets.traitePar, 'pilote'),
+            gte(sujets.traiteAt, debutJour),
+            lt(sujets.traiteAt, finJour),
+          ),
+        );
+      const fait = (
+        genre: 'tache' | 'sujet',
+        x: { id: string; titre: string; faitAt: Date | null },
+      ) =>
+        x.faitAt && {
+          id: `${genre}:${x.id}`,
+          genre,
+          sourceId: x.id,
+          espace: instance.slug,
+          titre: x.titre,
+          faitAt: x.faitAt.toISOString(),
+        };
+      for (const f of [
+        ...tachesFaites.map((x) => fait('tache', x)),
+        ...sujetsTraites.map((x) => fait('sujet', x)),
+      ])
+        if (f) faits.push(f);
       lignesTaches.push(
         ...t.map(({ planActionId, missionIndicateurId, ...x }) => ({
           ...x,
@@ -148,7 +231,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
       lignesSujets.push(...s.map((x) => ({ ...x, slug: instance.slug })));
     });
   }
-  return { taches: lignesTaches, sujets: lignesSujets };
+  return { taches: lignesTaches, sujets: lignesSujets, faits };
 }
 
 // Le temps prévu et réalisé de la semaine et du mois du jour, par espace du périmètre. Une seule
@@ -221,6 +304,25 @@ export async function lectureLocale(db: Executor, propre: Instance, jour: string
   });
 }
 
+// L'agenda du jour, et au-delà pour connaître les jours off vers lesquels ne rien reporter.
+const lireAgenda = (
+  db: Executor,
+  propre: Instance,
+  liste: Instance[],
+  agenda: Parameters<typeof agendaDuPilote>[3],
+  deps: CockpitDeps,
+  jour: string,
+) =>
+  agendaDuPilote(
+    db,
+    propre,
+    liste,
+    agenda,
+    deps,
+    zoned(jour, '00:00', FUSEAU),
+    zoned(decaler(jour, HORIZON_JOURS), '00:00', FUSEAU),
+  );
+
 // Tout ce qu'il faut pour placer le programme d'un jour, et ce que l'écran affiche à côté.
 async function assembler(
   db: Executor,
@@ -235,14 +337,7 @@ async function assembler(
   const objectif = objectifEffectif(propre.config.objectif);
   const { agenda, publicationsAArbitrer } = await lectureLocale(db, propre, jour);
 
-  const lecture = await rendezVous(
-    propre,
-    agenda,
-    deps,
-    zoned(jour, '00:00', FUSEAU),
-    zoned(decaler(jour, 1), '00:00', FUSEAU),
-    deps.fetch ? { fetch: deps.fetch } : {},
-  );
+  const lecture = await lireAgenda(db, propre, liste, agenda, deps, jour);
   // Sans nom réglé, le nom de l'espace sert de nom dans l'agenda.
   const presence = mandatDuJour(
     lecture.rdv,
@@ -313,9 +408,70 @@ async function assembler(
     seances,
   };
 
+  const prenom = prenomDuPilote(deps);
+  const debutJour = zoned(jour, '00:00', FUSEAU);
+  const agendaDuJour = lecture.rdv
+    .map((e) => ({ e, ...classerEvenement(e, prenom) }))
+    .filter(
+      ({ e, genre }) =>
+        (genre === 'rdv' || genre === 'reserve') && e.fin > debutJour && e.debut < finJour,
+    )
+    .sort((x, y) => x.e.debut.getTime() - y.e.debut.getTime());
+  const base = {
+    agenda: agendaDuJour.map(({ e, genre }) => ({
+      titre: e.titre,
+      debut: e.debut.toISOString(),
+      fin: e.fin.toISOString(),
+      reserve: genre === 'reserve',
+    })),
+    heures: {
+      debut: zoned(jour, objectif.heures.debut, FUSEAU).toISOString(),
+      fin: zoned(jour, objectif.heures.fin, FUSEAU).toISOString(),
+    },
+    off: estJourOff(lecture.rdv, jour, prenom),
+    reporterAu: prochainJourTravaille(jour, lecture.rdv, prenom),
+  };
+  const candidatsDe = (faites: CleSeance[]) =>
+    trierCandidats({
+      jour,
+      espaceDuJour: espace,
+      slugMonActivite: propre.slug,
+      theme:
+        agendaDuJour.find(({ e, theme }) => theme && e.debut <= maintenant && maintenant < e.fin)
+          ?.theme ?? null,
+      taches: travail.taches,
+      sujets: travail.sujets,
+      seances: seances.filter((s) => !faites.includes(s.cle)),
+    });
+  // Dépend de la ligne enregistrée du jour : la carte en cours et les séances déjà cochées.
+  const selection = (
+    ligne: Pick<JourCockpit, 'enCours' | 'seancesFaites' | 'seancesFaitesAt'> | null,
+  ): SelectionDuJour => {
+    const candidats = candidatsDe(ligne?.seancesFaites ?? []);
+    const commencee = ligne?.enCours ?? null;
+    // Cochée ou supprimée ailleurs, la carte n'est plus candidate : elle n'est plus en cours.
+    const carte = commencee && candidats.find((c) => c.id === commencee.id);
+    const seancesCochees = (ligne?.seancesFaites ?? []).map((cle): ElementFait => ({
+      id: `seance:${propre.slug}:${cle}`,
+      genre: 'seance',
+      sourceId: cle,
+      espace: propre.slug,
+      titre: SEANCES[cle].titre,
+      // Séance cochée avant que l'heure ne soit enregistrée : rangée en début de journée.
+      faitAt: ligne?.seancesFaitesAt[cle] ?? debutJour.toISOString(),
+    }));
+    return {
+      ...base,
+      candidats: candidats.filter((c) => c !== carte),
+      enCours: carte && commencee ? { ...carte, depuis: commencee.depuis } : null,
+      faits: [...travail.faits, ...seancesCochees].sort((x, y) => y.faitAt.localeCompare(x.faitAt)),
+    };
+  };
+
   const mois = jour.slice(0, 7);
   return {
     entrees,
+    selection,
     mandatChoisi,
     presence,
     agenda: lecture.etat,
@@ -340,13 +496,14 @@ type Assemblage = Awaited<ReturnType<typeof assembler>>;
 const reponse = (
   a: Assemblage,
   programme: Programme,
-  seancesFaites: CleSeance[],
+  ligne: JourCockpit | null,
 ): JourDuCockpit => ({
+  selection: a.selection(ligne),
   programme,
   presence: a.presence,
   agenda: a.agenda,
   ouJenSuis: a.ouJenSuis,
-  seancesFaites,
+  seancesFaites: ligne?.seancesFaites ?? [],
   mandats: a.mandats,
   mandatChoisi: a.mandatChoisi,
 });
@@ -411,13 +568,13 @@ export async function jourDuCockpit(
       ...restant,
       aPlacer: [...restant.aPlacer, ...nouveaux(ligne.programme, frais)],
     };
-    return reponse(a, programme, ligne.seancesFaites);
+    return reponse(a, programme, ligne);
   }
   if (!enregistrable(a) || aVenir(jour, maintenant)) {
-    return reponse(a, frais, ligne?.seancesFaites ?? []);
+    return reponse(a, frais, ligne);
   }
   const ecrit = await ecrireJour(db, propre, jour, { programme: frais });
-  return reponse(a, frais, ecrit.seancesFaites);
+  return reponse(a, frais, ecrit);
 }
 
 // Recalcule le programme à partir de `maintenant` (rien n'est placé avant) et l'enregistre, sauf
@@ -437,10 +594,10 @@ export async function reorganiser(
   if (!enregistrable(a)) {
     if (oublierSiErreur && ligne?.programme)
       await ecrireJour(db, propre, jour, { programme: null });
-    return reponse(a, programme, ligne?.seancesFaites ?? []);
+    return reponse(a, programme, ligne);
   }
   const ecrit = await ecrireJour(db, propre, jour, { programme });
-  return reponse(a, programme, ecrit.seancesFaites);
+  return reponse(a, programme, ecrit);
 }
 
 // Force l'espace du jour (`mon-activite` pour Mon activité, null pour revenir à l'agenda) puis
@@ -473,13 +630,17 @@ export async function marquerSeance(
   jour: string,
   cle: CleSeance,
   fait: boolean,
+  maintenant: Date,
 ): Promise<{ seancesFaites: CleSeance[] }> {
   const ligne = await lireJour(db, propre, jour);
   const actuelles = ligne?.seancesFaites ?? [];
   const seancesFaites = fait
     ? CLES_SEANCE.filter((c) => c === cle || actuelles.includes(c))
     : actuelles.filter((c) => c !== cle);
-  const ecrit = await ecrireJour(db, propre, jour, { seancesFaites });
+  const seancesFaitesAt = { ...ligne?.seancesFaitesAt };
+  if (!fait) delete seancesFaitesAt[cle];
+  else seancesFaitesAt[cle] ??= maintenant.toISOString();
+  const ecrit = await ecrireJour(db, propre, jour, { seancesFaites, seancesFaitesAt });
   return { seancesFaites: ecrit.seancesFaites };
 }
 
@@ -636,27 +797,121 @@ export async function preparerJourneesDuMatin(
   return prepares;
 }
 
-// Premier jour ouvré après `jour` (samedi et dimanche sautés ; les jours fériés ne sont pas connus).
-export function jourOuvreSuivant(jour: string): string {
-  let suivant = decaler(jour, 1);
-  while (!ouvre(suivant)) suivant = decaler(suivant, 1);
-  return suivant;
-}
-
-// Reporte une tâche au prochain jour ouvré, à midi, dans l'OS seul : la date du CRM n'est pas
-// touchée (c'est un choix de planning de Marc, pas une décision du client). La tâche sort du
-// programme du jour à la lecture suivante.
-export async function reporterTache(
+// Met une carte en cours, ou la remet à faire (`id` null). Une seule à la fois : la précédente
+// retourne d'elle-même dans les candidats.
+export async function mettreEnCours(
   db: Executor,
   propre: Instance,
   deps: CockpitDeps,
-  entree: { jour: string; slug: string; id: string },
+  entree: { jour: string; id: string | null },
   maintenant: Date,
 ): Promise<JourDuCockpit> {
-  const instance = (await perimetre(db, propre)).find((i) => i.slug === entree.slug);
-  if (!instance) throw new CockpitRefuse("Cet espace n'est pas dans votre périmètre");
-  const echeance = zoned(jourOuvreSuivant(entree.jour), '12:00', FUSEAU).toISOString();
-  const fait = await updateTache(db, instance, entree.id, { echeance, localSeul: true }, deps);
-  if (!fait) throw new CockpitRefuse('Tâche introuvable dans cet espace');
+  const avant = (await lireJour(db, propre, entree.jour))?.enCours ?? null;
+  // Déjà commencée (double clic, autre écran) : son heure de début ne change pas.
+  if (entree.id !== (avant?.id ?? null)) {
+    await ecrireJour(db, propre, entree.jour, {
+      enCours: entree.id === null ? null : { id: entree.id, depuis: maintenant.toISOString() },
+    });
+  }
+  const lu = await jourDuCockpit(db, propre, deps, entree.jour, maintenant);
+  if (entree.id !== null && lu.selection.enCours?.id !== entree.id) {
+    await ecrireJour(db, propre, entree.jour, { enCours: avant });
+    throw new CockpitRefuse("Cette carte n'est plus à faire : rechargez la page.");
+  }
+  return lu;
+}
+
+type TacheVisee = { slug: string; id: string };
+
+// Change la date ou la durée de tâches du périmètre dans l'OS seul : c'est un choix de planning du
+// pilote, pas une décision du client. Tout ou rien.
+async function changerTaches(
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
+  lot: (TacheVisee & { patch: Parameters<typeof updateTache>[3] })[],
+): Promise<void> {
+  const liste = await perimetre(db, propre);
+  await db.transaction(async (tx) => {
+    for (const { slug, id, patch } of lot) {
+      const instance = liste.find((i) => i.slug === slug);
+      if (!instance) throw new CockpitRefuse("Cet espace n'est pas dans votre périmètre");
+      const fait = await updateTache(tx, instance, id, { ...patch, localSeul: true }, deps);
+      if (!fait) throw new CockpitRefuse('Tâche introuvable dans cet espace');
+    }
+  });
+}
+
+export async function changerDuree(
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
+  entree: TacheVisee & { jour: string; minutes: number },
+  maintenant: Date,
+): Promise<JourDuCockpit> {
+  await changerTaches(db, propre, deps, [
+    { slug: entree.slug, id: entree.id, patch: { dureeMinutes: entree.minutes } },
+  ]);
+  return jourDuCockpit(db, propre, deps, entree.jour, maintenant);
+}
+
+// L'heure de Paris d'une date (« 09:30 »).
+const heureDe = (date: Date) =>
+  new Intl.DateTimeFormat('fr-FR', {
+    timeZone: FUSEAU,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+
+// Reporte des tâches au prochain jour travaillé, dans l'OS seul : à leur heure si le pilote en a fixé
+// une, sinon à midi. La date du CRM n'est pas touchée. Elles sortent du jour à la lecture suivante.
+export async function reporterTaches(
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
+  entree: { jour: string; taches: TacheVisee[] },
+  maintenant: Date,
+): Promise<JourDuCockpit> {
+  const liste = await perimetre(db, propre);
+  const { agenda } = await lectureLocale(db, propre, entree.jour);
+  const { rdv } = await lireAgenda(db, propre, liste, agenda, deps, entree.jour);
+  const cible = prochainJourTravaille(entree.jour, rdv, prenomDuPilote(deps));
+  const lot = [];
+  for (const { slug, id } of entree.taches) {
+    const instance = liste.find((i) => i.slug === slug);
+    const [tache] = instance
+      ? await withInstance(db, instance.id, (tx) =>
+          tx
+            .select({ echeance: taches.echeance, avecHeure: taches.avecHeure })
+            .from(taches)
+            .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, id))),
+        )
+      : [];
+    const heure = tache?.avecHeure && tache.echeance ? heureDe(tache.echeance) : '12:00';
+    lot.push({ slug, id, patch: { echeance: zoned(cible, heure, FUSEAU).toISOString() } });
+  }
+  await changerTaches(db, propre, deps, lot);
+  return jourDuCockpit(db, propre, deps, entree.jour, maintenant);
+}
+
+// Rend aux tâches reportées leur date d'avant, et à la synchro du CRM celles qu'elle suivait.
+export async function annulerReport(
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
+  entree: { jour: string; taches: (TacheVisee & { echeance: string; choisie: boolean })[] },
+  maintenant: Date,
+): Promise<JourDuCockpit> {
+  await changerTaches(
+    db,
+    propre,
+    deps,
+    entree.taches.map((t) => ({
+      slug: t.slug,
+      id: t.id,
+      patch: { echeance: t.echeance, echeanceChoisie: t.choisie },
+    })),
+  );
   return jourDuCockpit(db, propre, deps, entree.jour, maintenant);
 }

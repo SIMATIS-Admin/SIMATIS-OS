@@ -32,6 +32,7 @@ services:
       HOST: 0.0.0.0
       # Noms privés Tailscale de l'OS (voir .env.example) ; vide = localhost seulement.
       HOTES_AUTORISES: ${HOTES_AUTORISES:-}
+      COCKPIT_PRENOM: ${COCKPIT_PRENOM:-}
       PORT: 3000
       AUTIS_DATA_DIR: /autis-data
       AUTIS_WHISPER_BIN: /usr/local/bin/whisper-cli

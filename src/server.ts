@@ -54,6 +54,7 @@ const app = buildApp({
   lectureRole: lectureRoleOf(config.appDbRole),
   realWrites: config.realWrites,
   visioNomHote: config.visioNomHote,
+  cockpitPrenom: config.cockpitPrenom,
   secretsDir: config.secretsDir,
   sitePlan:
     config.site && config.sitePlanToken

@@ -415,28 +415,3 @@ export function Semaine({
     </>,
   );
 }
-
-// Le bandeau du cockpit et la fenêtre de validation de la semaine suivante.
-export function PlanifierSemaine({ slug, onValide }: { slug: string; onValide?: () => void }) {
-  const [ouvert, setOuvert] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        className="cockpit-signal"
-        title="Placer les tâches des plans d’action dans la semaine suivante"
-        onClick={() => setOuvert(true)}
-      >
-        <Icon name="cal" />
-        Planifier la semaine
-      </button>
-      {ouvert && (
-        <Semaine
-          slug={slug}
-          {...(onValide ? { onValide } : {})}
-          onFermer={() => setOuvert(false)}
-        />
-      )}
-    </>
-  );
-}

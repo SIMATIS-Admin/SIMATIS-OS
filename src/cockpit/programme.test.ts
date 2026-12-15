@@ -57,7 +57,7 @@ function tache(
 }
 
 const action = (id: string, slug = MON) =>
-  tache(id, { type: 'appel', dureeMinutes: null, titre: `Appel ${id}`, slug });
+  tache(id, { type: 'appel', dureeMinutes: 5, titre: `Appel ${id}`, slug });
 
 function entrees(surcharge: Partial<EntreesProgramme> = {}): EntreesProgramme {
   return {

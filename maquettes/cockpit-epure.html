@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette cockpit épuré</title>
+<meta name="claude:search" content="Maquette cliquable d'un cockpit de travail épuré, en français : on choisit le temps disponible et la colonne À faire ne garde que ce qui tient dedans. Trois colonnes À faire, En cours, Fait, un bandeau de trois repères et des fenêtres pour le reste. Données fictives.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap">
+<style>
+/* Idée : une question (combien de temps ?), une réponse (trois colonnes), le reste en fenêtres. */
+:root{--navy:#0c376b;--mint:#9ff7e8;--teal:#1b6b5e;--ink:#12253f;--ink-2:#4a5b72;--line:#dce3ec;--bg:#f3f6f9;--col:#e7edf3;--white:#fff;--amber:#8a5a00;--amber-bg:#fff4dc;--rust:#97431a;--f:'Archivo',system-ui,sans-serif;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 var(--f);color:var(--ink);background:var(--bg)}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
+.essai{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 24px;background:var(--navy);color:#fff;font-size:14px}
+.essai button{background:transparent;border:1px solid #7f9cc0;border-radius:6px;padding:5px 10px;color:#fff;min-height:32px}
+.essai button[aria-pressed=true]{background:var(--mint);color:var(--navy);border-color:var(--mint);font-weight:600}
+.scene{position:relative;background:#dfeaf0;overflow:hidden}
+.scene svg{position:absolute;inset:auto 0 0 0;width:100%;height:150px}
+.dans{max-width:1180px;margin:0 auto;padding:0 24px;position:relative}
+.tete{display:flex;justify-content:space-between;align-items:flex-start;padding-top:18px;padding-bottom:78px;gap:16px}
+.date{font-size:15px;color:var(--ink-2)}
+h1{font-size:40px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
+.plus{position:relative}
+.btn{background:var(--white);border:1px solid #b9c6d4;border-radius:8px;padding:8px 14px;min-height:40px;font-weight:500}
+.btn:hover{border-color:var(--navy)}
+.btn.p{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.menu{position:absolute;right:0;top:46px;background:var(--white);border:1px solid var(--line);border-radius:10px;padding:6px;min-width:250px;z-index:5;box-shadow:0 12px 30px #12253f26}
+.menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:9px 10px}
+.menu button:hover{background:var(--bg)}
+.reperes{display:grid;grid-template-columns:2fr 1fr 1fr;background:var(--white);border-radius:12px;margin-top:-64px;box-shadow:0 4px 18px #12253f17}
+.reperes button{background:none;border:0;text-align:left;padding:15px 20px;border-radius:12px}
+.reperes button+button{border-left:1px solid var(--line);border-radius:0 12px 12px 0}
+.reperes button:hover strong{text-decoration:underline;text-underline-offset:4px}
+.reperes span{display:block;font-size:14px;color:var(--ink-2)}
+.reperes strong{font-size:18px;font-weight:600}
+.temps{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:26px 0 16px}
+.temps h2{font-size:20px;font-weight:600}
+.choix{display:flex;flex-wrap:wrap;gap:6px}
+.choix button{background:var(--white);border:1px solid #b9c6d4;border-radius:8px;padding:8px 14px;min-height:40px}
+.choix button[aria-pressed=true]{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:600}
+.cols{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:16px;align-items:start;padding-bottom:60px}
+.col{background:var(--col);border-radius:12px;padding:14px 12px;min-width:0}
+.col>h2{font-size:19px;font-weight:600;padding:0 4px 10px;display:flex;gap:8px;align-items:baseline}
+.col>h2 small{font-size:14px;font-weight:500;color:var(--ink-2)}
+.liste{display:grid;gap:10px}
+.carte{background:var(--white);border-radius:10px;padding:13px 14px}
+.esp{font-size:14px;font-weight:600;display:flex;gap:7px;align-items:center}
+.esp i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.ligne{display:flex;gap:10px;margin-top:6px}
+.ligne input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--teal);flex:none}
+.titre{font-weight:500;overflow-wrap:anywhere}
+.meta{font-size:14px;color:var(--ink-2);margin-top:2px}
+.meta b{color:var(--amber);background:var(--amber-bg);padding:1px 7px;border-radius:5px;font-weight:600}
+.act{display:flex;flex-wrap:wrap;gap:8px;margin:11px 0 0 30px}
+.act .btn{min-height:36px;padding:5px 12px;font-size:15px}
+.lien{background:none;border:0;padding:6px 4px;color:var(--ink-2);text-decoration:underline;text-underline-offset:3px;font-size:15px;min-height:36px}
+.ligne>div{flex:1;min-width:0}.act.s{margin:2px 0 -6px;gap:4px 14px}.act.s .lien{padding:4px 0}.act.s .lien.c{color:var(--navy);font-weight:600}
+.essaioff{height:24px}
+.fait .titre{color:var(--ink-2)}
+.vide{padding:16px 6px;color:var(--ink-2)}
+.ajout{width:100%;margin-top:10px;border:1px dashed #8fa1b6;background:transparent;border-radius:9px;padding:10px 12px;font:inherit;color:var(--ink)}
+.ajout::placeholder{color:var(--ink-2)}
+.lienT{background:none;border:0;padding:0;text-align:left;font-weight:500;min-height:26px}.lienT:hover{text-decoration:underline}details small{display:block;color:var(--ink-2);font-size:14px}
+details{margin-top:12px;padding:0 4px}summary{cursor:pointer;color:var(--ink-2);font-size:15px;padding:6px 0}
+details li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid #cfd9e4;font-size:15px}
+details li span:last-child{white-space:nowrap;color:var(--ink-2)}
+dialog{border:0;border-radius:14px;padding:22px 24px;width:min(560px,calc(100vw - 32px));color:var(--ink);box-shadow:0 20px 60px #12253f55}
+dialog::backdrop{background:#0c376b66}
+dialog h2{font-size:21px;margin-bottom:10px}dialog li{display:flex;gap:14px;padding:9px 0;border-bottom:1px solid var(--line)}
+dialog li b{font-weight:600;min-width:62px;font-variant-numeric:tabular-nums}
+dialog .fin{margin-top:18px;text-align:right}
+.toast{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;bottom:22px;background:var(--ink);color:#fff;border-radius:9px;padding:10px 16px;display:flex;gap:14px;align-items:center;}
+.toast button{background:none;border:0;color:var(--mint);font-weight:600;min-height:32px}
+[hidden]{display:none!important}
+@media(max-width:820px){.cols{grid-template-columns:1fr}.reperes{grid-template-columns:1fr 1fr}.reperes button:first-child{grid-column:1/3;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}.reperes button:nth-child(2){border-left:0}h1{font-size:32px}.dans,.essai{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+<div class="essai" role="group" aria-label="Situation à essayer"><span>Maquette, données fictives. Situation :</span>
+<button data-sit="normal" aria-pressed="true">Matinée normale</button><button data-sit="off" aria-pressed="false">Journée off</button><button data-sit="fini" aria-pressed="false">Tout est fait</button></div>
+<header class="scene"><svg viewBox="0 0 1200 150" preserveAspectRatio="none" aria-hidden="true"><path fill="#c5d9e1" d="M0 150V105L170 62 300 98 520 30 660 88 850 12 1010 80 1200 40V150Z"/><path fill="#a9c6d0" d="M0 150V128L240 96 430 126 700 72 900 118 1080 84 1200 108V150Z"/></svg>
+<div class="dans tete"><div><p class="date">Mardi 15 décembre, 10 h 40</p><h1>Aujourd'hui</h1></div>
+<div class="plus"><button class="btn" id="plus" aria-expanded="false" aria-controls="menu">Plus</button><div class="menu" id="menu" hidden></div></div></div></header>
+<main class="dans">
+<div class="reperes" id="reperes"></div>
+<div class="temps" id="temps"><h2 id="q">J'ai devant moi</h2><div class="choix" role="group" aria-labelledby="q" id="choix"></div></div>
+<div class="cols"><section class="col" aria-labelledby="h1a"><h2 id="h1a">À faire <small id="n1"></small></h2><div class="liste" id="afaire"></div>
+<input class="ajout" id="ajout" aria-label="Ajouter une tâche" placeholder="Ajouter une tâche, puis Entrée"><details><summary id="sPlus"></summary><ul id="plustard"></ul></details></section>
+<section class="col" aria-labelledby="h2a"><h2 id="h2a">En cours <small id="n2"></small></h2><div class="liste" id="encours"></div></section>
+<section class="col" aria-labelledby="h3a"><h2 id="h3a">Fait <small id="n3"></small></h2><div class="liste" id="fait"></div></section></div>
+</main>
+<dialog id="dlg" aria-labelledby="dt"><h2 id="dt"></h2><div id="dc"></div><p class="fin"><button class="btn" id="dfermer">Fermer</button></p></dialog>
+<div class="toast" id="toast" role="status" hidden><span id="tt"></span><button id="annuler">Annuler</button></div>
+<script>
+const E={moi:['Mon activité','#0c376b'],atelier:['Atelier Fictif','#1b6b5e'],menuis:['Menuiserie Modèle','#97431a']};
+const base=()=>[
+{id:1,e:'atelier',t:'Envoyer le compte rendu de la visite',m:15,u:'promis pour aujourd’hui',s:'a'},
+{id:2,e:'menuis',t:'Rappeler Mme Exemple pour fixer la date',m:5,s:'a'},
+{id:3,e:'moi',t:'Relancer 6 contacts par mail',m:30,s:'a',g:1},
+{id:4,e:'atelier',t:'Préparer la réunion de 14 h',m:20,s:'a'},
+{id:5,e:'moi',t:'Rédiger la proposition d’accompagnement',m:60,s:'a'},
+{id:6,e:'menuis',t:'Relire le plan d’action de janvier',m:45,s:'a'},
+{id:7,e:'atelier',t:'Relancer 8 contacts par mail',m:40,s:'a',g:1},
+{id:8,e:'moi',t:'Confirmer le rendez-vous de jeudi',m:5,s:'a'},
+{id:20,e:'moi',t:'Valider la publication de mercredi',m:5,s:'f',h:'9 h 10'},
+{id:21,e:'menuis',t:'Répondre à la question sur le devis',m:5,s:'f',h:'8 h 45'}];
+let L=base(),budget=50,sit='normal',avant=null,timer;
+const $=i=>document.getElementById(i),esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const dur=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60:'');
+const tete=x=>`<p class="esp" style="color:${E[x.e][1]}"><i></i>${E[x.e][0]}</p>`;
+function tri(){const a=L.filter(x=>x.s=='a').sort((x,y)=>!!y.u-!!x.u),p=[],pris=L.filter(x=>x.s=='c').reduce((n,x)=>n+x.m,0);let r=Math.max(0,budget-pris);const dispo=r;for(const x of a)if(x.m<=r&&p.length<5){p.push(x);r-=x.m}return[p,a.filter(x=>!p.includes(x)),dispo-r]}
+function carte(x,i){return `<article class="carte">${tete(x)}<div class="ligne"><input type="checkbox" data-a="fini" data-i="${x.id}" aria-label="Fait : ${esc(x.t)}"><div><p class="titre">${esc(x.t)}</p><p class="meta">environ ${dur(x.m)}${x.u?' <b>'+x.u+'</b>':''}</p>${i?act(x,1):''}</div></div>${i?'':act(x,0)}</article>`}
+const verbe=x=>x.g?'Ouvrir les relances':'Commencer';
+function act(x,s){return `<div class="act${s?' s':''}"><button class="${s?'lien c':'btn p'}" data-a="go" data-i="${x.id}" aria-label="${verbe(x)} : ${esc(x.t)}">${verbe(x)}</button><button class="lien" data-a="demain" data-i="${x.id}" aria-label="Reporter à demain : ${esc(x.t)}">Demain</button></div>`}
+function rendre(){
+ const off=sit=='off',[p,r,tot]=tri(),c=L.filter(x=>x.s=='c'),f=L.filter(x=>x.s=='f');
+ $('reperes').innerHTML=off?`<button data-d="jour"><span>Aujourd'hui</span><strong>Journée off, d'après l'agenda</strong></button><button data-d="inbox"><span>Inbox</span><strong>3 à traiter</strong></button><button data-d="cap"><span>Cap du mois</span><strong>2 mandats sur 4</strong></button>`:`<button data-d="jour"><span>Prochain rendez-vous à 11 h 30</span><strong>V - Atelier Fictif x Simatis</strong></button><button data-d="inbox"><span>Inbox</span><strong>3 à traiter</strong></button><button data-d="cap"><span>Cap du mois</span><strong>2 mandats sur 4</strong></button>`;
+ $('temps').hidden=off;document.querySelector('.cols').style.marginTop=off?'24px':0;
+ $('choix').innerHTML=[[15,'15 min'],[30,'30 min'],[50,'Jusqu’à 11 h 30 (50 min)']].map(([m,t])=>`<button data-m="${m}" aria-pressed="${m==budget}">${t}</button>`).join('');
+ $('n1').textContent=off||!p.length?'':'environ '+dur(tot);
+ $('afaire').innerHTML=off?`<p class="vide">Rien n'est prévu aujourd'hui. Les ${p.length+r.length} tâches du jour sont proposées pour jeudi.</p><button class="btn" data-a="travail">Travailler quand même</button>`:p.length?p.map(carte).join(''):`<p class="vide">${r.length?(c.length?'Votre temps est pris par la tâche en cours.':'Rien ne tient dans ce temps.'):'Tout est fait pour aujourd’hui.'}</p>`;
+ const pl=off?[...p,...r]:r;
+ document.querySelector('.col details').hidden=!pl.length&&!L.some(x=>x.s=='d');
+ const dd=L.filter(x=>x.s=='d');
+ $('sPlus').textContent='Plus tard ('+(pl.length+dd.length)+')';
+ $('plustard').innerHTML=[...pl,...dd].map(x=>`<li><span><button class="lienT" data-a="go" data-i="${x.id}" aria-label="Commencer : ${esc(x.t)}">${esc(x.t)}</button><small>${E[x.e][0]}${x.u?', '+x.u:''}</small></span><span>${x.s=='d'?'demain':dur(x.m)}</span></li>`).join('');
+ $('n2').textContent=c.length||'';
+ $('encours').innerHTML=c.length?c.map(x=>`<article class="carte">${tete(x)}<p class="titre" style="margin-top:6px">${esc(x.t)}</p><p class="meta">Commencé à 10 h 40, ${dur(x.m)} prévues</p><div class="act" style="margin-left:0"><button class="btn p" data-a="fini" data-i="${x.id}">Terminé</button><button class="lien" data-a="pause" data-i="${x.id}">Remettre à faire</button></div></article>`).join(''):'<p class="vide">Rien en cours.</p>';
+ $('n3').textContent=f.length||'';
+ $('fait').innerHTML=f.map(x=>`<article class="carte fait">${tete(x)}<p class="titre" style="margin-top:4px">${esc(x.t)}</p><p class="meta">${x.h}</p></article>`).join('')||'<p class="vide">Rien de terminé pour le moment.</p>';
+}
+function toast(t,old){avant=old;$('tt').textContent=t;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,7000)}
+const D={jour:['Les rendez-vous du jour','<ul><li><b>11 h 30</b>V - Atelier Fictif x Simatis</li><li><b>14 h</b>Réunion de suivi, Menuiserie Modèle</li><li><b>17 h</b>Entraînement</li></ul>'],inbox:['Inbox','<p>L’Inbox actuelle s’ouvre ici, sans quitter le cockpit.</p>'],cap:['Cap du mois','<p>L’objectif, le rythme de prospection et les réglages s’ouvrent ici.</p>'],semaine:['Planifier la semaine','<p>La fenêtre actuelle, inchangée.</p>'],com:['État commercial','<p>Radar, Pipeline et Sales Navigator, tels qu’ils sont aujourd’hui.</p>'],act:['Activité récente','<p>Le contenu de l’onglet actuel.</p>'],tps:['Temps par espace','<p>Le contenu de l’onglet actuel.</p>'],pro:['Prospection du jour','<p>Le contenu de l’onglet actuel.</p>'],enr:['Enregistrements','<p>Le contenu de l’onglet actuel.</p>'],mails:['Relancer par mail','<p>La séquence de relance s’ouvre ici : un contact après l’autre, brouillon prêt à relire. Rien ne part sans vous.</p>']};
+const ouvrir=k=>{$('dt').textContent=D[k][0];$('dc').innerHTML=D[k][1];$('dlg').showModal()};
+$('menu').innerHTML=['semaine','com','act','tps','pro','enr'].map(k=>`<button data-d="${k}">${D[k][0]}</button>`).join('');
+const menu=o=>{$('menu').hidden=!o;$('plus').setAttribute('aria-expanded',o)};
+$('plus').onclick=e=>{e.stopPropagation();menu($('menu').hidden)};
+document.addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('menu').hidden){menu(false);$('plus').focus()}});
+$('dfermer').onclick=()=>$('dlg').close();
+$('annuler').onclick=()=>{L=avant;$('toast').hidden=true;rendre()};
+$('ajout').onkeydown=e=>{const v=e.target.value.trim();if(e.key=='Enter'&&v){L.unshift({id:Date.now(),e:'moi',t:v,m:5,s:'a'});e.target.value='';rendre()}};
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button,input[type=checkbox]');if(!b||!b.closest('.menu'))menu(false);if(!b)return;const d=b.dataset;
+ if(d.d)return ouvrir(d.d);
+ if(d.m){budget=+d.m;rendre();document.querySelector(`[data-m="${budget}"]`).focus();return}
+ if(d.sit||d.a=='travail'){sit=d.sit||'normal';L=base();$('toast').hidden=true;if(sit=='fini')L.forEach(x=>{if(x.s=='a'){x.s='f';x.h='10 h 30'}});document.querySelectorAll('[data-sit]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.sit==sit));rendre();return}
+ if(!d.a)return;const old=L.map(x=>({...x})),x=L.find(y=>y.id==d.i);
+ if(d.a=='go'){const q=L.find(y=>y.s=='c');if(q){q.s='a';toast('Remise à faire : '+q.t,old)}x.s='c';if(x.g)ouvrir('mails')}
+ if(d.a=='pause')x.s='a';
+ if(d.a=='fini'){x.s='f';x.h='10 h 40';L=[x,...L.filter(y=>y!=x)];toast('Terminé : '+x.t,old)}
+ if(d.a=='demain'){x.s='d';toast('Reporté à demain : '+x.t,old)}
+ rendre();
+});
+rendre();
+</script>
+</body>
+</html>

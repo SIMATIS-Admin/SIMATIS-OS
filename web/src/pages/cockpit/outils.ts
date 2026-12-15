@@ -1,4 +1,4 @@
-import type { CleSeanceCockpit, ElementProgramme } from '../../api.js';
+import type { CleSeanceCockpit } from '../../api.js';
 
 export const UNITES: Record<CleSeanceCockpit, [string, string]> = {
   mails: ['mail', 'mails'],
@@ -13,5 +13,16 @@ export const duree = (minutes: number) => {
   return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
 };
 
-export const fin = (e: ElementProgramme) =>
-  e.debut ? Date.parse(e.debut) + e.minutes * 60_000 : Number.NaN;
+// « 14 h 30 », « 9 h » : l'heure de Paris, quel que soit le fuseau du navigateur.
+export const heureLisible = (instant: string | number) => {
+  const [h, m] = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Europe/Paris',
+    hour: 'numeric',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+    .formatToParts(new Date(instant))
+    .filter((p) => p.type === 'hour' || p.type === 'minute')
+    .map((p) => p.value);
+  return `${Number(h)} h${m === '00' ? '' : ` ${m}`}`;
+};

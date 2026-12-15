@@ -5,8 +5,8 @@ import { decaler } from '../pilotage/realisees.js';
 
 const FUSEAU = 'Europe/Paris';
 const MINUTE = 60_000;
-// Une tâche sans durée connue prend une heure : on ajuste à la validation.
-export const DUREE_TACHE_DEFAUT = 60;
+// Une tâche sans durée connue : même durée d'usage que dans le cockpit, à ajuster à la validation.
+export const DUREE_TACHE_DEFAUT = 30;
 // Le contrôle d'une équipe client est court : une lecture du plan, une mission à confier. Ces
 // durées restent sous 30 min pour que le programme les range dans les blocs d'actions.
 export const DUREE_POINT_PILOTAGE = 20;

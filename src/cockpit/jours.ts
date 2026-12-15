@@ -25,7 +25,12 @@ export async function ecrireJour(
   db: Executor,
   instance: Instance,
   jour: string,
-  patch: Partial<Pick<JourCockpit, 'mandatChoisi' | 'programme' | 'seancesFaites'>>,
+  patch: Partial<
+    Pick<
+      JourCockpit,
+      'mandatChoisi' | 'programme' | 'seancesFaites' | 'seancesFaitesAt' | 'enCours'
+    >
+  >,
 ): Promise<JourCockpit> {
   return withInstance(db, instance.id, async (tx) => {
     // `genereAt` suit le programme : il date le calcul, pas la dernière écriture de la ligne.

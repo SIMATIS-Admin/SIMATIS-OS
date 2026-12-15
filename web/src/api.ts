@@ -4751,29 +4751,41 @@ export function relireEnregistrement(slug: string, id: string): Promise<SessionV
 // Miroir des types du serveur (src/cockpit/programme.ts, objectif.ts, service.ts).
 export type EtapeCockpit = 'contact' | 'reponse' | 'rdv' | 'proposition' | 'signe';
 export type CleSeanceCockpit = 'mails' | 'salesnav' | 'marketing';
-// Les éléments se distinguent par `genre`, jamais par `source.type` : un bloc d'actions porte
-// `source.type: 'seance'`. Le temps des `action` est déjà compté dans celui de leur bloc.
-export type ElementProgramme = {
+// Une carte du cockpit : une tâche, un sujet de l'Inbox ou une séance de prospection.
+export type CandidatCockpit = {
   id: string;
+  genre: 'tache' | 'sujet' | 'seance';
+  // uuid de la tâche ou du sujet, clé de la séance.
+  sourceId: string;
   espace: string;
-  genre: 'rdv' | 'tache' | 'action' | 'bloc' | 'seance';
   titre: string;
-  debut: string | null;
   minutes: number;
-  source: { type: 'tache' | 'sujet' | 'evenement' | 'seance'; id: string; slug: string };
-  retard: boolean;
+  // Durée d'usage, faute de durée saisie.
+  estimee: boolean;
+  urgence: 'heure' | 'retard' | null;
+  echeance: string | null;
+  echeanceChoisie?: boolean;
   objectif?: number;
   ecran?: string;
+  fiche?: string;
   // Tâche « Confier une mission » : le bouton qui l'envoie à l'équipe du client s'y affiche.
   mission?: boolean;
 };
-export type ProgrammeJour = {
-  jour: string;
-  espaceDuJour: string;
-  elements: ElementProgramme[];
-  aPlacer: ElementProgramme[];
-  debordement: ElementProgramme[];
-  genereAt: string;
+export type FaitCockpit = Pick<
+  CandidatCockpit,
+  'id' | 'genre' | 'sourceId' | 'espace' | 'titre'
+> & { faitAt: string };
+export type CreneauCockpit = { titre: string; debut: string; fin: string; reserve: boolean };
+export type SelectionCockpit = {
+  // Déjà triés par le serveur : l'écran y prend ce qui tient dans le temps choisi.
+  candidats: CandidatCockpit[];
+  enCours: (CandidatCockpit & { depuis: string }) | null;
+  faits: FaitCockpit[];
+  agenda: CreneauCockpit[];
+  heures: { debut: string; fin: string };
+  off: boolean;
+  // Jour (AAAA-MM-JJ) où « reporter » envoie une tâche.
+  reporterAu: string;
 };
 export type TauxCockpit = {
   de: EtapeCockpit;
@@ -4823,7 +4835,8 @@ export type BrouillonMissionCockpit = {
 };
 export type MissionConfieeCockpit = { mission: string; etat: string; titre: string };
 export type JourCockpit = {
-  programme: ProgrammeJour;
+  programme: { espaceDuJour: string };
+  selection: SelectionCockpit;
   presence: { slug: string | null; inconnus: string[]; autres: string[] };
   agenda: 'ok' | 'non_configure' | 'erreur';
   ouJenSuis: {
@@ -4854,16 +4867,32 @@ export type JourCockpit = {
   missions: MissionCockpit[];
 };
 const cockpitJour = (slug: string, path = '') => inst(slug, `cockpit/jour${path}`);
+// Borné : au réveil du poste, une connexion coupée peut laisser une lecture pendre sans fin.
 export const fetchJourCockpit = (slug: string, jour: string) =>
-  getJson<JourCockpit>(`${cockpitJour(slug)}?jour=${encodeURIComponent(jour)}`);
+  request<JourCockpit>(`${cockpitJour(slug)}?jour=${encodeURIComponent(jour)}`, {
+    signal: AbortSignal.timeout(20_000),
+  }).catch((e: unknown) => {
+    throw e instanceof DOMException && e.name === 'TimeoutError'
+      ? new Error("l'OS ne répond pas")
+      : e;
+  });
 // `mandat` : le slug d'un mandat, `mon-activite` (force Mon activité), ou null pour revenir à l'agenda.
 export const choisirMandatDuJour = (slug: string, jour: string, mandat: string | null) =>
   sendJson<JourCockpit>('POST', cockpitJour(slug, '/mandat'), { jour, slug: mandat });
-export const reorganiserJour = (slug: string, jour: string) =>
-  sendJson<JourCockpit>('POST', cockpitJour(slug, '/reorganiser'), { jour });
-// Reporte une tâche au prochain jour ouvré, dans l'OS seul. `espace` : le slug de la tâche.
-export const reporterTacheDuJour = (slug: string, jour: string, espace: string, id: string) =>
-  sendJson<JourCockpit>('POST', cockpitJour(slug, '/reporter'), { jour, slug: espace, id });
+// Met une carte en cours (une seule à la fois), ou la remet à faire avec null.
+export const mettreEnCours = (slug: string, jour: string, id: string | null) =>
+  sendJson<JourCockpit>('POST', cockpitJour(slug, '/en-cours'), { jour, id });
+// Les trois suivantes ne changent que l'OS, jamais le CRM. `slug` d'une tâche : son espace.
+type TacheVisee = { slug: string; id: string };
+export const changerDureeTache = (slug: string, jour: string, tache: TacheVisee, minutes: number) =>
+  sendJson<JourCockpit>('POST', cockpitJour(slug, '/duree'), { jour, ...tache, minutes });
+export const reporterTachesDuJour = (slug: string, jour: string, taches: TacheVisee[]) =>
+  sendJson<JourCockpit>('POST', cockpitJour(slug, '/reporter'), { jour, taches });
+export const annulerReportDuJour = (
+  slug: string,
+  jour: string,
+  taches: (TacheVisee & { echeance: string; choisie: boolean })[],
+) => sendJson<JourCockpit>('POST', cockpitJour(slug, '/reporter/annuler'), { jour, taches });
 export const marquerSeance = (slug: string, jour: string, cle: CleSeanceCockpit, fait: boolean) =>
   sendJson<{ seancesFaites: CleSeanceCockpit[] }>(
     'POST',
