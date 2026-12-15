@@ -8,11 +8,19 @@ const api = vi.hoisted(() => ({
   changerDureeTache: vi.fn(),
   choisirMandatDuJour: vi.fn(),
   createTache: vi.fn(),
+  envoyerMailRelanceProspection: vi.fn(),
+  fetchBrouillonsPrepares: vi.fn(),
+  fetchFiche: vi.fn(),
   fetchJourCockpit: vi.fn(),
+  fetchMailsFiche: vi.fn(),
+  fetchMasqueesRelance: vi.fn(),
+  fetchProspection: vi.fn(),
   fetchSemaineCockpit: vi.fn(),
+  fetchTaches: vi.fn(),
   marquerSeance: vi.fn(),
   marquerSujetTraite: vi.fn(),
   marquerTacheFaite: vi.fn(),
+  masquerRelance: vi.fn(),
   mettreEnCours: vi.fn(),
   remettreSujet: vi.fn(),
   reporterTachesDuJour: vi.fn(),
@@ -515,5 +523,176 @@ describe('Aujourdhui', () => {
     api.fetchJourCockpit.mockResolvedValue(jour({ candidats: [carte('neuve')] }));
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     await waitFor(() => expect(titres()).toEqual(['Tâche neuve']));
+  });
+
+  describe('relances regroupées', () => {
+    const relance = (id: string, c: Partial<CandidatCockpit> = {}) =>
+      carte(id, {
+        espace: 'mandat-a',
+        titre: `Relancer ${id}`,
+        minutes: 5,
+        estimee: true,
+        relance: true,
+        personne: id,
+        ...c,
+      });
+    // Deux contacts d'une même entreprise fictive.
+    const tache = (id: string) => ({
+      id,
+      titre: `Relancer ${id}`,
+      canal: 'email',
+      type: 'email',
+      fait: false,
+      echeance: a('08:00'),
+      contact: { id, nom: `Camille ${id}`, email: `${id}@exemple.test`, telephone: null },
+      entreprise: { id: 'e1', nom: 'Société fictive' },
+      opportunite: null,
+      instance: { slug: 'mandat-a', nom: 'Mandat Alpha', couleur: null },
+    });
+    beforeEach(() => {
+      api.fetchTaches.mockResolvedValue({ enRetard: [tache('m1')], taches: [tache('m2')] });
+      api.fetchBrouillonsPrepares.mockResolvedValue([]);
+      api.fetchMasqueesRelance.mockResolvedValue({});
+      api.fetchProspection.mockResolvedValue({ signatures: [] });
+      api.fetchMailsFiche.mockResolvedValue({ mails: [], adresses: 1 });
+      api.fetchFiche.mockResolvedValue(null);
+      api.envoyerMailRelanceProspection.mockResolvedValue({ simulation: false });
+      for (const f of [api.createTache, api.marquerTacheFaite, api.masquerRelance, api.updateTache])
+        f.mockResolvedValue({});
+    });
+    const ouvrir = async () => {
+      await afficher(jour({ candidats: [relance('m1'), relance('m2')] }));
+      fireEvent.click(bouton('Commencer : Relancer 2 contacts, Mandat Alpha'));
+      await screen.findByText(/Action 1 sur 2/);
+    };
+
+    it('une seule carte par espace, dont le détail montre chaque mail', async () => {
+      await afficher(jour({ candidats: [relance('m1'), carte('1'), relance('m2')] }));
+      expect(titres()).toEqual(['Relancer 2 contacts', 'Tâche 1']);
+      expect(screen.queryByText('Relancer m1')).toBeNull();
+      const voir = bouton(/^Voir le détail/);
+      expect(voir.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(voir);
+      expect(screen.getByText('Relancer m1')).toBeTruthy();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Relancer m2' }));
+      await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', 'm2'));
+      expect(api.marquerTacheFaite).toHaveBeenCalledTimes(1);
+    });
+
+    it('déroule un mail par contact, même dans une même entreprise, et rien ne part sans clic', async () => {
+      await ouvrir();
+      expect(api.fetchTaches).toHaveBeenCalledWith('mandat-a', JOUR, JOUR);
+      expect(api.fetchBrouillonsPrepares).toHaveBeenCalledWith('mandat-a');
+      expect(screen.queryByRole('button', { name: 'Pas pertinent' })).toBeNull();
+      expect(api.envoyerMailRelanceProspection).not.toHaveBeenCalled();
+      fireEvent.click(bouton(/Envoyer le mail/));
+      await screen.findByText(/Action 2 sur 2/);
+      expect(api.envoyerMailRelanceProspection).toHaveBeenCalledWith(
+        'mandat-a',
+        expect.objectContaining({ to: 'm1@exemple.test', mode: 'envoi' }),
+      );
+      expect(api.marquerTacheFaite.mock.calls).toEqual([['mandat-a', 'm1']]);
+      expect(screen.getByText('m2@exemple.test')).toBeTruthy();
+      fireEvent.click(bouton('Passer'));
+      expect(await screen.findByRole('dialog', { name: 'Séquence terminée' })).toBeTruthy();
+      const lectures = api.fetchJourCockpit.mock.calls.length;
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Fermer' })[1]!,
+      );
+      await waitFor(() => expect(api.fetchJourCockpit.mock.calls.length).toBe(lectures + 1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('reporter un contact change sa date dans l’OS seul ; un échec se dit à la fermeture', async () => {
+      await ouvrir();
+      api.updateTache.mockRejectedValueOnce(new Error('hors ligne'));
+      fireEvent.click(bouton('+3 jours'));
+      await screen.findByText(/Action 2 sur 2/);
+      expect(api.updateTache).toHaveBeenCalledWith(
+        'mandat-a',
+        'm1',
+        expect.objectContaining({ localSeul: true }),
+      );
+      fireEvent.click(bouton('Fermer'));
+      expect((await screen.findByRole('alert')).textContent).toBe('1 tâche à reporter de nouveau.');
+    });
+
+    it('passé minuit, la séquence ouverte ne se relit pas : chaque texte garde son destinataire', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval'], now: new Date(a('22:50')) });
+      await ouvrir();
+      fireEvent.click(bouton('Passer'));
+      await screen.findByText(/Action 2 sur 2/);
+      vi.setSystemTime(new Date(a('23:10')));
+      act(() => void vi.advanceTimersByTime(30_000));
+      await waitFor(() =>
+        expect(api.fetchJourCockpit).toHaveBeenLastCalledWith('simatis', '2027-01-13'),
+      );
+      expect(api.fetchTaches).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Action 2 sur 2/)).toBeTruthy();
+      expect(screen.getByText('m2@exemple.test')).toBeTruthy();
+    });
+
+    it('pendant un envoi, ni fermeture ni « Passer » : aucun contact n’est sauté', async () => {
+      await ouvrir();
+      let finir: (r: unknown) => void = () => undefined;
+      api.envoyerMailRelanceProspection.mockReturnValueOnce(new Promise((r) => (finir = r)));
+      fireEvent.click(bouton(/Envoyer le mail/));
+      expect((bouton('Passer') as HTMLButtonElement).disabled).toBe(true);
+      expect((bouton('Demain') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(await screen.findByText(/Envoi en cours/)).toBeTruthy();
+      act(() => finir({ simulation: false }));
+      expect(await screen.findByText(/Action 2 sur 2/)).toBeTruthy();
+    });
+
+    it('CRM qui refuse de cocher après l’envoi : « Continuer » décale la tâche dans l’OS seul', async () => {
+      await ouvrir();
+      api.marquerTacheFaite.mockRejectedValue(new Error('CRM en lecture seule'));
+      fireEvent.click(bouton(/Envoyer le mail/));
+      expect(await screen.findByText(/CRM en lecture seule/)).toBeTruthy();
+      fireEvent.click(bouton('Continuer'));
+      await screen.findByText(/Action 2 sur 2/);
+      expect(api.updateTache).toHaveBeenCalledWith(
+        'mandat-a',
+        'm1',
+        expect.objectContaining({ localSeul: true }),
+      );
+      expect(api.envoyerMailRelanceProspection).toHaveBeenCalledTimes(1);
+    });
+
+    it('le bilan dit ce que HubSpot n’a pas reçu et les contacts déjà traités ; « Pas pertinent » est gardé', async () => {
+      api.fetchMasqueesRelance.mockResolvedValue({ 'mandat-a|ent:societe fictive': 8.64e15 });
+      api.fetchTaches.mockResolvedValue({ enRetard: [tache('m1')], taches: [] });
+      api.marquerTacheFaite.mockResolvedValue({ simulation: true });
+      await afficher(jour({ candidats: [relance('m1'), relance('m2')] }));
+      fireEvent.click(bouton(/^Commencer : Relancer/));
+      await screen.findByText(/Action 1 sur 1/);
+      fireEvent.click(bouton('Mail envoyé'));
+      expect(await screen.findByText(/HubSpot n'a pas été modifié/)).toBeTruthy();
+      expect(screen.getByText(/1 autre\(s\) contact\(s\)/)).toBeTruthy();
+      expect(api.masquerRelance).not.toHaveBeenCalled();
+    });
+
+    it('reporte toutes les relances de la carte d’un coup, avec annulation', async () => {
+      await afficher(jour({ candidats: [relance('m1'), relance('m2')] }));
+      api.reporterTachesDuJour.mockResolvedValue({});
+      fireEvent.click(bouton('Reporter à jeudi : Relancer 2 contacts, Mandat Alpha'));
+      expect(await screen.findByText('2 tâches reportées à jeudi')).toBeTruthy();
+      expect(api.reporterTachesDuJour).toHaveBeenCalledWith('simatis', JOUR, [
+        { slug: 'mandat-a', id: 'm1' },
+        { slug: 'mandat-a', id: 'm2' },
+      ]);
+      expect(bouton('Annuler')).toBeTruthy();
+    });
+
+    it('préparation en échec : « Réessayer » ; tâches déjà faites ailleurs : le dit', async () => {
+      await afficher(jour({ candidats: [relance('m1'), relance('m2')] }));
+      api.fetchTaches.mockRejectedValueOnce(new Error('hors ligne'));
+      fireEvent.click(bouton(/^Commencer : Relancer/));
+      expect((await screen.findByRole('alert')).textContent).toContain('hors ligne');
+      api.fetchTaches.mockResolvedValue({ enRetard: [], taches: [] });
+      fireEvent.click(bouton('Réessayer'));
+      expect(await screen.findByText('Ces relances ont déjà été traitées.')).toBeTruthy();
+    });
   });
 });

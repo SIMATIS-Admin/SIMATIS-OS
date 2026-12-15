@@ -1,12 +1,12 @@
 // Assemblage du cockpit de Mon activité : lit les sources (agenda, tâches et sujets du périmètre,
 // publications, objectif, mesures), place le programme du jour et l'enregistre. L'agenda Google
 // n'est jamais écrit : seule la lecture des événements (`rendezVous`) y touche.
-import { and, eq, gte, isNull, lt, lte, ne, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { GoogleOptions } from '../connecteurs/google/google.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
-import { taches } from '../crm/schema.js';
+import { opportunites, taches } from '../crm/schema.js';
 import { updateTache } from '../crm/taches.js';
 import type { Database, Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -160,13 +160,21 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           contactId: taches.contactId,
           opportuniteId: taches.opportuniteId,
           entrepriseId: taches.entrepriseId,
+          personneId: sql<string | null>`coalesce(${taches.contactId}, ${opportunites.contactId})`,
         })
         .from(taches)
+        .leftJoin(
+          opportunites,
+          and(
+            eq(opportunites.id, taches.opportuniteId),
+            eq(opportunites.instanceId, currentInstance),
+          ),
+        )
         .where(
           and(
             eq(taches.instanceId, currentInstance),
             isNull(taches.faitAt),
-            lte(taches.echeance, finJour),
+            lt(taches.echeance, finJour),
           ),
         );
       const s = await tx

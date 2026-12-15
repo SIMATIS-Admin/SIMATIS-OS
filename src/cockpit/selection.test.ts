@@ -15,6 +15,7 @@ const tache = (id: string, t: Partial<TacheCandidate> = {}): TacheCandidate => (
   contactId: null,
   opportuniteId: null,
   entrepriseId: null,
+  personneId: null,
   ...t,
 });
 const trier = (e: Partial<EntreesSelection>) =>
@@ -114,6 +115,32 @@ describe('trierCandidats', () => {
       '#/propre/fiche/affaire/o1',
       undefined,
     ]);
+  });
+
+  it('signale les mails à regrouper, sauf à heure fixée ou porteurs d’une mission', () => {
+    const r = trier({
+      taches: [
+        tache('mail', { type: 'email' }),
+        tache('semaine', { type: 'email', planifiee: true }),
+        tache('heure', { type: 'email', avecHeure: true }),
+        tache('mission', { type: 'email', mission: true }),
+        tache('appel', { type: 'appel' }),
+      ],
+      sujets: [{ id: 's', titre: 'Sujet', slug: 'propre', echeance: null }],
+    });
+    expect(r.filter((c) => c.relance).map((c) => c.sourceId)).toEqual(['semaine', 'mail']);
+  });
+
+  it('une tâche liée au contact et une autre à son affaire visent la même personne', () => {
+    const r = trier({
+      taches: [
+        tache('a', { type: 'email', contactId: 'c1', personneId: 'c1' }),
+        tache('b', { type: 'email', opportuniteId: 'o1', personneId: 'c1' }),
+        tache('c', { type: 'email', entrepriseId: 'e1' }),
+        tache('d', { type: 'email' }),
+      ],
+    });
+    expect(r.map((c) => c.personne)).toEqual(['c1', 'c1', '#/propre/fiche/entreprise/e1', 'd']);
   });
 
   it('garde l’ordre d’arrivée à égalité, sans échéance compris', () => {

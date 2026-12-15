@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CandidatCockpit } from '../../api.js';
-import { choixParDefaut, choixPossibles, fenetreDeTemps, remplir, resteEnCours } from './temps.js';
+import {
+  choixParDefaut,
+  choixPossibles,
+  fenetreDeTemps,
+  remplir,
+  resteEnCours,
+  type LigneCockpit,
+} from './temps.js';
 
 const a = (heure: string) => `2027-01-12T${heure}:00.000Z`;
 const t = (heure: string) => Date.parse(a(heure));
@@ -88,6 +95,67 @@ describe('remplir', () => {
 
   it('un temps nul ou négatif ne prend rien', () => {
     expect(remplir([carte('a', 5)], -10).cartes).toEqual([]);
+  });
+});
+
+describe('remplir : les relances d’un même espace', () => {
+  const mail = (id: string, c: Partial<CandidatCockpit> = {}) =>
+    carte(id, 5, { relance: true, personne: id, ...c });
+  const vue = (l: LigneCockpit) =>
+    l.genre === 'relances' ? [l.espace, l.taches.map((t) => t.id).join(), l.personnes] : l.id;
+
+  it('forment une seule carte, à la place du premier mail, limitée au temps choisi', () => {
+    const r = remplir([mail('m1'), carte('t', 10), mail('m2'), mail('m3'), mail('m4')], 25);
+    expect(r.cartes.map(vue)).toEqual([['propre', 'm1,m2,m3', 3], 't']);
+    expect(r.minutes).toBe(25);
+    expect(r.plusTard.map(vue)).toEqual(['m4']);
+  });
+
+  it('ne mélangent pas les espaces, et comptent pour une carte sur cinq', () => {
+    const autres = Array.from({ length: 4 }, (_, i) => carte(`t${i}`, 5));
+    const r = remplir(
+      [
+        mail('a1'),
+        mail('b1', { espace: 'mandat' }),
+        ...autres,
+        mail('a2'),
+        mail('b2', { espace: 'mandat' }),
+      ],
+      480,
+    );
+    expect(r.cartes.map(vue)).toEqual([
+      ['propre', 'a1,a2', 2],
+      ['mandat', 'b1,b2', 2],
+      't0',
+      't1',
+      't2',
+    ]);
+    expect(r.plusTard.map(vue)).toEqual(['t3']);
+  });
+
+  it('un mail seul reste une carte ordinaire', () => {
+    expect(remplir([mail('m1'), carte('t', 5)], 60).cartes.map(vue)).toEqual(['m1', 't']);
+  });
+
+  it('deux tâches pour la même personne : un seul contact, un seul temps', () => {
+    const personne = 'x';
+    const r = remplir([mail('m1', { personne }), mail('m2'), mail('m3', { personne })], 10);
+    expect(r.cartes.map(vue)).toEqual([['propre', 'm1,m2,m3', 2]]);
+    expect(r.minutes).toBe(10);
+  });
+
+  it('une tâche trop longue rejoint la carte si la même personne y entre ensuite', () => {
+    const x = { personne: 'x' };
+    const r = remplir([mail('long', { ...x, minutes: 30 }), mail('m1', x), mail('m2')], 10);
+    expect(r.cartes.map(vue)).toEqual([['propre', 'm1,long,m2', 2]]);
+    expect(r.plusTard).toEqual([]);
+  });
+
+  it('le reste se regroupe dans « Plus tard », signalé comme une suite', () => {
+    const r = remplir([mail('m1'), mail('m2'), mail('m3'), mail('m4')], 10);
+    expect(r.plusTard.map(vue)).toEqual([['propre', 'm3,m4', 2]]);
+    expect(r.plusTard[0]).toMatchObject({ suite: true, minutes: 10 });
+    expect(r.plusTard[0]?.id).not.toBe(r.cartes[0]?.id);
   });
 });
 

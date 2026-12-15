@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   fetchPipeline: vi.fn(),
   fetchTaches: vi.fn(),
   updateTache: vi.fn(),
+  marquerTacheFaite: vi.fn(),
   createTache: vi.fn(),
   fetchMasqueesRelance: vi.fn(),
   masquerRelance: vi.fn(),
@@ -82,6 +83,7 @@ describe('AideRelance', () => {
     });
     api.fetchTaches.mockResolvedValue({ enRetard: [tacheRetard] });
     api.updateTache.mockResolvedValue({});
+    api.marquerTacheFaite.mockResolvedValue({});
     api.createTache.mockResolvedValue({});
     api.fetchMasqueesRelance.mockResolvedValue({});
     api.masquerRelance.mockResolvedValue({});
@@ -158,9 +160,7 @@ describe('AideRelance', () => {
     api.fetchTaches.mockResolvedValue({ enRetard: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Mail envoyé' }));
 
-    await waitFor(() =>
-      expect(api.updateTache).toHaveBeenCalledWith('simatis', 't1', { fait: true }),
-    );
+    await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('simatis', 't1'));
     expect(api.createTache).toHaveBeenCalledWith(
       'simatis',
       expect.objectContaining({
@@ -333,9 +333,7 @@ describe('AideRelance', () => {
     render(<AideRelance slug="simatis" />);
     fireEvent.click(await screen.findByRole('button', { name: /Retard Fictif/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Mail envoyé' }));
-    await waitFor(() =>
-      expect(api.updateTache).toHaveBeenCalledWith('mandat-b', 't1', { fait: true }),
-    );
+    await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-b', 't1'));
     expect(api.createTache).toHaveBeenCalledWith('mandat-b', expect.anything());
   });
 
@@ -495,9 +493,7 @@ describe('AideRelance', () => {
           }),
         ),
       );
-      await waitFor(() =>
-        expect(api.updateTache).toHaveBeenCalledWith('simatis', 't1', { fait: true }),
-      );
+      await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('simatis', 't1'));
       expect(api.createTache).toHaveBeenCalledWith(
         'simatis',
         expect.objectContaining({ type: 'appel', hubspot: false }),
@@ -510,13 +506,27 @@ describe('AideRelance', () => {
       const volet = await lancer();
       fireEvent.click(within(volet).getByRole('button', { name: /Envoyer le mail/ }));
       expect(await within(volet).findByText(/Envoi simulé/)).toBeTruthy();
-      expect(api.updateTache).not.toHaveBeenCalled();
+      expect(api.marquerTacheFaite).not.toHaveBeenCalled();
 
       api.envoyerMailRelanceProspection.mockRejectedValueOnce(new Error('refusé'));
       fireEvent.click(within(volet).getByRole('button', { name: /Envoyer le mail/ }));
       expect(await within(volet).findByText(/L’envoi a échoué/)).toBeTruthy();
-      expect(api.updateTache).not.toHaveBeenCalled();
+      expect(api.marquerTacheFaite).not.toHaveBeenCalled();
       expect(within(volet).getByText(/Action 1 sur/)).toBeTruthy();
+    });
+
+    it('mail parti mais tâche non cochée : le dit, et ne permet pas de l’envoyer deux fois', async () => {
+      api.marquerTacheFaite.mockRejectedValueOnce(new Error('CRM en lecture seule'));
+      const volet = await lancer();
+      fireEvent.click(within(volet).getByRole('button', { name: /Envoyer le mail/ }));
+      expect(await within(volet).findByText(/Le mail est bien parti/)).toBeTruthy();
+      const envoyer = within(volet).getByRole<HTMLButtonElement>('button', {
+        name: /Envoyer le mail/,
+      });
+      expect(envoyer.disabled).toBe(true);
+      fireEvent.click(within(volet).getByRole('button', { name: 'Mail envoyé' }));
+      expect(await screen.findByText(/Action 2 sur/)).toBeTruthy();
+      expect(api.envoyerMailRelanceProspection).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -1,4 +1,11 @@
-import type { Evenement, Pipeline, PipelineOpp, PropositionItem, TacheVue } from './api.js';
+import type {
+  Evenement,
+  Pipeline,
+  PipelineOpp,
+  PropositionItem,
+  SemaineTaches,
+  TacheVue,
+} from './api.js';
 import { etapeRadar } from './radar.js';
 
 // L'aide à la relance : réunit en une file courte ce que Marc peut faire tout de suite, à partir de
@@ -203,6 +210,35 @@ export function construireFile({
       return jusqua <= maintenant.getTime() || (aTacheAgenda(a) && jusqua < POUR_TOUJOURS);
     })
     .sort((x, y) => comparerTri(x.tri, y.tri));
+}
+
+// Les actions de tâches choisies ailleurs (carte du cockpit), une par personne et dans l'ordre reçu.
+// La file ci-dessus réunit par entreprise : deux contacts d'une même société n'y feraient qu'un mail.
+export function actionsParPersonne(
+  personnes: string[][],
+  { enRetard, taches }: Pick<SemaineTaches, 'enRetard' | 'taches'>,
+  slugCourant: string,
+): ActionRelance[] {
+  const pipeline = { etapes: [], opportunites: [], inactiviteJours: 0 };
+  return personnes.flatMap((ids) => {
+    const siennes = (liste: TacheVue[]) => liste.filter((t) => ids.includes(t.id));
+    const actions = construireFile({
+      pipeline,
+      enRetard: siennes(enRetard),
+      duJour: siennes(taches),
+      slugCourant,
+    });
+    // Une tâche liée à la seule affaire ne porte pas le contact : l'autre prime.
+    const premiere = actions.find((a) => a.contactId) ?? actions[0];
+    if (!premiere) return [];
+    return [
+      {
+        ...premiere,
+        raisons: actions.flatMap((a) => a.raisons),
+        tacheIds: actions.flatMap((a) => a.tacheIds),
+      },
+    ];
+  });
 }
 
 // ---- Textes préparés ---------------------------------------------------------------------------

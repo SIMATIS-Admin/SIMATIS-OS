@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import type { CandidatCockpit } from '../../api.js';
+import { Icon } from '../../icons.js';
 import { UNITES, duree, estCleSeance, heureLisible } from './outils.js';
+import type { Relances } from './temps.js';
 
 const MIN = 5;
 const MAX = 480;
@@ -142,6 +144,81 @@ export function Carte({
       >
         {principal.texte}
       </button>
+    </li>
+  );
+}
+
+export const titreRelances = ({ personnes, suite }: Relances) =>
+  `Relancer ${personnes} ${suite ? (personnes > 1 ? 'autres ' : 'autre ') : ''}contact${personnes > 1 ? 's' : ''}`;
+
+// Les mails de relance d'un espace : on les déroule un par un, on les reporte ensemble, ou on ouvre
+// le détail pour en traiter un à part. Pas de case « fait » : elle en cocherait plusieurs d'un coup.
+export function CarteRelances({
+  relances,
+  espace,
+  reporterAu,
+  attente,
+  premiere,
+  secondaire,
+  onLancer,
+  onReporter,
+  children,
+}: {
+  relances: Relances;
+  espace: string;
+  reporterAu: string;
+  attente: boolean;
+  premiere: boolean;
+  secondaire: boolean;
+  onLancer: () => void;
+  onReporter: () => void;
+  // Les cartes des mails, montrées à la demande.
+  children: ReactNode;
+}) {
+  const [detail, setDetail] = useState(false);
+  const liste = useId();
+  const titre = titreRelances(relances);
+  return (
+    <li className={`aj-carte${secondaire ? ' secondaire' : ''}`} aria-busy={attente}>
+      <span className="aj-carte-icone" aria-hidden="true">
+        <Icon name="mail" />
+      </span>
+      <div className="aj-carte-texte">
+        <p className="aj-espace">{espace}</p>
+        <p className="aj-titre">{titre}</p>
+        <div className="aj-meta">
+          <span className="aj-duree">environ {duree(relances.minutes)}</span>
+          <button
+            type="button"
+            className="aj-reporter"
+            aria-expanded={detail}
+            aria-controls={liste}
+            aria-label={`${detail ? 'Masquer' : 'Voir'} le détail : ${titre}, ${espace}`}
+            onClick={() => setDetail(!detail)}
+          >
+            {detail ? 'Masquer le détail' : 'Voir le détail'}
+          </button>
+          <button
+            type="button"
+            className="aj-reporter"
+            aria-label={`Reporter ${reporterAu} : ${titre}, ${espace}`}
+            onClick={onReporter}
+          >
+            Reporter {reporterAu}
+          </button>
+        </div>
+      </div>
+      <button
+        type="button"
+        className={`btn sm${premiere ? ' primary' : ''}`}
+        aria-label={`Commencer : ${titre}, ${espace}`}
+        onClick={onLancer}
+      >
+        Commencer
+      </button>
+      <ul id={liste} className="aj-liste aj-detail" hidden={!detail}>
+        {detail && children}
+      </ul>
     </li>
   );
 }
