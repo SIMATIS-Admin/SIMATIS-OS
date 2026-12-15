@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   fetchFiche: vi.fn(),
   fetchJourCockpit: vi.fn(),
   fetchMailsFiche: vi.fn(),
+  fetchMasqueesRelance: vi.fn(),
   fetchProspection: vi.fn(),
   fetchSemaineCockpit: vi.fn(),
   fetchTaches: vi.fn(),
@@ -532,7 +533,7 @@ describe('Aujourdhui', () => {
         minutes: 5,
         estimee: true,
         relance: true,
-        fiche: `#/mandat-a/fiche/contact/${id}`,
+        personne: id,
         ...c,
       });
     // Deux contacts d'une même entreprise fictive.
@@ -551,6 +552,7 @@ describe('Aujourdhui', () => {
     beforeEach(() => {
       api.fetchTaches.mockResolvedValue({ enRetard: [tache('m1')], taches: [tache('m2')] });
       api.fetchBrouillonsPrepares.mockResolvedValue([]);
+      api.fetchMasqueesRelance.mockResolvedValue({});
       api.fetchProspection.mockResolvedValue({ signatures: [] });
       api.fetchMailsFiche.mockResolvedValue({ mails: [], adresses: 1 });
       api.fetchFiche.mockResolvedValue(null);
@@ -613,6 +615,62 @@ describe('Aujourdhui', () => {
       );
       fireEvent.click(bouton('Fermer'));
       expect((await screen.findByRole('alert')).textContent).toBe('1 tâche à reporter de nouveau.');
+    });
+
+    it('passé minuit, la séquence ouverte ne se relit pas : chaque texte garde son destinataire', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval'], now: new Date(a('22:50')) });
+      await ouvrir();
+      fireEvent.click(bouton('Passer'));
+      await screen.findByText(/Action 2 sur 2/);
+      vi.setSystemTime(new Date(a('23:10')));
+      act(() => void vi.advanceTimersByTime(30_000));
+      await waitFor(() =>
+        expect(api.fetchJourCockpit).toHaveBeenLastCalledWith('simatis', '2027-01-13'),
+      );
+      expect(api.fetchTaches).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Action 2 sur 2/)).toBeTruthy();
+      expect(screen.getByText('m2@exemple.test')).toBeTruthy();
+    });
+
+    it('pendant un envoi, ni fermeture ni « Passer » : aucun contact n’est sauté', async () => {
+      await ouvrir();
+      let finir: (r: unknown) => void = () => undefined;
+      api.envoyerMailRelanceProspection.mockReturnValueOnce(new Promise((r) => (finir = r)));
+      fireEvent.click(bouton(/Envoyer le mail/));
+      expect((bouton('Passer') as HTMLButtonElement).disabled).toBe(true);
+      expect((bouton('Demain') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(await screen.findByText(/Envoi en cours/)).toBeTruthy();
+      act(() => finir({ simulation: false }));
+      expect(await screen.findByText(/Action 2 sur 2/)).toBeTruthy();
+    });
+
+    it('CRM qui refuse de cocher après l’envoi : « Continuer » décale la tâche dans l’OS seul', async () => {
+      await ouvrir();
+      api.marquerTacheFaite.mockRejectedValue(new Error('CRM en lecture seule'));
+      fireEvent.click(bouton(/Envoyer le mail/));
+      expect(await screen.findByText(/CRM en lecture seule/)).toBeTruthy();
+      fireEvent.click(bouton('Continuer'));
+      await screen.findByText(/Action 2 sur 2/);
+      expect(api.updateTache).toHaveBeenCalledWith(
+        'mandat-a',
+        'm1',
+        expect.objectContaining({ localSeul: true }),
+      );
+      expect(api.envoyerMailRelanceProspection).toHaveBeenCalledTimes(1);
+    });
+
+    it('le bilan dit ce que HubSpot n’a pas reçu et les contacts déjà traités ; « Pas pertinent » est gardé', async () => {
+      api.fetchMasqueesRelance.mockResolvedValue({ 'mandat-a|ent:societe fictive': 8.64e15 });
+      api.fetchTaches.mockResolvedValue({ enRetard: [tache('m1')], taches: [] });
+      api.marquerTacheFaite.mockResolvedValue({ simulation: true });
+      await afficher(jour({ candidats: [relance('m1'), relance('m2')] }));
+      fireEvent.click(bouton(/^Commencer : Relancer/));
+      await screen.findByText(/Action 1 sur 1/);
+      fireEvent.click(bouton('Mail envoyé'));
+      expect(await screen.findByText(/HubSpot n'a pas été modifié/)).toBeTruthy();
+      expect(screen.getByText(/1 autre\(s\) contact\(s\)/)).toBeTruthy();
+      expect(api.masquerRelance).not.toHaveBeenCalled();
     });
 
     it('reporte toutes les relances de la carte d’un coup, avec annulation', async () => {

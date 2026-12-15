@@ -100,7 +100,7 @@ describe('remplir', () => {
 
 describe('remplir : les relances d’un même espace', () => {
   const mail = (id: string, c: Partial<CandidatCockpit> = {}) =>
-    carte(id, 5, { relance: true, fiche: `#/propre/fiche/contact/${id}`, ...c });
+    carte(id, 5, { relance: true, personne: id, ...c });
   const vue = (l: LigneCockpit) =>
     l.genre === 'relances' ? [l.espace, l.taches.map((t) => t.id).join(), l.personnes] : l.id;
 
@@ -138,10 +138,17 @@ describe('remplir : les relances d’un même espace', () => {
   });
 
   it('deux tâches pour la même personne : un seul contact, un seul temps', () => {
-    const fiche = '#/propre/fiche/contact/x';
-    const r = remplir([mail('m1', { fiche }), mail('m2'), mail('m3', { fiche })], 10);
+    const personne = 'x';
+    const r = remplir([mail('m1', { personne }), mail('m2'), mail('m3', { personne })], 10);
     expect(r.cartes.map(vue)).toEqual([['propre', 'm1,m2,m3', 2]]);
     expect(r.minutes).toBe(10);
+  });
+
+  it('une tâche trop longue rejoint la carte si la même personne y entre ensuite', () => {
+    const x = { personne: 'x' };
+    const r = remplir([mail('long', { ...x, minutes: 30 }), mail('m1', x), mail('m2')], 10);
+    expect(r.cartes.map(vue)).toEqual([['propre', 'm1,long,m2', 2]]);
+    expect(r.plusTard).toEqual([]);
   });
 
   it('le reste se regroupe dans « Plus tard », signalé comme une suite', () => {

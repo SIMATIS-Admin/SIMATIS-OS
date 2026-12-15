@@ -6,7 +6,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { configureConnexion } from '../connexions/service.js';
-import { rendezVous, taches } from '../crm/schema.js';
+import { contacts, opportunites, rendezVous, taches } from '../crm/schema.js';
+import { SOURCE_CRM_OS } from '../crm/source.js';
+import { marquerFait } from '../pilotage/brief.js';
 import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
@@ -136,6 +138,50 @@ describe('Cockpit : sélection du jour', () => {
     // Le créneau terminé, le thème ne joue plus.
     horloge = new Date('2027-01-12T14:00:00Z');
     expect((await lire()).candidats[0]?.titre).toBe('Fond de dossier');
+  });
+
+  it('un mail lié à l’affaire vise le contact de l’affaire ; minuit pile attend demain', async () => {
+    const [contactId, opportuniteId] = await withInstance(t.owner.db, mandat.id, async (tx) => {
+      const base = { instanceId: mandat.id, source: 'os' };
+      const [c] = await tx
+        .insert(contacts)
+        .values({ ...base, sourceId: 'c-relance', nom: 'Camille Exemple' })
+        .returning({ id: contacts.id });
+      const [o] = await tx
+        .insert(opportunites)
+        .values({
+          ...base,
+          sourceId: 'o-relance',
+          titre: 'Affaire fictive',
+          etape: 'detection',
+          contactId: c!.id,
+        })
+        .returning({ id: opportunites.id });
+      return [c!.id, o!.id];
+    });
+    const mail = { type: 'email', canal: 'email' } as const;
+    const aCocher = await creer(mandat, 'Par affaire', { ...mail, opportuniteId });
+    await creer(mandat, 'Par contact', { ...mail, contactId });
+    await creer(mandat, 'Demain', { ...mail, echeance: new Date('2027-01-12T23:00:00Z') });
+    const { candidats } = await lire();
+    expect(candidats.map((c) => [c.titre, c.relance, c.personne]).sort()).toEqual([
+      ['Par affaire', true, contactId],
+      ['Par contact', true, contactId],
+    ]);
+    // Une relance cochée compte comme activité de l'affaire.
+    const deps = { secretsDir, realWrites: false };
+    await marquerFait(t.app.db, mandat, aCocher, deps, DIX_HEURES);
+    const [o] = await withInstance(t.owner.db, mandat.id, (tx) =>
+      tx.select().from(opportunites).where(eq(opportunites.id, opportuniteId)),
+    );
+    expect(o?.derniereActivite).toEqual(DIX_HEURES);
+  });
+
+  it('ne coche pas la copie d’un autre CRM : elle se rouvrirait à la synchronisation', async () => {
+    const id = await creer(mandat, 'Copie', { source: SOURCE_CRM_OS });
+    const deps = { secretsDir, realWrites: false };
+    await expect(marquerFait(t.app.db, mandat, id, deps)).rejects.toThrow();
+    expect((await tache(mandat, id)).faitAt).toBeNull();
   });
 
   it('une seule carte en cours ; la précédente revient à faire', async () => {

@@ -228,7 +228,8 @@ export function actionsParPersonne(
       duJour: siennes(taches),
       slugCourant,
     });
-    const [premiere] = actions;
+    // Une tâche liée à la seule affaire ne porte pas le contact : l'autre prime.
+    const premiere = actions.find((a) => a.contactId) ?? actions[0];
     if (!premiere) return [];
     return [
       {

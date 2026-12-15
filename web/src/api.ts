@@ -4772,6 +4772,8 @@ export type CandidatCockpit = {
   mission?: boolean;
   // Mail que l'écran regroupe avec ceux du même espace.
   relance?: boolean;
+  // Personne à qui l'on écrit : une seule relance même pour deux tâches.
+  personne?: string;
 };
 export type FaitCockpit = Pick<
   CandidatCockpit,

@@ -16,6 +16,8 @@ export type TacheCandidate = TacheOuverte & {
   contactId: string | null;
   opportuniteId: string | null;
   entrepriseId: string | null;
+  // Le contact de la tâche, sinon celui de son affaire.
+  personneId: string | null;
 };
 export type SujetCandidat = { id: string; titre: string; slug: string; echeance: Date | null };
 export type SeanceCandidate = {
@@ -46,6 +48,8 @@ export type Candidat = {
   mission?: boolean;
   // Mail à regrouper avec ceux du même espace : une heure fixée ou une mission garde sa carte.
   relance?: boolean;
+  // À qui l'on écrit : deux tâches pour la même personne ne font qu'un mail.
+  personne?: string;
 };
 
 export type EntreesSelection = {
@@ -112,7 +116,9 @@ export function trierCandidats(e: EntreesSelection): Candidat[] {
         echeanceChoisie: t.echeanceChoisie,
         ...(fiche ? { fiche } : {}),
         ...(t.mission ? { mission: true } : {}),
-        ...(t.type === 'email' && urgence !== 'heure' && !t.mission ? { relance: true } : {}),
+        ...(t.type === 'email' && urgence !== 'heure' && !t.mission
+          ? { relance: true, personne: t.personneId ?? fiche ?? t.id }
+          : {}),
       },
       rang:
         urgence === 'heure'

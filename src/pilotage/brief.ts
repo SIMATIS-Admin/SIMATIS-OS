@@ -3,8 +3,9 @@ import { evenements, type Evenement, type GoogleOptions } from '../connecteurs/g
 import { parseReglages } from '../connecteurs/hubspot/reglages.js';
 import { connexions } from '../connexions/schema.js';
 import { writeVia, type ConnexionDeps } from '../connexions/service.js';
-import { taches } from '../crm/schema.js';
+import { opportunites, taches } from '../crm/schema.js';
 import { CrmIndisponible } from '../crm/service.js';
+import { copieEnLectureSeule, MESSAGE_LECTURE_SEULE } from '../crm/source.js';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -139,6 +140,8 @@ export async function marquerFait(
       .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, id)));
     if (!tache) return null;
     if (tache.faitAt) return { tache, simulation: false };
+    // Cochée ici seulement, la copie d'un autre CRM se rouvrirait à la synchronisation suivante.
+    if (copieEnLectureSeule(tache.source)) throw new CrmIndisponible(MESSAGE_LECTURE_SEULE);
 
     let simulation = false;
     if (tache.source === 'hubspot') {
@@ -172,6 +175,16 @@ export async function marquerFait(
       .where(eq(taches.id, tache.id))
       .returning();
     await avancerActionDeTache(tx, tache);
+    if (tache.opportuniteId)
+      await tx
+        .update(opportunites)
+        .set({ derniereActivite: maintenant })
+        .where(
+          and(
+            eq(opportunites.instanceId, currentInstance),
+            eq(opportunites.id, tache.opportuniteId),
+          ),
+        );
     await logEvent(tx, {
       acteur: 'pilote',
       action: `Tâche marquée faite : ${tache.titre}${simulation ? ' (simulation : HubSpot inchangé)' : ''}`,

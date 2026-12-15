@@ -7,6 +7,7 @@ import {
   fetchMailsFiche,
   fetchProspection,
   marquerTacheFaite,
+  updateTache,
   type Evenement,
   type FicheDetail,
   type KindFiche,
@@ -54,7 +55,8 @@ export function VoletAction({
   ecarter?: boolean;
   onFermer: () => void;
   onMasquer: (jours: number, pourToujours: boolean) => void;
-  onFait: (jours: number) => void;
+  // `simulation` : fait dans l'OS, mais HubSpot n'a pas été modifié.
+  onFait: (jours: number, simulation?: boolean) => void;
 }) {
   // Une action d'un autre mandat s'écrit dans ce mandat, jamais dans l'espace affiché.
   const espace = action.instance?.slug ?? slug;
@@ -78,6 +80,7 @@ export function VoletAction({
   const [cree, setCree] = useState(false);
   // Le mail est parti : si la suite échoue, le bouton d'envoi ne doit pas le faire partir deux fois.
   const [parti, setParti] = useState(false);
+  const [bloque, setBloque] = useState(false);
   const [signatures, setSignatures] = useState<SignatureProspection[]>([]);
   const [signatureId, setSignatureId] = useState('');
   const [historique, setHistorique] = useState<Evenement[] | 'chargement' | 'indisponible'>(
@@ -271,8 +274,12 @@ export function VoletAction({
   ) => {
     if (!suite) return;
     setEnCours(true);
+    let simulation = false;
     try {
-      for (const id of action.tacheIds) await marquerTacheFaite(espace, id);
+      for (const id of action.tacheIds) {
+        const r = await marquerTacheFaite(espace, id);
+        if ((r as { simulation?: boolean } | null)?.simulation === true) simulation = true;
+      }
       if (suite.canal)
         await createTache(espace, {
           titre: `${suite.canal === 'appel' ? 'Rappeler' : 'Relancer par mail'} ${action.entreprise}`,
@@ -283,13 +290,30 @@ export function VoletAction({
           opportuniteId: action.opportuniteId,
           hubspot: false,
         });
-      onFait(suite.jours);
-    } catch {
+      onFait(suite.jours, simulation);
+    } catch (e) {
+      setBloque(mailParti);
       setMessage(
         mailParti
-          ? 'Le mail est bien parti, mais la tâche n’a pas pu être cochée. Cliquez sur « Mail envoyé » pour réessayer, sans renvoyer le mail.'
+          ? `Le mail est bien parti, mais la suite n’a pas pu être enregistrée (${e instanceof Error ? e.message : String(e)}). Réessayez avec « Mail envoyé », ou continuez : la tâche reviendra dans 7 jours.`
           : "L'enregistrement a échoué. Réessayez.",
       );
+      setEnCours(false);
+    }
+  };
+  // Le CRM refuse de cocher la tâche, mais le mail est parti : on la décale dans l'OS seul, pour que
+  // ce contact ne soit pas proposé de nouveau tout de suite.
+  const continuer = async () => {
+    setEnCours(true);
+    try {
+      for (const id of action.tacheIds)
+        await updateTache(espace, id, {
+          echeance: dansJours(7).toISOString(),
+          localSeul: true,
+        });
+      onFait(7);
+    } catch {
+      setMessage('Le mail est bien parti, mais la tâche n’a pas pu être décalée. Réessayez.');
       setEnCours(false);
     }
   };
@@ -333,7 +357,11 @@ export function VoletAction({
         .join(' · ')}
       tiroir={!sequence}
       large={!!sequence}
-      onFermer={onFermer}
+      // Fermer pendant un envoi en perdrait le résultat : il faut d'abord savoir s'il est parti.
+      onFermer={() => {
+        if (enCours) setMessage('Envoi en cours, encore un instant…');
+        else onFermer();
+      }}
       pied={
         suites ? (
           <button
@@ -411,13 +439,28 @@ export function VoletAction({
             </div>
             <div className="aide-pied-ligne aide-pied-secondaire">
               <span className="muted small">Reporter :</span>
-              <button className="btn sm ghost" type="button" onClick={() => onMasquer(1, false)}>
+              <button
+                className="btn sm ghost"
+                type="button"
+                disabled={enCours}
+                onClick={() => onMasquer(1, false)}
+              >
                 Demain
               </button>
-              <button className="btn sm ghost" type="button" onClick={() => onMasquer(3, false)}>
+              <button
+                className="btn sm ghost"
+                type="button"
+                disabled={enCours}
+                onClick={() => onMasquer(3, false)}
+              >
                 +3 jours
               </button>
-              <button className="btn sm ghost" type="button" onClick={() => onMasquer(7, false)}>
+              <button
+                className="btn sm ghost"
+                type="button"
+                disabled={enCours}
+                onClick={() => onMasquer(7, false)}
+              >
                 +7 jours
               </button>
               <span className="aide-ecart" />
@@ -432,8 +475,23 @@ export function VoletAction({
                   Mail envoyé
                 </button>
               )}
+              {bloque && (
+                <button
+                  className="btn sm"
+                  type="button"
+                  disabled={enCours}
+                  onClick={() => void continuer()}
+                >
+                  Continuer
+                </button>
+              )}
               {sequence && (
-                <button className="btn sm ghost" type="button" onClick={sequence.onPasser}>
+                <button
+                  className="btn sm ghost"
+                  type="button"
+                  disabled={enCours}
+                  onClick={sequence.onPasser}
+                >
                   Passer
                 </button>
               )}
@@ -441,6 +499,7 @@ export function VoletAction({
                 <button
                   className="btn sm ghost danger"
                   type="button"
+                  disabled={enCours}
                   onClick={() => onMasquer(0, true)}
                   title="Retire cette action de la liste pour toujours. La tâche et le CRM ne sont pas modifiés."
                 >

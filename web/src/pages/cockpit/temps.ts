@@ -80,7 +80,7 @@ export type Relances = {
 };
 export type LigneCockpit = CandidatCockpit | Relances;
 
-export const personneDe = (c: CandidatCockpit) => c.fiche ?? c.id;
+export const personneDe = (c: CandidatCockpit) => c.personne ?? c.id;
 
 const nouvelles = (espace: string, suite: boolean): Relances => ({
   genre: 'relances',
@@ -110,7 +110,7 @@ const alleger = (lignes: LigneCockpit[]): LigneCockpit[] =>
 export function remplir(candidats: CandidatCockpit[], minutes: number) {
   const cartes: LigneCockpit[] = [];
   const groupes = new Map<string, Relances>();
-  const autres: CandidatCockpit[] = [];
+  let autres: CandidatCockpit[] = [];
   let reste = Math.max(0, minutes);
   for (const c of candidats) {
     const groupe = c.relance ? groupes.get(c.espace) : undefined;
@@ -123,13 +123,22 @@ export function remplir(candidats: CandidatCockpit[], minutes: number) {
       continue;
     }
     reste -= c.minutes;
-    if (groupe) joindre(groupe, c);
-    else if (c.relance) {
-      const r = nouvelles(c.espace, false);
-      joindre(r, c);
+    if (!c.relance) {
+      cartes.push(c);
+      continue;
+    }
+    const r = groupe ?? nouvelles(c.espace, false);
+    if (!groupe) {
       groupes.set(c.espace, r);
       cartes.push(r);
-    } else cartes.push(c);
+    }
+    joindre(r, c);
+    // Une tâche plus longue pour la même personne a pu être écartée avant : elle suit.
+    const memes = autres.filter(
+      (x) => x.relance && x.espace === c.espace && personneDe(x) === personneDe(c),
+    );
+    for (const x of memes) joindre(r, x);
+    autres = autres.filter((x) => !memes.includes(x));
   }
   const urgentes = autres.filter((c) => c.urgence !== null);
   const plusTard: LigneCockpit[] = [...urgentes];
