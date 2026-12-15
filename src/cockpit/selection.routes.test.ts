@@ -6,11 +6,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { configureConnexion } from '../connexions/service.js';
-import { taches } from '../crm/schema.js';
+import { rendezVous, taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
+import { SOURCE_RDV_LIBRE } from '../visio/enregistrement.js';
 import { writeGoogleAppSecret } from '../secrets.js';
 import { registerCockpitRoutes } from './routes.js';
 import { cockpitJours } from './schema.js';
@@ -112,6 +113,7 @@ describe('Cockpit : sélection du jour', () => {
       await withInstance(t.owner.db, i.id, async (tx) => {
         await tx.delete(sujets).where(eq(sujets.instanceId, i.id));
         await tx.delete(taches).where(eq(taches.instanceId, i.id));
+        await tx.delete(rendezVous).where(eq(rendezVous.instanceId, i.id));
       });
   });
 
@@ -240,6 +242,73 @@ describe('Cockpit : sélection du jour', () => {
       echeanceChoisie: false,
     });
     expect((await lire('2027-01-13')).off).toBe(true);
+  });
+
+  it('compte les rendez-vous créés dans l’OS ; l’heure de leur copie Google l’emporte', async () => {
+    const os = (instance: Instance, eventId: string, v: Partial<typeof rendezVous.$inferInsert>) =>
+      withInstance(t.owner.db, instance.id, (tx) =>
+        tx.insert(rendezVous).values({
+          instanceId: instance.id,
+          eventId,
+          titre: eventId,
+          debut: new Date('2027-01-12T10:00:00Z'),
+          fin: new Date('2027-01-12T11:00:00Z'),
+          statut: 'rdv',
+          ...v,
+        }),
+      );
+    await os(propre, 'os:sans-copie', {});
+    await os(mandat, 'os:deplace', {});
+    await os(propre, 'os:ecarte', { statut: 'ignore' });
+    await os(propre, 'os:enregistrement', { source: SOURCE_RDV_LIBRE });
+    await os(propre, 'os:hier', {
+      debut: new Date('2027-01-11T10:00:00Z'),
+      fin: new Date('2027-01-11T11:00:00Z'),
+    });
+    evenements = [
+      {
+        ...evt('g1', 'Copie déplacée', '2027-01-12T14:00:00Z', '2027-01-12T15:00:00Z'),
+        extendedProperties: { private: { simatisOs: 'os:deplace' } },
+      },
+      {
+        ...evt('g2', 'Déclinée', '2027-01-12T12:00:00Z', '2027-01-12T13:00:00Z'),
+        attendees: [{ email: 'moi@exemple.test', self: true, responseStatus: 'declined' }],
+      },
+    ];
+    expect((await lire()).agenda.map((a) => [a.titre, a.debut])).toEqual([
+      ['os:sans-copie', '2027-01-12T10:00:00.000Z'],
+      ['Copie déplacée', '2027-01-12T14:00:00.000Z'],
+    ]);
+  });
+
+  it('une tâche à heure fixe garde son heure au report, changement d’heure compris', async () => {
+    // Vendredi 26 mars 2027, 9 h (UTC+1) ; le lundi 29, Paris est à UTC+2.
+    const id = await creer(propre, 'À neuf heures', {
+      avecHeure: true,
+      echeance: new Date('2027-03-26T08:00:00Z'),
+    });
+    horloge = new Date('2027-03-26T07:00:00Z');
+    const r = await appel('POST', 'jour/reporter', {
+      jour: '2027-03-26',
+      taches: [{ slug: 'se-propre', id }],
+    });
+    expect(r.status).toBe(200);
+    expect((await tache(propre, id)).echeance?.toISOString()).toBe('2027-03-29T07:00:00.000Z');
+  });
+
+  it('laisse à l’Inbox les propositions à valider', async () => {
+    await withInstance(t.owner.db, propre.id, (tx) =>
+      tx.insert(sujets).values(
+        (['autre', 'a_valider'] as const).map((type) => ({
+          instanceId: propre.id,
+          cle: `essai:${type}`,
+          titre: `Sujet ${type}`,
+          type,
+          origine: 'os' as const,
+        })),
+      ),
+    );
+    expect((await lire()).candidats.map((c) => c.titre)).toEqual(['Sujet autre']);
   });
 
   it('report d’un lot : tout ou rien', async () => {

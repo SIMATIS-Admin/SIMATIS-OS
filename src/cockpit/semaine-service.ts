@@ -8,7 +8,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug, listInstances, perimetre } from '../instances/service.js';
-import { rendezVous } from '../pilotage/brief.js';
+import { agendaDuPilote } from './agenda-pilote.js';
 import { classerEvenement, estJourOff } from './agenda.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import {
@@ -215,13 +215,14 @@ async function calculer(
   const objectif = objectifEffectif(propre.config.objectif);
   const jours = joursOuvres(lundi);
   const { agenda } = await lectureLocale(db, propre, lundi);
-  const lecture = await rendezVous(
+  const lecture = await agendaDuPilote(
+    db,
     propre,
+    liste,
     agenda,
     deps,
     zoned(lundi, '00:00', FUSEAU),
     zoned(decaler(lundi, 7), '00:00', FUSEAU),
-    deps.fetch ? { fetch: deps.fetch } : {},
   );
   const planifiables = [];
   for (const jour of jours) {
@@ -234,9 +235,7 @@ async function calculer(
     // Les rendez-vous qui prennent du temps : ni les journées entières, ni les invitations « P - »
     // (une présence chez un mandat n'occupe pas de créneau précis), ni les créneaux réservés.
     const prenom = prenomDuPilote(deps);
-    const rdv = lecture.rdv.filter(
-      (e) => !/^\s*P\s*-/i.test(e.titre) && classerEvenement(e, prenom).genre === 'rdv',
-    );
+    const rdv = lecture.rdv.filter((e) => classerEvenement(e, prenom).genre === 'rdv');
     const espace = espaceDuJour(ligne?.mandatChoisi ?? null, presence, mandats, propre);
     planifiables.push({
       jour,

@@ -187,7 +187,6 @@ describe('Aujourdhui', () => {
     expect(await screen.findByText('Terminé : Tâche 1')).toBeTruthy();
     expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', '1');
     expect(screen.getByText("Tout est fait pour aujourd'hui.")).toBeTruthy();
-    // La carte a disparu : le clavier repart du titre de la colonne.
     fireEvent.click(bouton('Annuler'));
     await waitFor(() =>
       expect(api.updateTache).toHaveBeenCalledWith('mandat-a', '1', { fait: false }),
@@ -199,6 +198,8 @@ describe('Aujourdhui', () => {
     api.marquerTacheFaite.mockResolvedValueOnce({ tache: {}, simulation: true });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Tâche 1' }));
     expect(await screen.findByText(/^Terminé dans l'OS seulement/)).toBeTruthy();
+    // La rouvrir passerait par HubSpot : rien d'impossible n'est proposé.
+    expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
     await waitFor(() => expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false));
     api.marquerTacheFaite.mockRejectedValueOnce(new Error('Refusé par HubSpot'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Tâche 1' }));
@@ -289,6 +290,100 @@ describe('Aujourdhui', () => {
       }),
     );
     await waitFor(() => expect(champ.value).toBe(''));
+  });
+
+  it('une tâche ajoutée reste une chose à faire, même si son titre parle de réunion', async () => {
+    await afficher();
+    api.createTache.mockResolvedValue({ id: 'n1', type: 'reunion' });
+    api.updateTache.mockResolvedValue({});
+    fireEvent.change(screen.getByRole('textbox', { name: "Ajouter une tâche pour aujourd'hui" }), {
+      target: { value: 'Préparer la réunion' },
+    });
+    fireEvent.click(bouton('Ajouter'));
+    await waitFor(() =>
+      expect(api.updateTache).toHaveBeenCalledWith('simatis', 'n1', { type: 'tache' }),
+    );
+  });
+
+  it('la carte terminée disparaît : le clavier repart du titre de la colonne', async () => {
+    await afficher(jour({ candidats: [carte('1'), carte('2')] }));
+    api.marquerTacheFaite.mockResolvedValue({ tache: {}, simulation: false });
+    api.fetchJourCockpit.mockResolvedValue(jour({ candidats: [carte('2')] }));
+    const caseUne = screen.getByRole('checkbox', { name: 'Fait : Tâche 1' });
+    caseUne.focus();
+    fireEvent.click(caseUne);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^À faire/ })),
+    );
+  });
+
+  it('un report lointain donne la date, pas seulement le jour', async () => {
+    await afficher(jour({ candidats: [carte('1')], reporterAu: '2027-02-01' }));
+    expect(bouton('Reporter au lundi 1er février : Tâche 1')).toBeTruthy();
+  });
+
+  it('une lecture qui pend ne bloque pas les gestes, et sa réponse tardive est ignorée', async () => {
+    await afficher(jour({ candidats: [carte('1')] }));
+    let repondre: (j: JourCockpit) => void = () => undefined;
+    api.fetchJourCockpit.mockReturnValueOnce(new Promise((r) => (repondre = r)));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    api.marquerTacheFaite.mockResolvedValue({ tache: {}, simulation: false });
+    api.fetchJourCockpit.mockResolvedValue(jour());
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Tâche 1' }));
+    expect(await screen.findByText('Terminé : Tâche 1')).toBeTruthy();
+    await waitFor(() => expect(titres()).toEqual([]));
+    await act(async () => {
+      repondre(jour({ candidats: [carte('1')] }));
+      await Promise.resolve();
+    });
+    expect(titres()).toEqual([]);
+  });
+
+  it('une mise à jour en échec se signale ; un nouveau jour ne montre jamais celui d’hier', async () => {
+    await afficher(jour({ candidats: [carte('1')] }));
+    api.fetchJourCockpit.mockRejectedValue(new Error('réseau coupé'));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText(/pas pu se mettre à jour : réseau coupé/)).toBeTruthy();
+    expect(titres()).toEqual(['Tâche 1']);
+    vi.setSystemTime(new Date('2027-01-13T07:00:00Z'));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText(/Programme du jour indisponible : réseau coupé/)).toBeTruthy();
+    expect(screen.queryByText('Tâche 1')).toBeNull();
+    expect(api.fetchJourCockpit).toHaveBeenLastCalledWith('simatis', '2027-01-13');
+  });
+
+  it('la borne suit l’horloge : un rendez-vous commencé devient « En ce moment »', async () => {
+    await afficher(jour({ agenda: [RDV], candidats: [carte('1')] }));
+    vi.setSystemTime(new Date(a('10:00')));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(
+      await screen.findByRole('button', { name: /^En ce moment, jusqu'à 11 h 30/ }),
+    ).toBeTruthy();
+  });
+
+  it('relit le jour quand l’Inbox a servi, et prévient quand un sujet est coché ici', async () => {
+    const sujet = carte('s', { id: 'sujet:s', genre: 'sujet', titre: 'Sujet' });
+    api.fetchJourCockpit.mockResolvedValue(jour({ candidats: [sujet] }));
+    const onSujet = vi.fn();
+    const ecran = (version: number) => (
+      <Aujourdhui
+        slug="simatis"
+        inbox={{ nom: 'Inbox', etat: '1 à traiter' }}
+        onInbox={onInbox}
+        onSujet={onSujet}
+        version={version}
+        aConfirmer={0}
+        rubriques={[]}
+      />
+    );
+    const { rerender } = render(ecran(0));
+    api.marquerSujetTraite.mockResolvedValue({});
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Fait : Sujet' }));
+    await waitFor(() => expect(onSujet).toHaveBeenCalledTimes(1));
+    await screen.findByText('Terminé : Sujet');
+    api.fetchJourCockpit.mockResolvedValue(jour());
+    rerender(ecran(1));
+    await waitFor(() => expect(titres()).toEqual([]));
   });
 
   it('signale une urgence écartée, et « Plus tard » s’ouvre quand rien ne tient', async () => {

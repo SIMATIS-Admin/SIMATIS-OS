@@ -4867,8 +4867,15 @@ export type JourCockpit = {
   missions: MissionCockpit[];
 };
 const cockpitJour = (slug: string, path = '') => inst(slug, `cockpit/jour${path}`);
+// Borné : au réveil du poste, une connexion coupée peut laisser une lecture pendre sans fin.
 export const fetchJourCockpit = (slug: string, jour: string) =>
-  getJson<JourCockpit>(`${cockpitJour(slug)}?jour=${encodeURIComponent(jour)}`);
+  request<JourCockpit>(`${cockpitJour(slug)}?jour=${encodeURIComponent(jour)}`, {
+    signal: AbortSignal.timeout(20_000),
+  }).catch((e: unknown) => {
+    throw e instanceof DOMException && e.name === 'TimeoutError'
+      ? new Error("l'OS ne répond pas")
+      : e;
+  });
 // `mandat` : le slug d'un mandat, `mon-activite` (force Mon activité), ou null pour revenir à l'agenda.
 export const choisirMandatDuJour = (slug: string, jour: string, mandat: string | null) =>
   sendJson<JourCockpit>('POST', cockpitJour(slug, '/mandat'), { jour, slug: mandat });

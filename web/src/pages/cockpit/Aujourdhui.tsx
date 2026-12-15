@@ -46,7 +46,9 @@ const FAITS_VISIBLES = 5;
 
 const messageDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const jourEnLettres = (jour: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(`${jour}T12:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', ...options });
+  new Date(`${jour}T12:00:00Z`)
+    .toLocaleDateString('fr-FR', { timeZone: 'UTC', ...options })
+    .replace(/(^| )1 /, '$11er ');
 
 // Écriture HubSpot non autorisée. La case « fait » répond aussi `simulation: false`, d'où la valeur.
 const simulee = (r: unknown): r is { message?: string } =>
@@ -64,6 +66,8 @@ export function Aujourdhui({
   slug,
   inbox,
   onInbox,
+  onSujet,
+  version = 0,
   aConfirmer,
   rubriques,
 }: {
@@ -71,6 +75,10 @@ export function Aujourdhui({
   // Nom de la boîte (« Inbox » ou « À traiter ») et ce qu'elle contient (« 3 à traiter »).
   inbox: { nom: string; etat: string };
   onInbox: () => void;
+  // Un sujet de l'Inbox a été coché ou rouvert ici : son compteur a changé.
+  onSujet?: () => void;
+  // Change quand l'Inbox a pu modifier le jour : l'écran se relit.
+  version?: number;
   // Blocs de l'agenda que l'OS n'a pas su classer.
   aConfirmer: number;
   rubriques: Rubrique[];
@@ -79,7 +87,9 @@ export function Aujourdhui({
   // Le jour du cockpit est celui de Paris. Il suit l'horloge : un onglet resté ouvert la nuit
   // affiche le bon jour au matin.
   const jour = jourParis(new Date(maintenant).toISOString());
-  const [donnees, setDonnees] = useState<JourCockpit | null>(null);
+  // Le jour lu reste avec ses données : passé minuit, celles de la veille ne valent plus.
+  const [lu, setLu] = useState<{ jour: string; donnees: JourCockpit } | null>(null);
+  const donnees = lu?.jour === jour ? lu.donnees : null;
   const [erreur, setErreur] = useState<string | null>(null);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
@@ -95,8 +105,10 @@ export function Aujourdhui({
   const [semaine, setSemaine] = useState<string | null>(null);
   const [mission, setMission] = useState<CandidatCockpit | null>(null);
   const titreAFaire = useRef<HTMLHeadingElement>(null);
-  // Les appels partent l'un après l'autre : une réponse en retard n'efface pas une plus récente.
+  // Les écritures partent l'une après l'autre. Elles n'attendent jamais une lecture : celle-ci est
+  // numérotée, et ignorée si une autre lecture ou une écriture a commencé depuis.
   const file = useRef<Promise<unknown>>(Promise.resolve());
+  const lecture = useRef(0);
   const occupees = useRef(new Set<string>());
 
   const enFile = useCallback(<T,>(appel: () => Promise<T>): Promise<T> => {
@@ -104,20 +116,29 @@ export function Aujourdhui({
     file.current = suite.catch(() => undefined);
     return suite;
   }, []);
-  const relire = useCallback(
-    () => enFile(() => fetchJourCockpit(slug, jour)).then((d) => setDonnees(d)),
-    [enFile, slug, jour],
-  );
+  const relire = useCallback(async () => {
+    const numero = ++lecture.current;
+    try {
+      const recu = await fetchJourCockpit(slug, jour);
+      if (numero !== lecture.current) return;
+      setLu({ jour, donnees: recu });
+      setErreur(null);
+    } catch (e) {
+      if (numero !== lecture.current) return;
+      setErreur(messageDe(e));
+      throw e;
+    }
+  }, [slug, jour]);
   const charger = useCallback(() => {
     setErreur(null);
-    relire().catch((e: unknown) => setErreur(messageDe(e)));
+    relire().catch(() => undefined);
   }, [relire]);
-  useEffect(charger, [charger]);
+  useEffect(charger, [charger, version]);
 
   useEffect(() => {
     const minute = setInterval(() => setMaintenant(Date.now()), 30_000);
     // Une tâche faite ailleurs ou un rendez-vous ajouté : relus au retour sur l'onglet, et de temps
-    // en temps. Un échec garde l'écran tel quel, la relecture suivante le rattrape.
+    // en temps. Un échec garde l'écran et se signale, la relecture suivante le rattrape.
     const rafraichir = () => {
       if (document.visibilityState !== 'visible') return;
       setMaintenant(Date.now());
@@ -153,6 +174,7 @@ export function Aujourdhui({
     setAttente((a) => ({ ...a, [cle]: genre }));
     setErreurAction(null);
     setMessage(null);
+    lecture.current += 1;
     const origine = document.activeElement;
     let reussi = false;
     try {
@@ -202,15 +224,19 @@ export function Aujourdhui({
       if (fait) return marquerTacheFaite(espace, sourceId);
       return verifier(await updateTache(espace, sourceId, { fait: false }));
     };
-    void agir(c.id, () => marquer(true), {
+    const cocher = async (fait: boolean) => {
+      const r = await marquer(fait);
+      if (genre === 'sujet') onSujet?.();
+      return r;
+    };
+    void agir(c.id, () => cocher(true), {
       genre: 'fait',
-      // En simulation, la tâche est bien faite dans l'OS, mais HubSpot la garde ouverte.
-      dire: (r) => ({
-        texte: simulee(r)
-          ? `Terminé dans l'OS seulement, HubSpot n'a pas été modifié : ${c.titre}`
-          : `Terminé : ${c.titre}`,
-        annuler: () => marquer(false),
-      }),
+      // En simulation, la tâche est bien faite dans l'OS, mais HubSpot la garde ouverte. La rouvrir
+      // passerait par HubSpot, donc serait refusé : pas d'« Annuler ».
+      dire: (r) =>
+        simulee(r)
+          ? { texte: `Terminé dans l'OS seulement, HubSpot n'a pas été modifié : ${c.titre}` }
+          : { texte: `Terminé : ${c.titre}`, annuler: () => cocher(false) },
     });
   };
 
@@ -234,8 +260,8 @@ export function Aujourdhui({
       dire: () => ({
         texte:
           taches.length === 1
-            ? `Reporté à ${quand} : ${taches[0]?.titre}`
-            : `${taches.length} tâches reportées à ${quand}`,
+            ? `Reporté ${quand} : ${taches[0]?.titre}`
+            : `${taches.length} tâches reportées ${quand}`,
         annuler: () => annulerReportDuJour(slug, jour, avant),
       }),
     });
@@ -245,9 +271,16 @@ export function Aujourdhui({
     const titre = ajout.trim();
     if (!titre) return;
     void agir('ajout', async () => {
-      verifier(
-        await createTache(slug, { titre, echeance: parisVersIso(jour, '12:00'), hubspot: false }),
-      );
+      const t = await createTache(slug, {
+        titre,
+        echeance: parisVersIso(jour, '12:00'),
+        hubspot: false,
+      });
+      verifier(t);
+      // Le type vient du titre : « Préparer la réunion » passerait pour une réunion, que le cockpit
+      // ne montre pas. Ce qui est saisi ici est toujours une chose à faire.
+      if ('type' in t && (t.type === 'reunion' || t.type === 'dejeuner'))
+        verifier(await updateTache(slug, t.id, { type: 'tache' }));
     }).then((reussi) => {
       if (reussi) setAjout('');
     });
@@ -262,14 +295,21 @@ export function Aujourdhui({
   const s = d?.selection;
   const nomEspace = (espace: string) =>
     espace === slug ? 'Mon activité' : (d?.mandats.find((m) => m.slug === espace)?.nom ?? espace);
-  const quand = s ? jourEnLettres(s.reporterAu, { weekday: 'long' }) : '';
+  // « à jeudi », ou « au lundi 4 janvier » quand le nom du jour ne suffit plus.
+  const quand = !s
+    ? ''
+    : Date.parse(s.reporterAu) - Date.parse(jour) < 7 * 86_400_000
+      ? `à ${jourEnLettres(s.reporterAu, { weekday: 'long' })}`
+      : `au ${jourEnLettres(s.reporterAu, { weekday: 'long', day: 'numeric', month: 'long' })}`;
   const lundi = d?.semaineAValider;
 
   const alertes: Alerte[] = [
-    ...(erreur && !d
+    ...(erreur
       ? [
           {
-            texte: `Programme du jour indisponible : ${erreur}`,
+            texte: d
+              ? `L'écran n'a pas pu se mettre à jour : ${erreur}`
+              : `Programme du jour indisponible : ${erreur}`,
             action: 'Réessayer',
             agir: charger,
           },
@@ -560,7 +600,7 @@ export function Aujourdhui({
                       aria-busy={!!attente.off}
                       onClick={() => reporter('off', s.candidats, quand)}
                     >
-                      Reporter à {quand}
+                      Reporter {quand}
                     </button>
                   )}
                   <button

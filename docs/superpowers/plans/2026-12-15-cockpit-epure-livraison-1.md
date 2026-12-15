@@ -20,7 +20,7 @@
 
 - Vacances scolaires ou absence d'un tiers dans l'agenda : la journée reste ouverte (tâche 1).
 - Rendez-vous qui commence pendant que la page est ouverte : la borne se recalcule sans recharger (tâche 4).
-- Case cochée alors que HubSpot est en simulation : la carte revient, avec le message (tâche 5).
+- Case cochée alors que HubSpot est en simulation : la tâche est faite dans l’OS, et l’écran dit que HubSpot n’a pas été modifié (tâche 5).
 - Carte en cours cochée ou supprimée ailleurs : elle disparaît d'« En cours » (tâche 3).
 - Double clic sur « Commencer » ou « Terminé » : une seule action (tâche 5).
 

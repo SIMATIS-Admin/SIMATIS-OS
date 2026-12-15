@@ -86,7 +86,7 @@ export function Carte({
 }: {
   carte: CandidatCockpit;
   espace: string;
-  // Le jour où part un report, en toutes lettres (« jeudi »).
+  // Le jour où part un report, en toutes lettres (« à jeudi »).
   reporterAu: string;
   // Une action est en route sur cette carte : « fait » garde la case cochée en attendant.
   attente: 'fait' | 'autre' | null;
@@ -126,10 +126,10 @@ export function Carte({
             <button
               type="button"
               className="aj-reporter"
-              aria-label={`Reporter à ${reporterAu} : ${carte.titre}`}
+              aria-label={`Reporter ${reporterAu} : ${carte.titre}`}
               onClick={() => actions.onReporter(carte)}
             >
-              Reporter à {reporterAu}
+              Reporter {reporterAu}
             </button>
           )}
         </div>

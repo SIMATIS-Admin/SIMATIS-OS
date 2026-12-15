@@ -35,6 +35,8 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
   const { slug, onChange, ajoutOuvert } = props;
   const [ouvert, setOuvert] = useState(false);
   const { essentiel, boite } = useLibelles();
+  // Compte les passages par l'Inbox : ce qui y est traité change aussi les cartes du jour.
+  const [version, setVersion] = useState(0);
   const [aTraiter, setATraiter] = useState<number | null>(null);
   // Blocs de l'agenda que l'OS n'a pas su classer (Mon activité : le cockpit d'un mandat a sa tuile).
   const [aConfirmer, setAConfirmer] = useState(0);
@@ -63,6 +65,7 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
     setOuvert(false);
     onFerme?.();
     compter();
+    setVersion((v) => v + 1);
   };
 
   const etatInbox =
@@ -105,6 +108,8 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
           slug={slug}
           inbox={{ nom: boite, etat: etatInbox }}
           onInbox={() => setOuvert(true)}
+          onSujet={compter}
+          version={version}
           aConfirmer={aConfirmer}
           rubriques={[
             ...onglets,

@@ -29,6 +29,8 @@ describe('classerEvenement', () => {
     'V - Marc x Client Fictif',
     'V - Client Fictif x Marc',
     'V - Marc Dupont',
+    'V - Marc-Antoine Dupont',
+    'V - Marcel',
     'B - Salle 2',
     'Point avec Marc',
     'Marc off',
@@ -50,6 +52,9 @@ describe('classerEvenement', () => {
   it('tient compte du prénom réglé, accents compris', () => {
     expect(classerEvenement({ titre: 'B - Zoe', journee: false }, 'Zoé').genre).toBe('reserve');
     expect(classerEvenement({ titre: 'B - Marc', journee: false }, 'Zoé').genre).toBe('rdv');
+    expect(
+      classerEvenement({ titre: 'B - Jean-Marc - Commerce', journee: false }, 'Jean-Marc'),
+    ).toEqual({ genre: 'reserve', theme: 'commerce' });
   });
 });
 

@@ -20,10 +20,13 @@ const aplatir = (texte: string) =>
 // « B - <prénom> » ou « V - <prénom> », seul ou suivi de « - <thème> ». Rien d'autre après le
 // prénom : « V - Marc Dupont » est une visio avec quelqu'un, pas un créneau.
 function lireReserve(titre: string, prenom: string): { theme: string } | null {
-  const m = /^[bv] ?- ?(.+)$/.exec(aplatir(titre));
-  if (!m?.[1] || / x /.test(` ${m[1]} `)) return null;
-  const [nom, ...suite] = m[1].split('-');
-  return nom?.trim() === aplatir(prenom) ? { theme: suite.join('-').trim() } : null;
+  const reste = /^[bv] ?- ?(.+)$/.exec(aplatir(titre))?.[1];
+  const nom = aplatir(prenom);
+  if (!reste?.startsWith(nom) || / x /.test(` ${reste} `)) return null;
+  const suite = reste.slice(nom.length);
+  // Un tiret collé des deux côtés appartient au nom : « Marc-Antoine » n'est pas « Marc ».
+  if (suite !== '' && !/^( -|- )/.test(suite)) return null;
+  return { theme: suite.replace(/^ ?- ?/, '') };
 }
 
 // « Marc off », « Congés », « Vacances Marc ». « Vacances de Noël » ou « Léa off » viennent d'un

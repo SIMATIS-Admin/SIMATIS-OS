@@ -5,7 +5,9 @@ import { adressesDe, estAutomatique } from '../envoi-automatique.js';
 import type { Intervalle } from './creneaux.js';
 import { accessToken, GoogleError, type FetchLike } from './oauth.js';
 
-export type GoogleOptions = { fetch?: FetchLike };
+// `tempsDuPilote` : lire l'agenda pour savoir quand le pilote est pris. Les copies des rendez-vous de
+// l'OS sont gardées, sous leur identifiant `os:`, et les invitations qu'il a déclinées écartées.
+export type GoogleOptions = { fetch?: FetchLike; tempsDuPilote?: boolean };
 
 export type Message = {
   id: string;
@@ -649,7 +651,7 @@ export async function evenements(
           hangoutLink?: string;
           conferenceData?: { entryPoints?: { uri?: string }[] };
           extendedProperties?: { private?: Record<string, string> };
-          attendees?: { email?: string; self?: boolean }[];
+          attendees?: { email?: string; self?: boolean; responseStatus?: string }[];
           start?: { dateTime?: string; date?: string };
           end?: { dateTime?: string; date?: string };
         }[];
@@ -666,12 +668,18 @@ export async function evenements(
       );
       for (const e of page.items ?? []) {
         // The copy of a meeting created in the OS: the OS already lists it under its own id.
-        if (e.extendedProperties?.private?.[CLE_RDV_OS]) continue;
+        const idOs = e.extendedProperties?.private?.[CLE_RDV_OS];
+        if (idOs && !options.tempsDuPilote) continue;
+        if (
+          options.tempsDuPilote &&
+          e.attendees?.some((a) => a.self && a.responseStatus === 'declined')
+        )
+          continue;
         const start = e.start?.dateTime ?? e.start?.date;
         const end = e.end?.dateTime ?? e.end?.date;
         if (!start || !end) continue;
         out.push({
-          id: e.id ?? `${id}:${start}`,
+          id: idOs ?? e.id ?? `${id}:${start}`,
           participants: (e.attendees ?? [])
             .filter((a) => !a.self && a.email)
             .map((a) => (a.email ?? '').toLowerCase()),

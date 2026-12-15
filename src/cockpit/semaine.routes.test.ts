@@ -194,8 +194,22 @@ describe('Semaine du cockpit : proposition et validation', () => {
         start: { dateTime: '2027-01-20T09:00:00Z' },
         end: { dateTime: '2027-01-20T10:00:00Z' },
       },
+      {
+        id: 'reserve',
+        summary: 'B - Marc - Commerce',
+        start: { dateTime: '2027-01-20T13:00:00Z' },
+        end: { dateTime: '2027-01-20T15:00:00Z' },
+      },
+      {
+        id: 'off',
+        summary: 'Marc off',
+        start: { date: '2027-01-21' },
+        end: { date: '2027-01-22' },
+      },
     ];
     const { body } = await api('POST', 'sem-propre', 'semaine/recalculer', { lundi: LUNDI });
+    // Un jour off n'a aucune place ; un créneau réservé n'en retire pas.
+    expect(body.proposition.jours.find((j) => j.jour === '2027-01-21')?.capaciteMinutes).toBe(0);
     expect(body.agenda).toBe('ok');
     const mercredi = body.proposition.jours.find((j) => j.jour === '2027-01-20');
     expect(mercredi?.espace).toBe('sem-mandat');
