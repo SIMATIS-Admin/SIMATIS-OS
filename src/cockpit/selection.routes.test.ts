@@ -37,7 +37,7 @@ describe('Cockpit : sélection du jour', () => {
     const r = await app.inject({
       method,
       url: `/api/i/se-propre/cockpit/${url}`,
-      ...(payload ? { payload: payload as object } : {}),
+      ...(payload ? { payload: payload } : {}),
     });
     return { status: r.statusCode, body: r.json<JourDuCockpit & { error?: string }>() };
   };

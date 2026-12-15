@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BrouillonMissionCockpit, ElementProgramme, JourCockpit } from '../../api.js';
+import type { BrouillonMissionCockpit, CandidatCockpit, JourCockpit } from '../../api.js';
 
 const api = vi.hoisted(() => ({
   fetchJourCockpit: vi.fn(),
   choisirMandatDuJour: vi.fn(),
-  reorganiserJour: vi.fn(),
-  reporterTacheDuJour: vi.fn(),
   fetchSemaineCockpit: vi.fn(),
   recalculerSemaine: vi.fn(),
   validerSemaine: vi.fn(),
@@ -21,43 +19,40 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../api.js', () => api);
 
-import { Journee } from './Journee.js';
+import { Aujourdhui } from './Aujourdhui.js';
 
 // Données fictives : Mon activité « simatis » et un mandat « mandat-a ».
-const aujourdhui = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Paris',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-}).format(new Date());
-
-const tacheMission: ElementProgramme = {
+const tacheMission: CandidatCockpit = {
   id: 'tache:t1',
-  espace: 'mandat-a',
   genre: 'tache',
+  sourceId: 't1',
+  espace: 'mandat-a',
   titre: 'Confier une mission : « Rendez-vous » recule',
-  debut: null,
   minutes: 45,
-  source: { type: 'tache', id: 't1', slug: 'mandat-a' },
-  retard: false,
+  estimee: false,
+  urgence: null,
+  echeance: null,
   mission: true,
 };
-const autreTache: ElementProgramme = {
+const autreTache: CandidatCockpit = {
   ...tacheMission,
   id: 'tache:t2',
+  sourceId: 't2',
   titre: 'Préparer la revue',
-  source: { type: 'tache', id: 't2', slug: 'mandat-a' },
   mission: false,
 };
+const dans = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 
-const jour = (elements: ElementProgramme[], modif: Partial<JourCockpit> = {}): JourCockpit => ({
-  programme: {
-    jour: aujourdhui,
-    espaceDuJour: 'simatis',
-    elements,
-    aPlacer: [],
-    debordement: [],
-    genereAt: '2027-01-22T06:45:00.000Z',
+const jour = (elements: CandidatCockpit[], modif: Partial<JourCockpit> = {}): JourCockpit => ({
+  programme: { espaceDuJour: 'simatis' },
+  selection: {
+    candidats: elements,
+    enCours: null,
+    faits: [],
+    agenda: [],
+    heures: { debut: dans(-60), fin: dans(300) },
+    off: false,
+    reporterAu: '2027-01-25',
   },
   presence: { slug: null, inconnus: [], autres: [] },
   agenda: 'ok',
@@ -91,12 +86,27 @@ const brouillon = (
   partenaires,
 });
 
+const Ecran = () => (
+  <Aujourdhui
+    slug="simatis"
+    inbox={{ nom: 'Inbox', etat: 'rien à traiter' }}
+    onInbox={() => undefined}
+    aConfirmer={0}
+    rubriques={[]}
+  />
+);
+const ouvrirMissions = async () => {
+  await screen.findByRole('region', { name: /^À faire/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Plus' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Missions confiées' }));
+};
+
 const ouvrir = async (elements = [tacheMission, autreTache]) => {
   api.fetchJourCockpit.mockResolvedValue(jour(elements));
   api.fetchObjectifCockpit.mockReturnValue(new Promise(() => undefined));
   api.fetchPipeline.mockReturnValue(new Promise(() => undefined));
-  render(<Journee slug="simatis" />);
-  return screen.findByRole('region', { name: 'Programme' });
+  render(<Ecran />);
+  return screen.findByRole('region', { name: /^À faire/ });
 };
 
 describe('Confier la mission depuis le cockpit', () => {
@@ -233,7 +243,8 @@ describe('Missions confiées dans le cockpit', () => {
     );
     api.fetchObjectifCockpit.mockReturnValue(new Promise(() => undefined));
     api.fetchPipeline.mockReturnValue(new Promise(() => undefined));
-    render(<Journee slug="simatis" />);
+    render(<Ecran />);
+    await ouvrirMissions();
     const panneau = await screen.findByRole('region', { name: 'Missions confiées' });
     expect(within(panneau).getByText('Comprendre le recul')).toBeTruthy();
     expect(within(panneau).getByText('Faite')).toBeTruthy();
@@ -242,12 +253,12 @@ describe('Missions confiées dans le cockpit', () => {
     expect(within(panneau).getByText('Quelle liste utiliser ?')).toBeTruthy();
   });
 
-  it('n’affiche rien tant qu’aucune mission n’a été confiée', async () => {
+  it('dit quand aucune mission n’a été confiée', async () => {
     api.fetchJourCockpit.mockResolvedValue(jour([]));
     api.fetchObjectifCockpit.mockReturnValue(new Promise(() => undefined));
     api.fetchPipeline.mockReturnValue(new Promise(() => undefined));
-    render(<Journee slug="simatis" />);
-    await screen.findByRole('region', { name: 'Programme' });
-    expect(screen.queryByRole('region', { name: 'Missions confiées' })).toBeNull();
+    render(<Ecran />);
+    await ouvrirMissions();
+    expect(screen.getByText('Aucune mission confiée en ce moment.')).toBeTruthy();
   });
 });

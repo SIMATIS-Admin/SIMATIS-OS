@@ -9,6 +9,14 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+// Fenêtres ouvertes. Une fenêtre peut en ouvrir une autre (le cap du mois et ses réglages) : seule
+// celle du dessus répond au clavier, sinon Échap fermerait les deux d'un coup.
+const pile: HTMLElement[] = [];
+const dessus = (root: HTMLElement) =>
+  !pile.some(
+    (r, i) => r !== root && (root.contains(r) || (i > pile.indexOf(root) && !r.contains(root))),
+  );
+
 export function useDialogFocus<T extends HTMLElement>(onClose: () => void) {
   const ref = useRef<T>(null);
   const close = useRef(onClose);
@@ -21,8 +29,10 @@ export function useDialogFocus<T extends HTMLElement>(onClose: () => void) {
 
     const focusables = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
     (focusables()[0] ?? root).focus();
+    pile.push(root);
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!dessus(root)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         close.current();
@@ -49,6 +59,7 @@ export function useDialogFocus<T extends HTMLElement>(onClose: () => void) {
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      pile.splice(pile.indexOf(root), 1);
       previous?.focus?.();
     };
   }, []);

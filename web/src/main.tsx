@@ -5,6 +5,7 @@ import './styles.css';
 import './cockpit.css';
 import './diagnostics.css';
 import './interface.css';
+import './aujourdhui.css';
 import './commercial.css';
 import './pages/endurance.css';
 import './organigramme.css';

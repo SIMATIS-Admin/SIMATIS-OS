@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Onglet } from './cockpit/Onglets.js';
+import type { Aujourdhui } from './cockpit/Aujourdhui.js';
 
 const api = vi.hoisted(() => ({
   fetchCompteurInbox: vi.fn(),
@@ -15,34 +14,28 @@ vi.mock('./Inbox.js', () => ({ Inbox: ({ slug }: { slug: string }) => <p>Inbox d
 vi.mock('../visio/Enregistrements.js', () => ({
   Enregistrements: ({ slug }: { slug: string }) => <p>Enregistrements de {slug}</p>,
 }));
-// La journée factice rend ce que le cockpit lui confie : pastilles, colonne et onglets.
-vi.mock('./cockpit/Journee.js', async () => {
-  const { Onglets } = await import('./cockpit/Onglets.js');
-  return {
-    Journee: ({
-      slug,
-      signaux,
-      colonne,
-      onglets,
-    }: {
-      slug: string;
-      signaux?: ReactNode;
-      colonne?: ReactNode;
-      onglets?: Onglet[];
-    }) => (
-      <>
-        <div aria-label="Signaux" role="group">
-          {signaux}
-        </div>
-        <p>Journée de {slug}</p>
-        {colonne}
-        {onglets && <Onglets onglets={onglets} label="Suivi" />}
-      </>
-    ),
-  };
-});
-vi.mock('./cockpit/Semaine.js', () => ({
-  PlanifierSemaine: () => <button type="button">Planifier la semaine</button>,
+// L'écran factice rend ce que le cockpit lui confie.
+vi.mock('./cockpit/Aujourdhui.js', () => ({
+  Aujourdhui: ({
+    slug,
+    inbox,
+    onInbox,
+    aConfirmer,
+    rubriques,
+  }: Parameters<typeof Aujourdhui>[0]) => (
+    <>
+      <p>Aujourd’hui de {slug}</p>
+      <button type="button" onClick={onInbox}>
+        {inbox.nom} {inbox.etat}
+      </button>
+      <p>{aConfirmer} à confirmer</p>
+      <ul aria-label="Rubriques">
+        {rubriques.map((r) => (
+          <li key={r.id}>{r.titre}</li>
+        ))}
+      </ul>
+    </>
+  ),
 }));
 vi.mock('./AideRelance.js', () => ({
   AideRelance: ({ slug }: { slug: string }) => <p>Aide à la relance de {slug}</p>,
@@ -117,43 +110,30 @@ describe('Cockpit', () => {
     expect(annonce.textContent).toContain('3 à traiter');
   });
 
-  it("confie à la journée de Mon activité les pastilles, l'état commercial et les onglets", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
+  it("confie à l'écran de Mon activité l'Inbox, les rendez-vous à confirmer et les rubriques", async () => {
+    api.fetchCompteurInbox.mockResolvedValue(3);
+    api.fetchCompteurRdv.mockResolvedValue(2);
     render(<Cockpit slug="simatis" propre />);
-    const signaux = screen.getByRole('group', { name: 'Signaux' });
-    expect(within(signaux).getByRole('button', { name: /Inbox/ })).toBeTruthy();
-    expect(within(signaux).getByRole('button', { name: 'Planifier la semaine' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'État du Radar et du Pipeline' })).toBeTruthy();
-    const onglets = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(onglets).toEqual([
+    expect(await screen.findByText('2 à confirmer')).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual([
       'Relances',
       'Activité récente',
       'Prospection du jour',
       'Enregistrements',
+      'État commercial',
     ]);
-    // Un seul exemplaire de l'état commercial et de l'Inbox.
-    expect(screen.getAllByRole('region', { name: 'État du Radar et du Pipeline' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: /Inbox/ })).toHaveLength(1);
-    await pastilleInbox('Inbox rien à traiter');
+    // Rien de tout cela ne se charge avant d'être ouvert.
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(api.fetchPipeline).not.toHaveBeenCalled();
+    fireEvent.click(await pastilleInbox('Inbox 3 à traiter'));
+    expect(screen.getByRole('dialog', { name: 'Inbox' })).toBeTruthy();
   });
 
-  it('signale les rendez-vous à confirmer dans Mon activité seulement', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    api.fetchCompteurRdv.mockResolvedValue(2);
-    render(<Cockpit slug="simatis" propre />);
-    const lien = await screen.findByRole('link', { name: '2 rendez-vous à confirmer' });
-    expect(lien.getAttribute('href')).toBe('#/simatis/rendez-vous');
-    cleanup();
-    render(<Cockpit slug="mandat-a" />);
-    await pastilleInbox();
-    expect(api.fetchCompteurRdv).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('link', { name: /à confirmer/ })).toBeNull();
-  });
-
-  it('propose de planifier la semaine depuis Mon activité seulement', async () => {
+  it('un mandat ne compte pas les rendez-vous à confirmer et ne planifie pas la semaine', async () => {
     api.fetchCompteurInbox.mockResolvedValue(0);
     render(<Cockpit slug="mandat-a" />);
     await pastilleInbox();
+    expect(api.fetchCompteurRdv).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Planifier la semaine' })).toBeNull();
   });
 

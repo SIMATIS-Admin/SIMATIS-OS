@@ -117,7 +117,7 @@ Les rangs 1 et 3 sont les urgences signalées à l'écran. Un mail de relance en
 - Une colonne s'ajoute à `cockpit_jours` pour la carte en cours (genre, identifiant, espace, heure de début). Elle est sur le serveur pour suivre Marc du poste au téléphone. Une migration est nécessaire.
 - La durée se corrige dans l'OS seul. Aujourd'hui, modifier une tâche venue de HubSpot passe par une écriture HubSpot, même pour sa durée : il faut un chemin local, comme celui des dates décalées.
 - « Demain » réutilise le report existant : jour ouvré suivant, dans l'OS seul, en sautant désormais les jours off connus de l'agenda. Le bouton affiche le vrai jour (« Jeudi », « Lundi »).
-- « Terminé » suit le circuit actuel, y compris ses verrous d'écriture vers HubSpot. Une simulation ou un refus s'affiche, et la carte revient.
+- « Terminé » suit le circuit actuel, y compris ses verrous d'écriture vers HubSpot. Un refus s'affiche, et la carte revient. En simulation, la tâche est faite dans l'OS et l'écran dit que HubSpot n'a pas été modifié.
 - Annuler « Terminé » rouvre la tâche par le même circuit. Si l'annulation est refusée, l'écran le dit.
 - « Fait » lit les dates déjà enregistrées des tâches et des sujets. Les séances n'ont pas d'heure aujourd'hui : la même migration l'ajoute.
 - Chaque candidat porte aussi le lien vers sa fiche, absent des données actuelles.

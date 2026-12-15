@@ -4,9 +4,8 @@ import { Icon } from '../icons.js';
 import { Enregistrements } from '../visio/Enregistrements.js';
 import { AideRelance } from './AideRelance.js';
 import { ActiviteRecente, Brief } from './Brief.js';
-import { Journee } from './cockpit/Journee.js';
+import { Aujourdhui } from './cockpit/Aujourdhui.js';
 import { Onglets, type Onglet } from './cockpit/Onglets.js';
-import { PlanifierSemaine } from './cockpit/Semaine.js';
 import { EtatCommercial } from './EtatCommercial.js';
 import { Fenetre } from './Fenetre.js';
 import { Inbox } from './Inbox.js';
@@ -17,8 +16,8 @@ type InboxProps = Parameters<typeof Inbox>[0];
 type Props = InboxProps & {
   // Appelé à la fermeture de la fenêtre de l'Inbox : l'écran remet à zéro l'ajout.
   onFerme?: () => void;
-  // Instance de type `propre` (Mon activité) : la carte « Maintenant » et la journée s'affichent en
-  // tête. Le cockpit d'un mandat reste sans programme : la journée se pilote depuis Mon activité.
+  // Instance de type `propre` (Mon activité) : l'écran « Aujourd'hui ». Le cockpit d'un mandat reste
+  // sans programme : la journée se pilote depuis Mon activité.
   propre?: boolean;
 };
 
@@ -30,9 +29,8 @@ const dateDuJour = () =>
     month: 'long',
   });
 
-// Le poste de pilotage. En tête, ce qui demande d'agir ; à droite, le cap et l'état commercial ; en
-// bas, des onglets pour le reste. Chaque information n'y figure qu'une fois. L'Inbox se résume en
-// une pastille et s'ouvre dans une fenêtre quand on veut agir dessus.
+// Le poste de pilotage. Mon activité : ce qu'il y a à faire maintenant. Un mandat : son brief, son
+// état commercial et des onglets. L'Inbox se résume à un nombre et s'ouvre dans une fenêtre.
 export function Cockpit({ onFerme, propre = false, ...props }: Props) {
   const { slug, onChange, ajoutOuvert } = props;
   const [ouvert, setOuvert] = useState(false);
@@ -67,36 +65,26 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
     compter();
   };
 
+  const etatInbox =
+    aTraiter === null
+      ? 'chargement'
+      : aTraiter === 0
+        ? essentiel
+          ? 'rien en attente'
+          : 'rien à traiter'
+        : `${aTraiter} ${essentiel ? 'en attente' : 'à traiter'}`;
   const signaux = (
-    <>
-      <button
-        type="button"
-        className={`cockpit-signal${aTraiter ? ' attention' : ''}`}
-        onClick={() => setOuvert(true)}
-      >
-        <Icon name={aTraiter === 0 ? 'check' : 'inbox'} />
-        {/* Zone « status » atomique : le lecteur d'écran annonce « Inbox, 3 à traiter » d'un bloc, sans déplacer le focus. */}
-        <span role="status" aria-atomic="true">
-          <strong>{boite}</strong>{' '}
-          <span>
-            {aTraiter === null
-              ? 'chargement'
-              : aTraiter === 0
-                ? essentiel
-                  ? 'rien en attente'
-                  : 'rien à traiter'
-                : `${aTraiter} ${essentiel ? 'en attente' : 'à traiter'}`}
-          </span>
-        </span>
-      </button>
-      {aConfirmer > 0 && (
-        <a className="cockpit-signal attention" href={`#/${slug}/rendez-vous`}>
-          <Icon name="cal" />
-          {aConfirmer} rendez-vous à confirmer
-        </a>
-      )}
-      {propre && <PlanifierSemaine slug={slug} />}
-    </>
+    <button
+      type="button"
+      className={`cockpit-signal${aTraiter ? ' attention' : ''}`}
+      onClick={() => setOuvert(true)}
+    >
+      <Icon name={aTraiter === 0 ? 'check' : 'inbox'} />
+      {/* Zone « status » atomique : le lecteur d'écran annonce « Inbox, 3 à traiter » d'un bloc, sans déplacer le focus. */}
+      <span role="status" aria-atomic="true">
+        <strong>{boite}</strong> <span>{etatInbox}</span>
+      </span>
+    </button>
   );
 
   const onglets: Onglet[] = [
@@ -113,11 +101,19 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
   return (
     <div className="cockpit">
       {propre ? (
-        <Journee
+        <Aujourdhui
           slug={slug}
-          signaux={signaux}
-          colonne={<EtatCommercial slug={slug} />}
-          onglets={onglets}
+          inbox={{ nom: boite, etat: etatInbox }}
+          onInbox={() => setOuvert(true)}
+          aConfirmer={aConfirmer}
+          rubriques={[
+            ...onglets,
+            {
+              id: 'commercial',
+              titre: 'État commercial',
+              contenu: <EtatCommercial slug={slug} />,
+            },
+          ]}
         />
       ) : (
         <section className="cockpit-jour" aria-label="Brief du jour">
