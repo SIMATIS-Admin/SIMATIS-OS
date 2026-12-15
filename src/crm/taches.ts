@@ -373,8 +373,11 @@ export async function updateTache(
     contactId?: string | null;
     entrepriseId?: string | null;
     opportuniteId?: string | null;
-    // Décale la date dans l'OS seul, sans écrire dans le CRM (ventilation des relances).
+    // Change la date ou la durée dans l'OS seul, sans écrire dans le CRM (ventilation des relances,
+    // cockpit).
     localSeul?: boolean;
+    // Avec `localSeul` : rend la date à la synchro du CRM (annulation d'un report). Vrai par défaut.
+    echeanceChoisie?: boolean;
   } & ChampsActivite,
   deps: ConnexionDeps,
 ): Promise<TacheVue | SimulationTache | null> {
@@ -385,12 +388,22 @@ export async function updateTache(
       .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, id)));
     if (!tache) return null;
     if (patch.localSeul) {
-      // Seule la date change, et seulement ici : la synchro du CRM la laissera telle quelle.
-      if (!patch.echeance)
+      // Seules la date et la durée changent, et seulement ici : la synchro du CRM laissera la date
+      // telle quelle, et ne connaît pas la durée.
+      if (!patch.echeance && patch.dureeMinutes === undefined)
         throw new TacheInvalide('Une date est nécessaire pour décaler la tâche.');
       await tx
         .update(taches)
-        .set({ echeance: new Date(patch.echeance), echeanceChoisie: true, updatedAt: new Date() })
+        .set({
+          ...(patch.echeance
+            ? {
+                echeance: new Date(patch.echeance),
+                echeanceChoisie: patch.echeanceChoisie ?? true,
+              }
+            : {}),
+          ...(patch.dureeMinutes !== undefined ? { dureeMinutes: patch.dureeMinutes } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(taches.id, id));
       return vue(tx, id);
     }

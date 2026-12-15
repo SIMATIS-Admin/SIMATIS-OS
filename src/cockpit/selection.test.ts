@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { trierCandidats, type EntreesSelection, type TacheCandidate } from './selection.js';
+
+const JOUR = '2027-01-12';
+const le = (jour: string, heure = '11:00') => new Date(`${jour}T${heure}:00Z`);
+const tache = (id: string, t: Partial<TacheCandidate> = {}): TacheCandidate => ({
+  id,
+  titre: `Tâche ${id}`,
+  type: 'tache',
+  echeance: le(JOUR),
+  dureeMinutes: null,
+  slug: 'propre',
+  avecHeure: false,
+  echeanceChoisie: false,
+  contactId: null,
+  opportuniteId: null,
+  entrepriseId: null,
+  ...t,
+});
+const trier = (e: Partial<EntreesSelection>) =>
+  trierCandidats({
+    jour: JOUR,
+    espaceDuJour: 'propre',
+    slugMonActivite: 'propre',
+    theme: null,
+    taches: [],
+    sujets: [],
+    seances: [],
+    ...e,
+  });
+const ids = (e: Partial<EntreesSelection>) => trier(e).map((c) => c.sourceId);
+const seance = { cle: 'mails' as const, slug: 'propre', objectif: 12, minutes: 36 };
+
+describe('trierCandidats', () => {
+  it('range : heure fixée, semaine validée, retard, prospection en retard, mandat du jour, reste', () => {
+    expect(
+      ids({
+        espaceDuJour: 'mandat',
+        taches: [
+          tache('reste'),
+          tache('mandat', { slug: 'mandat' }),
+          tache('retard', { echeance: le('2027-01-11') }),
+          tache('semaine', { planifiee: true }),
+          tache('heure', { avecHeure: true }),
+        ],
+        seances: [{ ...seance, prioritaire: true }],
+      }),
+    ).toEqual(['heure', 'semaine', 'retard', 'mails', 'mandat', 'reste']);
+  });
+
+  it('un mail en retard n’est pas une urgence : il remonte seulement par son échéance', () => {
+    const r = trier({
+      taches: [
+        tache('jour'),
+        tache('mail', { type: 'email', echeance: le('2027-01-05') }),
+        tache('semaine', { planifiee: true }),
+      ],
+    });
+    expect(r.map((c) => c.sourceId)).toEqual(['semaine', 'mail', 'jour']);
+    expect(r.every((c) => c.urgence === null)).toBe(true);
+  });
+
+  it('pendant un créneau commerce, relances et prospection passent après les urgences', () => {
+    const e = {
+      taches: [
+        tache('fond'),
+        tache('mail', { type: 'email' as const }),
+        tache('appel', { type: 'appel' as const }),
+        tache('retard', { echeance: le('2027-01-11') }),
+      ],
+      seances: [seance, { ...seance, cle: 'marketing' as const }],
+    };
+    expect(ids({ ...e, theme: 'commerce' })).toEqual([
+      'retard',
+      'mail',
+      'appel',
+      'mails',
+      'fond',
+      'marketing',
+    ]);
+  });
+
+  it('applique les durées d’usage, la durée saisie l’emporte', () => {
+    const r = trier({
+      taches: [
+        tache('mail', { type: 'email' }),
+        tache('appel', { type: 'appel' }),
+        tache('autre'),
+        tache('saisie', { dureeMinutes: 45 }),
+      ],
+      sujets: [{ id: 's', titre: 'Sujet', slug: 'propre', echeance: null }],
+    });
+    expect(r.map((c) => [c.sourceId, c.minutes, c.estimee])).toEqual([
+      ['mail', 5, true],
+      ['appel', 10, true],
+      ['autre', 30, true],
+      ['saisie', 45, false],
+      ['s', 5, true],
+    ]);
+  });
+
+  it('écarte réunions et déjeuners, et donne le lien vers la fiche', () => {
+    const r = trier({
+      taches: [
+        tache('reunion', { type: 'reunion' }),
+        tache('dejeuner', { type: 'dejeuner' }),
+        tache('contact', { slug: 'mandat', contactId: 'c1', opportuniteId: 'o1' }),
+        tache('affaire', { opportuniteId: 'o1', entrepriseId: 'e1' }),
+        tache('seule'),
+      ],
+    });
+    expect(r.map((c) => c.fiche)).toEqual([
+      '#/mandat/fiche/contact/c1',
+      '#/propre/fiche/affaire/o1',
+      undefined,
+    ]);
+  });
+
+  it('garde l’ordre d’arrivée à égalité, sans échéance compris', () => {
+    const sans = { echeance: null };
+    expect(ids({ taches: [tache('a', sans), tache('b', sans), tache('c')] })).toEqual([
+      'c',
+      'a',
+      'b',
+    ]);
+  });
+});

@@ -1,0 +1,257 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { eq } from 'drizzle-orm';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setupTestApp, type TestApp } from '../../test/database.js';
+import { configureConnexion } from '../connexions/service.js';
+import { taches } from '../crm/schema.js';
+import { withInstance } from '../db/context.js';
+import { sujets } from '../inbox/schema.js';
+import type { Instance } from '../instances/schema.js';
+import { createInstance } from '../instances/service.js';
+import { writeGoogleAppSecret } from '../secrets.js';
+import { registerCockpitRoutes } from './routes.js';
+import { cockpitJours } from './schema.js';
+import type { JourDuCockpit } from './service.js';
+
+// Mardi 12 janvier 2027, 10 h à Paris (UTC+1). Données fictives.
+const JOUR = '2027-01-12';
+const DIX_HEURES = new Date('2027-01-12T09:00:00Z');
+const evt = (id: string, summary: string, debut: string, fin: string) =>
+  debut.includes('T')
+    ? { id, summary, start: { dateTime: debut }, end: { dateTime: fin } }
+    : { id, summary, start: { date: debut }, end: { date: fin } };
+
+describe('Cockpit : sélection du jour', () => {
+  let t: TestApp;
+  let app: FastifyInstance;
+  let secretsDir: string;
+  let propre: Instance;
+  let mandat: Instance;
+  let horloge = DIX_HEURES;
+  let evenements: unknown[] = [];
+
+  const appel = async (method: 'GET' | 'POST', url: string, payload?: unknown) => {
+    const r = await app.inject({
+      method,
+      url: `/api/i/se-propre/cockpit/${url}`,
+      ...(payload ? { payload: payload as object } : {}),
+    });
+    return { status: r.statusCode, body: r.json<JourDuCockpit & { error?: string }>() };
+  };
+  const lire = async (jour = JOUR) => (await appel('GET', `jour?jour=${jour}`)).body.selection;
+  const creer = async (
+    instance: Instance,
+    titre: string,
+    v: Partial<typeof taches.$inferInsert> = {},
+  ) => {
+    const [l] = await withInstance(t.owner.db, instance.id, (tx) =>
+      tx
+        .insert(taches)
+        .values({
+          instanceId: instance.id,
+          source: 'os',
+          sourceId: titre,
+          titre,
+          canal: 'tache',
+          type: 'tache',
+          echeance: new Date('2027-01-12T11:00:00Z'),
+          ...v,
+        })
+        .returning({ id: taches.id }),
+    );
+    return l!.id;
+  };
+  const tache = async (instance: Instance, id: string) => {
+    const [l] = await withInstance(t.owner.db, instance.id, (tx) =>
+      tx.select().from(taches).where(eq(taches.id, id)),
+    );
+    return l!;
+  };
+
+  beforeAll(async () => {
+    t = await setupTestApp();
+    const creerInstance = (slug: string, nom: string, type: 'propre' | 'mandat') =>
+      createInstance(t.owner.db, { slug, nom, type });
+    propre = await creerInstance('se-propre', 'Activité fictive', 'propre');
+    mandat = await creerInstance('se-mandat', 'Mandat fictif', 'mandat');
+    secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-selection-'));
+    await writeGoogleAppSecret(secretsDir, 'GOCSPX-fictif');
+    await writeFile(path.join(secretsDir, 'se-propre.google.json'), '{"refresh_token":"r"}');
+    await withInstance(t.owner.db, propre.id, (tx) =>
+      configureConnexion(tx, { kind: 'agenda', fournisseur: 'google-agenda', reglages: {} }),
+    );
+    app = Fastify();
+    registerCockpitRoutes(app, {
+      db: t.app.db,
+      connexionDeps: { secretsDir, realWrites: false },
+      googleFetch: (url) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              url.includes('oauth2') ? { access_token: 'jeton-fictif' } : { items: evenements },
+            ),
+          ),
+        ),
+      maintenant: () => horloge,
+    });
+    await app.ready();
+  });
+  afterAll(async () => {
+    await app.close();
+    await t.drop();
+    await rm(secretsDir, { recursive: true, force: true });
+  });
+  beforeEach(async () => {
+    horloge = DIX_HEURES;
+    evenements = [];
+    await t.owner.db.delete(cockpitJours);
+    for (const i of [propre, mandat])
+      await withInstance(t.owner.db, i.id, async (tx) => {
+        await tx.delete(sujets).where(eq(sujets.instanceId, i.id));
+        await tx.delete(taches).where(eq(taches.instanceId, i.id));
+      });
+  });
+
+  it('classe l’agenda du jour : créneau réservé, vrai rendez-vous, thème du moment', async () => {
+    await creer(propre, 'Fond de dossier');
+    await creer(propre, 'Relance fictive', { type: 'email', canal: 'email' });
+    evenements = [
+      evt('p', 'P - Mandat fictif x Simatis', JOUR, '2027-01-13'),
+      evt('b', 'B - Marc - Commerce', '2027-01-12T08:00:00Z', '2027-01-12T11:00:00Z'),
+      evt('v', 'V - Client fictif x Simatis', '2027-01-12T10:00:00Z', '2027-01-12T10:30:00Z'),
+      evt('demain', 'Point de demain', '2027-01-13T10:00:00Z', '2027-01-13T10:30:00Z'),
+    ];
+    const s = await lire();
+    expect(s.agenda.map((a) => [a.titre, a.reserve])).toEqual([
+      ['B - Marc - Commerce', true],
+      ['V - Client fictif x Simatis', false],
+    ]);
+    expect(s.off).toBe(false);
+    expect(s.candidats[0]?.titre).toBe('Relance fictive');
+    // Le créneau terminé, le thème ne joue plus.
+    horloge = new Date('2027-01-12T14:00:00Z');
+    expect((await lire()).candidats[0]?.titre).toBe('Fond de dossier');
+  });
+
+  it('une seule carte en cours ; la précédente revient à faire', async () => {
+    const a = await creer(propre, 'Première');
+    const b = await creer(mandat, 'Seconde');
+    const un = await appel('POST', 'jour/en-cours', { jour: JOUR, id: `tache:${a}` });
+    expect(un.status).toBe(200);
+    expect(un.body.selection.enCours).toMatchObject({
+      titre: 'Première',
+      depuis: DIX_HEURES.toISOString(),
+    });
+    expect(un.body.selection.candidats.map((c) => c.titre)).toEqual(['Seconde']);
+    // Double clic : l'heure de début ne bouge pas.
+    horloge = new Date('2027-01-12T09:05:00Z');
+    const encore = await appel('POST', 'jour/en-cours', { jour: JOUR, id: `tache:${a}` });
+    expect(encore.body.selection.enCours?.depuis).toBe(DIX_HEURES.toISOString());
+    const deux = await appel('POST', 'jour/en-cours', { jour: JOUR, id: `tache:${b}` });
+    expect(deux.body.selection.enCours?.titre).toBe('Seconde');
+    expect(deux.body.selection.candidats.map((c) => c.titre)).toEqual(['Première']);
+    const rien = await appel('POST', 'jour/en-cours', { jour: JOUR, id: null });
+    expect(rien.body.selection.enCours).toBeNull();
+  });
+
+  it('refuse une carte inconnue et garde celle en cours ; une carte finie ailleurs en sort', async () => {
+    const a = await creer(propre, 'Première');
+    await appel('POST', 'jour/en-cours', { jour: JOUR, id: `tache:${a}` });
+    const refus = await appel('POST', 'jour/en-cours', { jour: JOUR, id: 'tache:inconnue' });
+    expect(refus.status).toBe(400);
+    expect((await lire()).enCours?.titre).toBe('Première');
+    await withInstance(t.owner.db, propre.id, (tx) =>
+      tx.update(taches).set({ faitAt: DIX_HEURES }).where(eq(taches.id, a)),
+    );
+    const s = await lire();
+    expect(s.enCours).toBeNull();
+    expect(s.faits.map((f) => f.titre)).toEqual(['Première']);
+  });
+
+  it('range les faits du jour : tâches, sujets du pilote et séances, les plus récents d’abord', async () => {
+    await creer(mandat, 'Faite', { faitAt: new Date('2027-01-12T07:30:00Z') });
+    await creer(propre, 'Faite hier', { faitAt: new Date('2027-01-11T15:00:00Z') });
+    const sujet = (titre: string, traitePar: string) =>
+      withInstance(t.owner.db, propre.id, (tx) =>
+        tx.insert(sujets).values({
+          instanceId: propre.id,
+          source: 'os',
+          sourceId: titre,
+          type: 'autre',
+          titre,
+          origine: 'os',
+          statut: 'traite',
+          traiteAt: new Date('2027-01-12T08:30:00Z'),
+          traitePar,
+        }),
+      );
+    await sujet('Sujet traité', 'pilote');
+    await sujet('Sujet refermé seul', 'routine');
+    await appel('POST', 'jour/seances/mails/fait', { jour: JOUR, fait: true });
+    expect((await lire()).faits.map((f) => f.titre)).toEqual([
+      'Mails de prospection',
+      'Sujet traité',
+      'Faite',
+    ]);
+  });
+
+  it('change la durée d’une tâche HubSpot dans l’OS seul', async () => {
+    const id = await creer(mandat, 'Tâche du CRM', { source: 'hubspot', sourceId: 'crm-9' });
+    const demande = { jour: JOUR, slug: 'se-mandat', id };
+    const { status, body } = await appel('POST', 'jour/duree', { ...demande, minutes: 45 });
+    expect(status).toBe(200);
+    expect(body.selection.candidats[0]).toMatchObject({ minutes: 45, estimee: false });
+    const ligne = await tache(mandat, id);
+    expect(ligne).toMatchObject({ dureeMinutes: 45, echeanceChoisie: false });
+    expect(ligne.echeance?.toISOString()).toBe('2027-01-12T11:00:00.000Z');
+    expect((await appel('POST', 'jour/duree', { ...demande, minutes: 2 })).status).toBe(400);
+  });
+
+  it('reporte un lot en sautant les jours off, et l’annulation rend la date d’origine', async () => {
+    const a = await creer(propre, 'Une');
+    const b = await creer(mandat, 'Deux', { source: 'hubspot', sourceId: 'crm-10' });
+    evenements = [
+      evt('off', 'Marc off', '2027-01-13', '2027-01-15'),
+      evt('noel', 'Vacances scolaires fictives', '2027-01-12', '2027-01-20'),
+    ];
+    const avant = await lire();
+    expect(avant.off).toBe(false);
+    expect(avant.reporterAu).toBe('2027-01-15');
+    const lot = [
+      { slug: 'se-propre', id: a },
+      { slug: 'se-mandat', id: b },
+    ];
+    const reporte = await appel('POST', 'jour/reporter', { jour: JOUR, taches: lot });
+    expect(reporte.body.selection.candidats).toEqual([]);
+    expect(await tache(mandat, b)).toMatchObject({
+      echeance: new Date('2027-01-15T11:00:00Z'),
+      echeanceChoisie: true,
+    });
+    const annule = await appel('POST', 'jour/reporter/annuler', {
+      jour: JOUR,
+      taches: lot.map((x) => ({ ...x, echeance: '2027-01-12T11:00:00.000Z', choisie: false })),
+    });
+    expect(annule.body.selection.candidats).toHaveLength(2);
+    expect(await tache(mandat, b)).toMatchObject({
+      echeance: new Date('2027-01-12T11:00:00Z'),
+      echeanceChoisie: false,
+    });
+    expect((await lire('2027-01-13')).off).toBe(true);
+  });
+
+  it('report d’un lot : tout ou rien', async () => {
+    const a = await creer(propre, 'Une');
+    const r = await appel('POST', 'jour/reporter', {
+      jour: JOUR,
+      taches: [
+        { slug: 'se-propre', id: a },
+        { slug: 'se-mandat', id: '00000000-0000-4000-8000-000000000000' },
+      ],
+    });
+    expect(r.status).toBe(400);
+    expect((await tache(propre, a)).echeance?.toISOString()).toBe('2027-01-12T11:00:00.000Z');
+  });
+});

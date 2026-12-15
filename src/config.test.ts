@@ -16,6 +16,7 @@ describe('loadConfig', () => {
       secretsDir: './secrets/instances',
       realWrites: false,
       visioNomHote: 'Simatis',
+      cockpitPrenom: 'Marc',
       backupStatusFile: './backup-status/last.json',
       site: null,
       sitePlanToken: null,
@@ -153,6 +154,7 @@ describe('loadConfig', () => {
       secretsDir: '/app/secrets/instances',
       realWrites: true,
       visioNomHote: 'Simatis',
+      cockpitPrenom: 'Marc',
     });
   });
 

@@ -76,12 +76,13 @@ Une seule fonction pure classe chaque événement. Elle sert au jour et à la pl
 | Événement | Classement |
 |---|---|
 | Titre « P - … x … » | présence chez un mandat, n'occupe aucun créneau (inchangé) |
-| Titre « B - Marc… » ou « V - Marc… », sans « x » isolé | créneau réservé : du temps de travail |
-| Journée entière dont le titre contient le mot « off », « congé(s) » ou « vacances » | jour off |
+| Titre « B - Marc » ou « V - Marc », seul ou suivi de « - thème », sans « x » isolé | créneau réservé : du temps de travail |
+| Journée entière avec le mot « off », « congé(s) » ou « vacances », et le prénom du pilote ou rien d'autre (« Marc off », « Congés ») | jour off |
 | Autre journée entière | ignorée (inchangé) |
 | Tout le reste | rendez-vous, occupe son créneau |
 
 - Le prénom vient d'un réglage du déploiement, pas du code. Casse, accents et espaces ne comptent pas.
+- « Vacances de Noël » ou l'absence d'une autre personne ne vident pas la journée : ces lignes viennent souvent d'un calendrier scolaire ou partagé.
 - Un jour off l'emporte sur une présence, pour l'affichage seulement.
 - Un rendez-vous à l'intérieur d'un créneau réservé garde sa place, et le temps restant autour est libre.
 - Le texte après « B - Marc - » est le thème. Pendant un créneau « Commerce », les relances et les séances de prospection passent devant, après les tâches à heure fixée, celles validées dans la semaine et les retards. Un thème inconnu ne change rien.
@@ -145,4 +146,4 @@ Avant la livraison 2, les mails apparaissent un par un, cinq au plus.
 
 ## Laissé au réalisateur
 
-Découpage des composants, nom des champs, détail visuel dans la charte existante, et devenir du code de placement horaire s'il n'a plus d'usage.
+Découpage des composants, nom des champs, détail visuel dans la charte existante, et devenir du code de placement horaire s'il n'a plus d'usage (choix : conservé jusqu'à l'essai réel, puis retiré à part, pour pouvoir revenir en arrière).

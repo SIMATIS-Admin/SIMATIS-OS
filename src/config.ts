@@ -26,6 +26,8 @@ const schema = z.object({
   REAL_WRITES: z.enum(['off', 'on']).default('off'),
   // Nom de l'hôte dans le titre des visios (« V - Client x Hôte »), propre au déploiement.
   VISIO_NOM_HOTE: z.preprocess(vide, z.string().trim().min(1).default('Simatis')),
+  // Prénom du pilote dans les titres de son agenda (« B - Marc » = créneau réservé), lu par le cockpit.
+  COCKPIT_PRENOM: z.preprocess(vide, z.string().trim().min(1).default('Marc')),
   BACKUP_STATUS_FILE: z.string().min(1).default('./backup-status/last.json'),
   SITE_CONTACT_URL: z.preprocess(
     vide,
@@ -100,6 +102,7 @@ export type Config = {
   secretsDir: string;
   realWrites: boolean;
   visioNomHote: string;
+  cockpitPrenom: string;
   backupStatusFile: string;
   // Public website whose contact form feeds the Inbox; null when not configured.
   site: { url: string; token: string } | null;
@@ -148,6 +151,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     secretsDir: e.SECRETS_DIR,
     realWrites: e.REAL_WRITES === 'on',
     visioNomHote: e.VISIO_NOM_HOTE,
+    cockpitPrenom: e.COCKPIT_PRENOM,
     backupStatusFile: e.BACKUP_STATUS_FILE,
     site: siteUrl && siteToken ? { url: siteUrl, token: siteToken } : null,
     sitePlanToken: e.SITE_PLAN_TOKEN ?? null,

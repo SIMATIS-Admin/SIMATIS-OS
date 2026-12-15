@@ -11,6 +11,8 @@ import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
 import { lundiProchain } from './semaine.js';
 import { semaineAValider, semaineDuCockpit, validerSemaine } from './semaine-service.js';
 import {
+  annulerReport,
+  changerDuree,
   choisirMandat,
   CLES_SEANCE,
   CockpitRefuse,
@@ -19,8 +21,9 @@ import {
   jourDuCockpit,
   lireObjectif,
   marquerSeance,
+  mettreEnCours,
   reorganiser,
-  reporterTache,
+  reporterTaches,
   type CockpitDeps,
 } from './service.js';
 
@@ -98,11 +101,17 @@ const validationSchema = z.object({
     .max(500),
 });
 const mandatSchema = z.object({ jour: zJour, slug: z.string().max(80).nullable() });
-const reportSchema = z.object({
+const zTache = z.object({ slug: z.string().max(80), id: z.uuid() });
+const reportSchema = z.object({ jour: zJour, taches: z.array(zTache).min(1).max(500) });
+const annulationSchema = z.object({
   jour: zJour,
-  slug: z.string().max(80),
-  id: z.uuid(),
+  taches: z
+    .array(zTache.extend({ echeance: z.iso.datetime({ offset: true }), choisie: z.boolean() }))
+    .min(1)
+    .max(500),
 });
+const enCoursSchema = z.object({ jour: zJour, id: z.string().max(200).nullable() });
+const dureeSchema = zTache.extend({ jour: zJour, minutes: z.number().int().min(5).max(480) });
 const seanceSchema = z.object({ jour: zJour, fait: z.boolean() });
 const brouillonSchema = z.object({ espace: z.string().max(80), tache: z.uuid() });
 const missionSchema = z.object({
@@ -122,6 +131,7 @@ export function registerCockpitRoutes(
     db: Database;
     connexionDeps: ConnexionDeps;
     googleFetch?: FetchLike | undefined;
+    prenom?: string | undefined;
     // Horloge injectable : les tests fixent « maintenant » (placement, réorganisation).
     maintenant?: () => Date;
   },
@@ -131,6 +141,7 @@ export function registerCockpitRoutes(
   const cockpitDeps: CockpitDeps = {
     ...deps.connexionDeps,
     ...(deps.googleFetch ? { fetch: deps.googleFetch } : {}),
+    ...(deps.prenom ? { prenom: deps.prenom } : {}),
   };
   type Rt = {
     Params: { slug: string; cle: string };
@@ -209,7 +220,46 @@ export function registerCockpitRoutes(
       return avecSemaine(
         instance,
         p.data.jour,
-        reporterTache(db, instance, cockpitDeps, p.data, horloge()),
+        reporterTaches(db, instance, cockpitDeps, p.data, horloge()),
+      );
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/jour/reporter/annuler',
+    surPropre((instance, request, reply) => {
+      const p = annulationSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return avecSemaine(
+        instance,
+        p.data.jour,
+        annulerReport(db, instance, cockpitDeps, p.data, horloge()),
+      );
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/jour/en-cours',
+    surPropre((instance, request, reply) => {
+      const p = enCoursSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return avecSemaine(
+        instance,
+        p.data.jour,
+        mettreEnCours(db, instance, cockpitDeps, p.data, horloge()),
+      );
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/jour/duree',
+    surPropre((instance, request, reply) => {
+      const p = dureeSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return avecSemaine(
+        instance,
+        p.data.jour,
+        changerDuree(db, instance, cockpitDeps, p.data, horloge()),
       );
     }),
   );
@@ -241,7 +291,7 @@ export function registerCockpitRoutes(
       if (!cle) return invalide(reply, 'Séance inconnue');
       const p = seanceSchema.safeParse(request.body);
       if (!p.success) return invalide(reply, p.error.issues[0]?.message);
-      return marquerSeance(db, instance, p.data.jour, cle, p.data.fait);
+      return marquerSeance(db, instance, p.data.jour, cle, p.data.fait, horloge());
     }),
   );
 

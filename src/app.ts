@@ -56,6 +56,8 @@ export type AppDeps = {
   realWrites?: boolean;
   // Nom de l'hôte dans le titre des visios (« V - Client x Hôte »).
   visioNomHote?: string;
+  // Prénom du pilote dans les titres de son agenda (« B - Marc »).
+  cockpitPrenom?: string;
   secretsDir?: string;
   googleFetch?: FetchLike;
   imapServeur?: Pick<CompteImap, 'host' | 'port' | 'secure'>;
@@ -85,6 +87,7 @@ export function buildApp({
   lectureRole = 'simatis_app_lecture',
   realWrites = false,
   visioNomHote = 'Simatis',
+  cockpitPrenom = 'Marc',
   secretsDir = './secrets/instances',
   googleFetch,
   imapServeur,
@@ -238,14 +241,24 @@ export function buildApp({
       cockpitEnCours = true;
       void preparerJourneesDuMatin(
         db,
-        { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
+        {
+          secretsDir,
+          realWrites,
+          prenom: cockpitPrenom,
+          ...(googleFetch ? { fetch: googleFetch } : {}),
+        },
         new Date(),
         (err, slug) => app.log.error(err, `Programme du jour du cockpit (${slug})`),
       )
         .then(() =>
           preparerSemaineDuVendredi(
             db,
-            { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
+            {
+              secretsDir,
+              realWrites,
+              prenom: cockpitPrenom,
+              ...(googleFetch ? { fetch: googleFetch } : {}),
+            },
             new Date(),
             (err, slug) => app.log.error(err, `Semaine du cockpit (${slug})`),
           ),
@@ -283,7 +296,12 @@ export function buildApp({
     db,
     partage: { site: sitePlan, realWrites },
   });
-  registerCockpitRoutes(app, { db, connexionDeps: { secretsDir, realWrites }, googleFetch });
+  registerCockpitRoutes(app, {
+    db,
+    connexionDeps: { secretsDir, realWrites },
+    googleFetch,
+    prenom: cockpitPrenom,
+  });
   registerPartenairesRoutes(app, { db, secretsDir, realWrites, relais });
   registerMcp(app, { db, pool, lectureRole, realWrites, secretsDir });
   registerRunnerApi(app, {

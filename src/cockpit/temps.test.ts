@@ -123,7 +123,7 @@ describe('répartition du temps par espace', () => {
     expect(r).toEqual([{ slug: 'mandat-a', nom: 'Mandat A', prevu: 60, realise: 0 }]);
   });
 
-  it('applique la durée d’usage : 60 min une tâche sans durée, 5 min une relance, durée du CRM sinon', () => {
+  it('applique la durée d’usage : 30 min une tâche sans durée, 10 min un appel, durée du CRM sinon', () => {
     const r = repartirTemps(
       [
         tache({ slug: 'mon-activite', echeance: midi('2027-01-19'), dureeMinutes: null }),
@@ -144,7 +144,7 @@ describe('répartition du temps par espace', () => {
       ESPACES,
       semaine.periode,
     );
-    expect(r[0]?.prevu).toBe(60 + 5 + 10 + 15);
+    expect(r[0]?.prevu).toBe(30 + 10 + 10 + 15);
   });
 
   it('laisse l’agenda porter les réunions et les déjeuners', () => {

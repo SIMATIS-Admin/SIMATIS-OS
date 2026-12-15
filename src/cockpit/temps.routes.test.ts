@@ -69,7 +69,7 @@ describe('Cockpit : répartition du temps par espace', () => {
     mandatA = await createInstance(t.owner.db, { slug: 'tp-a', nom: 'Mandat A', type: 'mandat' });
     mandatB = await createInstance(t.owner.db, { slug: 'tp-b', nom: 'Mandat B', type: 'mandat' });
     // Semaine du 18 : A 2 h + 1 h 30 (dont 2 h faites), B 45 min, Mon activité une relance
-    // sans durée (5 min).
+    // sans durée (10 min).
     await ajouter(mandatA, 'a1', {
       echeance: '2027-01-19T11:00:00Z',
       dureeMinutes: 120,
@@ -110,7 +110,7 @@ describe('Cockpit : répartition du temps par espace', () => {
     expect(semaine.espaces).toEqual([
       { slug: 'tp-a', nom: 'Mandat A', prevu: 210, realise: 120 },
       { slug: 'tp-b', nom: 'Mandat B', prevu: 45, realise: 0 },
-      { slug: 'tp-propre', nom: 'Activité', prevu: 5, realise: 0 },
+      { slug: 'tp-propre', nom: 'Activité', prevu: 10, realise: 0 },
     ]);
   });
 
@@ -121,7 +121,7 @@ describe('Cockpit : répartition du temps par espace', () => {
     expect(mois.espaces).toEqual([
       { slug: 'tp-a', nom: 'Mandat A', prevu: 210, realise: 120 },
       { slug: 'tp-b', nom: 'Mandat B', prevu: 105, realise: 0 },
-      { slug: 'tp-propre', nom: 'Activité', prevu: 5, realise: 0 },
+      { slug: 'tp-propre', nom: 'Activité', prevu: 10, realise: 0 },
     ]);
   });
 

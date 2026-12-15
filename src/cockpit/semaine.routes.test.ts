@@ -254,7 +254,7 @@ describe('Semaine du cockpit : proposition et validation', () => {
     expect(ligne).toMatchObject({
       interne: true,
       planActionId: ids['À faire'],
-      dureeMinutes: 60,
+      dureeMinutes: 30,
       faitAt: null,
     });
     expect(ligne?.titre).toContain('À faire');
@@ -319,7 +319,7 @@ describe('Semaine du cockpit : proposition et validation', () => {
     );
     const { body } = await api('GET', 'sem-propre', `semaine?lundi=${lundi}`);
     const proposee = body.proposition.taches.find((x) => x.actionId === ids['Sous-action']);
-    expect(proposee?.minutes).toBe(60);
+    expect(proposee?.minutes).toBe(30);
     for (const minutes of [0, 3, 481, 1.5]) {
       const refus = await api('POST', 'sem-propre', 'semaine/valider', {
         lundi,
