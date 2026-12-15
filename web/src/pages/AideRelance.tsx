@@ -26,6 +26,7 @@ import {
 } from '../aideRelance.js';
 import { dansJours, VoletAction } from './AideRelanceVolet.js';
 import { Fenetre } from './Fenetre.js';
+import { SequenceRelance } from './SequenceRelance.js';
 
 const CHOIX = [5, 10, 15, 'tout'] as const;
 type Nombre = (typeof CHOIX)[number];
@@ -92,13 +93,7 @@ export function AideRelance({ slug }: { slug: string }) {
   const [faites, setFaites] = useState(0);
   const [nettoyage, setNettoyage] = useState<{ erreur: boolean } | null>(null);
   const [ouverte, setOuverte] = useState<ActionRelance | null>(null);
-  const [sequence, setSequence] = useState<{
-    actions: ActionRelance[];
-    i: number;
-    faites: number;
-    reportees: number;
-    passees: number;
-  } | null>(null);
+  const [sequence, setSequence] = useState<ActionRelance[] | null>(null);
 
   const charger = useCallback(() => {
     const jour = jourIso(new Date());
@@ -288,49 +283,22 @@ export function AideRelance({ slug }: { slug: string }) {
     charger();
   };
 
-  const lancer = () =>
-    setSequence({ actions: visibles, i: 0, faites: 0, reportees: 0, passees: 0 });
-  const avancer = (bilan: Partial<{ faites: number; reportees: number; passees: number }>) =>
-    setSequence((q) =>
-      q
-        ? {
-            ...q,
-            i: q.i + 1,
-            faites: q.faites + (bilan.faites ?? 0),
-            reportees: q.reportees + (bilan.reportees ?? 0),
-            passees: q.passees + (bilan.passees ?? 0),
-          }
-        : q,
-    );
-  const courante =
-    sequence && sequence.i < sequence.actions.length ? sequence.actions[sequence.i] : null;
-
-  const action = (a: ActionRelance) => ({
-    prepare: brouillonPour(a, brouillons),
-    onMasquer: (jours: number, pourToujours: boolean) => {
-      const jusqua = pourToujours ? POUR_TOUJOURS : dansJours(jours).getTime();
-      masquer(a.id, jusqua);
-      // Reporter une action décale aussi ses tâches dans l'Agenda (OS seul), sinon elles y resteraient
-      // en retard. Dans une séquence, la liste n'est relue qu'à la fin.
-      if (!pourToujours && a.tacheIds.length > 0)
-        void decalerTaches(
-          a.tacheIds.map((id) => ({ id, espace: a.instance?.slug ?? slug, jusqua })),
-        ).then(() => {
-          if (!sequence) charger();
-        });
-      if (sequence) avancer({ reportees: 1 });
-      else setOuverte(null);
-    },
-    onFait: (jours: number) => {
-      masquer(a.id, dansJours(Math.max(jours, 7)).getTime());
-      setFaites((n) => n + 1);
-      if (sequence) avancer({ faites: 1 });
-      else {
-        setOuverte(null);
-        charger();
-      }
-    },
-  });
+  const surMasque = (a: ActionRelance, jours: number, pourToujours: boolean) => {
+    const jusqua = pourToujours ? POUR_TOUJOURS : dansJours(jours).getTime();
+    masquer(a.id, jusqua);
+    // Reporter une action décale aussi ses tâches dans l'Agenda (OS seul), sinon elles y resteraient
+    // en retard. Dans une séquence, la liste n'est relue qu'à la fin.
+    if (!pourToujours && a.tacheIds.length > 0)
+      void decalerTaches(
+        a.tacheIds.map((id) => ({ id, espace: a.instance?.slug ?? slug, jusqua })),
+      ).then(() => {
+        if (!sequence) charger();
+      });
+  };
+  const surFait = (a: ActionRelance, jours: number) => {
+    masquer(a.id, dansJours(Math.max(jours, 7)).getTime());
+    setFaites((n) => n + 1);
+  };
 
   return (
     <section
@@ -417,7 +385,7 @@ export function AideRelance({ slug }: { slug: string }) {
               type="button"
               className="btn primary"
               disabled={visibles.length === 0}
-              onClick={lancer}
+              onClick={() => setSequence(visibles)}
             >
               Lancer la séquence
             </button>
@@ -585,53 +553,31 @@ export function AideRelance({ slug }: { slug: string }) {
         <VoletAction
           slug={slug}
           action={ouverte}
+          prepare={brouillonPour(ouverte, brouillons)}
+          onMasquer={(jours, pourToujours) => {
+            surMasque(ouverte, jours, pourToujours);
+            setOuverte(null);
+          }}
+          onFait={(jours) => {
+            surFait(ouverte, jours);
+            setOuverte(null);
+            charger();
+          }}
           onFermer={() => setOuverte(null)}
-          {...action(ouverte)}
         />
       )}
-      {sequence && courante && (
-        <VoletAction
-          key={courante.id}
+      {sequence && (
+        <SequenceRelance
           slug={slug}
-          action={courante}
-          sequence={{
-            n: sequence.i + 1,
-            total: sequence.actions.length,
-            onPasser: () => avancer({ passees: 1 }),
-          }}
+          actions={sequence}
+          brouillons={brouillons}
+          onMasquer={surMasque}
+          onFait={surFait}
           onFermer={() => {
             setSequence(null);
             charger();
           }}
-          {...action(courante)}
         />
-      )}
-      {sequence && !courante && (
-        <Fenetre
-          titre="Séquence terminée"
-          onFermer={() => {
-            setSequence(null);
-            charger();
-          }}
-          pied={
-            <button
-              className="btn primary"
-              type="button"
-              onClick={() => {
-                setSequence(null);
-                charger();
-              }}
-            >
-              Fermer
-            </button>
-          }
-        >
-          <p>
-            {sequence.actions.length} action(s) passées en revue : <b>{sequence.faites}</b>{' '}
-            faite(s), <b>{sequence.reportees}</b> reportée(s) ou écartée(s),{' '}
-            <b>{sequence.passees}</b> laissée(s) pour plus tard.
-          </p>
-        </Fenetre>
       )}
     </section>
   );

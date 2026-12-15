@@ -272,6 +272,28 @@ li.aj-carte:not(.faite) {
   accent-color: var(--teal);
   cursor: pointer;
 }
+.aj-carte-icone {
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+}
+.aj-detail {
+  grid-column: 1 / -1;
+  gap: 2px;
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.aj-detail[hidden] {
+  display: none;
+}
+/* La carte porte déjà le nom de l'espace : chaque ligne ne dit que ce qui la distingue. */
+.aj-detail .aj-espace {
+  display: none;
+}
+.main .aj-detail li.aj-carte {
+  padding: 6px 0;
+}
 .main .aj-reporter {
   min-height: 32px;
   padding: 0;

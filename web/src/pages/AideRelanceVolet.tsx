@@ -6,7 +6,7 @@ import {
   fetchFiche,
   fetchMailsFiche,
   fetchProspection,
-  updateTache,
+  marquerTacheFaite,
   type Evenement,
   type FicheDetail,
   type KindFiche,
@@ -41,6 +41,7 @@ export function VoletAction({
   action,
   prepare,
   sequence,
+  ecarter = true,
   onFermer,
   onMasquer,
   onFait,
@@ -50,6 +51,7 @@ export function VoletAction({
   // Brouillon déjà rédigé par la routine (créneaux libres compris), en attente de validation.
   prepare: PropositionItem | null;
   sequence?: EtapeSequence;
+  ecarter?: boolean;
   onFermer: () => void;
   onMasquer: (jours: number, pourToujours: boolean) => void;
   onFait: (jours: number) => void;
@@ -74,6 +76,8 @@ export function VoletAction({
   const [message, setMessage] = useState('');
   const [enCours, setEnCours] = useState(false);
   const [cree, setCree] = useState(false);
+  // Le mail est parti : si la suite échoue, le bouton d'envoi ne doit pas le faire partir deux fois.
+  const [parti, setParti] = useState(false);
   const [signatures, setSignatures] = useState<SignatureProspection[]>([]);
   const [signatureId, setSignatureId] = useState('');
   const [historique, setHistorique] = useState<Evenement[] | 'chargement' | 'indisponible'>(
@@ -239,7 +243,8 @@ export function VoletAction({
         return;
       }
       // Envoyé : l'action est faite, la suite choisie est planifiée et on passe à la suivante.
-      await cloturer(suitesMail[suiteMail]);
+      setParti(true);
+      await cloturer(suitesMail[suiteMail], true);
     } catch {
       setMessage(
         mode === 'envoi'
@@ -260,11 +265,14 @@ export function VoletAction({
   };
 
   // L'action est faite : tâches closes, suite planifiée dans l'OS (jamais dans le CRM).
-  const cloturer = async (suite: ReturnType<typeof suitesProposees>[number] | undefined) => {
+  const cloturer = async (
+    suite: ReturnType<typeof suitesProposees>[number] | undefined,
+    mailParti = parti,
+  ) => {
     if (!suite) return;
     setEnCours(true);
     try {
-      for (const id of action.tacheIds) await updateTache(espace, id, { fait: true });
+      for (const id of action.tacheIds) await marquerTacheFaite(espace, id);
       if (suite.canal)
         await createTache(espace, {
           titre: `${suite.canal === 'appel' ? 'Rappeler' : 'Relancer par mail'} ${action.entreprise}`,
@@ -277,7 +285,11 @@ export function VoletAction({
         });
       onFait(suite.jours);
     } catch {
-      setMessage("L'enregistrement a échoué. Réessayez.");
+      setMessage(
+        mailParti
+          ? 'Le mail est bien parti, mais la tâche n’a pas pu être cochée. Cliquez sur « Mail envoyé » pour réessayer, sans renvoyer le mail.'
+          : "L'enregistrement a échoué. Réessayez.",
+      );
       setEnCours(false);
     }
   };
@@ -378,7 +390,7 @@ export function VoletAction({
                         className="btn primary aide-grand"
                         type="button"
                         onClick={() => void ecrireMail('envoi')}
-                        disabled={enCours}
+                        disabled={enCours || parti}
                         title={`Envoie ce mail à ${email}${signatureId ? ' avec la signature choisie' : ''}, clôt l'action et passe à la suivante.`}
                       >
                         {enveloppe}
@@ -425,14 +437,16 @@ export function VoletAction({
                   Passer
                 </button>
               )}
-              <button
-                className="btn sm ghost danger"
-                type="button"
-                onClick={() => onMasquer(0, true)}
-                title="Retire cette action de la liste pour toujours. La tâche et le CRM ne sont pas modifiés."
-              >
-                Pas pertinent
-              </button>
+              {ecarter && (
+                <button
+                  className="btn sm ghost danger"
+                  type="button"
+                  onClick={() => onMasquer(0, true)}
+                  title="Retire cette action de la liste pour toujours. La tâche et le CRM ne sont pas modifiés."
+                >
+                  Pas pertinent
+                </button>
+              )}
             </div>
           </div>
         )

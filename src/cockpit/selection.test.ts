@@ -116,6 +116,20 @@ describe('trierCandidats', () => {
     ]);
   });
 
+  it('signale les mails à regrouper, sauf à heure fixée ou porteurs d’une mission', () => {
+    const r = trier({
+      taches: [
+        tache('mail', { type: 'email' }),
+        tache('semaine', { type: 'email', planifiee: true }),
+        tache('heure', { type: 'email', avecHeure: true }),
+        tache('mission', { type: 'email', mission: true }),
+        tache('appel', { type: 'appel' }),
+      ],
+      sujets: [{ id: 's', titre: 'Sujet', slug: 'propre', echeance: null }],
+    });
+    expect(r.filter((c) => c.relance).map((c) => c.sourceId)).toEqual(['semaine', 'mail']);
+  });
+
   it('garde l’ordre d’arrivée à égalité, sans échéance compris', () => {
     const sans = { echeance: null };
     expect(ids({ taches: [tache('a', sans), tache('b', sans), tache('c')] })).toEqual([

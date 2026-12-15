@@ -4770,6 +4770,8 @@ export type CandidatCockpit = {
   fiche?: string;
   // Tâche « Confier une mission » : le bouton qui l'envoie à l'équipe du client s'y affiche.
   mission?: boolean;
+  // Mail que l'écran regroupe avec ceux du même espace.
+  relance?: boolean;
 };
 export type FaitCockpit = Pick<
   CandidatCockpit,

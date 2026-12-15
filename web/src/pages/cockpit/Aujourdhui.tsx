@@ -18,11 +18,12 @@ import {
 import { Fenetre } from '../Fenetre.js';
 import { jourParis, parisVersIso } from '../taches/creneaux.js';
 import { Alertes, type Alerte } from './Alertes.js';
-import { Carte } from './Carte.js';
+import { Carte, CarteRelances } from './Carte.js';
 import { ConfierMission, MissionsConfiees } from './ConfierMission.js';
 import { MenuPlus } from './MenuPlus.js';
 import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
 import { duree, estCleSeance, heureLisible } from './outils.js';
+import { RelancesGroupees } from './RelancesGroupees.js';
 import { Semaine } from './Semaine.js';
 import {
   choixParDefaut,
@@ -31,6 +32,7 @@ import {
   remplir,
   resteEnCours,
   type ChoixDeTemps,
+  type LigneCockpit,
 } from './temps.js';
 
 // Une information de second rang, ouverte depuis « Plus ». Son contenu ne se charge qu'à l'ouverture.
@@ -104,6 +106,7 @@ export function Aujourdhui({
   // Fenêtre de la semaine : le lundi à valider, ou '' pour la semaine suivante.
   const [semaine, setSemaine] = useState<string | null>(null);
   const [mission, setMission] = useState<CandidatCockpit | null>(null);
+  const [relances, setRelances] = useState<CandidatCockpit[] | null>(null);
   const titreAFaire = useRef<HTMLHeadingElement>(null);
   // Les écritures partent l'une après l'autre. Elles n'attendent jamais une lecture : celle-ci est
   // numérotée, et ignorée si une autre lecture ou une écriture a commencé depuis.
@@ -291,6 +294,21 @@ export function Aujourdhui({
     relire().catch(() => undefined);
   };
 
+  // Les cartes relancées ont quitté la liste : le clavier repart de son titre.
+  const fermerRelances = (echecs: number) => {
+    setRelances(null);
+    setErreurAction(
+      echecs > 0 ? `${echecs} tâche${echecs > 1 ? 's' : ''} à reporter de nouveau.` : null,
+    );
+    relire()
+      .catch(() => undefined)
+      .finally(() =>
+        setTimeout(() => {
+          if (document.activeElement === document.body) titreAFaire.current?.focus();
+        }, 0),
+      );
+  };
+
   const d = donnees;
   const s = d?.selection;
   const nomEspace = (espace: string) =>
@@ -396,6 +414,25 @@ export function Aujourdhui({
       }
     />
   );
+
+  const ligne = (l: LigneCockpit, rang: 'premiere' | 'suivante' | 'secondaire') =>
+    l.genre === 'relances' ? (
+      <CarteRelances
+        key={l.id}
+        relances={l}
+        espace={nomEspace(l.espace)}
+        reporterAu={quand}
+        attente={!!attente[l.id]}
+        premiere={rang === 'premiere'}
+        secondaire={rang === 'secondaire'}
+        onLancer={() => setRelances(l.taches)}
+        onReporter={() => reporter(l.id, l.taches, quand)}
+      >
+        {l.taches.map((c) => carte(c, 'secondaire'))}
+      </CarteRelances>
+    ) : (
+      carte(l, rang)
+    );
 
   const rendezVous = (() => {
     if (!s || !temps) return { nom: 'Prochain rendez-vous', valeur: erreur ? 'Indisponible' : '…' };
@@ -617,7 +654,7 @@ export function Aujourdhui({
                 {tri.cartes.length > 0 ? (
                   <ul className="aj-liste">
                     {tri.cartes.map((c, i) =>
-                      carte(c, i === 0 && !s.enCours ? 'premiere' : 'suivante'),
+                      ligne(c, i === 0 && !s.enCours ? 'premiere' : 'suivante'),
                     )}
                   </ul>
                 ) : (
@@ -668,7 +705,7 @@ export function Aujourdhui({
                     </button>
                     {listeOuverte && (
                       <ul className="aj-liste">
-                        {tri.plusTard.map((c) => carte(c, 'secondaire'))}
+                        {tri.plusTard.map((c) => ligne(c, 'secondaire'))}
                       </ul>
                     )}
                   </>
@@ -758,6 +795,9 @@ export function Aujourdhui({
           onValide={() => void relire().catch(() => undefined)}
           onFermer={() => setSemaine(null)}
         />
+      )}
+      {relances && (
+        <RelancesGroupees slug={slug} jour={jour} taches={relances} onFermer={fermerRelances} />
       )}
       {mission && (
         <ConfierMission

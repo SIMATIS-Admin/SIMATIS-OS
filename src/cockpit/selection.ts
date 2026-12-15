@@ -44,6 +44,8 @@ export type Candidat = {
   ecran?: string;
   fiche?: string;
   mission?: boolean;
+  // Mail à regrouper avec ceux du même espace : une heure fixée ou une mission garde sa carte.
+  relance?: boolean;
 };
 
 export type EntreesSelection = {
@@ -110,6 +112,7 @@ export function trierCandidats(e: EntreesSelection): Candidat[] {
         echeanceChoisie: t.echeanceChoisie,
         ...(fiche ? { fiche } : {}),
         ...(t.mission ? { mission: true } : {}),
+        ...(t.type === 'email' && urgence !== 'heure' && !t.mission ? { relance: true } : {}),
       },
       rang:
         urgence === 'heure'
