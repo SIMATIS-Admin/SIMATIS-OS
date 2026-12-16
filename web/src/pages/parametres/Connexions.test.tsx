@@ -153,6 +153,23 @@ describe('Paramètres > Connexions', () => {
     });
   });
 
+  it('asks before removing the HubSpot tasks, and keeps them on refusal', async () => {
+    const confirmer = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirmer);
+    render(<Connexions slug="helioval" />);
+    const case_ = await screen.findByLabelText('Tâches');
+    fireEvent.click(case_);
+    expect(confirmer).toHaveBeenCalledWith(expect.stringMatching(/Rien ne change dans HubSpot/));
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+
+    confirmer.mockReturnValue(true);
+    fireEvent.click(case_);
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
+      objets: ['entreprises', 'contacts', 'transactions'],
+    });
+  });
+
   it('synchronizes on demand and reports the result', async () => {
     render(<Connexions slug="helioval" />);
     fireEvent.click(await screen.findByText('Synchroniser maintenant'));
