@@ -2941,9 +2941,14 @@ export function registerApi(
     })),
   );
 
-  const reglagesCrmSchema = reglagesSchema
-    .pick({ frequence: true, sens: true, objets: true, champsExclus: true })
-    .extend({
+  // Without their defaults: `.partial()` keeps them, and changing one setting would reset the others.
+  const { frequence: frequenceCrm, sens, objets: objetsCrm, champsExclus } = reglagesSchema.shape;
+  const reglagesCrmSchema = z
+    .object({
+      frequence: frequenceCrm.unwrap(),
+      sens: sens.unwrap(),
+      objets: objetsCrm.unwrap(),
+      champsExclus: champsExclus.unwrap(),
       domainesExclus: z
         .array(z.string().max(300))
         .max(500)
