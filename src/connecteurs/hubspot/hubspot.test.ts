@@ -962,6 +962,39 @@ describe('HubSpot mirror', () => {
     }
   });
 
+  it('changes one setting without resetting the others', async () => {
+    const app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test', secretsDir });
+    const patch = async (payload: object) =>
+      (
+        await app.inject({ method: 'PATCH', url: '/api/i/mandat-hubspot/connexions/crm', payload })
+      ).json<{ reglages: Record<string, unknown> }>().reglages;
+    const { rows } = await t.owner.pool.query<{ reglages: object }>(
+      "select reglages from connexions where instance_id = $1 and kind = 'crm'",
+      [a.id],
+    );
+    try {
+      const choisis = {
+        frequence: '1h',
+        sens: 'deux_sens',
+        objets: ['entreprises', 'contacts'],
+        champsExclus: ['phone'],
+      };
+      await patch(choisis);
+      expect(await patch({ frequence: '15min' })).toMatchObject({ ...choisis, frequence: '15min' });
+      expect(await patch({ domainesExclus: [] })).toMatchObject({
+        ...choisis,
+        frequence: '15min',
+      });
+    } finally {
+      await t.owner.pool.query(
+        "update connexions set reglages = $2, derniere_synchro = null where instance_id = $1 and kind = 'crm'",
+        [a.id, rows[0]?.reglages],
+      );
+      await syncConnexion(t.app.db, a, 'crm', deps());
+      await app.close();
+    }
+  });
+
   it('stops following tasks: removes their copies only, and brings them back when followed again', async () => {
     const app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test', secretsDir });
     const tachesDe = async (source: string) =>
