@@ -389,6 +389,17 @@ function CrmHubspot({
     saveReglagesCrm(slug, patch).then(onChange, (e: unknown) => setMessage(String(e)));
   const toggle = (list: string[], v: string) =>
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  const changerObjet = (o: string) => {
+    if (
+      o === 'taches' &&
+      objets.includes(o) &&
+      !window.confirm(
+        'Retirer les tâches HubSpot de cet espace ?\n\nElles disparaissent de l’OS, avec les dates choisies ici. Rien ne change dans HubSpot.',
+      )
+    )
+      return;
+    void save({ objets: toggle(objets, o) });
+  };
   const sync = () => {
     setBusy(true);
     setMessage(null);
@@ -458,7 +469,7 @@ function CrmHubspot({
               <input
                 type="checkbox"
                 checked={objets.includes(o)}
-                onChange={() => void save({ objets: toggle(objets, o) })}
+                onChange={() => changerObjet(o)}
               />
               <span>{OBJETS[o] ?? o}</span>
             </label>

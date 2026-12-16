@@ -146,7 +146,7 @@ import {
   parseReglages,
   reglagesSchema,
 } from '../connecteurs/hubspot/reglages.js';
-import { retirerDomainesExclus } from '../connecteurs/hubspot/sync.js';
+import { retirerDomainesExclus, retirerTaches } from '../connecteurs/hubspot/sync.js';
 import {
   changeOpportunite,
   ChangementInvalide,
@@ -2979,20 +2979,28 @@ export function registerApi(
           return reply.code(404).send({ error: 'Aucun CRM HubSpot branché sur cette instance' });
         }
         const reglages = { ...current.reglages, ...parsed.data };
-        const avant = parseReglages(current.reglages).domainesExclus;
+        const { domainesExclus: avant, objets: suivis } = parseReglages(current.reglages);
         const domaines = parsed.data.domainesExclus;
-        // A domain taken off the list: only a full pass brings its records back, since the
-        // incremental one reads what changed in HubSpot.
-        const rendu = domaines !== undefined && avant.some((d) => !domaines.includes(d));
+        const objets = parsed.data.objets;
+        // A domain taken off the list, or tasks followed again: only a full pass brings the records
+        // back, since the incremental one reads what changed in HubSpot.
+        const rendu =
+          (domaines !== undefined && avant.some((d) => !domaines.includes(d))) ||
+          (!!objets?.includes('taches') && !suivis.includes('taches'));
         await tx
           .update(connexions)
           .set({ reglages, updatedAt: new Date(), ...(rendu ? { derniereSynchro: null } : {}) })
           .where(eq(connexions.id, current.id));
         const retirees = domaines ? await retirerDomainesExclus(tx, domaines) : 0;
+        // Tasks no longer followed: kept, their copies would stay open for ever in the Cockpit.
+        const tachesRetirees =
+          objets && !objets.includes('taches') && suivis.includes('taches')
+            ? await retirerTaches(tx)
+            : 0;
         const changes = Object.keys(parsed.data).join(', ');
         await logEvent(tx, {
           acteur: 'pilote',
-          action: `Réglages du CRM modifiés (${changes})${parsed.data.sens === 'deux_sens' ? ' : écriture dans HubSpot autorisée' : ''}${retirees > 0 ? ` : ${retirees} fiches retirées de la copie` : ''}`,
+          action: `Réglages du CRM modifiés (${changes})${parsed.data.sens === 'deux_sens' ? ' : écriture dans HubSpot autorisée' : ''}${retirees > 0 ? ` : ${retirees} fiches retirées de la copie` : ''}${tachesRetirees > 0 ? ` : ${tachesRetirees} tâches retirées de la copie` : ''}`,
           niveau: 'L2',
         });
         return { reglages };

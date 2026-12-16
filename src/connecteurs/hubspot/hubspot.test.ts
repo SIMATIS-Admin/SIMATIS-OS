@@ -962,6 +962,62 @@ describe('HubSpot mirror', () => {
     }
   });
 
+  it('stops following tasks: removes their copies only, and brings them back when followed again', async () => {
+    const app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test', secretsDir });
+    const tachesDe = async (source: string) =>
+      (
+        await t.owner.pool.query<{ id: string }>(
+          'select id from taches where instance_id = $1 and source = $2',
+          [a.id, source],
+        )
+      ).rows.map((r) => r.id);
+    const patch = (payload: object) =>
+      app.inject({ method: 'PATCH', url: '/api/i/mandat-hubspot/connexions/crm', payload });
+    const tous = ['entreprises', 'contacts', 'transactions', 'taches'];
+    const ecritures = () =>
+      portal.calls.filter((c) => c.method === 'PATCH' || c.method === 'DELETE').length;
+    try {
+      const copies = await tachesDe('hubspot');
+      expect(copies.length).toBeGreaterThan(0);
+      await t.owner.pool.query(
+        "insert into taches (instance_id, titre, canal) values ($1, 'Tâche créée dans l’OS', 'autre')",
+        [a.id],
+      );
+      const natives = await tachesDe('natif');
+      const sujet = await t.owner.pool.query<{ id: string }>(
+        "insert into sujets (instance_id, type, titre, origine, tache_id) values ($1, 'autre', 'Sujet fictif', 'os', $2) returning id",
+        [a.id, copies[0]],
+      );
+      const avant = ecritures();
+
+      // Another setting, or the same list, removes nothing.
+      await patch({ objets: tous });
+      expect(await tachesDe('hubspot')).toEqual(copies);
+
+      expect((await patch({ objets: tous.slice(0, 3) })).statusCode).toBe(200);
+      expect(await tachesDe('hubspot')).toEqual([]);
+      expect(await tachesDe('natif')).toEqual(natives);
+      const { rows } = await t.owner.pool.query('select tache_id from sujets where id = $1', [
+        sujet.rows[0]?.id,
+      ]);
+      expect(rows).toEqual([{ tache_id: null }]);
+      const journal = await t.owner.pool.query<{ action: string }>(
+        'select action from journal where instance_id = $1 order by id desc limit 1',
+        [a.id],
+      );
+      expect(journal.rows[0]?.action).toContain(`${copies.length} tâches retirées de la copie`);
+      await syncConnexion(t.app.db, a, 'crm', deps());
+      expect(await tachesDe('hubspot')).toEqual([]);
+      expect(ecritures()).toBe(avant);
+
+      await patch({ objets: tous });
+      await syncConnexion(t.app.db, a, 'crm', deps());
+      expect((await tachesDe('hubspot')).length).toBe(copies.length);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('removes the copies of records merged away or deleted in HubSpot, and keeps the others', async () => {
     const mirrored = async (table: string, sourceId: string) =>
       (

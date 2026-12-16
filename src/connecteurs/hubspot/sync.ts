@@ -2,6 +2,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { connexions } from '../../connexions/schema.js';
 import { remplacerLiensHubspot, reparerPrincipaux } from '../../crm/liens.js';
 import { supprimerLocalement, verifierSansBloquant } from '../../crm/suppression.js';
+import { sujets } from '../../inbox/schema.js';
 import { logEvent } from '../../journal/service.js';
 import type { SyncCtx, SyncReport } from '../../connexions/types.js';
 import {
@@ -468,4 +469,20 @@ export async function retirerDomainesExclus(tx: Tx, domaines: string[]): Promise
     .map((e) => e.id);
   await retirer(tx, contactIds, entrepriseIds);
   return contactIds.length + entrepriseIds.length;
+}
+
+// Removes the mirrored tasks of an instance that no longer follows them (HubSpot is untouched).
+// Inbox entries linked to them stay, without the link. Returns the number removed.
+export async function retirerTaches(tx: Tx): Promise<number> {
+  const copies = and(eq(taches.instanceId, currentInstance), eq(taches.source, SOURCE));
+  await tx
+    .update(sujets)
+    .set({ tacheId: null })
+    .where(
+      and(
+        eq(sujets.instanceId, currentInstance),
+        inArray(sujets.tacheId, tx.select({ id: taches.id }).from(taches).where(copies)),
+      ),
+    );
+  return (await tx.delete(taches).where(copies).returning({ id: taches.id })).length;
 }
