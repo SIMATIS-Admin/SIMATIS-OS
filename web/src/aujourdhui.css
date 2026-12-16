@@ -272,6 +272,14 @@ li.aj-carte:not(.faite) {
   accent-color: var(--teal);
   cursor: pointer;
 }
+.aj-carte p.aj-note {
+  margin: 2px 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 .aj-carte-icone {
   display: grid;
   place-items: center;

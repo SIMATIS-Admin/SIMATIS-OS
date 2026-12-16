@@ -164,9 +164,9 @@ describe('Cockpit : sélection du jour', () => {
     await creer(mandat, 'Par contact', { ...mail, contactId });
     await creer(mandat, 'Demain', { ...mail, echeance: new Date('2027-01-12T23:00:00Z') });
     const { candidats } = await lire();
-    expect(candidats.map((c) => [c.titre, c.relance, c.personne]).sort()).toEqual([
-      ['Par affaire', true, contactId],
-      ['Par contact', true, contactId],
+    expect(candidats.map((c) => [c.titre, c.mail, c.personne]).sort()).toEqual([
+      ['Par affaire', 'relance', contactId],
+      ['Par contact', 'relance', contactId],
     ]);
     // Une relance cochée compte comme activité de l'affaire.
     const deps = { secretsDir, realWrites: false };

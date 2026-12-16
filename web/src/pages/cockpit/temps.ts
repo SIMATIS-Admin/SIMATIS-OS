@@ -66,34 +66,38 @@ export const resteEnCours = (
     ? Math.max(0, carte.minutes - Math.floor((maintenant - Date.parse(carte.depuis)) / MINUTE))
     : 0;
 
-// Les mails de relance d'un même espace, sur une seule carte.
-export type Relances = {
-  genre: 'relances';
+// Les mails d'un même espace, sur une seule carte. Ceux qui ne visent personne de connu ont la leur :
+// la séquence de relance ne saurait pas les écrire.
+export type Mails = {
+  genre: 'mails';
+  mail: 'relance' | 'autre';
   id: string;
   espace: string;
   taches: CandidatCockpit[];
   // Une personne citée par deux tâches ne reçoit qu'un mail : elle compte une fois, son temps aussi.
   personnes: number;
   minutes: number;
-  // D'autres relances de cet espace sont déjà proposées plus haut.
+  // D'autres mails de la même sorte sont déjà proposés plus haut.
   suite: boolean;
 };
-export type LigneCockpit = CandidatCockpit | Relances;
+export type LigneCockpit = CandidatCockpit | Mails;
 
 export const personneDe = (c: CandidatCockpit) => c.personne ?? c.id;
 
-const nouvelles = (espace: string, suite: boolean): Relances => ({
-  genre: 'relances',
-  id: `relances:${espace}${suite ? ':suite' : ''}`,
-  espace,
+const cleDe = (c: CandidatCockpit) => `mails:${c.mail}:${c.espace}`;
+const nouveaux = (c: CandidatCockpit, suite: boolean): Mails => ({
+  genre: 'mails',
+  mail: c.mail ?? 'autre',
+  id: `${cleDe(c)}${suite ? ':suite' : ''}`,
+  espace: c.espace,
   taches: [],
   personnes: 0,
   minutes: 0,
   suite,
 });
-const connait = (r: Relances, c: CandidatCockpit) =>
+const connait = (r: Mails, c: CandidatCockpit) =>
   r.taches.some((t) => personneDe(t) === personneDe(c));
-const joindre = (r: Relances, c: CandidatCockpit) => {
+const joindre = (r: Mails, c: CandidatCockpit) => {
   if (!connait(r, c)) {
     r.personnes += 1;
     r.minutes += c.minutes;
@@ -102,18 +106,18 @@ const joindre = (r: Relances, c: CandidatCockpit) => {
 };
 // Un mail seul n'a rien à regrouper : il garde sa carte et ses gestes.
 const alleger = (lignes: LigneCockpit[]): LigneCockpit[] =>
-  lignes.map((l) => (l.genre === 'relances' && l.taches.length === 1 ? (l.taches[0] ?? l) : l));
+  lignes.map((l) => (l.genre === 'mails' && l.taches.length === 1 ? (l.taches[0] ?? l) : l));
 
 // Prend les cartes dans l'ordre du serveur tant qu'elles tiennent ; une carte trop longue est
-// sautée. Les relances rejoignent une à une la carte de leur espace, à leur rang : elles ne prennent
+// sautée. Les mails rejoignent un à un la carte de leur espace, à leur rang : ils ne prennent
 // pas le temps d'une tâche plus pressée.
 export function remplir(candidats: CandidatCockpit[], minutes: number) {
   const cartes: LigneCockpit[] = [];
-  const groupes = new Map<string, Relances>();
+  const groupes = new Map<string, Mails>();
   let autres: CandidatCockpit[] = [];
   let reste = Math.max(0, minutes);
   for (const c of candidats) {
-    const groupe = c.relance ? groupes.get(c.espace) : undefined;
+    const groupe = c.mail ? groupes.get(cleDe(c)) : undefined;
     if (groupe && connait(groupe, c)) {
       joindre(groupe, c);
       continue;
@@ -123,36 +127,36 @@ export function remplir(candidats: CandidatCockpit[], minutes: number) {
       continue;
     }
     reste -= c.minutes;
-    if (!c.relance) {
+    if (!c.mail) {
       cartes.push(c);
       continue;
     }
-    const r = groupe ?? nouvelles(c.espace, false);
+    const r = groupe ?? nouveaux(c, false);
     if (!groupe) {
-      groupes.set(c.espace, r);
+      groupes.set(cleDe(c), r);
       cartes.push(r);
     }
     joindre(r, c);
     // Une tâche plus longue pour la même personne a pu être écartée avant : elle suit.
     const memes = autres.filter(
-      (x) => x.relance && x.espace === c.espace && personneDe(x) === personneDe(c),
+      (x) => x.mail && cleDe(x) === cleDe(c) && personneDe(x) === personneDe(c),
     );
     for (const x of memes) joindre(r, x);
     autres = autres.filter((x) => !memes.includes(x));
   }
   const urgentes = autres.filter((c) => c.urgence !== null);
   const plusTard: LigneCockpit[] = [...urgentes];
-  const suites = new Map<string, Relances>();
+  const suites = new Map<string, Mails>();
   for (const c of autres) {
     if (c.urgence !== null) continue;
-    if (!c.relance) {
+    if (!c.mail) {
       plusTard.push(c);
       continue;
     }
-    let r = suites.get(c.espace);
+    let r = suites.get(cleDe(c));
     if (!r) {
-      r = nouvelles(c.espace, groupes.has(c.espace));
-      suites.set(c.espace, r);
+      r = nouveaux(c, groupes.has(cleDe(c)));
+      suites.set(cleDe(c), r);
       plusTard.push(r);
     }
     joindre(r, c);

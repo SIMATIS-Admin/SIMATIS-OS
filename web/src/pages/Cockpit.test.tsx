@@ -233,8 +233,15 @@ describe('Cockpit', () => {
     });
     render(<Cockpit slug="simatis" />);
     const etat = await screen.findByRole('region', { name: 'État du Radar et du Pipeline' });
-    const radar = etat.querySelector<HTMLAnchorElement>('a[href="#/simatis/radar"]')!;
-    const pipeline = etat.querySelector<HTMLAnchorElement>('a[href="#/simatis/pipeline"]')!;
+    // Le cadre s'affiche avant ses liens, qui attendent le pipeline.
+    const lien = (ecran: string) =>
+      waitFor(() => {
+        const a = etat.querySelector(`a[href="#/simatis/${ecran}"]`);
+        if (!a) throw new Error(`lien ${ecran} absent`);
+        return a;
+      });
+    const radar = await lien('radar');
+    const pipeline = await lien('pipeline');
     expect(radar.textContent).toMatch(/Radaraffaires actives2à relancer1a répondu1/);
     expect(pipeline.textContent).toMatch(/Pipelineaffaire ouverte1inactive1action en retard1/);
   });

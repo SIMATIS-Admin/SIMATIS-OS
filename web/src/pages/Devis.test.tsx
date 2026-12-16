@@ -137,6 +137,8 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
     return json({ statut: 'demandee', demandeLe: '2026-11-21T00:00:00Z' });
   if (url.endsWith('/preparation') && method === 'DELETE') return json({ ok: true });
   if (url.endsWith('/version')) return json({ ...brouillon, id: 'd2', version: 2 });
+  // L'écran recharge la nouvelle version, parfois juste après la fin du test.
+  if (url.endsWith('/devis/d2')) return json({ ...brouillon, id: 'd2', version: 2 });
   return json({ id: 'd1', statut: 'proposee' });
 }
 
