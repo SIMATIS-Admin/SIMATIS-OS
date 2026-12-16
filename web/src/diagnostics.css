@@ -739,16 +739,25 @@
 }
 
 /* Test de VMA 3.3 : résultat en trois questions (à gauche) et préparation de l'échange (à droite). */
+/* Flex et non grille : la colonne de droite passe dessous dès que la place manque, selon la largeur
+   réelle du bloc (page complète ou fiche de la liste), et non celle de la fenêtre. */
 .rs-grille {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 18px;
-  align-items: start;
+  align-items: flex-start;
 }
-@media (max-width: 1100px) {
-  .rs-grille {
-    grid-template-columns: 1fr;
-  }
+.rs-grille > :first-child {
+  flex: 999 1 520px;
+  min-width: 0;
+}
+.rs-grille > :last-child {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+/* .rc est une grille à deux colonnes (résultat 3.0) : la synthèse 3.3 doit couvrir les deux. */
+.rc > .rs-grille {
+  grid-column: 1 / -1;
 }
 .rs-q {
   font: 700 12px/1.4 var(--f-title);
