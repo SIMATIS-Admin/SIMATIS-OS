@@ -160,6 +160,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           contactId: taches.contactId,
           opportuniteId: taches.opportuniteId,
           entrepriseId: taches.entrepriseId,
+          notes: taches.notes,
           personneId: sql<string | null>`coalesce(${taches.contactId}, ${opportunites.contactId})`,
         })
         .from(taches)

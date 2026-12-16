@@ -532,7 +532,7 @@ describe('Aujourdhui', () => {
         titre: `Relancer ${id}`,
         minutes: 5,
         estimee: true,
-        relance: true,
+        mail: 'relance',
         personne: id,
         ...c,
       });
@@ -577,6 +577,31 @@ describe('Aujourdhui', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Relancer m2' }));
       await waitFor(() => expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', 'm2'));
       expect(api.marquerTacheFaite).toHaveBeenCalledTimes(1);
+    });
+
+    it('les mails sans personne liée ont leur carte : la note se lit, aucune séquence ne s’ouvre', async () => {
+      const autre = (id: string, note: string) =>
+        relance(id, { mail: 'autre', titre: `Envoi ${id}`, personne: undefined, note });
+      await afficher(
+        jour({
+          candidats: [
+            autre('x1', '<p>Destinataire : <b>accueil@exemple.test</b></p>'),
+            relance('m1'),
+            autre('x2', '<div><p><br></p></div>'),
+            relance('m2'),
+          ],
+        }),
+      );
+      expect(titres()).toEqual(['Traiter 2 mails', 'Relancer 2 contacts']);
+      const voir = bouton('Voir les mails : Traiter 2 mails, Mandat Alpha');
+      expect(voir.textContent).toBe('Voir les mails');
+      fireEvent.click(voir);
+      expect(screen.getByText('Destinataire : accueil@exemple.test')).toBeTruthy();
+      expect(document.querySelectorAll('.aj-note')).toHaveLength(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(api.fetchTaches).not.toHaveBeenCalled();
+      expect(bouton('Commencer : Envoi x1')).toBeTruthy();
+      expect(bouton('Reporter à jeudi : Traiter 2 mails, Mandat Alpha')).toBeTruthy();
     });
 
     it('déroule un mail par contact, même dans une même entreprise, et rien ne part sans clic', async () => {

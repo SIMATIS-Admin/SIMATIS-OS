@@ -18,7 +18,7 @@ import {
 import { Fenetre } from '../Fenetre.js';
 import { jourParis, parisVersIso } from '../taches/creneaux.js';
 import { Alertes, type Alerte } from './Alertes.js';
-import { Carte, CarteRelances } from './Carte.js';
+import { Carte, CarteMails, Note } from './Carte.js';
 import { ConfierMission, MissionsConfiees } from './ConfierMission.js';
 import { MenuPlus } from './MenuPlus.js';
 import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
@@ -416,10 +416,10 @@ export function Aujourdhui({
   );
 
   const ligne = (l: LigneCockpit, rang: 'premiere' | 'suivante' | 'secondaire') =>
-    l.genre === 'relances' ? (
-      <CarteRelances
+    l.genre === 'mails' ? (
+      <CarteMails
         key={l.id}
-        relances={l}
+        mails={l}
         espace={nomEspace(l.espace)}
         reporterAu={quand}
         attente={!!attente[l.id]}
@@ -429,7 +429,7 @@ export function Aujourdhui({
         onReporter={() => reporter(l.id, l.taches, quand)}
       >
         {l.taches.map((c) => carte(c, 'secondaire'))}
-      </CarteRelances>
+      </CarteMails>
     ) : (
       carte(l, rang)
     );
@@ -837,6 +837,7 @@ function EnCours({
     <div className="aj-carte active" aria-busy={attente}>
       <p className="aj-espace">{espace}</p>
       <p className="aj-titre">{carte.titre}</p>
+      <Note texte={carte.note} />
       <p className="aj-meta">
         Commencé à {heureLisible(carte.depuis)}, {duree(carte.minutes)} prévues
       </p>

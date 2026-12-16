@@ -16,6 +16,7 @@ const tache = (id: string, t: Partial<TacheCandidate> = {}): TacheCandidate => (
   opportuniteId: null,
   entrepriseId: null,
   personneId: null,
+  notes: null,
   ...t,
 });
 const trier = (e: Partial<EntreesSelection>) =>
@@ -128,19 +129,29 @@ describe('trierCandidats', () => {
       ],
       sujets: [{ id: 's', titre: 'Sujet', slug: 'propre', echeance: null }],
     });
-    expect(r.filter((c) => c.relance).map((c) => c.sourceId)).toEqual(['semaine', 'mail']);
+    expect(r.filter((c) => c.mail).map((c) => c.sourceId)).toEqual(['semaine', 'mail']);
   });
 
-  it('une tâche liée au contact et une autre à son affaire visent la même personne', () => {
+  it('un mail sans personne garde sa note même à heure fixée', () => {
+    const r = trier({ taches: [tache('a', { type: 'email', notes: 'Note', avecHeure: true })] });
+    expect(r.map((c) => [c.urgence, c.mail, c.note])).toEqual([['heure', undefined, 'Note']]);
+  });
+
+  it('sans personne liée, un mail n’est pas une relance, et sa note dit quoi faire', () => {
     const r = trier({
       taches: [
-        tache('a', { type: 'email', contactId: 'c1', personneId: 'c1' }),
+        tache('a', { type: 'email', contactId: 'c1', personneId: 'c1', notes: 'Privé' }),
         tache('b', { type: 'email', opportuniteId: 'o1', personneId: 'c1' }),
         tache('c', { type: 'email', entrepriseId: 'e1' }),
-        tache('d', { type: 'email' }),
+        tache('d', { type: 'email', notes: 'Écrire à accueil@exemple.test' }),
       ],
     });
-    expect(r.map((c) => c.personne)).toEqual(['c1', 'c1', '#/propre/fiche/entreprise/e1', 'd']);
+    expect(r.map((c) => [c.mail, c.personne, c.note])).toEqual([
+      ['relance', 'c1', undefined],
+      ['relance', 'c1', undefined],
+      ['autre', undefined, undefined],
+      ['autre', undefined, 'Écrire à accueil@exemple.test'],
+    ]);
   });
 
   it('garde l’ordre d’arrivée à égalité, sans échéance compris', () => {

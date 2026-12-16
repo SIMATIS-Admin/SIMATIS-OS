@@ -18,6 +18,7 @@ export type TacheCandidate = TacheOuverte & {
   entrepriseId: string | null;
   // Le contact de la tâche, sinon celui de son affaire.
   personneId: string | null;
+  notes: string | null;
 };
 export type SujetCandidat = { id: string; titre: string; slug: string; echeance: Date | null };
 export type SeanceCandidate = {
@@ -46,10 +47,13 @@ export type Candidat = {
   ecran?: string;
   fiche?: string;
   mission?: boolean;
-  // Mail à regrouper avec ceux du même espace : une heure fixée ou une mission garde sa carte.
-  relance?: boolean;
+  // Mail à regrouper avec ceux du même espace : une heure fixée ou une mission garde sa carte. Sans
+  // personne liée, ce n'est pas une relance : l'OS ne saurait ni à qui ni quoi écrire.
+  mail?: 'relance' | 'autre';
   // À qui l'on écrit : deux tâches pour la même personne ne font qu'un mail.
   personne?: string;
+  // Ce que la tâche dit de faire, faute de personne (adresse, brouillon déjà prêt). HTML possible.
+  note?: string;
 };
 
 export type EntreesSelection = {
@@ -71,6 +75,10 @@ const ficheDe = (t: TacheCandidate): string | undefined => {
       : ['entreprise', t.entrepriseId];
   return id ? `#/${t.slug}/fiche/${kind}/${id}` : undefined;
 };
+
+const NOTE_MAX = 10_000;
+const mailDe = (t: TacheCandidate): Pick<Candidat, 'mail' | 'personne'> =>
+  t.personneId ? { mail: 'relance', personne: t.personneId } : { mail: 'autre' };
 
 // Les rangs de la spec, du plus pressé au moins pressé. Un mail en retard n'est pas une urgence :
 // sinon les anciennes relances prendraient toutes les places chaque jour.
@@ -116,8 +124,9 @@ export function trierCandidats(e: EntreesSelection): Candidat[] {
         echeanceChoisie: t.echeanceChoisie,
         ...(fiche ? { fiche } : {}),
         ...(t.mission ? { mission: true } : {}),
-        ...(t.type === 'email' && urgence !== 'heure' && !t.mission
-          ? { relance: true, personne: t.personneId ?? fiche ?? t.id }
+        ...(t.type === 'email' && urgence !== 'heure' && !t.mission ? mailDe(t) : {}),
+        ...(t.type === 'email' && !t.personneId && t.notes
+          ? { note: t.notes.slice(0, NOTE_MAX) }
           : {}),
       },
       rang:

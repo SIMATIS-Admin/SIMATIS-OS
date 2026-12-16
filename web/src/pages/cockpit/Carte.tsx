@@ -1,8 +1,9 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import type { CandidatCockpit } from '../../api.js';
+import { htmlEnTexte } from '../../aideRelance.js';
 import { Icon } from '../../icons.js';
 import { UNITES, duree, estCleSeance, heureLisible } from './outils.js';
-import type { Relances } from './temps.js';
+import type { Mails } from './temps.js';
 
 const MIN = 5;
 const MAX = 480;
@@ -112,6 +113,7 @@ export function Carte({
       <div className="aj-carte-texte">
         <p className="aj-espace">{espace}</p>
         <p className="aj-titre">{carte.titre}</p>
+        <Note texte={carte.note} />
         <div className="aj-meta">
           <Duree carte={carte} onChange={(m) => actions.onDuree(carte, m)} />
           {cle && carte.objectif !== undefined && (
@@ -148,13 +150,54 @@ export function Carte({
   );
 }
 
-export const titreRelances = ({ personnes, suite }: Relances) =>
-  `Relancer ${personnes} ${suite ? (personnes > 1 ? 'autres ' : 'autre ') : ''}contact${personnes > 1 ? 's' : ''}`;
+export const titreMails = ({ mail, personnes, suite }: Mails) => {
+  const s = personnes > 1 ? 's' : '';
+  const n = `${personnes} ${suite ? `autre${s} ` : ''}`;
+  return mail === 'relance' ? `Relancer ${n}contact${s}` : `Traiter ${n}mail${s}`;
+};
 
-// Les mails de relance d'un espace : on les déroule un par un, on les reporte ensemble, ou on ouvre
-// le détail pour en traiter un à part. Pas de case « fait » : elle en cocherait plusieurs d'un coup.
-export function CarteRelances({
-  relances,
+// Les notes viennent du CRM (HTML) ou de l'OS (texte brut) : une adresse entre chevrons n'est pas une
+// balise, l'adresse d'un lien doit rester lisible, et le serveur a pu couper au milieu d'une balise.
+export const noteEnTexte = (note: string) =>
+  htmlEnTexte(
+    note
+      .replace(/<([^<>\s@]+@[^<>\s@]+)>/g, '&lt;$1&gt;')
+      .replace(
+        /<a\b[^>]*?href="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi,
+        (_, lien: string, texte: string) => (texte.includes(lien) ? texte : `${texte} (${lien})`),
+      )
+      .replace(/<\/?[a-z][^<>]*$/i, ''),
+  );
+
+// Ce que la note d'une tâche dit de faire ; rien si elle est vide, même avec des balises.
+const NOTE_VISIBLE = 400;
+export function Note({ texte }: { texte: string | undefined }) {
+  const [entiere, setEntiere] = useState(false);
+  const note = noteEnTexte(texte ?? '');
+  if (!note) return null;
+  const longue = note.length > NOTE_VISIBLE;
+  return (
+    <>
+      <p className="aj-note">{longue && !entiere ? `${note.slice(0, NOTE_VISIBLE)}…` : note}</p>
+      {longue && (
+        <button
+          type="button"
+          className="aj-reporter"
+          aria-expanded={entiere}
+          onClick={() => setEntiere(!entiere)}
+        >
+          {entiere ? 'Réduire la note' : 'Lire toute la note'}
+        </button>
+      )}
+    </>
+  );
+}
+
+// Les mails d'un espace : on déroule les relances une par une, on reporte le tout, ou on ouvre le
+// détail pour en traiter un à part. Sans personne liée, il n'y a pas de séquence : le détail, avec la
+// note de chaque tâche, est le geste principal. Pas de case « fait » : elle en cocherait plusieurs d'un coup.
+export function CarteMails({
+  mails,
   espace,
   reporterAu,
   attente,
@@ -164,7 +207,7 @@ export function CarteRelances({
   onReporter,
   children,
 }: {
-  relances: Relances;
+  mails: Mails;
   espace: string;
   reporterAu: string;
   attente: boolean;
@@ -177,7 +220,14 @@ export function CarteRelances({
 }) {
   const [detail, setDetail] = useState(false);
   const liste = useId();
-  const titre = titreRelances(relances);
+  const titre = titreMails(mails);
+  const relance = mails.mail === 'relance';
+  const bascule = {
+    'aria-expanded': detail,
+    'aria-controls': liste,
+    'aria-label': `${detail ? 'Masquer' : 'Voir'} ${relance ? 'le détail' : 'les mails'} : ${titre}, ${espace}`,
+    onClick: () => setDetail(!detail),
+  };
   return (
     <li className={`aj-carte${secondaire ? ' secondaire' : ''}`} aria-busy={attente}>
       <span className="aj-carte-icone" aria-hidden="true">
@@ -187,17 +237,12 @@ export function CarteRelances({
         <p className="aj-espace">{espace}</p>
         <p className="aj-titre">{titre}</p>
         <div className="aj-meta">
-          <span className="aj-duree">environ {duree(relances.minutes)}</span>
-          <button
-            type="button"
-            className="aj-reporter"
-            aria-expanded={detail}
-            aria-controls={liste}
-            aria-label={`${detail ? 'Masquer' : 'Voir'} le détail : ${titre}, ${espace}`}
-            onClick={() => setDetail(!detail)}
-          >
-            {detail ? 'Masquer le détail' : 'Voir le détail'}
-          </button>
+          <span className="aj-duree">environ {duree(mails.minutes)}</span>
+          {relance && (
+            <button type="button" className="aj-reporter" {...bascule}>
+              {detail ? 'Masquer le détail' : 'Voir le détail'}
+            </button>
+          )}
           <button
             type="button"
             className="aj-reporter"
@@ -211,10 +256,11 @@ export function CarteRelances({
       <button
         type="button"
         className={`btn sm${premiere ? ' primary' : ''}`}
-        aria-label={`Commencer : ${titre}, ${espace}`}
-        onClick={onLancer}
+        {...(relance
+          ? { 'aria-label': `Commencer : ${titre}, ${espace}`, onClick: onLancer }
+          : bascule)}
       >
-        Commencer
+        {relance ? 'Commencer' : detail ? 'Masquer les mails' : 'Voir les mails'}
       </button>
       <ul id={liste} className="aj-liste aj-detail" hidden={!detail}>
         {detail && children}

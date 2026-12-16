@@ -100,9 +100,9 @@ describe('remplir', () => {
 
 describe('remplir : les relances d’un même espace', () => {
   const mail = (id: string, c: Partial<CandidatCockpit> = {}) =>
-    carte(id, 5, { relance: true, personne: id, ...c });
+    carte(id, 5, { mail: 'relance', personne: id, ...c });
   const vue = (l: LigneCockpit) =>
-    l.genre === 'relances' ? [l.espace, l.taches.map((t) => t.id).join(), l.personnes] : l.id;
+    l.genre === 'mails' ? [l.espace, l.taches.map((t) => t.id).join(), l.personnes] : l.id;
 
   it('forment une seule carte, à la place du premier mail, limitée au temps choisi', () => {
     const r = remplir([mail('m1'), carte('t', 10), mail('m2'), mail('m3'), mail('m4')], 25);
@@ -131,6 +131,17 @@ describe('remplir : les relances d’un même espace', () => {
       't2',
     ]);
     expect(r.plusTard.map(vue)).toEqual(['t3']);
+  });
+
+  it('un mail sans personne liée ne se mêle jamais aux relances du même espace', () => {
+    const autre = (id: string) => carte(id, 5, { mail: 'autre' });
+    const r = remplir([autre('x1'), mail('m1'), autre('x2'), mail('m2'), autre('x3')], 20);
+    expect(r.cartes.map((l) => (l.genre === 'mails' ? [l.mail, l.personnes] : l.id))).toEqual([
+      ['autre', 2],
+      ['relance', 2],
+    ]);
+    expect(r.plusTard.map(vue)).toEqual(['x3']);
+    expect(new Set(r.cartes.map((l) => l.id)).size).toBe(2);
   });
 
   it('un mail seul reste une carte ordinaire', () => {
