@@ -1,5 +1,7 @@
-import type { Audio, Brouillon } from './types.js';
+import type { Audio, Brouillon, DossiersAutis } from './types.js';
 export interface Stockage {
+  dossiers?(): Promise<DossiersAutis | undefined>;
+  sauverDossiers?(etat: DossiersAutis): Promise<void>;
   notes(): Promise<Brouillon[]>;
   sauver(note: Brouillon): Promise<void>;
   audio(): Promise<Audio[]>;
@@ -11,10 +13,13 @@ export class StockageLocal implements Stockage {
   private base: Promise<IDBDatabase>;
   constructor() {
     this.base = new Promise((resolve, reject) => {
-      const demande = indexedDB.open('autis-notes-v1', 1);
+      const demande = indexedDB.open('autis-notes-v1', 2);
       demande.onupgradeneeded = () => {
-        demande.result.createObjectStore('notes', { keyPath: 'id' });
-        demande.result.createObjectStore('audio', { keyPath: 'cle' });
+        if (!demande.result.objectStoreNames.contains('notes'))
+          demande.result.createObjectStore('notes', { keyPath: 'id' });
+        if (!demande.result.objectStoreNames.contains('audio'))
+          demande.result.createObjectStore('audio', { keyPath: 'cle' });
+        demande.result.createObjectStore('classement');
       };
       demande.onsuccess = () => resolve(demande.result);
       demande.onerror = () => reject(new Error('Le stockage de cet appareil est indisponible.'));
@@ -39,6 +44,14 @@ export class StockageLocal implements Stockage {
       tx.onerror = () => reject(tx.error ?? new Error('La sauvegarde locale a été interrompue.'));
       tx.onabort = () => reject(tx.error ?? new Error('La sauvegarde locale a été interrompue.'));
       action(tx);
+    });
+  }
+  async dossiers() {
+    return (await this.lire<DossiersAutis>('classement'))[0];
+  }
+  sauverDossiers(etat: DossiersAutis) {
+    return this.ecrire(['classement'], (tx) => {
+      tx.objectStore('classement').put(etat, 'dossiers');
     });
   }
   notes() {

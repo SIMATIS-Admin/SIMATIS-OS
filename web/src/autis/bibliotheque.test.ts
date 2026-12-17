@@ -34,6 +34,7 @@ function serveur() {
   let envois = 0;
   const appeler = async <T>(url: string, options: RequestInit = {}): Promise<T> => {
     if (!disponible) throw new TypeError('Hors ligne');
+    if (url === '/dossiers') return { revision: 0, dossiers: [] } as T;
     if (url === '/etat') return { transcription: true, cerveau: true } as T;
     if (url === '/notes') return [...notes.values()].map((n) => structuredClone(n)) as T;
     const id = url.split('/')[2]!;

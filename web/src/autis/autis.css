@@ -1312,3 +1312,238 @@ p {
   cursor: pointer;
   padding: 12px 0;
 }
+
+/* Le classement reste une navigation compacte, partagée par Mac et téléphone. */
+.autis-rangement {
+  margin-block: 16px;
+  min-width: 0;
+}
+.autis-rangement-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.autis-rangement-entete h2 {
+  font-size: 14px;
+  margin: 0;
+}
+.autis-rangement-entete button {
+  font-size: 12px;
+}
+.autis-rangement-aide,
+.autis-rangement-statut {
+  color: var(--secondaire);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.autis-rangement-statut:empty {
+  display: none;
+}
+.autis-arbre {
+  max-height: 260px;
+  overflow: auto;
+  scrollbar-color: var(--trait) transparent;
+}
+.autis-arbre > button,
+.autis-dossier-ligne {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  gap: 4px;
+}
+.autis-arbre svg,
+.autis-deplacer svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.autis-arbre > button {
+  padding: 8px;
+  text-align: left;
+}
+.autis-arbre button[aria-pressed='true'] {
+  background: var(--selection);
+  color: var(--encre);
+}
+.autis-arbre small {
+  color: var(--secondaire);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.autis-dossier-retrait,
+.autis-replier-vide {
+  flex-shrink: 0;
+}
+.autis-replier-vide {
+  width: 20px;
+}
+.autis-arbre .autis-replier {
+  padding: 0;
+  min-width: 20px;
+  width: 20px;
+  border: 0;
+  background: transparent;
+}
+.autis-arbre .autis-replier svg {
+  width: 14px;
+  height: 14px;
+}
+.autis-dossier-destination {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 4px;
+  text-align: left;
+}
+.autis-dossier-destination span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.autis-arbre .autis-dossier-menu {
+  min-width: 28px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+}
+.autis-depot {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--selection);
+  border-radius: 8px;
+}
+.autis-dossier-formulaire {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding-block: 12px;
+  border-block: 1px solid var(--trait);
+}
+.autis-dossier-formulaire label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.autis-dossier-formulaire input,
+.autis-dossier-formulaire select,
+.autis-deplacer select,
+.autis-tri select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--fond);
+  color: var(--encre);
+  border: 1px solid var(--trait);
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+}
+.autis-dossier-formulaire > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.autis-deplacer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+  font-size: 14px;
+}
+.autis-deplacer select {
+  flex: 1;
+}
+.autis-tri {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--secondaire);
+}
+.autis-tri select {
+  flex: 1;
+}
+.autis-filtres {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.autis-note[draggable='true'],
+.autis-recents > button[draggable='true'],
+.autis-dossier-destination[draggable='true'] {
+  cursor: grab;
+}
+.autis-note[draggable='true']:active,
+.autis-recents > button[draggable='true']:active {
+  cursor: grabbing;
+}
+.autis-mac .autis-sidebar {
+  overflow-y: auto;
+}
+.autis-liste-titre h1 {
+  overflow-wrap: anywhere;
+}
+
+.autis-arbre > button,
+.autis-arbre .autis-dossier-destination {
+  border: 0;
+  background: transparent;
+}
+.autis-rangement,
+.autis-filtres {
+  flex-shrink: 0;
+}
+.autis-filtres .autis-recherche {
+  margin-bottom: 0;
+}
+.autis select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (min-width: 701px) and (min-height: 501px) {
+  .autis-mac .autis-nouvelle {
+    margin-bottom: 8px;
+  }
+  .autis-mac .autis-dossiers {
+    margin-bottom: 0;
+  }
+  .autis-mac .autis-rangement {
+    margin-block: 12px;
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  .autis-mac .autis-rangement-entete button {
+    min-height: 32px;
+    padding: 6px 8px;
+  }
+  .autis-mac .autis-arbre {
+    max-height: 140px;
+  }
+  .autis-mac .autis-notes {
+    flex: 1 0 112px;
+  }
+  .autis-mac .autis-liste-titre {
+    flex-shrink: 0;
+    margin-bottom: 8px;
+  }
+  .autis-mac .autis-nav-bas {
+    flex-shrink: 0;
+    padding-top: 4px;
+  }
+}
+
+.autis-mac .autis-note {
+  min-height: 76px;
+  gap: 4px;
+}
+.autis-mac .autis-extrait {
+  display: none;
+}

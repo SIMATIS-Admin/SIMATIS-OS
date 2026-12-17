@@ -207,12 +207,17 @@ struct VueAppli: View {
     private var liste: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Enregistrements").font(.title3.weight(.semibold))
+                Text("Enregistrements récents").font(.title3.weight(.semibold))
                 Spacer()
                 Text("\(modele.enregistrements.count)").font(AutisIdentite.detail.monospacedDigit())
                     .foregroundStyle(AutisIdentite.secondaire)
                     .accessibilityLabel("\(modele.enregistrements.count) enregistrements")
             }
+            Button { modele.ouvrirNote() } label: {
+                Label("Renommer et ranger dans Mes notes", systemImage: "folder")
+            }
+            Text("Les enregistrements transcrits sont disponibles dans Mes notes : dossiers, sous-dossiers et archives.")
+                .font(AutisIdentite.legende).foregroundStyle(AutisIdentite.secondaire)
             TextField("Rechercher un enregistrement", text: $etat.recherche)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Rechercher un enregistrement")
@@ -242,6 +247,10 @@ struct VueAppli: View {
                                 .foregroundStyle(e.aResume ? AutisIdentite.succes : AutisIdentite.secondaire)
                         }
                         Spacer(minLength: 4)
+                        if e.statut == "transcrit" {
+                            Button("Ranger") { modele.ouvrirNote(e.id) }
+                                .help("Ouvrir cet enregistrement dans Mes notes pour le renommer, le déplacer ou l’archiver")
+                        }
                         Button(etat.ouverts.contains(e.id) ? "Masquer" : "Voir") { basculer(e) }
                             .controlSize(.regular).fixedSize()
                         Button(role: .destructive) { etat.aSupprimer = e } label: {

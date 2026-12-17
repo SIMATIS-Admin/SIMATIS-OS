@@ -1,8 +1,10 @@
 import { api, ErreurAPI, json, type Brouillon, type EtatServeur, type Note } from './types.js';
+import type { DossiersAutis } from './types.js';
 import type { Stockage } from './stockage.js';
 type Appel = typeof api;
 export class BibliothequeAutis {
   notes = new Map<string, Brouillon>();
+  dossiers: DossiersAutis = { revision: 0, dossiers: [] };
   serveur: EtatServeur | null = null;
   connecte = false;
   message = '';
@@ -20,6 +22,7 @@ export class BibliothequeAutis {
     return this.ecriture;
   }
   async charger() {
+    this.dossiers = (await this.stockage.dossiers?.()) ?? this.dossiers;
     for (const n of await this.stockage.notes()) {
       if (n.capture && !n.capture.terminee) {
         n.capture.terminee = true;
@@ -176,6 +179,8 @@ export class BibliothequeAutis {
           await this.enregistrer({ ...local, morceaux: n.morceaux, envoi: n.envoi });
         } else await this.enregistrer(n);
       }
+      this.dossiers = await this.appeler<DossiersAutis>('/dossiers');
+      await this.stockage.sauverDossiers?.(this.dossiers);
       this.connecte = true;
     } catch (e) {
       this.connecte = false;
@@ -200,6 +205,60 @@ export class BibliothequeAutis {
     } finally {
       if (this.synchronisation === suivi) this.synchronisation = null;
     }
+  }
+  async modifierDossier(id: string, nom: string, parentId: string | null, supprimer = false) {
+    return this.operation(async () => {
+      if (!this.connecte) throw new Error('Reconnectez cet appareil pour modifier les dossiers.');
+      try {
+        this.dossiers = await this.appeler<DossiersAutis>(`/dossiers/${id}`, {
+          ...json({ revision: this.dossiers.revision, nom, parentId }),
+          method: supprimer ? 'DELETE' : 'PUT',
+        });
+        await this.stockage.sauverDossiers?.(this.dossiers);
+      } catch (e) {
+        if (e instanceof ErreurAPI && e.statut === 409) {
+          this.dossiers = await this.appeler<DossiersAutis>('/dossiers');
+          await this.stockage.sauverDossiers?.(this.dossiers);
+        }
+        throw e;
+      } finally {
+        this.notifier();
+      }
+    });
+  }
+  async archiver(id: string, archive: boolean) {
+    await this.sauver();
+    return this.operation(async () => {
+      const n = this.notes.get(id);
+      if (!n || n.local || n.conflit || n.capture || !this.connecte)
+        throw new Error(
+          'Terminez la capture et attendez la sauvegarde avant d’archiver cet enregistrement.',
+        );
+      const retour = await this.appeler<Note>(`/notes/${id}/archive`, json({ archive }));
+      await this.enregistrer({
+        ...this.notes.get(id)!,
+        archive: retour.archive,
+        modifieLe: retour.modifieLe,
+      });
+    });
+  }
+  async deplacer(id: string, dossierId: string | null) {
+    await this.sauver();
+    return this.operation(async () => {
+      const n = this.notes.get(id);
+      if (!n || n.local || n.conflit || !this.connecte)
+        throw new Error(
+          'Attendez la sauvegarde et reconnectez cet appareil pour déplacer l’enregistrement.',
+        );
+      const retour = await this.appeler<Note>(`/notes/${id}/dossier`, json({ dossierId }));
+      // Une saisie ou une capture peut continuer pendant la requête de classement.
+      const actuel = this.notes.get(id)!;
+      await this.enregistrer({
+        ...actuel,
+        dossierId: retour.dossierId,
+        modifieLe: retour.modifieLe,
+      });
+    });
   }
   async renommer(id: string, titre: string) {
     await this.sauver();
