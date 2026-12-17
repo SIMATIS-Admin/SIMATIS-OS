@@ -148,3 +148,66 @@ it('expose des routes validées pour créer, renommer, déplacer, ranger et supp
     await app.close();
   }
 });
+
+it('renomme le dossier d’accueil sans déplacer les prises et conserve son nom après redémarrage et modification des autres dossiers', async () => {
+  await notes.sauver(N, 'Prise fictive', 'Texte conservé', 0);
+  expect((await notes.lire(N)).dossierId).toBeUndefined();
+  await notes.renommerAccueil(0, 'Mon atelier');
+  await notes.modifierDossier(1, { id: A, nom: 'Visios', parentId: null });
+  expect(await new NotesAutis(dossier).dossiers()).toMatchObject({
+    revision: 2,
+    nomAccueil: 'Mon atelier',
+  });
+  expect(await notes.lire(N)).toMatchObject({
+    titre: 'Prise fictive',
+    texte: 'Texte conservé',
+    revision: 1,
+  });
+  expect((await notes.lire(N)).dossierId).toBeUndefined();
+  await expect(notes.renommerAccueil(0, 'Ancien nom')).rejects.toMatchObject({ statut: 409 });
+  await expect(notes.renommerAccueil(2, '  ')).rejects.toMatchObject({ statut: 400 });
+  await expect(notes.renommerAccueil(2, 'visios')).rejects.toMatchObject({ statut: 400 });
+  await expect(
+    notes.modifierDossier(2, { id: B, nom: 'MON ATELIER', parentId: null }),
+  ).rejects.toMatchObject({ statut: 400 });
+});
+it('permet de renommer À trier par son API et refuse de supprimer ce dossier permanent même vide', async () => {
+  const app = Fastify();
+  registerAutisRoutes(app, notes, () => ({ transcription: false, cerveau: false }));
+  try {
+    const retour = await app.inject({
+      method: 'PUT',
+      url: '/api/autis/dossiers/accueil',
+      payload: { revision: 0, nom: ' Carnet de travail ' },
+    });
+    expect(retour.statusCode).toBe(200);
+    expect(retour.json()).toMatchObject({
+      revision: 1,
+      nomAccueil: 'Carnet de travail',
+      dossiers: [],
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'DELETE',
+          url: '/api/autis/dossiers/accueil',
+          payload: { revision: 1 },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect((await app.inject('/api/autis/dossiers')).json()).toMatchObject({
+      nomAccueil: 'Carnet de travail',
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: '/api/autis/dossiers/accueil',
+          payload: { revision: 1, nom: '' },
+        })
+      ).statusCode,
+    ).toBe(400);
+  } finally {
+    await app.close();
+  }
+});

@@ -1,5 +1,5 @@
 export type DossierAutis = { id: string; nom: string; parentId: string | null };
-export type DossiersAutis = { revision: number; dossiers: DossierAutis[] };
+export type DossiersAutis = { revision: number; dossiers: DossierAutis[]; nomAccueil?: string };
 export type Note = {
   dossierId?: string | null;
   nature?: 'idee' | 'reunion' | 'session';

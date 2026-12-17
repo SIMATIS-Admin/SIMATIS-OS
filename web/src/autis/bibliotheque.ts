@@ -6,6 +6,9 @@ export class BibliothequeAutis {
   notes = new Map<string, Brouillon>();
   dossiers: DossiersAutis = { revision: 0, dossiers: [] };
   serveur: EtatServeur | null = null;
+  get nomAccueil() {
+    return this.dossiers.nomAccueil ?? 'À trier';
+  }
   connecte = false;
   message = '';
   private synchronisation: Promise<void> | null = null;

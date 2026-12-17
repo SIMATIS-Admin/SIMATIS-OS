@@ -41,7 +41,7 @@ export function DeplacerNote({
           void executer(() => b.deplacer(note.id, destination));
         }}
       >
-        <option value="">Sans dossier</option>
+        <option value="">{b.nomAccueil}</option>
         {cheminsDossiers(b.dossiers.dossiers).map((d) => (
           <option key={d.id} value={d.id}>
             {d.chemin}
@@ -141,19 +141,43 @@ export function RangementNotes({
       </div>
       <p className="autis-rangement-aide">Glissez ici pour ranger.</p>
       <div className="autis-arbre" aria-label="Dossiers d’enregistrements">
-        <button
-          className={survol === 'racine' ? 'autis-depot' : ''}
+        <div
+          className={`autis-dossier-ligne ${survol === 'racine' ? 'autis-depot' : ''}`}
           {...zone(null)}
-          aria-pressed={selection === ''}
-          onClick={() => choisir('')}
-          disabled={occupe}
         >
-          <DossierIcone />
-          <span>Sans dossier</span>
-          <small>
-            {[...b.notes.values()].filter((n) => !n.dossierId && n.archive === archives).length}
-          </small>
-        </button>
+          <span className="autis-replier-vide" />
+          <button
+            className="autis-dossier-destination"
+            aria-label={`Ouvrir ${b.nomAccueil}`}
+            title="Dossier d’accueil permanent"
+            aria-pressed={selection === ''}
+            onClick={() => choisir('')}
+            disabled={occupe}
+          >
+            <DossierIcone />
+            <span>{b.nomAccueil}</span>
+            <small>
+              {[...b.notes.values()].filter((n) => !n.dossierId && n.archive === archives).length}
+            </small>
+          </button>
+          <button
+            className="autis-dossier-menu"
+            aria-label={`Renommer le dossier ${b.nomAccueil}`}
+            title="Renommer le dossier d’accueil"
+            disabled={desactive}
+            onClick={() => ouvrir({ id: 'accueil', nom: b.nomAccueil, parentId: null })}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <path d="m4 16 12-12 4 4L8 20H4Z" />
+            </svg>
+          </button>
+        </div>
         {dossiers
           .filter((d) => !cache(d))
           .map((d) => (
@@ -255,19 +279,26 @@ export function RangementNotes({
               disabled={occupe}
             />
           </label>
-          <label>
-            Dans le dossier
-            <select value={parent} onChange={(e) => setParent(e.target.value)} disabled={occupe}>
-              <option value="">À la racine</option>
-              {dossiers
-                .filter((d) => !edition || !dansSousArbre(b.dossiers.dossiers, edition.id, d.id))
-                .map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.chemin}
-                  </option>
-                ))}
-            </select>
-          </label>
+          {edition?.id === 'accueil' ? (
+            <p className="autis-rangement-aide">
+              Dossier d’accueil : les nouveaux enregistrements arrivent ici. Il reste toujours
+              disponible, même vide.
+            </p>
+          ) : (
+            <label>
+              Dans le dossier
+              <select value={parent} onChange={(e) => setParent(e.target.value)} disabled={occupe}>
+                <option value="">À la racine</option>
+                {dossiers
+                  .filter((d) => !edition || !dansSousArbre(b.dossiers.dossiers, edition.id, d.id))
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.chemin}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <div>
             <button type="submit" disabled={desactive || !nom.trim()}>
               Enregistrer le dossier
@@ -283,7 +314,7 @@ export function RangementNotes({
               Annuler
             </button>
           </div>
-          {edition && (
+          {edition && edition.id !== 'accueil' && (
             <button
               className="autis-supprimer"
               type="button"
