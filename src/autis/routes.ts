@@ -71,6 +71,32 @@ export function registerAutisRoutes(
         if (!c.success) throw new ErreurAutis('Vérifiez le fournisseur et la clé API saisie.');
         return reglages.sauver(c.data.revision, c.data.fournisseur, c.data.cle);
       });
+      a.get('/dossiers', () => notes.dossiers());
+      a.put('/dossiers/:id', async (r) => {
+        const c = z
+          .object({
+            revision: z.number().int().min(0),
+            nom: z.string().trim().min(1).max(100),
+            parentId: z.string().uuid().nullable(),
+          })
+          .parse(r.body);
+        return notes.modifierDossier(c.revision, {
+          id: idParams.parse(r.params).id,
+          nom: c.nom,
+          parentId: c.parentId,
+        });
+      });
+      a.delete('/dossiers/:id', async (r) => {
+        const c = z.object({ revision: z.number().int().min(0) }).parse(r.body);
+        return notes.modifierDossier(c.revision, {
+          id: idParams.parse(r.params).id,
+          supprimer: true,
+        });
+      });
+      a.post('/notes/:id/dossier', async (r) => {
+        const c = z.object({ dossierId: z.string().uuid().nullable() }).parse(r.body);
+        return voir(await notes.deplacer(idParams.parse(r.params).id, c.dossierId));
+      });
       a.get('/notes', async () => (await notes.liste()).map(voir));
       a.post<{ Params: { id: string } }>('/notes/:id/synthese', async (r) => {
         if (!etat().relecture)

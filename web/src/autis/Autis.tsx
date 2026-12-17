@@ -1,3 +1,5 @@
+import { RangementNotes, DeplacerNote } from './RangementNotes.js';
+import { TYPE_NOTE, cheminsDossiers } from './dossiers.js';
 import { ReglagesRelecture } from './ReglagesRelecture.js';
 import { useEffect, useRef, useState } from 'react';
 import { BibliothequeAutis } from './bibliotheque.js';
@@ -132,6 +134,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   });
   const [recherche, setRecherche] = useState('');
   const [archives, setArchives] = useState(false);
+  const [dossier, setDossier] = useState<string | null>(null);
+  const [tri, setTri] = useState('recent');
   const [mobileEdition, setMobileEdition] = useState(() =>
     new URLSearchParams(window.location.search).has('note'),
   );
@@ -208,6 +212,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     }, 1000);
     return () => clearInterval(timer);
   }, [ecoute, b]);
+  useEffect(() => {
+    if (b.connecte && dossier && !b.dossiers.dossiers.some((d) => d.id === dossier))
+      setDossier(null);
+  }, [b.connecte, b.dossiers, dossier]);
   const note = id ? b.notes.get(id) : undefined;
   const enregistrement = ecoute ? b.notes.get(ecoute) : undefined;
   const sourcesFusionnees = new Set(
@@ -216,8 +224,19 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       .flatMap((n) => n.parties?.map((p) => p.id) ?? []),
   );
   const notes = [...b.notes.values()]
-    .filter((n) => n.archive === archives && !sourcesFusionnees.has(n.id))
-    .sort((a, c) => c.modifieLe.localeCompare(a.modifieLe));
+    .filter(
+      (n) =>
+        n.archive === archives &&
+        !sourcesFusionnees.has(n.id) &&
+        (dossier === null || (n.dossierId ?? '') === dossier),
+    )
+    .sort((a, c) =>
+      tri === 'nom'
+        ? a.titre.localeCompare(c.titre, 'fr', { numeric: true })
+        : tri === 'ancien'
+          ? a.creeLe.localeCompare(c.creeLe)
+          : c.creeLe.localeCompare(a.creeLe),
+    );
   const filtre = recherche
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
@@ -355,11 +374,73 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           : 'Copie disponible sur cet appareil';
   const changerDossier = (archive: boolean) => {
     setArchives(archive);
+    setDossier(null);
     setId(null);
     setRecherche('');
     setMobileEdition(false);
     setAide(false);
   };
+  const choisirDossier = (destination: string | null) => {
+    setDossier(destination);
+    setId(null);
+    setMobileEdition(false);
+    setAide(false);
+  };
+  const depotArchive = {
+    onDragEnter: (e: React.DragEvent) => {
+      if (attente || preparation || !b.connecte || !e.dataTransfer.types.includes(TYPE_NOTE))
+        return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (attente || preparation || !b.connecte || !e.dataTransfer.types.includes(TYPE_NOTE))
+        return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const cible = e.dataTransfer.getData(TYPE_NOTE);
+      if (cible && !attente && !preparation) void garde(() => b.archiver(cible, true));
+    },
+  };
+  const nomDossier =
+    dossier === ''
+      ? 'Sans dossier'
+      : cheminsDossiers(b.dossiers.dossiers).find((d) => d.id === dossier)?.chemin;
+  const rangement = (
+    <RangementNotes
+      b={b}
+      selection={dossier}
+      choisir={choisirDossier}
+      archives={archives}
+      occupe={attente || preparation}
+      executer={garde}
+    />
+  );
+  const rechercheEtTri = (
+    <div className="autis-filtres">
+      <label className="autis-recherche">
+        <Icone nom="chercher" />
+        <input
+          type="search"
+          placeholder="Rechercher un enregistrement"
+          aria-label="Rechercher une note"
+          value={recherche}
+          onChange={(e) => setRecherche(e.target.value)}
+        />
+      </label>
+      <label className="autis-tri">
+        Trier par
+        <select value={tri} onChange={(e) => setTri(e.target.value)}>
+          <option value="recent">Plus récents</option>
+          <option value="ancien">Plus anciens</option>
+          <option value="nom">Nom de A à Z</option>
+        </select>
+      </label>
+    </div>
+  );
   return (
     <div
       className={`autis ${mobileEdition ? 'autis-edition' : ''} ${cadreMac ? 'autis-mac' : 'autis-simple'}`}
@@ -390,34 +471,30 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           </button>
           <nav className="autis-dossiers" aria-label="Bibliothèque">
             <button
-              aria-pressed={!archives}
+              aria-pressed={!archives && dossier === null}
               onClick={() => changerDossier(false)}
               disabled={preparation}
             >
               <Icone nom="note" /> Mes notes
             </button>
             <button
-              aria-pressed={archives}
+              {...depotArchive}
+              aria-pressed={archives && dossier === null}
               onClick={() => changerDossier(true)}
               disabled={preparation}
             >
               <Icone nom="archive" /> Archives
             </button>
           </nav>
+          {rangement}
           <div className="autis-liste-titre">
-            <h1>{archives ? 'Archives' : 'Mes notes'}</h1>
+            <h1>
+              {nomDossier || (archives ? 'Archives' : 'Mes notes')}
+              {nomDossier && archives ? ' · Archives' : ''}
+            </h1>
             <span aria-label={`${visibles.length} note(s) affichée(s)`}>{visibles.length}</span>
           </div>
-          <label className="autis-recherche">
-            <Icone nom="chercher" />
-            <input
-              type="search"
-              placeholder="Rechercher une note"
-              aria-label="Rechercher une note"
-              value={recherche}
-              onChange={(e) => setRecherche(e.target.value)}
-            />
-          </label>
+          {rechercheEtTri}
           <nav className="autis-notes" aria-label="Choisir une note">
             {!charge ? (
               <p className="autis-discret" role="status">
@@ -435,6 +512,11 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               visibles.map((n) => (
                 <button
                   key={n.id}
+                  draggable={!attente && !preparation && !n.capture && b.connecte}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(TYPE_NOTE, n.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
                   className={`autis-note ${n.id === id ? 'selectionnee' : ''}`}
                   aria-current={n.id === id ? 'page' : undefined}
                   disabled={preparation}
@@ -608,6 +690,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 <Icone nom={note.local || note.conflit ? 'reprise' : 'check'} />
                 {sauvegarde}
               </p>
+              <DeplacerNote b={b} note={note} occupe={attente || preparation} executer={garde} />
               <GestionSessions
                 bibliotheque={b}
                 note={note}
@@ -778,12 +861,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   <button
                     onClick={() =>
                       void garde(async () => {
-                        await b.sauver();
-                        if (b.notes.get(note.id)?.local)
-                          throw new Error(
-                            'La note attend sa sauvegarde sur le serveur. Réessayez après reconnexion.',
-                          );
-                        await b.action(note.id, 'archive', !note.archive);
+                        await b.archiver(note.id, !note.archive);
                       })
                     }
                     disabled={bloquee || attente}
@@ -893,15 +971,31 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 l’enregistrement.
               </p>
               <div className="autis-recents-entete">
-                <h2>{archives ? 'Archives' : 'Vos derniers enregistrements'}</h2>
-                <button onClick={() => changerDossier(!archives)}>
+                <h2>
+                  {nomDossier || (archives ? 'Archives' : 'Vos enregistrements')}
+                  {nomDossier && archives ? ' · Archives' : ''}
+                </h2>
+                <button
+                  {...(!archives ? depotArchive : {})}
+                  onClick={() => changerDossier(!archives)}
+                >
                   {archives ? 'Revenir aux récents' : 'Archives'}
                 </button>
               </div>
+              {rangement}
+              {dossier !== null && (
+                <button onClick={() => choisirDossier(null)}>Tous les enregistrements</button>
+              )}
+              {rechercheEtTri}
               <div className="autis-recents">
-                {(!charge ? [] : notes).map((n) => (
+                {(!charge ? [] : visibles).map((n) => (
                   <button
                     key={n.id}
+                    draggable={!attente && !preparation && !n.capture && b.connecte}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(TYPE_NOTE, n.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                    }}
                     onClick={() => {
                       setId(n.id);
                       setMobileEdition(true);
@@ -926,8 +1020,16 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                     <Icone nom="retour" />
                   </button>
                 ))}
-                {charge && !notes.length && (
-                  <p className="autis-discret">Vos enregistrements apparaîtront ici.</p>
+                {charge && !visibles.length && (
+                  <p className="autis-discret">
+                    {recherche
+                      ? 'Aucun enregistrement ne correspond à cette recherche.'
+                      : dossier !== null
+                        ? 'Aucun enregistrement dans ce dossier.'
+                        : archives
+                          ? 'Aucun enregistrement archivé.'
+                          : 'Vos enregistrements apparaîtront ici.'}
+                  </p>
                 )}
               </div>
             </section>

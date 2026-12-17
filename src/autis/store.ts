@@ -1,6 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  lireDossiers,
+  ecrireDossiers,
+  verifierArbre,
+  VERROU_DOSSIERS,
+  type DossierAutis,
+} from './dossiers.js';
 
 export type Morceau = {
   rang: number;
@@ -28,6 +35,7 @@ export type Relecture = {
 export const relectureEnCours = (n: { relecture?: Relecture }) =>
   n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours';
 export type NoteAutis = {
+  dossierId?: string | null;
   nature?: 'idee' | 'reunion' | 'session';
   parties?: { id: string; titre: string; creeLe: string; debut: number; nombre: number }[];
   fusion?: string;
@@ -210,6 +218,48 @@ export class NotesAutis {
         revision: note.revision + 1,
         modifieLe: maintenant,
       };
+    });
+  }
+  dossiers() {
+    return lireDossiers(this.dossier);
+  }
+  async modifierDossier(revision: number, dossier: DossierAutis | { id: string; supprimer: true }) {
+    return this.exclusif([VERROU_DOSSIERS], async () => {
+      const etat = await this.dossiers();
+      if (etat.revision !== revision)
+        throw new ErreurAutis('Les dossiers ont changé. Actualisez puis réessayez.', 409);
+      let dossiers = etat.dossiers.filter((d) => d.id !== dossier.id);
+      if ('supprimer' in dossier) {
+        if (!etat.dossiers.some((d) => d.id === dossier.id))
+          throw new ErreurAutis('Dossier introuvable.', 404);
+        if (
+          dossiers.some((d) => d.parentId === dossier.id) ||
+          (await this.liste()).some((n) => n.dossierId === dossier.id)
+        )
+          throw new ErreurAutis(
+            'Déplacez les enregistrements (y compris les archives) et les sous-dossiers avant de supprimer ce dossier.',
+            409,
+          );
+      } else {
+        const nom = dossier.nom.trim();
+        if (!nom || nom.length > 100)
+          throw new ErreurAutis('Donnez un nom de 1 à 100 caractères au dossier.');
+        dossiers = [...dossiers, { ...dossier, nom }];
+        verifierArbre(dossiers);
+      }
+      const suivant = { revision: etat.revision + 1, dossiers };
+      await ecrireDossiers(this.dossier, suivant);
+      return suivant;
+    });
+  }
+  async deplacer(id: string, dossierId: string | null) {
+    return this.exclusif([VERROU_DOSSIERS], async () => {
+      if (dossierId && !(await this.dossiers()).dossiers.some((d) => d.id === dossierId))
+        throw new ErreurAutis('Ce dossier n’existe plus. Choisissez un autre dossier.', 409);
+      return this.modifier(id, (n) => {
+        if (!n) throw new ErreurAutis('Note introuvable.', 404);
+        return { ...n, dossierId, modifieLe: new Date().toISOString() };
+      });
     });
   }
   async renommer(id: string, titre: string, revision: number) {

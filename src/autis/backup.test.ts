@@ -20,6 +20,7 @@ it('sauvegarde et vérifie textes et sons sans modifier les originaux, puis dét
     JSON.stringify({ titre: 'Démonstration', morceaux: [{ rang: 0 }] }),
   );
   await writeFile(path.join(source, 'audio/demo/0.audio'), 'Son fictif');
+  await writeFile(path.join(source, 'dossiers.json'), '{"revision":1,"dossiers":[]}');
   await writeFile(
     path.join(source, 'reglages-relecture.json'),
     '{"fournisseur":"anthropic","cles":{"anthropic":"fictive"}}',
@@ -41,6 +42,9 @@ it('sauvegarde et vérifie textes et sons sans modifier les originaux, puis dét
   try {
     await run('copier_autis "$1" "$2" && verifier_autis "$2"');
     expect(await readFile(path.join(copie, 'autis/audio/demo/0.audio'), 'utf8')).toBe('Son fictif');
+    expect(await readFile(path.join(copie, 'autis/dossiers.json'), 'utf8')).toContain(
+      '"revision":1',
+    );
     expect(await readFile(path.join(copie, 'autis/reglages-relecture.json'), 'utf8')).toContain(
       'anthropic',
     );

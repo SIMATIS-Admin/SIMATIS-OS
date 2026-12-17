@@ -19,6 +19,7 @@ copier_autis() {
       rm -rf "$copie_autis/autis/audio/$identifiant"
     done
   fi
+  if [ -f "$source_autis/dossiers.json" ]; then cp -p "$source_autis/dossiers.json" "$copie_autis/autis/" || return 1; fi
   if [ -f "$source_autis/reglages-relecture.json" ]; then cp -p "$source_autis/reglages-relecture.json" "$copie_autis/autis/" || return 1; fi
   (cd "$copie_autis" && find autis -type f -exec sha256sum {} + > autis.sha256)
 }
