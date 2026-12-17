@@ -223,6 +223,20 @@ export class NotesAutis {
   dossiers() {
     return lireDossiers(this.dossier);
   }
+  async renommerAccueil(revision: number, nom: string) {
+    return this.exclusif([VERROU_DOSSIERS], async () => {
+      const etat = await this.dossiers();
+      if (etat.revision !== revision)
+        throw new ErreurAutis('Les dossiers ont changé. Actualisez puis réessayez.', 409);
+      nom = nom.trim();
+      if (!nom || nom.length > 100)
+        throw new ErreurAutis('Donnez un nom de 1 à 100 caractères au dossier.');
+      verifierArbre(etat.dossiers, nom);
+      const suivant = { ...etat, revision: etat.revision + 1, nomAccueil: nom };
+      await ecrireDossiers(this.dossier, suivant);
+      return suivant;
+    });
+  }
   async modifierDossier(revision: number, dossier: DossierAutis | { id: string; supprimer: true }) {
     return this.exclusif([VERROU_DOSSIERS], async () => {
       const etat = await this.dossiers();
@@ -245,9 +259,9 @@ export class NotesAutis {
         if (!nom || nom.length > 100)
           throw new ErreurAutis('Donnez un nom de 1 à 100 caractères au dossier.');
         dossiers = [...dossiers, { ...dossier, nom }];
-        verifierArbre(dossiers);
+        verifierArbre(dossiers, etat.nomAccueil ?? 'À trier');
       }
-      const suivant = { revision: etat.revision + 1, dossiers };
+      const suivant = { ...etat, revision: etat.revision + 1, dossiers };
       await ecrireDossiers(this.dossier, suivant);
       return suivant;
     });

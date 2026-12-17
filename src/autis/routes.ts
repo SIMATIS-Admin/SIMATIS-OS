@@ -72,6 +72,17 @@ export function registerAutisRoutes(
         return reglages.sauver(c.data.revision, c.data.fournisseur, c.data.cle);
       });
       a.get('/dossiers', () => notes.dossiers());
+      a.put('/dossiers/accueil', async (r) => {
+        const c = z
+          .object({ revision: z.number().int().min(0), nom: z.string().trim().min(1).max(100) })
+          .parse(r.body);
+        return notes.renommerAccueil(c.revision, c.nom);
+      });
+      a.delete('/dossiers/accueil', () => {
+        throw new ErreurAutis(
+          'Le dossier d’accueil reste toujours disponible et ne peut pas être supprimé.',
+        );
+      });
       a.put('/dossiers/:id', async (r) => {
         const c = z
           .object({

@@ -407,7 +407,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   };
   const nomDossier =
     dossier === ''
-      ? 'Sans dossier'
+      ? b.nomAccueil
       : cheminsDossiers(b.dossiers.dossiers).find((d) => d.id === dossier)?.chemin;
   const rangement = (
     <RangementNotes
