@@ -91,8 +91,8 @@ it('continue en arrière-plan et pendant la navigation, puis termine la session 
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
   fireEvent(document, new Event('visibilitychange'));
   expect(arreter).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Accueil' }));
-  fireEvent.click(screen.getByRole('button', { name: /Autre idée fictive/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'À trier' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Autre idée fictive/ }));
   expect(screen.getByRole('textbox', { name: 'Titre de la note' }).getAttribute('value')).toBe(
     'Autre idée fictive',
   );

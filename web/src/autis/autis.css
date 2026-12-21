@@ -8,6 +8,7 @@
   --encre: #17324d;
   --secondaire: #526579;
   --trait: #d8e1e6;
+  --bord-champ: #7d8f9e;
   --marine: #0c376b;
   --menthe: #9ff7e8;
   --accent: #0c376b;
@@ -105,24 +106,8 @@ p {
 }
 .autis {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   height: 100dvh;
-}
-.autis-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  padding: 24px 16px 16px;
-  background: var(--calme);
-  border-right: 1px solid var(--trait);
-}
-.autis-marque {
-  padding: 0 12px 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 .autis-marque-app {
   display: inline-flex;
@@ -141,148 +126,12 @@ p {
   height: 36px;
   border-radius: 9px;
 }
-.autis-prive {
-  font-size: 0.75rem;
-  color: var(--secondaire);
-}
-.autis-nouvelle {
-  margin: 0 0 16px;
-  justify-content: flex-start;
-  font-weight: 600;
-}
-.autis-dossiers {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  margin-bottom: 24px;
-  border: 1px solid var(--trait);
-  border-radius: 10px;
-}
-.autis-dossiers button {
-  white-space: nowrap;
-  flex: 1;
-  border: 0;
-  padding: 8px;
-  background: transparent;
-  font-size: 0.8125rem;
-  gap: 6px;
-}
-.autis-dossiers svg {
-  width: 16px;
-  height: 16px;
-}
-.autis-dossiers button[aria-pressed='true'] {
-  background: var(--fond);
-  color: var(--accent);
-  font-weight: 600;
-}
-.autis-liste-titre {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 8px;
-  margin-bottom: 12px;
-}
-.autis-liste-titre h1 {
-  font-size: 0.8125rem;
-  margin: 0;
-  font-weight: 650;
-}
-.autis-liste-titre > span {
-  font-size: 0.75rem;
-  color: var(--secondaire);
-  font-variant-numeric: tabular-nums;
-}
-.autis-recherche {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  color: var(--secondaire);
-  padding: 8px 10px;
-  min-height: 44px;
-  background: var(--fond);
-  border: 1px solid var(--trait);
-  border-radius: 8px;
-}
-.autis-recherche svg {
-  width: 16px;
-  height: 16px;
-}
-.autis-recherche input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  font-size: 0.875rem;
-  line-height: 1.6;
-}
 .autis-recherche:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .autis-recherche input:focus {
   outline: none;
-}
-.autis-notes {
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--trait) transparent;
-  padding: 4px;
-  margin: 0 -4px 12px;
-  scroll-padding: 8px;
-}
-.autis-note {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  width: 100%;
-  gap: 6px;
-  min-height: 104px;
-  border: 1px solid transparent;
-  background: transparent;
-  padding: 12px;
-  margin-bottom: 4px;
-}
-.autis-note.selectionnee {
-  background: var(--selection);
-  border-color: var(--trait);
-}
-.autis-note-titre {
-  font-size: 0.875rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.autis-extrait {
-  color: var(--secondaire);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.autis-note-bas {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  color: var(--secondaire);
-  font-size: 0.75rem;
-}
-.autis-note-envoi {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-}
-.autis-note-bas svg {
-  width: 14px;
-  height: 14px;
-  color: var(--positif);
 }
 .autis-discret {
   color: var(--secondaire);
@@ -303,12 +152,6 @@ p {
   width: 100%;
 }
 /* Le dock occupe sa propre ligne : il ne recouvre ni le texte ni le focus clavier. */
-.autis-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
 .autis-entete {
   flex-shrink: 0;
   min-height: 60px;
@@ -319,9 +162,6 @@ p {
   gap: 16px;
   color: var(--secondaire);
   font-size: 0.8125rem;
-}
-.autis-entete-date {
-  opacity: 0.85;
 }
 .autis-reseau {
   margin-left: auto;
@@ -342,9 +182,6 @@ p {
 .autis-reseau.hors-ligne {
   color: var(--secondaire);
 }
-.autis-retour {
-  display: none;
-}
 .autis-contenu {
   flex: 1;
   min-height: 0;
@@ -354,8 +191,7 @@ p {
   scroll-padding: 24px;
 }
 .autis-editeur,
-.autis-aide,
-.autis-message {
+.autis-aide {
   max-width: 680px;
   margin-left: auto;
   margin-right: auto;
@@ -416,9 +252,6 @@ p {
 .autis-parcours svg {
   width: 18px;
   height: 18px;
-}
-.autis-titre-label {
-  display: block;
 }
 .autis-titre {
   font-size: clamp(1.5rem, 2.3vw, 1.875rem);
@@ -596,33 +429,6 @@ p {
   color: var(--secondaire);
   line-height: 1.5;
 }
-.autis-message {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid var(--trait);
-  border-radius: 10px;
-  padding: 12px 16px;
-  margin-top: 24px;
-  font-size: 0.875rem;
-  background: var(--calme);
-  overflow-wrap: anywhere;
-}
-.autis-message p {
-  margin: 0;
-}
-.autis-message button {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  min-width: 44px;
-  min-height: 44px;
-}
-.autis-message svg {
-  width: 16px;
-  height: 16px;
-}
 .autis-traitement {
   display: flex;
   align-items: center;
@@ -668,16 +474,6 @@ p {
   margin: 0;
   line-height: 1.8;
 }
-.autis-mac {
-  grid-template-columns: 240px minmax(0, 1fr);
-}
-.autis-mac .autis-sidebar {
-  padding-top: 16px;
-  background: var(--fond);
-}
-.autis-mac .autis-marque {
-  display: none;
-}
 @keyframes autis-tourner {
   to {
     transform: rotate(360deg);
@@ -699,6 +495,7 @@ p {
     --encre: #e9f2fc;
     --secondaire: #acc0d3;
     --trait: #344b63;
+    --bord-champ: #7f97ad;
     --accent: #9ff7e8;
     --selection: #243c50;
     --danger: #ffb4b9;
@@ -710,16 +507,6 @@ p {
   }
 }
 @media (max-width: 1000px) {
-  .autis {
-    grid-template-columns: 248px minmax(0, 1fr);
-  }
-  .autis-mac {
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
-  .autis-sidebar {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
   .autis-contenu,
   .autis-entete {
     padding-left: 24px;
@@ -729,77 +516,16 @@ p {
     padding-left: 24px;
     padding-right: 24px;
   }
-  .autis-marque {
-    flex-wrap: wrap;
-  }
 }
 @media (max-width: 760px), (max-height: 500px) and (max-width: 1000px) {
-  .autis {
-    display: flex;
-    flex-direction: column;
-  }
-  .autis-sidebar {
-    flex: 1;
-    padding: 24px 20px 12px;
-    border: 0;
-  }
-  .autis-marque {
-    flex-wrap: nowrap;
-    padding: 0 4px 20px;
-  }
-  .autis-nouvelle {
-    margin-bottom: 12px;
-  }
-  .autis-dossiers {
-    margin-bottom: 20px;
-  }
-  .autis-dossiers button {
-    white-space: nowrap;
-    font-size: 0.875rem;
-  }
-  .autis-recherche input {
-    font-size: 1rem;
-  }
-  .autis-note {
-    min-height: 108px;
-    padding: 14px 12px;
-  }
-  .autis-note-titre {
-    font-size: 1rem;
-  }
-  .autis-extrait {
-    font-size: 0.875rem;
-  }
   .autis-nav-bas {
     padding-top: 4px;
-  }
-  .autis-main {
-    flex: 0 0 auto;
-  }
-  .autis-edition .autis-sidebar {
-    display: none;
-  }
-  .autis-edition .autis-main {
-    flex: 1;
-  }
-  .autis:not(.autis-edition) .autis-entete,
-  .autis:not(.autis-edition) .autis-contenu {
-    display: none;
   }
   .autis-entete {
     min-height: 60px;
     padding: 8px 20px;
     font-size: 0.75rem;
     gap: 8px;
-  }
-  .autis-retour {
-    display: inline-flex;
-    border: 0;
-    background: transparent;
-    padding: 8px 0;
-    font-size: 0.875rem;
-    min-width: 64px;
-    justify-content: flex-start;
   }
   .autis-entete > span:first-of-type {
     display: none;
@@ -849,14 +575,14 @@ p {
   }
 }
 @media (max-height: 500px) and (max-width: 1000px) {
-  .autis-edition .autis-capture > div {
+  .autis-simple .autis-capture > div {
     display: none;
   }
-  .autis-edition .autis-capture {
+  .autis-simple .autis-capture {
     justify-content: center;
     padding: 8px;
   }
-  .autis-edition .autis-dock {
+  .autis-simple .autis-dock {
     padding-top: 8px;
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
   }
@@ -869,118 +595,17 @@ p {
 .autis-simple .autis-main {
   height: 100dvh;
 }
-.autis-simple .autis-retour {
-  display: inline-flex;
-  border: 0;
-  background: transparent;
-  padding-left: 0;
-}
 .autis-simple-marque {
   font-size: 1.4rem;
   font-weight: 700;
   color: var(--encre);
   letter-spacing: -0.04em;
 }
-.autis-simple .autis-entete-date {
-  display: none;
-}
 .autis-reglages-bouton {
   background: transparent;
   border: 0;
   width: 44px;
   padding: 10px;
-}
-.autis-accueil-simple {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: clamp(20px, 5vh, 56px) 0;
-}
-.autis-accueil-simple h1 {
-  font-size: clamp(1.7rem, 4vw, 2.4rem);
-  line-height: 1.2;
-  letter-spacing: -0.035em;
-  margin: 0 0 32px;
-}
-.autis-deux-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-.autis-action-voix {
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  min-height: 176px;
-  padding: 24px;
-  gap: 16px;
-  background: var(--calme);
-  font-size: 1rem;
-}
-.autis-action-voix:first-child {
-  background: var(--marine);
-  color: var(--sur-marine);
-  border-color: var(--marine);
-}
-.autis-action-voix:first-child:not(:disabled):hover {
-  background: var(--marine);
-  opacity: 0.9;
-}
-.autis-action-voix svg {
-  width: 28px;
-  height: 28px;
-}
-.autis-action-voix span {
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-.autis-recents-entete {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 40px;
-}
-.autis-recents-entete h2 {
-  font-size: 1rem;
-  margin: 0;
-}
-.autis-recents-entete button {
-  border: 0;
-  background: transparent;
-  font-size: 0.8125rem;
-}
-.autis-recents > button {
-  display: flex;
-  width: 100%;
-  gap: 16px;
-  padding: 16px 0;
-  text-align: left;
-  border: 0;
-  border-bottom: 1px solid var(--trait);
-  border-radius: 0;
-  background: transparent;
-}
-.autis-recents > button > span {
-  flex: 1;
-  min-width: 0;
-}
-.autis-recents strong {
-  display: block;
-  font-size: 0.9375rem;
-  overflow-wrap: anywhere;
-}
-.autis-recents small {
-  display: block;
-  color: var(--secondaire);
-  margin-top: 6px;
-}
-.autis-recents > button > svg:last-child {
-  transform: rotate(180deg);
-  width: 16px;
-}
-.autis-type-note {
-  color: var(--secondaire);
-  font-size: 0.8125rem;
 }
 .autis-simple .autis-actions-texte.autis-actions-cachees {
   display: none;
@@ -1060,14 +685,6 @@ p {
   padding-top: 10px;
 }
 @media (max-width: 600px) {
-  .autis-deux-actions {
-    grid-template-columns: 1fr;
-  }
-  .autis-action-voix {
-    min-height: 144px;
-    padding: 20px;
-    gap: 12px;
-  }
   .autis-simple .autis-contenu {
     padding: 20px;
   }
@@ -1077,9 +694,6 @@ p {
   }
   .autis-simple .autis-reseau {
     font-size: 0.6875rem;
-  }
-  .autis-accueil-simple h1 {
-    margin-bottom: 24px;
   }
 }
 
@@ -1091,9 +705,6 @@ p {
 }
 .autis.autis-simple .autis-contenu {
   display: block;
-}
-.autis-simple .autis-retour.autis-retour-absent {
-  display: none;
 }
 .autis-simple-marque img {
   display: block;
@@ -1109,12 +720,6 @@ p {
   border-color: var(--marine);
 }
 
-.autis-gestion {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: -12px 0 20px;
-}
 .autis-supprimer {
   color: var(--danger);
 }
@@ -1313,237 +918,584 @@ p {
   padding: 12px 0;
 }
 
-/* Le classement reste une navigation compacte, partagée par Mac et téléphone. */
-.autis-rangement {
-  margin-block: 16px;
+/* Le carnet : dossiers à gauche sur Mac, sur une ligne au téléphone, liste au centre. */
+.autis-nu {
+  border-color: transparent;
+  background: transparent;
+}
+.autis-carre {
+  width: 44px;
+  flex-shrink: 0;
+  padding: 0;
+}
+.autis-principal {
+  background: var(--marine);
+  border-color: var(--marine);
+  color: var(--sur-marine);
+  font-weight: 600;
+}
+.autis-principal:not(:disabled):hover {
+  background: var(--marine);
+  opacity: 0.9;
+}
+.autis-champ,
+.autis-etiquette select {
+  width: 100%;
   min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  color: var(--encre);
+  background: var(--fond);
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.9375rem;
+}
+.autis-champ-aide,
+.autis-champ-erreur {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 0.75rem;
+  color: var(--secondaire);
+}
+.autis-champ-erreur {
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+.autis-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.autis-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--trait);
+}
+.autis-nouvelle {
+  flex-shrink: 0;
+  justify-content: flex-start;
+  font-weight: 600;
+}
+.autis-sidebar .autis-nav-bas {
+  margin-top: auto;
+}
+.autis-retour {
+  min-width: 0;
+  padding-left: 0;
+  border: 0;
+  background: transparent;
+  color: var(--encre);
+}
+.autis-retour span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.autis-reseau {
+  flex-shrink: 0;
 }
 .autis-rangement-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+}
+.autis-rangement-entete h2 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.autis-rangement-statut {
+  margin: 4px 8px;
+  font-size: 0.75rem;
+  color: var(--secondaire);
+}
+.autis-dossier-ligne {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+.autis-dossier-ligne:has([aria-current]),
+.autis-dossier-ligne.autis-depot {
+  background: var(--selection);
+}
+.autis-dossier-ligne.autis-depot {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.autis-dossier-retrait {
+  flex-shrink: 0;
+}
+.autis-replier,
+.autis-replier-vide {
+  flex: 0 0 24px;
+}
+.autis-replier {
+  padding: 0;
+}
+.autis-replier svg {
+  width: 14px;
+  height: 14px;
+}
+.autis-dossier-destination {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 8px 8px 8px 0;
+  text-align: left;
+}
+.autis-dossier-destination:not(:disabled):hover {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.autis-dossier-destination[aria-current] {
+  font-weight: 600;
+}
+.autis-dossier-destination[draggable='true'] {
+  cursor: grab;
+}
+.autis-dossier-destination svg {
+  width: 18px;
+  height: 18px;
+}
+.autis-dossier-destination span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.autis-dossier-destination small,
+.autis-puce small {
+  color: var(--secondaire);
+  font-size: 0.75rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.autis-arbre-archives {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--trait);
+}
+.autis-voix,
+.autis-puces,
+.autis-carnet {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.autis-voix {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.autis-voix button {
+  min-height: 56px;
+  padding: 8px 10px;
+  font-weight: 600;
+}
+.autis-puces {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin-block: 12px 4px;
+  padding-block: 4px;
+  scrollbar-width: none;
+}
+.autis-puce {
+  flex-shrink: 0;
+  max-width: 240px;
+  border-radius: 22px;
+}
+.autis-puce span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.autis-puce[aria-current] {
+  background: var(--selection);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.autis-puce:focus-visible {
+  outline-offset: 1px;
+}
+.autis-liste-titre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 44px;
+}
+.autis-liste-titre h1 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.autis-liste-titre h1:focus {
+  outline: none;
+}
+.autis-liste-titre h1:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.autis-compte {
+  margin-right: auto;
+  color: var(--secondaire);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.autis-filtres {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.autis-recherche {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--secondaire);
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+}
+.autis-recherche svg {
+  width: 16px;
+  height: 16px;
+}
+.autis-recherche input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  color: var(--encre);
+  border: 0;
+  background: transparent;
+  font-size: 0.875rem;
+}
+.autis-filtres select {
+  min-height: 44px;
+  max-width: 136px;
+  padding: 8px;
+  color: var(--encre);
+  background: var(--fond);
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.autis select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.autis-hors-ligne {
+  margin: 8px 0;
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+}
+.autis-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.autis-ligne {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--trait);
+}
+.autis-ligne[draggable='true'] {
+  cursor: grab;
+}
+.autis-ouvrir {
+  display: block;
+  min-width: 0;
+  padding: 4px 0;
+  text-align: left;
+  border-radius: 4px;
+}
+.autis-ouvrir:not(:disabled):hover {
+  background: transparent;
+}
+.autis-ouvrir:focus-visible {
+  outline-offset: 0;
+}
+.autis-ouvrir:hover .autis-ligne-nom {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.autis-ligne-nom {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.autis-ligne-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--secondaire);
+  font-size: 0.75rem;
+}
+.autis-ligne-etat {
+  color: var(--encre);
+  font-weight: 600;
+}
+.autis-gestes {
+  display: flex;
+  gap: 4px;
+}
+.autis-gestes button:not(.autis-carre) {
+  padding-inline: 10px;
+}
+.autis-gestes svg {
+  width: 18px;
+  height: 18px;
+}
+.autis-champ-nom {
+  grid-column: 1 / -1;
+}
+.autis-champ-nom .autis-champ {
+  font-weight: 600;
+}
+.autis-extrait {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.autis-vide {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--secondaire);
+}
+.autis-vide h2 {
+  margin: 0 0 8px;
+  color: var(--encre);
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+.autis-vide p {
+  margin: 0;
+}
+.autis-vide button {
+  margin-top: 16px;
+  color: var(--encre);
+}
+/* Les messages restent visibles, même au milieu d’une longue liste. */
+.autis-bas {
+  flex-shrink: 0;
+}
+.autis-message {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 24px 4px 32px;
+  border-top: 1px solid var(--trait);
+  background: var(--calme);
+  font-size: 0.875rem;
+}
+.autis-message p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.autis-annulation {
+  background: var(--selection);
+}
+.autis-annulation button:not(.autis-carre) {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.autis-titre-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.autis-titre-note .autis-titre {
+  flex: 1;
+  min-width: 0;
+  margin-left: -9px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.autis-titre-note .autis-titre:not(:disabled):hover {
+  border-color: var(--trait);
+}
+.autis-titre-note .autis-titre:focus {
+  border-color: var(--bord-champ);
+}
+.autis-titre-note .autis-titre:disabled {
+  opacity: 1;
+  -webkit-text-fill-color: var(--encre);
+}
+.autis-editeur .autis-sauvegarde {
+  margin: 4px 0 16px;
+}
+.autis-gestion {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.autis-gestion button {
+  min-width: 0;
+}
+.autis-gestion span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.autis-archive-info {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-block: 16px;
 }
-.autis-rangement-entete h2 {
-  font-size: 14px;
+.autis-archive-info p {
   margin: 0;
 }
-.autis-rangement-entete button {
-  font-size: 12px;
-}
-.autis-rangement-aide,
-.autis-rangement-statut {
-  color: var(--secondaire);
-  font-size: 12px;
-  line-height: 1.5;
-  margin: 8px 0;
-}
-.autis-rangement-statut:empty {
-  display: none;
-}
-.autis-arbre {
-  max-height: 260px;
-  overflow: auto;
-  scrollbar-color: var(--trait) transparent;
-}
-.autis-arbre > button,
-.autis-dossier-ligne {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  width: 100%;
-  gap: 4px;
-}
-.autis-arbre svg,
-.autis-deplacer svg {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-}
-.autis-arbre > button {
-  padding: 8px;
-  text-align: left;
-}
-.autis-arbre button[aria-pressed='true'] {
-  background: var(--selection);
-  color: var(--encre);
-}
-.autis-arbre small {
-  color: var(--secondaire);
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-}
-.autis-dossier-retrait,
-.autis-replier-vide {
-  flex-shrink: 0;
-}
-.autis-replier-vide {
-  width: 20px;
-}
-.autis-arbre .autis-replier {
-  padding: 0;
-  min-width: 20px;
-  width: 20px;
-  border: 0;
-  background: transparent;
-}
-.autis-arbre .autis-replier svg {
-  width: 14px;
-  height: 14px;
-}
-.autis-dossier-destination {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  padding: 8px 4px;
-  text-align: left;
-}
-.autis-dossier-destination span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.autis-arbre .autis-dossier-menu {
-  min-width: 28px;
-  padding: 4px;
-  border: 0;
-  background: transparent;
-}
-.autis-depot {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-  background: var(--selection);
-  border-radius: 8px;
-}
-.autis-dossier-formulaire {
-  display: grid;
-  gap: 12px;
-  margin-top: 12px;
-  padding-block: 12px;
-  border-block: 1px solid var(--trait);
-}
-.autis-dossier-formulaire label {
-  display: grid;
-  gap: 6px;
-  font-size: 13px;
-}
-.autis-dossier-formulaire input,
-.autis-dossier-formulaire select,
-.autis-deplacer select,
-.autis-tri select {
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-  background: var(--fond);
-  color: var(--encre);
-  border: 1px solid var(--trait);
-  border-radius: 8px;
-  padding: 8px;
-  font: inherit;
-}
-.autis-dossier-formulaire > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.autis-deplacer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-block: 12px;
-  font-size: 14px;
-}
-.autis-deplacer select {
-  flex: 1;
-}
-.autis-tri {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--secondaire);
-}
-.autis-tri select {
-  flex: 1;
-}
-.autis-filtres {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.autis-note[draggable='true'],
-.autis-recents > button[draggable='true'],
-.autis-dossier-destination[draggable='true'] {
-  cursor: grab;
-}
-.autis-note[draggable='true']:active,
-.autis-recents > button[draggable='true']:active {
-  cursor: grabbing;
-}
-.autis-mac .autis-sidebar {
+.autis-fenetre {
+  position: fixed;
+  inset: var(--haut, 8px) auto auto var(--gauche, 8px);
+  margin: 0;
+  padding: 16px;
+  width: min(var(--largeur), calc(100vw - 16px));
+  max-height: calc(100dvh - var(--haut, 8px) - 8px);
   overflow-y: auto;
+  color: var(--encre);
+  background: var(--fond);
+  border: 1px solid var(--trait);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgb(16 29 45 / 18%);
 }
-.autis-liste-titre h1 {
+.autis-fenetre::backdrop {
+  background: rgb(16 29 45 / 24%);
+}
+.autis-fenetre-titre {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -8px -8px 8px 0;
+}
+.autis-fenetre h2 {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
-
-.autis-arbre > button,
-.autis-arbre .autis-dossier-destination {
-  border: 0;
-  background: transparent;
+.autis-fenetre h3 {
+  margin: 16px 0 4px;
+  color: var(--secondaire);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
-.autis-rangement,
-.autis-filtres {
-  flex-shrink: 0;
+.autis-fenetre p {
+  font-size: 0.875rem;
 }
-.autis-filtres .autis-recherche {
-  margin-bottom: 0;
+.autis-entree {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 8px;
+  text-align: left;
 }
-.autis select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+.autis-entree span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-@media (min-width: 701px) and (min-height: 501px) {
-  .autis-mac .autis-nouvelle {
-    margin-bottom: 8px;
+.autis-entree small {
+  margin-left: auto;
+  color: var(--secondaire);
+}
+.autis-entree:focus-visible,
+.autis-fenetre .autis-champ:focus-visible {
+  outline-offset: -2px;
+}
+.autis-etiquette {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.autis-etiquette > * {
+  font-weight: 400;
+}
+@media (max-width: 760px) {
+  .autis-puces {
+    margin-inline: -16px;
+    padding-inline: 16px;
   }
-  .autis-mac .autis-dossiers {
-    margin-bottom: 0;
+  .autis-gestes {
+    gap: 0;
   }
-  .autis-mac .autis-rangement {
-    margin-block: 12px;
-    flex: 0 0 auto;
-    min-height: 0;
+  .autis-gestes button {
+    width: 44px;
+    padding: 0;
   }
-  .autis-mac .autis-rangement-entete button {
-    min-height: 32px;
-    padding: 6px 8px;
+  .autis-gestes button:not(.autis-carre) {
+    padding: 0;
   }
-  .autis-mac .autis-arbre {
-    max-height: 140px;
+  .autis-gestes span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .autis-mac .autis-notes {
-    flex: 1 0 112px;
+  .autis-extrait {
+    -webkit-line-clamp: 2;
   }
-  .autis-mac .autis-liste-titre {
-    flex-shrink: 0;
-    margin-bottom: 8px;
+  .autis-message {
+    padding: 4px 8px 4px 16px;
   }
-  .autis-mac .autis-nav-bas {
-    flex-shrink: 0;
-    padding-top: 4px;
+  /* iOS agrandit la page quand un champ passe sous 16 px. */
+  .autis-champ,
+  .autis-etiquette select,
+  .autis-recherche input,
+  .autis-filtres select {
+    font-size: 1rem;
+  }
+  .autis-fenetre {
+    inset: auto 0 var(--clavier, 0) 0;
+    width: 100%;
+    max-width: none;
+    max-height: calc(var(--visible, 100dvh) * 0.85);
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    border-radius: 12px 12px 0 0;
   }
 }
-
-.autis-mac .autis-note {
-  min-height: 76px;
-  gap: 4px;
+@media (max-width: 600px) {
+  .autis.autis-simple .autis-contenu {
+    padding: 12px 16px 24px;
+  }
+  .autis.autis-simple .autis-entete {
+    padding-inline: 16px;
+  }
 }
-.autis-mac .autis-extrait {
-  display: none;
+@media (min-width: 601px) {
+  .autis-contenu:has(.autis-carnet) {
+    padding-top: 16px;
+  }
 }

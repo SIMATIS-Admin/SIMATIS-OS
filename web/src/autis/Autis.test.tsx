@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Autis } from './Autis.js';
 import { BibliothequeAutis } from './bibliotheque.js';
@@ -52,14 +52,13 @@ it('permet de retrouver les archives même après une recherche sans résultat',
     ),
   );
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'introuvable' } });
-  expect(screen.getByText('Aucune note ne correspond à cette recherche.')).toBeTruthy();
-  const dossiers = within(screen.getByRole('navigation', { name: 'Bibliothèque' }));
-  fireEvent.click(dossiers.getByRole('button', { name: 'Archives' }));
+  expect(screen.getByText('Aucun résultat pour « introuvable »')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ouvrir Archives' }));
   expect(screen.getByRole('searchbox').getAttribute('value')).toBe('');
-  expect(dossiers.getByRole('button', { name: 'Archives' }).getAttribute('aria-pressed')).toBe(
+  expect(screen.getByRole('button', { name: 'Ouvrir Archives' }).getAttribute('aria-current')).toBe(
     'true',
   );
-  fireEvent.click(screen.getByRole('button', { name: /Ancienne idée fictive/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Ancienne idée fictive/ }));
   expect(screen.getByRole('textbox', { name: 'Texte de la note' }).hasAttribute('disabled')).toBe(
     true,
   );
@@ -78,11 +77,12 @@ it('annonce une correction à renvoyer et attend le clic explicite pour l’envo
   window.history.replaceState(null, '', `/?cadre=mac&note=${note.id}&cadre=mac`);
   const vue = render(<Autis bibliotheque={b} />);
   await screen.findByText('Modifiée depuis le dernier envoi');
-  expect(screen.getByText('À renvoyer')).toBeTruthy();
   expect(envoyer).not.toHaveBeenCalled();
   expect(vue.container.querySelector('.autis-mac')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Envoyer la mise à jour' }));
   await waitFor(() => expect(envoyer).toHaveBeenCalledExactlyOnceWith(note.id));
+  fireEvent.click(screen.getByRole('button', { name: 'À trier' }));
+  expect(screen.getByText('À renvoyer')).toBeTruthy();
 });
 it('évite de proposer à nouveau l’envoi de la même version et explique une indisponibilité', async () => {
   const { b, note, envoyer } = carnet();
