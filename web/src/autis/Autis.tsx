@@ -37,11 +37,12 @@ import './autis.css';
 
 type FenetreOuverte =
   | { type: 'ranger'; ids: string[]; ancre?: Ancre }
-  | { type: 'menu'; note: Brouillon; ancre?: Ancre }
+  | { type: 'menu'; id: string; ancre?: Ancre }
   | { type: 'dossier'; edition?: DossierAutis; ancre?: Ancre }
   | { type: 'session'; note: Brouillon; mode: ModeSession };
 
 const TITRE_LISTE = '#autis-titre-liste';
+const NOTE_OUVERTE = '.autis-editeur';
 const ligne = (id: string) => `[data-ligne="${id}"] .autis-ouvrir`;
 
 export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
@@ -59,6 +60,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const [lieu, setLieu] = useState<Lieu>(ACCUEIL);
   const [tri, setTri] = useState('recent');
   const [renomme, setRenomme] = useState<string | null>(null);
+  const [nomRefuse, setNomRefuse] = useState<{ id: string; nom: string } | null>(null);
   const [fenetre, setFenetre] = useState<FenetreOuverte | null>(null);
   const [annulation, setAnnulation] = useState<{ texte: string; avant: Etat[] } | null>(null);
   const cadreMac = new URLSearchParams(window.location.search).get('cadre') === 'mac';
@@ -79,6 +81,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const contenu = useRef<HTMLDivElement>(null);
   const position = useRef(0);
   const viser = useRef<string[]>([]);
+  const origine = useRef<Element | null>(null);
+  const voisinesOuverture = useRef<string[]>([]);
   const micro = useRef<MicrophoneAutis | null>(null);
   const fin = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
@@ -159,8 +163,24 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       .map((s) => document.querySelector<HTMLElement>(s))
       .find((e) => e && !e.hasAttribute('disabled'));
     viser.current = [];
-    cible?.focus();
+    // Pendant l’attente, on a pu commencer autre chose : ne reprendre qu’un focus sans usage.
+    const actuel = document.activeElement;
+    const libre =
+      !actuel ||
+      actuel === document.body ||
+      actuel.hasAttribute('disabled') ||
+      // Safari ne donne pas le focus au bouton cliqué : il reste là où il était au départ.
+      (actuel === origine.current && !actuel.matches('input, textarea'));
+    if (!libre) return;
+    cible?.focus({ preventScroll: cible.matches(TITRE_LISTE) });
   });
+  // Une autre session peut supprimer l’enregistrement pendant que sa fenêtre est ouverte.
+  const fenetreVide =
+    (fenetre?.type === 'ranger' && !fenetre.ids.some((i) => b.notes.has(i))) ||
+    (fenetre?.type === 'menu' && !b.notes.has(fenetre.id));
+  useEffect(() => {
+    if (fenetreVide) setFenetre(null);
+  }, [fenetreVide]);
   const chemins = new Map(cheminsDossiers(b.dossiers.dossiers).map((d) => [d.id, d.chemin]));
   const nomLieu = (l: Lieu) =>
     l === ACCUEIL
@@ -183,6 +203,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   );
   const bloquee = ecoute === note?.id || preparation || (!!note && enTraitement(note));
   const garde = async (action: () => Promise<void>) => {
+    origine.current = document.activeElement;
     setAttente(true);
     setMessage('');
     setAnnulation(null);
@@ -204,15 +225,18 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     setReglages(false);
   };
   const ouvrir = (cible: string | null) => {
+    if (cible && surListe) voisinesOuverture.current = voisines([cible]);
+    if (cible) viser.current = [NOTE_OUVERTE];
     quitterListe();
     setHistorique(false);
     setAnnulation(null);
     setId(cible);
   };
   const retour = () => {
-    if (id) viser.current = [ligne(id), TITRE_LISTE];
     setReglages(false);
     setAide(false);
+    if (reglages || aide) return;
+    if (id) viser.current = [ligne(id), ...voisinesOuverture.current, TITRE_LISTE];
     setId(null);
     setHistorique(false);
     setAnnulation(null);
@@ -231,6 +255,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const ouvrirNouvelle = (nouveau: string) => {
     // Une prise neuve arrive dans l’accueil : le retour doit l’y montrer.
     allerA(ACCUEIL);
+    voisinesOuverture.current = [];
+    viser.current = [NOTE_OUVERTE];
     setId(nouveau);
   };
   const nouvelle = async () => ouvrirNouvelle(await b.nouvelle());
@@ -274,7 +300,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         (n) => (n > 1 ? `${n} enregistrements ${mot}s` : `${mot[0]!.toUpperCase()}${mot.slice(1)}`),
         bilan.echecs.length > 1 ? `${mot}s` : mot,
       );
-      if (bilan.avant.length) setId(null);
+      // La note restaurée reste ouverte ; une autre a pu être ouverte pendant l’attente.
+      if (archive && bilan.avant.length)
+        setId((actuel) => (actuel && ids.includes(actuel) ? null : actuel));
       viser.current = focus;
     });
   };
@@ -398,6 +426,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     if (destination === ARCHIVES) void archiver([cible], true);
     else void ranger([cible], destination || null);
   };
+  const noteMenu = fenetre?.type === 'menu' ? b.notes.get(fenetre.id) : undefined;
   const fermerFenetre = () => setFenetre(null);
   const occupe = attente || preparation;
   const dossierOuvert: DossierAutis | undefined =
@@ -474,12 +503,18 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           setRenomme={(cible, ouvert, clavier) => {
             if (ouvert) setAnnulation(null);
             else if (clavier) viser.current = [`[data-ligne="${cible}"] [data-geste="renommer"]`];
+            if (!ouvert) setNomRefuse((refuse) => (refuse?.id === cible ? null : refuse));
             // Un autre nom peut s’être ouvert pendant l’enregistrement de celui-ci.
             setRenomme((actuel) => (ouvert ? cible : actuel === cible ? null : actuel));
           }}
+          nomRefuse={nomRefuse}
+          setNomRefuse={(cible, nom, erreur) => {
+            setNomRefuse({ id: cible, nom });
+            setMessage(`Le nom «\u00a0${nom}\u00a0» n’a pas été enregistré. ${erreur}`);
+          }}
           ouvrir={ouvrir}
           ranger={(n, ancre) => setFenetre({ type: 'ranger', ids: [n.id], ancre })}
-          menu={(n, ancre) => setFenetre({ type: 'menu', note: n, ancre })}
+          menu={(n, ancre) => setFenetre({ type: 'menu', id: n.id, ancre })}
         />
       ) : (
         <div className="autis-vide">
@@ -582,7 +617,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           {!surListe && (
             <button className="autis-retour" onClick={retour} disabled={preparation}>
               <Icone nom="retour" />
-              <span>{nomLieu(lieu)}</span>
+              <span>{note && (reglages || aide) ? 'Retour à la note' : nomLieu(lieu)}</span>
             </button>
           )}
           <span className={surListe ? 'autis-nom-accueil' : undefined}>
@@ -657,7 +692,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               </p>
             </section>
           ) : note ? (
-            <article className="autis-editeur" aria-label="Note ouverte">
+            <article className="autis-editeur" aria-label="Note ouverte" tabIndex={-1}>
               <TitreNote
                 key={note.id}
                 titre={note.titre}
@@ -698,7 +733,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   onClick={(e) =>
                     setFenetre({
                       type: 'menu',
-                      note,
+                      id: note.id,
                       ancre: e.currentTarget.getBoundingClientRect(),
                     })
                   }
@@ -1134,13 +1169,13 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           </div>
         )}
       </main>
-      {fenetre?.type === 'ranger' && (
+      {fenetre?.type === 'ranger' && !fenetreVide && (
         <ChoisirDossier
           b={b}
           titre={
             fenetre.ids.length > 1
               ? `Ranger ${fenetre.ids.length} enregistrements`
-              : `Ranger «\u00a0${nomAffiche(b.notes.get(fenetre.ids[0]!) ?? note!)}\u00a0»`
+              : `Ranger «\u00a0${nomAffiche(b.notes.get(fenetre.ids[0]!)!)}\u00a0»`
           }
           actuel={
             fenetre.ids.length === 1 ? (b.notes.get(fenetre.ids[0]!)?.dossierId ?? null) : undefined
@@ -1153,8 +1188,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           }}
         />
       )}
-      {fenetre?.type === 'menu' && (
-        <Fenetre titre={nomAffiche(fenetre.note)} ancre={fenetre.ancre} fermer={fermerFenetre}>
+      {noteMenu && fenetre?.type === 'menu' && (
+        <Fenetre titre={nomAffiche(noteMenu)} ancre={fenetre.ancre} fermer={fermerFenetre}>
           {note && !note.archive && (
             <button
               className="autis-nu autis-entree"
@@ -1169,19 +1204,19 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           <button
             className="autis-nu autis-entree"
             data-premier=""
-            disabled={enTraitement(fenetre.note) || !!fenetre.note.conflit}
+            disabled={enTraitement(noteMenu) || !!noteMenu.conflit}
             onClick={() => {
               fermerFenetre();
-              void archiver([fenetre.note.id], !fenetre.note.archive);
+              void archiver([noteMenu.id], !noteMenu.archive);
             }}
           >
-            <Icone nom={fenetre.note.archive ? 'reprise' : 'archive'} />
-            <span>{fenetre.note.archive ? 'Restaurer' : 'Archiver'}</span>
+            <Icone nom={noteMenu.archive ? 'reprise' : 'archive'} />
+            <span>{noteMenu.archive ? 'Restaurer' : 'Archiver'}</span>
           </button>
           <button
             className="autis-nu autis-entree autis-supprimer"
-            disabled={!fenetre.note.termine || !!fenetre.note.capture}
-            onClick={() => setFenetre({ type: 'session', note: fenetre.note, mode: 'suppression' })}
+            disabled={!noteMenu.termine || !!noteMenu.capture}
+            onClick={() => setFenetre({ type: 'session', note: noteMenu, mode: 'suppression' })}
           >
             <Icone nom="fermer" />
             <span>Supprimer…</span>

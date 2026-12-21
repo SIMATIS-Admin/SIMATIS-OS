@@ -64,6 +64,7 @@ it('garde la saisie et explique un échec, même si la liste se rafraîchit', as
   await waitFor(() => expect(enregistrer).toHaveBeenCalledTimes(2));
 });
 
+const clicCreer = () => fireEvent.click(screen.getByRole('button', { name: /^Créer/ }));
 function choix(actuel?: string | null) {
   const modifierDossier = vi.fn().mockResolvedValue(undefined);
   const b = {
@@ -129,4 +130,28 @@ it('crée un dossier puis range dedans, et garde le nom si la création échoue'
   const [id, nom, parent] = modifierDossier.mock.calls[1] as [string, string, string | null];
   expect([nom, parent]).toEqual(['Atelier fictif', null]);
   expect(choisir).toHaveBeenCalledWith(id);
+});
+it('attend la fin de la création avant de se fermer', async () => {
+  const { choisir, modifierDossier, fermer } = choix();
+  let creer!: () => void;
+  modifierDossier.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      creer = resolve;
+    }),
+  );
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Lent' } });
+  clicCreer();
+  fireEvent.click(screen.getByRole('button', { name: 'Fermer' }));
+  expect(fermer).not.toHaveBeenCalled();
+  creer();
+  await waitFor(() => expect(choisir).toHaveBeenCalledOnce());
+});
+it('ne ferme le champ qu’une fois le clic terminé, pour que la liste ne bouge pas dessous', async () => {
+  const { fermer } = nommer();
+  fireEvent.pointerDown(document.body);
+  fireEvent.blur(champ());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(fermer).not.toHaveBeenCalled();
+  fireEvent.pointerUp(document.body);
+  await waitFor(() => expect(fermer).toHaveBeenCalledExactlyOnceWith(false));
 });

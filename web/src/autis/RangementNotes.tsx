@@ -232,7 +232,9 @@ export function FenetreDossier({
     <Fenetre
       titre={edition ? 'Modifier le dossier' : 'Nouveau dossier'}
       ancre={ancre}
-      fermer={fermer}
+      fermer={() => {
+        if (!attente) fermer();
+      }}
     >
       <form
         onSubmit={(e) => {

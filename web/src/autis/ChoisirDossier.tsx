@@ -72,7 +72,14 @@ export function ChoisirDossier({
     </button>
   );
   return (
-    <Fenetre titre={titre} ancre={ancre} fermer={fermer}>
+    <Fenetre
+      titre={titre}
+      ancre={ancre}
+      fermer={() => {
+        // La création en cours range ensuite : se fermer ferait croire à une annulation.
+        if (!attente) fermer();
+      }}
+    >
       {nouveau === null ? (
         <>
           <input
@@ -89,7 +96,9 @@ export function ChoisirDossier({
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
               e.preventDefault();
-              if (demande && premier && !attente) choisir(premier.id);
+              // Au doigt, cette touche sert à replier le clavier.
+              if (auDoigt) e.currentTarget.blur();
+              else if (demande && premier && !attente) choisir(premier.id);
             }}
           />
           {demande ? (

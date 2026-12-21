@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Icone } from './Icone.js';
 
 /** Titre de la note ouverte, modifiable sur place. */
@@ -14,9 +14,27 @@ export function TitreNote({
   // Présent seulement pendant la saisie : sinon le titre suit la synchronisation.
   const [saisie, setSaisie] = useState<string | null>(null);
   const [erreur, setErreur] = useState('');
+  const [attente, setAttente] = useState(false);
   const champ = useRef<HTMLInputElement>(null);
   const annule = useRef(false);
   const aide = useId();
+  const enCours = useRef({ saisie, titre, attente, enregistrer });
+  useEffect(() => {
+    enCours.current = { saisie, titre, attente, enregistrer };
+  });
+  useEffect(() => {
+    // La note peut se fermer, ou la page disparaître, sans que le champ perde le focus.
+    const sauver = () => {
+      const e = enCours.current;
+      const propre = e.saisie?.trim();
+      if (propre && propre !== e.titre && !e.attente) void e.enregistrer(propre).catch(() => {});
+    };
+    window.addEventListener('pagehide', sauver);
+    return () => {
+      window.removeEventListener('pagehide', sauver);
+      sauver();
+    };
+  }, []);
   const valider = async () => {
     const propre = saisie?.trim();
     if (annule.current || !propre || propre === titre) {
@@ -24,12 +42,15 @@ export function TitreNote({
       setErreur('');
       return setSaisie(null);
     }
+    setAttente(true);
     try {
       await enregistrer(propre);
       setErreur('');
       setSaisie(null);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Le nom n’a pas été enregistré. Réessayez.');
+    } finally {
+      setAttente(false);
     }
   };
   return (
@@ -45,6 +66,7 @@ export function TitreNote({
           value={saisie ?? titre}
           maxLength={200}
           disabled={desactive}
+          readOnly={attente}
           enterKeyHint="done"
           onChange={(e) => setSaisie(e.target.value)}
           onBlur={() => void valider()}

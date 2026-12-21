@@ -14,6 +14,8 @@ export function ListeEnregistrements({
   glissable,
   renomme,
   setRenomme,
+  nomRefuse,
+  setNomRefuse,
   ouvrir,
   ranger,
   menu,
@@ -26,6 +28,8 @@ export function ListeEnregistrements({
   glissable: boolean;
   renomme: string | null;
   setRenomme: (id: string, ouvert: boolean, clavier?: boolean) => void;
+  nomRefuse: { id: string; nom: string } | null;
+  setNomRefuse: (id: string, nom: string, erreur: string) => void;
   ouvrir: (id: string) => void;
   ranger: (n: Brouillon, ancre: Ancre) => void;
   menu: (n: Brouillon, ancre: Ancre) => void;
@@ -52,6 +56,8 @@ export function ListeEnregistrements({
               <ChampNom
                 etiquette="Nom de l’enregistrement"
                 initial={n.titre}
+                brouillon={nomRefuse?.id === n.id ? nomRefuse.nom : undefined}
+                perdu={(nom, erreur) => setNomRefuse(n.id, nom, erreur)}
                 enregistrer={(titre) => b.renommer(n.id, titre)}
                 fermer={(clavier) => setRenomme(n.id, false, clavier)}
               />

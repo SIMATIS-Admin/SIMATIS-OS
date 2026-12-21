@@ -1279,6 +1279,9 @@ p {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.autis-editeur:focus {
+  outline: none;
+}
 .autis-vide {
   padding: 40px 16px;
   text-align: center;

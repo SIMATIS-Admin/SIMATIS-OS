@@ -37,7 +37,13 @@ function carnet(titres = ['Alpha fictif', 'Bravo fictif', 'Charlie fictif'], cad
     dossiers: [{ id: PROJETS, nom: 'Projets', parentId: null as string | null }],
   };
   const refus = new Set<string>();
-  const appel = vi.fn((url: string, options?: RequestInit): Promise<unknown> => {
+  // Un serveur lent laisse le temps de continuer à travailler avant la réponse.
+  let frein: Promise<void> | null = null;
+  const appel = vi.fn(async (url: string, options?: RequestInit): Promise<unknown> => {
+    if (frein && options?.method) await frein;
+    return repondre(url, options);
+  });
+  const repondre = (url: string, options?: RequestInit): Promise<unknown> => {
     if (url === '/etat') return Promise.resolve({ transcription: true, cerveau: true });
     if (url === '/notes') return Promise.resolve([...distantes.values()]);
     if (url === '/dossiers') return Promise.resolve(dossiers);
@@ -67,7 +73,7 @@ function carnet(titres = ['Alpha fictif', 'Bravo fictif', 'Charlie fictif'], cad
     };
     distantes.set(id!, suivante);
     return Promise.resolve(suivante);
-  });
+  };
   const stockage: Stockage = {
     notes: () => Promise.resolve([] as Brouillon[]),
     sauver: () => Promise.resolve(),
@@ -81,6 +87,16 @@ function carnet(titres = ['Alpha fictif', 'Bravo fictif', 'Charlie fictif'], cad
     b,
     distantes,
     refus,
+    freiner: () => {
+      let lever!: () => void;
+      frein = new Promise((resolve) => {
+        lever = () => {
+          frein = null;
+          resolve();
+        };
+      });
+      return lever;
+    },
     perdreDossiers: () => {
       dossiers = { revision: 9, dossiers: [] };
     },
@@ -220,4 +236,110 @@ it('garde au téléphone les deux enregistrements et les dossiers au-dessus de l
   expect(screen.getByRole('button', { name: 'Dicter une idée' })).toBeTruthy();
   clic('Ouvrir Tous');
   expect(screen.getAllByText(/· À trier$/)).toHaveLength(3);
+});
+
+const titreNote = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Titre de la note' });
+const champNom = () =>
+  screen.getByRole<HTMLInputElement>('textbox', { name: 'Nom de l’enregistrement' });
+async function afficher(b: BibliothequeAutis) {
+  const vue = render(<Autis bibliotheque={b} />);
+  await waitFor(() => expect(ouvrir('Alpha fictif')).toBeTruthy());
+  return { rafraichir: () => vue.rerender(<Autis bibliotheque={b} />) };
+}
+it('referme la fenêtre si l’enregistrement disparaît pendant le choix du dossier', async () => {
+  const { b, distantes } = carnet();
+  const { rafraichir } = await afficher(b);
+  clic('Ranger Alpha fictif');
+  distantes.delete('n0');
+  await b.synchroniser();
+  rafraichir();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(ouvrir('Bravo fictif')).toBeTruthy();
+});
+it('laisse ouverte une autre note pendant un archivage lent, avec son titre en cours', async () => {
+  const { b, distantes, freiner } = carnet();
+  await afficher(b);
+  const lever = freiner();
+  clic('Autres actions pour Alpha fictif');
+  clic('Archiver');
+  fireEvent.click(ouvrir('Bravo fictif')!);
+  titreNote().focus();
+  fireEvent.change(titreNote(), { target: { value: 'Bravo en cours' } });
+  lever();
+  await screen.findByText('Archivé');
+  expect(distantes.get('n0')?.archive).toBe(true);
+  expect(titreNote().value).toBe('Bravo en cours');
+  expect(document.activeElement).toBe(titreNote());
+});
+it('ne reprend pas le focus à une saisie commencée pendant l’attente', async () => {
+  const { b, distantes, freiner } = carnet();
+  const { rafraichir } = await afficher(b);
+  const lever = freiner();
+  clic('Renommer Alpha fictif');
+  fireEvent.change(champNom(), { target: { value: 'Alpha renommé' } });
+  fireEvent.keyDown(champNom(), { key: 'Enter' });
+  clic('Renommer Bravo fictif');
+  fireEvent.change(champNom(), { target: { value: 'Bra' } });
+  lever();
+  await waitFor(() => expect(distantes.get('n0')?.titre).toBe('Alpha renommé'));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  rafraichir();
+  expect(document.activeElement).toBe(champNom());
+  expect(champNom().value).toBe('Bra');
+  expect(distantes.get('n1')?.titre).toBe('Bravo fictif');
+});
+it('signale un nom refusé après être passé à autre chose, et le repropose', async () => {
+  const { b, refus } = carnet();
+  await afficher(b);
+  refus.add('n0');
+  clic('Renommer Alpha fictif');
+  fireEvent.change(champNom(), { target: { value: 'Nom précieux' } });
+  fireEvent.blur(champNom());
+  fireEvent.click(ouvrir('Bravo fictif')!);
+  await screen.findByText(/Nom précieux.+Refus simulé/);
+  clic('À trier');
+  refus.clear();
+  clic('Renommer Alpha fictif');
+  expect(champNom().value).toBe('Nom précieux');
+  fireEvent.keyDown(champNom(), { key: 'Enter' });
+  await waitFor(() => expect(ouvrir('Nom précieux')).toBeTruthy());
+});
+it('restaure une note archivée sans la fermer', async () => {
+  const { b, distantes } = carnet();
+  distantes.set('n1', { ...distantes.get('n1')!, archive: true });
+  await afficher(b);
+  clic('Ouvrir Archives');
+  fireEvent.click(ouvrir('Bravo fictif')!);
+  clic('Restaurer');
+  await screen.findByText('Restauré');
+  expect(titreNote().value).toBe('Bravo fictif');
+  expect(screen.queryByText(/Note archivée/)).toBeNull();
+});
+it('ouvre la note avec le focus, puis revient sur la ligne voisine si elle a été rangée', async () => {
+  const { b } = carnet();
+  await afficher(b);
+  ouvrir('Bravo fictif')!.focus();
+  fireEvent.click(ouvrir('Bravo fictif')!);
+  expect(document.activeElement).toBe(screen.getByRole('article', { name: 'Note ouverte' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Ranger, actuellement/ }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Projets' }));
+  await screen.findByText('Rangé dans Projets');
+  clic('À trier');
+  expect(document.activeElement).toBe(ouvrir('Charlie fictif'));
+});
+it('revient à la note après le mode d’emploi', async () => {
+  const { b } = carnet();
+  await afficher(b);
+  fireEvent.click(ouvrir('Bravo fictif')!);
+  clic('Mode d’emploi');
+  clic('Retour à la note');
+  expect(titreNote().value).toBe('Bravo fictif');
+});
+it('enregistre le titre en cours si la note se ferme sans quitter le champ', async () => {
+  const { b } = carnet();
+  await afficher(b);
+  fireEvent.click(ouvrir('Bravo fictif')!);
+  fireEvent.change(titreNote(), { target: { value: 'Titre en cours' } });
+  clic('Ouvrir Projets');
+  await waitFor(() => expect(b.notes.get('n1')?.titre).toBe('Titre en cours'));
 });
