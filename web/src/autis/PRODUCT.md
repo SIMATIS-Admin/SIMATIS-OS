@@ -36,7 +36,7 @@ Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la list
 
 ## Product Principles
 
-- Trier sans ouvrir : nommer et ranger un enregistrement depuis la liste.
+- Trier sans ouvrir : nommer et ranger un enregistrement depuis la liste, un par un ou plusieurs d’un coup.
 - Conserver les notes avant traitement.
 - Rendre visible l’état réel de la sauvegarde et de l’envoi.
 - Préserver les corrections de l’utilisateur.

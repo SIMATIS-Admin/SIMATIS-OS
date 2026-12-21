@@ -208,6 +208,7 @@ describe('Lecteur de supports', () => {
         </ModePresentationContext.Provider>,
       );
       await screen.findByRole('heading', { name: /Bonjour/ });
+      await act(async () => {});
       fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }));
       fireEvent.keyDown(document, { key: 'f' });
       expect(basculer).toHaveBeenCalledTimes(2);
