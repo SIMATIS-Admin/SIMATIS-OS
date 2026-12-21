@@ -32,10 +32,11 @@ Identité dans `apps/visio-mac/Resources/Autis/`. Toutes les notes de démonstra
 
 ## Interface commune
 
-Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste du carnet reste contextuelle. L’éditeur partage ses commandes avec le téléphone. Le dock de dictée réserve sa place dans la fenêtre. La destination Inbox et l’état de la version envoyée sont visibles près de l’action d’envoi.
+Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste du carnet occupe la zone principale et s’ouvre sur le dossier d’accueil. Renommer, ranger et archiver se font depuis la liste, avec annulation du rangement et de l’archivage. L’éditeur partage ses commandes avec le téléphone. Le dock de dictée réserve sa place dans la fenêtre. La destination Inbox et l’état de la version envoyée sont visibles près de l’action d’envoi.
 
 ## Product Principles
 
+- Trier sans ouvrir : nommer et ranger un enregistrement depuis la liste.
 - Conserver les notes avant traitement.
 - Rendre visible l’état réel de la sauvegarde et de l’envoi.
 - Préserver les corrections de l’utilisateur.

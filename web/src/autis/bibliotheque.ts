@@ -265,7 +265,8 @@ export class BibliothequeAutis {
   }
   async renommer(id: string, titre: string) {
     await this.sauver();
-    const n = this.notes.get(id)!;
+    const n = this.notes.get(id);
+    if (!n) throw new Error('Cet enregistrement a été supprimé sur un autre appareil.');
     if (n.local || n.conflit || !this.connecte)
       throw new Error('Reconnectez cet appareil avant de renommer cet enregistrement.');
     await this.operation(async () => {
@@ -278,7 +279,9 @@ export class BibliothequeAutis {
   }
   async supprimer(id: string) {
     await this.sauver();
-    const n = this.notes.get(id)!;
+    const n = this.notes.get(id);
+    // Déjà supprimé depuis un autre appareil : le résultat voulu est atteint.
+    if (!n) return;
     if (n.capture && !n.capture.terminee)
       throw new Error('Terminez cet enregistrement avant de le supprimer.');
     if (!this.connecte || n.conflit)

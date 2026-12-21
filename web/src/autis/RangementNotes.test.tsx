@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BibliothequeAutis } from './bibliotheque.js';
-import { RangementNotes, DeplacerNote } from './RangementNotes.js';
+import { FenetreDossier, PucesDossiers, RangementNotes } from './RangementNotes.js';
 import { Autis } from './Autis.js';
 import { TYPE_DOSSIER, TYPE_NOTE } from './dossiers.js';
 import type { Stockage } from './stockage.js';
@@ -58,95 +58,108 @@ function transfert(type: string, id: string) {
     dropEffect: '',
   };
 }
-it('déplace un enregistrement et un dossier par glisser-déposer, et annonce le succès', async () => {
+it('range une note ou déplace un dossier par glisser-déposer', async () => {
   const b = carnet();
-  const deplacer = vi.spyOn(b, 'deplacer').mockResolvedValue();
+  const deposer = vi.fn();
   const modifier = vi.spyOn(b, 'modifierDossier').mockResolvedValue();
   render(
     <RangementNotes
       b={b}
-      selection={null}
+      lieu=""
       choisir={vi.fn()}
-      archives={false}
       occupe={false}
       executer={executer}
+      deposer={deposer}
+      nouveau={vi.fn()}
     />,
   );
   const sousDossier = screen.getByRole('button', { name: 'Ouvrir Visios / Préparation' });
   expect(fireEvent.dragEnter(sousDossier, { dataTransfer: transfert(TYPE_NOTE, N) })).toBe(false);
-  fireEvent.dragOver(sousDossier, { dataTransfer: transfert(TYPE_NOTE, N) });
   fireEvent.drop(sousDossier, { dataTransfer: transfert(TYPE_NOTE, N) });
-  await waitFor(() => expect(deplacer).toHaveBeenCalledWith(N, B));
-  expect(await screen.findByText('Enregistrement déplacé.')).toBeTruthy();
+  expect(deposer).toHaveBeenLastCalledWith(N, B);
+  fireEvent.drop(screen.getByRole('button', { name: 'Ouvrir Archives' }), {
+    dataTransfer: transfert(TYPE_NOTE, N),
+  });
+  expect(deposer).toHaveBeenLastCalledWith(N, 'archives');
+  fireEvent.drop(screen.getByRole('button', { name: 'Ouvrir Tous' }), {
+    dataTransfer: transfert(TYPE_NOTE, N),
+  });
+  expect(deposer).toHaveBeenCalledTimes(2);
   fireEvent.drop(screen.getByRole('button', { name: 'Ouvrir À trier' }), {
     dataTransfer: transfert(TYPE_DOSSIER, B),
   });
   await waitFor(() => expect(modifier).toHaveBeenCalledWith(B, 'Préparation', null));
+  expect(await screen.findByText('Dossier déplacé.')).toBeTruthy();
 });
-it('crée un sous-dossier, puis propose les parents valides pour déplacer un dossier', async () => {
+it('replie les sous-dossiers et ne montre au téléphone que ceux du dossier ouvert', () => {
   const b = carnet();
-  const modifier = vi.spyOn(b, 'modifierDossier').mockResolvedValue();
   render(
     <RangementNotes
       b={b}
-      selection={A}
+      lieu=""
       choisir={vi.fn()}
-      archives={false}
       occupe={false}
       executer={executer}
+      deposer={vi.fn()}
+      nouveau={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Nouveau dossier' }));
-  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Dans le dossier' }).value).toBe(
-    A,
-  );
-  fireEvent.change(screen.getByRole('textbox', { name: 'Nom du dossier' }), {
-    target: { value: 'Compte rendu' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le dossier' }));
-  await waitFor(() => expect(modifier).toHaveBeenCalledWith(expect.any(String), 'Compte rendu', A));
-  fireEvent.click(screen.getByRole('button', { name: 'Gérer Visios' }));
-  const parent = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Dans le dossier' });
-  expect(parent.value).toBe('');
-  expect([...parent.options].map((o) => o.value)).toEqual(['']);
+  fireEvent.click(screen.getByRole('button', { name: 'Sous-dossiers de Visios' }));
+  expect(screen.queryByRole('button', { name: 'Ouvrir Visios / Préparation' })).toBeNull();
+  cleanup();
+  const vue = render(<PucesDossiers b={b} lieu="" choisir={vi.fn()} occupe={false} />);
+  expect(screen.queryByRole('button', { name: 'Ouvrir Visios / Préparation' })).toBeNull();
+  vue.rerender(<PucesDossiers b={b} lieu={A} choisir={vi.fn()} occupe={false} />);
+  expect(screen.getByRole('button', { name: 'Ouvrir Visios / Préparation' })).toBeTruthy();
 });
-it('classe une archive par le sélecteur accessible et désactive le rangement hors ligne', async () => {
+it('crée un sous-dossier, garde la saisie après un refus et propose les parents valides', async () => {
   const b = carnet();
-  const deplacer = vi.spyOn(b, 'deplacer').mockResolvedValue();
-  const note = { ...b.notes.get(N)!, archive: true };
-  const vue = render(<DeplacerNote b={b} note={note} occupe={false} executer={executer} />);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Déplacer l’enregistrement vers' }), {
-    target: { value: B },
-  });
-  await waitFor(() => expect(deplacer).toHaveBeenCalledWith(N, B));
-  b.connecte = false;
-  vue.rerender(<DeplacerNote b={b} note={note} occupe={false} executer={executer} />);
-  expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(true);
+  const modifier = vi
+    .spyOn(b, 'modifierDossier')
+    .mockRejectedValueOnce(new Error('Un dossier porte déjà ce nom à cet endroit.'))
+    .mockResolvedValue();
+  const fait = vi.fn();
+  render(<FenetreDossier b={b} parentInitial={A} fermer={vi.fn()} fait={fait} />);
+  const nom = screen.getByRole<HTMLInputElement>('textbox', { name: 'Nom du dossier' });
+  fireEvent.change(nom, { target: { value: 'Compte rendu' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Créer le dossier' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('porte déjà ce nom');
+  expect(nom.value).toBe('Compte rendu');
+  fireEvent.click(screen.getByRole('button', { name: 'Créer le dossier' }));
+  await waitFor(() => expect(fait).toHaveBeenCalledOnce());
+  expect(modifier).toHaveBeenLastCalledWith(expect.any(String), 'Compte rendu', A);
+  cleanup();
+  render(<FenetreDossier b={b} edition={b.dossiers.dossiers[0]} fermer={vi.fn()} fait={fait} />);
+  const parent = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Dans le dossier' });
+  expect([...parent.options].map((o) => o.value)).toEqual(['']);
+  fireEvent.click(screen.getByRole('button', { name: 'Supprimer le dossier vide' }));
+  await waitFor(() => expect(modifier).toHaveBeenLastCalledWith(A, 'Visios', null, true));
+  expect(fait).toHaveBeenLastCalledWith('tous');
 });
-it('filtre par sous-dossier, cherche, trie les titres et crée un transfert de note dans la bibliothèque', async () => {
+it('filtre par sous-dossier, cherche, trie les noms et glisse une ligne', async () => {
   const b = carnet();
   b.notes.set('autre', { ...b.notes.get(N)!, id: 'autre', titre: 'Autre idée', dossierId: B });
   b.notes.set('z', { ...b.notes.get(N)!, id: 'z', titre: 'Zèbre fictif', dossierId: B });
   window.history.replaceState(null, '', '/?cadre=mac');
   render(<Autis bibliotheque={b} />);
-  await screen.findByRole('button', { name: /À trier fictif/ });
+  await screen.findByRole('button', { name: /^À trier fictif/ });
   fireEvent.click(screen.getByRole('button', { name: 'Ouvrir Visios / Préparation' }));
-  expect(screen.queryByRole('button', { name: /À trier fictif/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^À trier fictif/ })).toBeNull();
   fireEvent.change(screen.getByRole('combobox', { name: 'Trier par' }), {
     target: { value: 'nom' },
   });
-  const notes = screen
-    .getByRole('navigation', { name: 'Choisir une note' })
-    .querySelectorAll('button');
-  expect(notes[0]?.textContent).toContain('Autre idée');
+  const lignes = within(screen.getByRole('region', { name: 'Visios / Préparation' })).getAllByRole(
+    'listitem',
+  );
+  expect(lignes[0]?.textContent).toContain('Autre idée');
   const data = transfert(TYPE_NOTE, '');
-  fireEvent.dragStart(notes[0]!, { dataTransfer: data });
+  fireEvent.dragStart(lignes[0]!, { dataTransfer: data });
   expect(data.setData).toHaveBeenCalledWith(TYPE_NOTE, 'autre');
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher une note' }), {
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher un enregistrement' }), {
     target: { value: 'zebre' },
   });
-  expect(screen.queryByRole('button', { name: /Autre idée/ })).toBeNull();
-  expect(screen.getByRole('button', { name: /Zèbre fictif/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Autre idée/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Zèbre fictif/ })).toBeTruthy();
 });
 it('préserve une saisie locale pendant le retour d’un déplacement', async () => {
   let terminer!: (n: Note) => void;
@@ -180,52 +193,25 @@ it('préserve une saisie locale pendant le retour d’un déplacement', async ()
   });
 });
 
-it('affiche À trier même vide et permet de le renommer sans proposer sa suppression ni son déplacement', async () => {
+it('renomme le dossier d’accueil sans proposer sa suppression ni son déplacement', async () => {
   const b = carnet();
   b.notes.clear();
   const modifier = vi.spyOn(b, 'modifierDossier').mockResolvedValue();
-  const vue = render(
-    <RangementNotes
+  const fait = vi.fn();
+  render(
+    <FenetreDossier
       b={b}
-      selection=""
-      choisir={vi.fn()}
-      archives={false}
-      occupe={false}
-      executer={executer}
+      edition={{ id: 'accueil', nom: 'À trier', parentId: null }}
+      fermer={vi.fn()}
+      fait={fait}
     />,
-  );
-  expect(screen.getByRole('button', { name: 'Ouvrir À trier' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Renommer le dossier À trier' }));
-  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Nom du dossier' }).value).toBe(
-    'À trier',
   );
   expect(screen.queryByRole('combobox', { name: 'Dans le dossier' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Supprimer le dossier vide' })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: 'Nom du dossier' }), {
     target: { value: 'Carnet de travail' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le dossier' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
   await waitFor(() => expect(modifier).toHaveBeenCalledWith('accueil', 'Carnet de travail', null));
-  b.dossiers = { ...b.dossiers, nomAccueil: 'Carnet de travail' };
-  vue.rerender(
-    <RangementNotes
-      b={b}
-      selection=""
-      choisir={vi.fn()}
-      archives={false}
-      occupe={false}
-      executer={executer}
-    />,
-  );
-  expect(screen.getByRole('button', { name: 'Ouvrir Carnet de travail' })).toBeTruthy();
-  expect(
-    screen.getByRole('button', { name: 'Renommer le dossier Carnet de travail' }),
-  ).toBeTruthy();
-});
-it('propose le nom personnalisé du dossier d’accueil dans la commande de déplacement', () => {
-  const b = carnet();
-  b.dossiers.nomAccueil = 'Carnet de travail';
-  render(<DeplacerNote b={b} note={b.notes.get(N)!} occupe={false} executer={executer} />);
-  expect(screen.getByRole('option', { name: 'Carnet de travail' }).getAttribute('value')).toBe('');
-  expect(screen.queryByRole('option', { name: 'Sans dossier' })).toBeNull();
+  await waitFor(() => expect(fait).toHaveBeenCalledWith(''));
 });

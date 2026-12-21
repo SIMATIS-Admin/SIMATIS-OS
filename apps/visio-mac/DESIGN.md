@@ -78,9 +78,9 @@ Autis est un carnet vocal privé commun au Mac et au téléphone : dicter, relir
 
 L’application Mac conserve une navigation latérale de 208 pt dans toutes ses fonctions : Mes notes, Dictée dans les apps, Visios et Réglages. Le changement de fonction ne déplace pas cette navigation et ne recharge pas le carnet. Changer de fonction ne termine pas une capture. Pendant une session du carnet, un indicateur dans l’en-tête natif et la barre de menus permet de revenir à l’enregistrement ; les démarrages de captures concurrentes restent bloqués.
 
-Le carnet utilise la même interface web dans WKWebView et sur téléphone. Avec `cadre=mac`, il retire son bloc de marque pour éviter un second logo et affiche une liste contextuelle de 240 px. La fenêtre Mac accepte un minimum de 980 × 600 pt. L’en-tête de contenu mesure 60 pt ; les contenus natifs et l’éditeur partagent une largeur de lecture maximale de 680 pt et des marges de 32 pt (24 px sur petit écran).
+Le carnet utilise la même interface web dans WKWebView et sur téléphone. Avec `cadre=mac`, il retire son bloc de marque pour éviter un second logo et affiche une colonne de dossiers de 240 px ; la liste des enregistrements occupe la zone principale et la note ouverte prend sa place. La fenêtre Mac accepte un minimum de 980 × 600 pt. L’en-tête de contenu mesure 60 pt ; les contenus natifs et l’éditeur partagent une largeur de lecture maximale de 680 pt et des marges de 32 pt (24 px sur petit écran).
 
-Sur téléphone, la liste et l’éditeur s’affichent successivement avec un retour explicite aux notes. Le mode paysage court emploie aussi cette disposition. Le dock de dictée occupe une ligne propre ; il ne recouvre ni texte, ni action, ni focus. Les contenus longs défilent au-dessus du dock.
+Sur téléphone, les deux enregistrements et les dossiers tiennent sur une ligne chacun au-dessus de la liste. Partout, la liste et la note s’affichent successivement ; le retour nomme le dossier et retrouve la position et la recherche. Le dock de dictée occupe une ligne propre ; il ne recouvre ni texte, ni action, ni focus. Les contenus longs défilent au-dessus du dock.
 
 ## Couleurs et marque
 
@@ -100,6 +100,10 @@ Les polices système évitent un décalage entre le carnet et les écrans natifs
 Les boutons ont une hauteur minimale de 44 pt/px, un rayon de 8 pt/px et un retour de pression sans déplacement. `BoutonAutis` partage ces règles entre dictée, visios et réglages. Les panneaux ont un rayon de 12 pt et un contour fin ; les erreurs un rayon de 10 pt. Les sélecteurs, dialogues de confirmation, menus et interactions clavier restent natifs sur Mac.
 
 Le carnet sépare les outils de texte (Copier, Partager, Archiver) de la destination « Second cerveau · Inbox · Envoi sur demande ». Une version déjà envoyée est signalée ; une correction affiche « À renvoyer » et propose une mise à jour. Aucun envoi ne découle d’une navigation, d’une sauvegarde ou d’une capture.
+
+## Trier et renommer
+
+Chaque ligne porte Renommer, Ranger et « ⋯ » (Archiver, Supprimer). Le nom se modifie sur place : Entrée ou sortie enregistre, Échap annule. Ranger ouvre une fenêtre près de la commande, ou un panneau en bas sous 760 px, avec les dossiers récents, une recherche et la création. Un rangement ou un archivage s’annule depuis la barre placée au-dessus du dock ; la suppression garde sa confirmation. Le glisser-déposer vers la colonne reste un raccourci du Mac, jamais le seul moyen.
 
 ## États et accessibilité
 
