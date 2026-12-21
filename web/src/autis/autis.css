@@ -1445,6 +1445,107 @@ p {
 .autis-etiquette > * {
   font-weight: 400;
 }
+.autis-titre-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.autis-titre-actions:empty {
+  display: none;
+}
+.autis-ligne-choix {
+  grid-template-columns: 44px minmax(0, 1fr);
+  cursor: pointer;
+}
+.autis-ligne-choix.cochee {
+  background: var(--selection);
+}
+.autis-ligne-choix input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  justify-self: center;
+  accent-color: var(--accent);
+}
+.autis-ligne-choix > span:not(.autis-extrait) {
+  padding: 4px 8px 4px 0;
+}
+.autis-ligne-choix .autis-extrait {
+  grid-column: 2;
+  margin-right: 8px;
+}
+.autis-lot {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 32px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--trait);
+}
+.autis-lot p {
+  flex: 1;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+/* Le tri à la suite garde ses commandes à la même place d’un enregistrement à l’autre. */
+.autis-entete-suite {
+  justify-content: space-between;
+}
+.autis-suite {
+  max-width: 680px;
+  margin: 0 auto;
+}
+.autis-suite h1 {
+  margin: 0 0 12px;
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.autis-suite h1:focus,
+.autis-vide h1:focus {
+  outline: none;
+}
+.autis-suite h2 {
+  margin: 20px 0 8px;
+  font-size: 0.875rem;
+}
+.autis-vide h1 {
+  margin: 0 0 8px;
+  color: var(--encre);
+  font-size: 1.125rem;
+}
+.autis-suite-texte {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.autis-suite-dossiers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.autis-suite-dossiers button {
+  min-width: 0;
+  min-height: 52px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.autis-suite-dossiers span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.autis-suite-actions {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 32px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--trait);
+}
 @media (max-width: 760px) {
   .autis-puces {
     margin-inline: -16px;
@@ -1472,6 +1573,24 @@ p {
   }
   .autis-message {
     padding: 4px 8px 4px 16px;
+  }
+  .autis-titre-actions {
+    flex-basis: 100%;
+  }
+  .autis-titre-actions button {
+    flex: 1;
+    border: 1px solid var(--trait);
+  }
+  .autis-lot,
+  .autis-suite-actions {
+    padding-inline: 16px;
+  }
+  .autis-lot p {
+    flex-basis: 100%;
+  }
+  .autis-lot button,
+  .autis-suite-actions button {
+    flex: 1;
   }
   /* iOS agrandit la page quand un champ passe sous 16 px. */
   .autis-champ,

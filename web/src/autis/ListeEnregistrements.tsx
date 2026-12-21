@@ -16,6 +16,8 @@ export function ListeEnregistrements({
   setRenomme,
   nomRefuse,
   setNomRefuse,
+  choix,
+  cocher,
   ouvrir,
   ranger,
   menu,
@@ -30,6 +32,9 @@ export function ListeEnregistrements({
   setRenomme: (id: string, ouvert: boolean, clavier?: boolean) => void;
   nomRefuse: { id: string; nom: string } | null;
   setNomRefuse: (id: string, nom: string, erreur: string) => void;
+  /** Présent pendant une sélection : les lignes se cochent au lieu de s’ouvrir. */
+  choix: Set<string> | null;
+  cocher: (id: string) => void;
   ouvrir: (id: string) => void;
   ranger: (n: Brouillon, ancre: Ancre) => void;
   menu: (n: Brouillon, ancre: Ancre) => void;
@@ -46,9 +51,9 @@ export function ListeEnregistrements({
           cheminDe?.(n),
         ].filter(Boolean);
         const extrait = (
-          <p className="autis-extrait">
+          <span className="autis-extrait">
             {n.texte || (etat ? 'Le texte arrive.' : 'Aucun texte pour le moment.')}
-          </p>
+          </span>
         );
         if (renomme === n.id)
           return (
@@ -64,6 +69,34 @@ export function ListeEnregistrements({
               {extrait}
             </li>
           );
+        const texte = (
+          <>
+            <span className="autis-ligne-nom">{nom}</span>
+            {(!!details.length || etat) && (
+              <span className="autis-ligne-meta">
+                {details.join(' · ')}
+                {!!details.length && etat ? ' · ' : ''}
+                {etat && <span className="autis-ligne-etat">{etat}</span>}
+              </span>
+            )}
+          </>
+        );
+        if (choix)
+          return (
+            <li key={n.id} data-ligne={n.id}>
+              <label className={`autis-ligne autis-ligne-choix ${choix.has(n.id) ? 'cochee' : ''}`}>
+                <input
+                  type="checkbox"
+                  aria-label={`Sélectionner ${nom}`}
+                  checked={choix.has(n.id)}
+                  disabled={fige}
+                  onChange={() => cocher(n.id)}
+                />
+                <span>{texte}</span>
+                {extrait}
+              </label>
+            </li>
+          );
         return (
           <li
             key={n.id}
@@ -76,14 +109,7 @@ export function ListeEnregistrements({
             }}
           >
             <button className="autis-nu autis-ouvrir" onClick={() => ouvrir(n.id)}>
-              <span className="autis-ligne-nom">{nom}</span>
-              {(!!details.length || etat) && (
-                <span className="autis-ligne-meta">
-                  {details.join(' · ')}
-                  {!!details.length && etat ? ' · ' : ''}
-                  {etat && <span className="autis-ligne-etat">{etat}</span>}
-                </span>
-              )}
+              {texte}
             </button>
             <div className="autis-gestes">
               <button

@@ -105,6 +105,8 @@ Le carnet sépare les outils de texte (Copier, Partager, Archiver) de la destina
 
 Chaque ligne porte Renommer, Ranger et « ⋯ » (Archiver, Supprimer). Le nom se modifie sur place : Entrée ou sortie enregistre, Échap annule. Ranger ouvre une fenêtre près de la commande, ou un panneau en bas sous 760 px, avec les dossiers récents, une recherche et la création. Un rangement ou un archivage s’annule depuis la barre placée au-dessus du dock ; la suppression garde sa confirmation. Le glisser-déposer vers la colonne reste un raccourci du Mac, jamais le seul moyen.
 
+« Sélectionner » remplace les gestes de ligne par des cases à cocher et le dock par une barre Ranger / Archiver. « Trier à la suite » occupe la zone principale avec un enregistrement à la fois : nom, texte, dossiers, puis Archiver et Passer en bas, toujours à la même place. Choisir un dossier enregistre le nom, range et avance ; un échec n’avance pas.
+
 ## États et accessibilité
 
 La sauvegarde indique l’emplacement réel : appareil, Mac mini, ou brouillon en conflit. Les états de transcription et d’envoi sont explicites, les erreurs préservent la saisie. Les archives sont consultables et restaurables. Les actions indisponibles restent désactivées et une configuration manquante est expliquée.

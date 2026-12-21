@@ -343,3 +343,98 @@ it('enregistre le titre en cours si la note se ferme sans quitter le champ', asy
   clic('Ouvrir Projets');
   await waitFor(() => expect(b.notes.get('n1')?.titre).toBe('Titre en cours'));
 });
+const cases = () => screen.getAllByRole<HTMLInputElement>('checkbox');
+it('range une sélection limitée à la recherche, puis annule tout le lot', async () => {
+  const { b, distantes } = carnet(['Atelier un', 'Alpha fictif', 'Atelier deux']);
+  await afficher(b);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'atelier' } });
+  clic('Sélectionner');
+  expect(document.activeElement).toBe(cases()[0]);
+  clic('Tout sélectionner');
+  expect(screen.getByText('2 sélectionnés')).toBeTruthy();
+  clic('Ranger');
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: 'Ranger 2 enregistrements' })).getByRole('button', {
+      name: 'Projets',
+    }),
+  );
+  await screen.findByText('2 enregistrements rangés dans Projets');
+  expect([...distantes.values()].map((n) => n.dossierId ?? null)).toEqual([PROJETS, null, PROJETS]);
+  clic('Annuler');
+  await waitFor(() => expect(cases()).toHaveLength(2));
+  expect([...distantes.values()].every((n) => !n.dossierId)).toBe(true);
+});
+it('n’agit pas sur une ligne cochée puis masquée par la recherche', async () => {
+  const { b, distantes } = carnet();
+  await afficher(b);
+  clic('Sélectionner');
+  clic('Tout sélectionner');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'bravo' } });
+  expect(screen.getByText('1 sélectionné')).toBeTruthy();
+  clic('Archiver');
+  await screen.findByText('Archivé');
+  expect([...distantes.values()].map((n) => n.archive)).toEqual([false, true, false]);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  expect(screen.getByText('2 sélectionnés')).toBeTruthy();
+});
+it('garde cochés les échecs d’un lot et permet d’annuler les réussites', async () => {
+  const { b, distantes, refus } = carnet();
+  await afficher(b);
+  refus.add('n1');
+  clic('Sélectionner');
+  clic('Tout sélectionner');
+  clic('Archiver');
+  await screen.findByText('2 enregistrements archivés');
+  expect(screen.getByText('1 non archivé. Refus simulé.')).toBeTruthy();
+  expect(cases().map((c) => [c.getAttribute('aria-label'), c.checked])).toEqual([
+    ['Sélectionner Bravo fictif', true],
+  ]);
+  clic('Annuler');
+  await waitFor(() => expect(cases()).toHaveLength(3));
+  expect([...distantes.values()].some((n) => n.archive)).toBe(false);
+  clic('Terminer');
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sélectionner' }));
+});
+it('n’archive pas en lot un enregistrement en cours de transcription', async () => {
+  const { b, distantes } = carnet();
+  distantes.set('n1', { ...distantes.get('n1')!, termine: false });
+  await afficher(b);
+  clic('Sélectionner');
+  clic('Tout sélectionner');
+  clic('Archiver');
+  await screen.findByText('2 enregistrements archivés');
+  expect(screen.getByText(/1 non archivé. .*transcription/)).toBeTruthy();
+  expect(distantes.get('n1')?.archive).toBe(false);
+});
+it('garde la file du départ et reprend une action laissée par la colonne', async () => {
+  const { b, distantes } = carnet();
+  const { rafraichir } = await afficher(b);
+  clic('Trier à la suite');
+  distantes.set('n9', { ...distantes.get('n0')!, id: 'n9', titre: 'Arrivée fictive' });
+  await b.synchroniser();
+  rafraichir();
+  expect(screen.getByText('Tri à la suite · 1 sur 3')).toBeTruthy();
+  clic('Projets');
+  await screen.findByText('Tri à la suite · 2 sur 3');
+  clic('Ouvrir Tous');
+  expect(screen.getByText('Rangé dans Projets')).toBeTruthy();
+  clic('Annuler');
+  await waitFor(() => expect(distantes.get('n0')?.dossierId ?? null).toBeNull());
+});
+it('trie à la suite depuis l’accueil et laisse la dernière action annulable', async () => {
+  const { b, distantes } = carnet();
+  await afficher(b);
+  clic('Trier à la suite');
+  expect(screen.getByText('Tri à la suite · 1 sur 3')).toBeTruthy();
+  clic('Projets');
+  await screen.findByText('Tri à la suite · 2 sur 3');
+  clic('Quitter');
+  await waitFor(() => expect(ouvrir('Bravo fictif')).toBeTruthy());
+  expect(ouvrir('Alpha fictif')).toBeNull();
+  clic('Annuler');
+  await waitFor(() => expect(ouvrir('Alpha fictif')).toBeTruthy());
+  expect(distantes.get('n0')?.dossierId ?? null).toBeNull();
+  clic('Ouvrir Tous');
+  expect(screen.queryByRole('button', { name: 'Trier à la suite' })).toBeNull();
+});
