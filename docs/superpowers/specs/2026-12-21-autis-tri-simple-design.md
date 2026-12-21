@@ -1,5 +1,7 @@
 # Autis : trier et renommer simplement
 
+Maquette : `maquettes/autis-tri-simple.html` (données fictives).
+
 ## Intention
 
 Marc accumule des enregistrements et doit pouvoir les nommer et les ranger vite, sur Mac comme sur iPhone. Les fonctions existent depuis le 17 décembre, mais l'écran les rend pénibles.
@@ -69,7 +71,7 @@ Cases à cocher, « Tout sélectionner » sur la vue affichée, puis Ranger, Arc
 
 ### Trier à la suite
 
-Proposé sur À trier dès qu'il contient un enregistrement. Un enregistrement à la fois : « 3 sur 9 », texte, écoute, champ du nom, dossiers. Choisir un dossier enregistre le nom, range et passe au suivant. Archiver, Passer, Annuler le dernier et Quitter restent disponibles. La file est fixée au départ, dans l'ordre de la liste. À la fin : le nombre rangé et le nombre passé.
+Proposé sur À trier dès qu'il contient un enregistrement. Un enregistrement à la fois : « 3 sur 9 », texte, écoute, champ du nom, dossiers. Choisir un dossier enregistre le nom, range et passe au suivant. Archiver, Passer, Annuler le dernier et Quitter restent disponibles. La file est fixée au départ, dans l'ordre de la liste. À la fin : le nombre rangé, archivé et passé.
 
 ### Note ouverte
 

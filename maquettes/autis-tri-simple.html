@@ -1,0 +1,1233 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Autis : trier simplement (maquette, données fictives)</title>
+    <style>
+      /* Couleurs, tailles et rayons repris de web/src/autis/autis.css. */
+      :root {
+        --fond: #fff;
+        --calme: #f7f5ef;
+        --encre: #17324d;
+        --secondaire: #526579;
+        --trait: #d8e1e6;
+        --bord-champ: #7d8f9e;
+        --marine: #0c376b;
+        --menthe: #9ff7e8;
+        --accent: #0c376b;
+        --selection: #e6ecf2;
+        --danger: #b42332;
+        --positif: #1b6b5e;
+        --sur-marine: #fff;
+        --detail-marine: #d4e5f7;
+        --sur-menthe: #17324d;
+        color-scheme: light;
+      }
+      :root[data-theme='sombre'] {
+        --fond: #192c42;
+        --calme: #101d2d;
+        --encre: #e9f2fc;
+        --secondaire: #acc0d3;
+        --trait: #344b63;
+        --bord-champ: #7f97ad;
+        --accent: #9ff7e8;
+        --selection: #243c50;
+        --danger: #ffb4b9;
+        --positif: #9ff7e8;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        color: var(--encre);
+        background: var(--calme);
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 10px 14px;
+        border: 1px solid var(--trait);
+        border-radius: 8px;
+        background: var(--fond);
+        font-size: 0.875rem;
+        line-height: 1.4;
+      }
+      button:hover {
+        background: var(--selection);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      svg {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .nu {
+        border-color: transparent;
+        background: transparent;
+      }
+      .carre {
+        width: 44px;
+        padding: 0;
+      }
+      .principal {
+        background: var(--marine);
+        border-color: var(--marine);
+        color: var(--sur-marine);
+        font-weight: 600;
+      }
+      .principal:hover {
+        background: var(--marine);
+        opacity: 0.9;
+      }
+      .danger {
+        color: var(--danger);
+      }
+
+      /* Réglages de la maquette, hors d'Autis. */
+      .barre {
+        flex-shrink: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 16px;
+        padding: 6px 16px;
+        border-bottom: 1px solid var(--trait);
+        font-size: 0.8125rem;
+        color: var(--secondaire);
+      }
+      .barre p {
+        margin-right: auto;
+      }
+      .barre div {
+        display: flex;
+        gap: 4px;
+      }
+      .barre button {
+        font-size: 0.8125rem;
+        padding: 8px 12px;
+      }
+      .barre [aria-pressed='true'] {
+        background: var(--selection);
+        border-color: var(--accent);
+        color: var(--encre);
+        font-weight: 600;
+      }
+      .scene {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+      }
+      #app {
+        position: relative;
+        height: 100%;
+        background: var(--fond);
+        overflow: hidden;
+      }
+      #app.mac {
+        min-width: 772px;
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+      }
+      #app.tel {
+        width: 100%;
+        max-width: 390px;
+        max-height: 812px;
+        margin: 0 auto;
+      }
+      @media (min-width: 420px) {
+        #app.tel {
+          border-inline: 1px solid var(--trait);
+        }
+      }
+
+      /* Colonne des dossiers (Mac). */
+      .colonne {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 16px;
+        gap: 8px;
+        background: var(--calme);
+        border-right: 1px solid var(--trait);
+      }
+      .colonne > button {
+        justify-content: flex-start;
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+      .colonne h2 {
+        font-size: 0.875rem;
+      }
+      .colonne-titre {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+      }
+      .lieu {
+        display: flex;
+        width: 100%;
+        padding: 8px;
+        text-align: left;
+        justify-content: flex-start;
+      }
+      .lieu span {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lieu small,
+      .puce small {
+        color: var(--secondaire);
+        font-size: 0.75rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .lieu[aria-current],
+      .lieu.depot {
+        background: var(--selection);
+        font-weight: 600;
+      }
+      .lieu.depot {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+      .colonne > .pied {
+        margin-top: auto;
+        font-weight: 400;
+      }
+      .rangee {
+        display: flex;
+      }
+      .rangee > .plier,
+      .rangee > span {
+        flex: 0 0 24px;
+        padding: 0;
+      }
+      .plier svg {
+        width: 14px;
+        height: 14px;
+      }
+      .separe {
+        border-top: 1px solid var(--trait);
+        padding-top: 8px;
+        margin-top: 4px;
+      }
+
+      /* Zone principale. */
+      .zone {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        height: 100%;
+      }
+      .entete {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 60px;
+        padding: 8px 32px;
+        border-bottom: 1px solid var(--trait);
+        font-size: 0.8125rem;
+        color: var(--secondaire);
+      }
+      .entete button {
+        color: var(--encre);
+      }
+      .marque {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 1.4rem;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        color: var(--encre);
+      }
+      .marque img {
+        width: 36px;
+        height: 36px;
+        border-radius: 9px;
+      }
+      .reseau {
+        margin-left: auto;
+        font-size: 0.75rem;
+        color: var(--positif);
+      }
+      .defile {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        scroll-padding: 16px;
+      }
+      .contenu {
+        max-width: 824px;
+        margin: 0 auto;
+        padding: 16px 32px 32px;
+      }
+      .tel .entete,
+      .tel .contenu {
+        padding-inline: 16px;
+      }
+      .tel .contenu {
+        padding-top: 12px;
+      }
+      .voix {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .voix button {
+        min-height: 56px;
+        font-weight: 600;
+        padding: 8px 10px;
+      }
+      .puces {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        margin: 12px -16px 4px;
+        padding: 4px 16px;
+        scrollbar-width: none;
+      }
+      .puce {
+        flex-shrink: 0;
+        border-radius: 22px;
+      }
+      .puce[aria-current] {
+        background: var(--selection);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+      .titre-liste {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        min-height: 44px;
+      }
+      .titre-liste h1 {
+        font-size: 1.125rem;
+        font-weight: 650;
+        overflow-wrap: anywhere;
+      }
+      .titre-liste .compte {
+        color: var(--secondaire);
+        font-size: 0.875rem;
+        margin-right: auto;
+      }
+      .filtres {
+        display: flex;
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .recherche {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px;
+        border: 1px solid var(--trait);
+        border-radius: 8px;
+        color: var(--secondaire);
+      }
+      .recherche:focus-within {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .recherche input {
+        width: 100%;
+        min-width: 0;
+        min-height: 42px;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--encre);
+        font-size: 0.875rem;
+      }
+      .tel input {
+        font-size: 1rem;
+      }
+      select {
+        min-height: 44px;
+        max-width: 136px;
+        padding: 8px;
+        border: 1px solid var(--trait);
+        border-radius: 8px;
+        background: var(--fond);
+        font-size: 0.8125rem;
+      }
+
+      /* Une ligne d'enregistrement. */
+      .liste {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .ligne {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 8px;
+        padding: 8px 0 10px;
+        border-bottom: 1px solid var(--trait);
+      }
+      .ligne.choix {
+        grid-template-columns: 44px minmax(0, 1fr);
+      }
+      .ligne.coche {
+        background: var(--selection);
+      }
+      .ouvrir {
+        display: block;
+        min-width: 0;
+        padding: 4px 0;
+        margin-left: -1px;
+        text-align: left;
+        border-radius: 4px;
+      }
+      .ouvrir:hover {
+        background: transparent;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .nom {
+        display: block;
+        font-size: 0.9375rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .meta {
+        display: block;
+        color: var(--secondaire);
+        font-size: 0.75rem;
+        font-weight: 400;
+        margin-top: 2px;
+      }
+      .extrait {
+        grid-column: 1 / -1;
+        color: var(--secondaire);
+        font-size: 0.8125rem;
+        line-height: 1.5;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .mac .extrait {
+        -webkit-line-clamp: 1;
+      }
+      .choix .extrait {
+        grid-column: 2;
+        margin-right: 12px;
+      }
+      .gestes {
+        display: flex;
+      }
+      .mac .gestes {
+        gap: 4px;
+      }
+      .mac .gestes button:not(.carre) {
+        padding-inline: 10px;
+      }
+      .champ {
+        width: 100%;
+        min-height: 44px;
+        padding: 8px 10px;
+        border: 1px solid var(--bord-champ);
+        border-radius: 8px;
+        background: var(--fond);
+      }
+      .ligne .champ {
+        font-size: 0.9375rem;
+        font-weight: 600;
+      }
+      .tel .champ {
+        font-size: 1rem;
+      }
+      .aide {
+        grid-column: 1 / -1;
+        color: var(--secondaire);
+        font-size: 0.75rem;
+        padding: 6px 0;
+      }
+      .case {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        cursor: pointer;
+      }
+      input[type='checkbox'] {
+        width: 20px;
+        height: 20px;
+        accent-color: var(--accent);
+      }
+      .vide {
+        padding: 40px 16px;
+        text-align: center;
+        color: var(--secondaire);
+        line-height: 1.6;
+      }
+      .vide h2 {
+        font-size: 1.125rem;
+        color: var(--encre);
+        margin-bottom: 8px;
+      }
+      .vide button {
+        margin-top: 16px;
+        color: var(--encre);
+      }
+
+      /* Bas de l'écran : annulation, sélection, dictée. */
+      .bas {
+        flex-shrink: 0;
+      }
+      .annulation {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 8px 4px 16px;
+        border-top: 1px solid var(--trait);
+        background: var(--selection);
+        font-size: 0.875rem;
+      }
+      .annulation:empty {
+        display: none;
+      }
+      .annulation p {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .annulation button {
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .lot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 16px;
+        border-top: 1px solid var(--trait);
+        font-size: 0.875rem;
+      }
+      .lot p {
+        flex: 1 1 100%;
+        font-weight: 600;
+      }
+      .mac .lot p {
+        flex: 1;
+      }
+      .tel .lot button {
+        flex: 1;
+      }
+      .dock {
+        padding: 12px 32px;
+        border-top: 1px solid var(--trait);
+      }
+      .dock > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        max-width: 760px;
+        margin: auto;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: var(--marine);
+        color: var(--sur-marine);
+        font-size: 0.875rem;
+        font-weight: 550;
+      }
+      .dock small {
+        display: block;
+        margin-top: 4px;
+        color: var(--detail-marine);
+        font-weight: 400;
+        font-size: 0.75rem;
+      }
+      .dock button {
+        border: 0;
+        background: var(--menthe);
+        color: var(--sur-menthe);
+        font-weight: 600;
+      }
+
+      /* Note ouverte et tri à la suite. */
+      .titre-note {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-bottom: 4px;
+      }
+      .titre-note input {
+        flex: 1;
+        min-width: 0;
+        min-height: 48px;
+        padding: 4px 8px;
+        margin-left: -9px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        font-size: 1.5rem;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      .titre-note input:hover {
+        border-color: var(--trait);
+      }
+      .titre-note input:focus {
+        border-color: var(--bord-champ);
+        background: var(--fond);
+      }
+      .rang {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 16px 0;
+      }
+      .discret {
+        color: var(--secondaire);
+        font-size: 0.8125rem;
+        line-height: 1.6;
+      }
+      .texte {
+        margin: 16px 0;
+        font-size: 1rem;
+        line-height: 1.7;
+        white-space: pre-line;
+      }
+      .etiquette {
+        display: block;
+        margin: 20px 0 8px;
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .choix-dossiers {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .choix-dossiers button {
+        justify-content: flex-start;
+        text-align: left;
+        min-height: 52px;
+        overflow-wrap: anywhere;
+      }
+      .suite {
+        display: flex;
+        gap: 8px;
+        padding: 12px 32px;
+        border-top: 1px solid var(--trait);
+      }
+      .suite .principal {
+        margin-left: auto;
+      }
+      .tel .suite {
+        padding-inline: 16px;
+      }
+      .tel .suite button {
+        flex: 1;
+        margin: 0;
+      }
+
+      /* Fenêtres. */
+      dialog {
+        position: fixed;
+        margin: 0;
+        padding: 16px;
+        width: 340px;
+        max-width: 100vw;
+        overflow-y: auto;
+        color: var(--encre);
+        background: var(--fond);
+        border: 1px solid var(--trait);
+        border-radius: 12px;
+        box-shadow: 0 8px 28px rgb(16 29 45 / 18%);
+      }
+      dialog::backdrop {
+        background: rgb(16 29 45 / 24%);
+      }
+      dialog.panneau {
+        border-radius: 12px 12px 0 0;
+        padding-bottom: calc(16px + env(safe-area-inset-bottom));
+      }
+      dialog h2 {
+        font-size: 1rem;
+        overflow-wrap: anywhere;
+      }
+      .dialogue-titre {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: -8px -8px 8px 0;
+      }
+      dialog h3 {
+        margin: 16px 0 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--secondaire);
+      }
+      dialog .champ {
+        margin-bottom: 4px;
+      }
+      dialog p {
+        font-size: 0.875rem;
+        line-height: 1.6;
+        margin: 8px 0 16px;
+      }
+      .entree {
+        width: 100%;
+        justify-content: flex-start;
+        text-align: left;
+        padding: 8px;
+        overflow-wrap: anywhere;
+      }
+      .entree small {
+        margin-left: auto;
+        color: var(--secondaire);
+      }
+      .fin {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="barre">
+      <p>Maquette, enregistrements fictifs</p>
+      <div role="group" aria-label="Appareil">
+        <button data-vue="mac">Mac</button><button data-vue="tel">iPhone</button>
+      </div>
+      <div role="group" aria-label="Thème">
+        <button data-theme="clair">Clair</button><button data-theme="sombre">Sombre</button>
+      </div>
+      <button id="recommencer">Recommencer</button>
+    </div>
+    <div class="scene"><div id="app"></div></div>
+    <dialog id="fenetre"></dialog>
+    <script>
+      const TRAITS = {
+        micro: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>',
+        session: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8M18 14a6 6 0 0 1 4 5v2"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        chercher: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+        note: '<path d="M6 2h9l4 4v16H6ZM14 2v5h5M9 12h7M9 16h7"/>',
+        archive: '<rect x="3" y="3" width="18" height="4" rx="1"/><path d="M5 7v14h14V7M9 11h6"/>',
+        dossier: '<path d="M3 6h7l2 3h9v11H3Z"/>',
+        crayon: '<path d="m4 16 12-12 4 4L8 20H4Z"/>',
+        retour: '<path d="m14 5-7 7 7 7"/>',
+        fermer: '<path d="m6 6 12 12M18 6 6 18"/>',
+        aide: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5h.01"/>',
+        reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+        bas: '<path d="m6 9 6 6 6-6"/>',
+        droite: '<path d="m9 6 6 6-6 6"/>',
+        menu: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+        lire: '<path d="M7 4v16l13-8Z"/>',
+      };
+      const i = (nom) => `<svg viewBox="0 0 24 24" aria-hidden="true">${TRAITS[nom]}</svg>`;
+      const h = (t) =>
+        String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      const simple = (t) =>
+        t
+          .normalize('NFD')
+          .replace(/\p{Diacritic}/gu, '')
+          .toLowerCase();
+
+      const depart = () => ({
+        dossiers: [
+          { id: 'idees', nom: 'Idées', parent: null },
+          { id: 'perso', nom: 'Personnel', parent: null },
+          { id: 'projets', nom: 'Projets', parent: null },
+          { id: 'bois', nom: 'Atelier Bois Clair', parent: 'projets' },
+          { id: 'lumen', nom: 'Maison Lumen', parent: 'projets' },
+        ],
+        notes: [
+          ['Session', '', '2026-12-21T10:42', 'On reprend la trame de la présentation, en trois parties, avec un exemple par partie. La conclusion doit tenir sur une seule page.', null],
+          ['Session', '', '2026-12-21T09:05', 'Point sur le planning de janvier et la répartition des visites entre les deux équipes.', null],
+          ['Idée', '', '2026-12-20T18:05', 'Proposer un atelier découverte aux nouveaux adhérents.', null],
+          ['Idée', '', '2026-12-19T08:31', 'Penser à rappeler le fournisseur de peinture avant les congés.', null],
+          ['Session', '', '2026-12-18T16:20', 'Brainstorming sur le nom de la collection de printemps. Trois pistes à garder, une à écarter.', null],
+          ['Idée', '', '2026-12-18T07:50', 'Un carnet par saison, avec une couleur dominante.', null],
+          ['Réunion', 'Revue de chantier avec l’équipe pose, livraison décalée et points à confirmer avant la fin du mois', '2026-12-17T14:00', 'La livraison est décalée d’une semaine. Il faut prévenir les poseurs.', null, 'Envoyée au second cerveau'],
+          ['Session', '', '2026-12-16T11:15', 'Préparation de la visite de l’atelier.', null],
+          ['Idée', '', '2026-12-15T19:40', 'Tester une version courte du mode d’emploi.', null],
+          ['Réunion', 'Cadrage cuisine', '2026-12-13T09:30', 'Choix des façades et du plan de travail.', 'bois'],
+          ['Session', 'Éclairage du salon', '2026-12-12T17:10', 'Trois ambiances à comparer.', 'lumen'],
+          ['Idée', 'Liste de lectures', '2026-12-09T21:00', 'Livres à emprunter.', 'perso'],
+        ].map(([type, nom, date, texte, dossier, etat], n) => ({
+          id: 'n' + n, type, nom, date, texte, dossier, etat, archive: false,
+        })),
+        lieu: 'trier',
+        q: '',
+        tri: 'recent',
+        ouvert: null,
+        renomme: null,
+        choix: null,
+        file: null,
+        annuler: null,
+        replies: new Set(),
+        recents: ['bois', 'lumen', 'perso', 'idees'],
+      });
+      let S = depart();
+      let vue = innerWidth < 800 ? 'tel' : 'mac';
+      const app = document.getElementById('app');
+      const fenetre = document.getElementById('fenetre');
+      const $ = (s, r = app) => r.querySelector(s);
+
+      const note = (id) => S.notes.find((n) => n.id === id);
+      const dossier = (id) => S.dossiers.find((d) => d.id === id);
+      const chemin = (id) => {
+        if (!id) return 'À trier';
+        const d = dossier(id);
+        return d.parent ? `${chemin(d.parent)} / ${d.nom}` : d.nom;
+      };
+      const quand = (n) =>
+        new Date(n.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) +
+        ' ' + n.date.slice(11);
+      const nomStocke = (n) =>
+        n.nom || `${n.type} du ${n.date.slice(8, 10)}/${n.date.slice(5, 7)}/${n.date.slice(0, 4)}`;
+      const affiche = (n) => n.nom || `${n.type} · ${quand(n)}`;
+      const dans = (lieu) =>
+        S.notes.filter((n) =>
+          lieu === 'archives' ? n.archive
+          : n.archive ? false
+          : lieu === 'tous' ? true
+          : lieu === 'trier' ? !n.dossier
+          : n.dossier === lieu);
+      const nomLieu = (l) => ({ tous: 'Tous', trier: 'À trier', archives: 'Archives' })[l] ?? chemin(l);
+      const visibles = () =>
+        dans(S.lieu)
+          .filter((n) => simple(affiche(n) + ' ' + n.texte).includes(simple(S.q)))
+          .sort((a, b) =>
+            S.tri === 'nom' ? affiche(a).localeCompare(affiche(b), 'fr', { numeric: true })
+            : S.tri === 'ancien' ? a.date.localeCompare(b.date)
+            : b.date.localeCompare(a.date));
+      const arbre = (parent = null, niveau = 0) =>
+        S.dossiers
+          .filter((d) => d.parent === parent)
+          .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+          .flatMap((d) => [{ ...d, niveau }, ...arbre(d.id, niveau + 1)]);
+
+      /* Vues */
+      const colonne = () => {
+        const bouton = (id, nom, icone, niveau = 0, extra = '') =>
+          `<div class="rangee">${S.dossiers.some((d) => d.parent === id) ? `<button class="plier nu" data-a="plier" data-id="${id}" aria-expanded="${!S.replies.has(id)}" aria-label="Sous-dossiers de ${h(nom)}">${i(S.replies.has(id) ? 'droite' : 'bas')}</button>` : '<span></span>'}<button class="lieu nu ${extra}" data-a="lieu" data-id="${id}" ${S.lieu === id ? 'aria-current="true"' : ''} style="padding-left:${8 + niveau * 16}px">${i(icone)}<span title="${h(nom)}">${h(nom)}</span><small>${dans(id).length}</small></button></div>`;
+        return `<aside class="colonne" aria-label="Dossiers">
+          <button data-a="muet">${i('plus')}Nouvelle note</button>
+          <button data-a="muet">${i('session')}Nouvelle session</button>
+          <div class="colonne-titre"><h2>Dossiers</h2><button class="nu carre" data-a="nouveau" aria-label="Nouveau dossier" title="Nouveau dossier">${i('plus')}</button></div>
+          <nav aria-label="Dossiers d’enregistrements">
+            ${bouton('trier', 'À trier', 'dossier')}${bouton('tous', 'Tous', 'note')}
+            ${arbre().filter((d) => !S.replies.has(d.parent)).map((d) => bouton(d.id, d.nom, 'dossier', d.niveau)).join('')}
+            <div class="separe">${bouton('archives', 'Archives', 'archive')}</div>
+          </nav>
+          <button class="nu pied" data-a="muet">${i('aide')}Mode d’emploi</button></aside>`;
+      };
+      const puces = () => {
+        const actif = dossier(S.lieu);
+        const racine = actif?.parent ?? actif?.id;
+        const liste = arbre().filter((d) => !d.parent || d.parent === racine);
+        const puce = (id, nom) =>
+          `<button class="puce" data-a="lieu" data-id="${id}" ${S.lieu === id ? 'aria-current="true"' : ''}>${h(nom)} <small>${dans(id).length}</small></button>`;
+        return `<nav class="puces" aria-label="Dossiers">${puce('trier', 'À trier')}${puce('tous', 'Tous')}${liste.map((d) => puce(d.id, d.nom)).join('')}${puce('archives', 'Archives')}</nav>`;
+      };
+      const ligne = (n) => {
+        const details = [n.nom ? `${n.type} · ${quand(n)}` : '', S.lieu === 'tous' ? chemin(n.dossier) : '', n.etat ?? '']
+          .filter(Boolean)
+          .join(' · ');
+        const texte = `<p class="extrait">${h(n.texte)}</p>`;
+        const nom = `<span class="nom">${h(affiche(n))}</span>${details ? `<span class="meta">${h(details)}</span>` : ''}`;
+        if (S.choix)
+          return `<li class="ligne choix ${S.choix.has(n.id) ? 'coche' : ''}"><label class="case"><input type="checkbox" data-a="cocher" data-id="${n.id}" ${S.choix.has(n.id) ? 'checked' : ''}/><span class="sr">Sélectionner ${h(affiche(n))}</span></label><div>${nom}</div>${texte}</li>`;
+        if (S.renomme === n.id)
+          return `<li class="ligne"><input class="champ" style="grid-column:1/-1" id="renommer" data-id="${n.id}" maxlength="200" aria-label="Nom de l’enregistrement" aria-describedby="aide-nom" value="${h(nomStocke(n))}" enterkeyhint="done"/><p class="aide" id="aide-nom">${vue === 'mac' ? 'Entrée pour enregistrer, Échap pour annuler.' : 'Touchez « OK » sur le clavier pour enregistrer.'}</p>${texte}</li>`;
+        const geste = (a, icone, mot) =>
+          vue === 'mac'
+            ? `<button class="nu" data-a="${a}" data-id="${n.id}" aria-label="${mot} ${h(affiche(n))}">${i(icone)}${mot}</button>`
+            : `<button class="nu carre" data-a="${a}" data-id="${n.id}" aria-label="${mot} ${h(affiche(n))}">${i(icone)}</button>`;
+        return `<li class="ligne" ${vue === 'mac' ? `draggable="true" data-glisse="${n.id}"` : ''}><button class="ouvrir nu" data-a="ouvrir" data-id="${n.id}">${nom}</button><div class="gestes">${geste('renommer', 'crayon', 'Renommer')}${geste('ranger', 'dossier', 'Ranger')}<button class="nu carre" data-a="menu" data-id="${n.id}" aria-label="Autres actions pour ${h(affiche(n))}">${i('menu')}</button></div>${texte}</li>`;
+      };
+      const vide = () => {
+        if (S.q) return `<div class="vide"><h2>Aucun résultat pour « ${h(S.q)} »</h2><p>La recherche porte sur ${h(nomLieu(S.lieu))}.</p><button data-a="partout">Chercher dans tous les dossiers</button></div>`;
+        if (S.lieu === 'trier') return `<div class="vide"><h2>Tout est rangé</h2><p>Vos prochains enregistrements arriveront ici.</p><button data-a="lieu" data-id="tous">Voir tous les enregistrements</button></div>`;
+        if (S.lieu === 'archives') return `<div class="vide"><h2>Aucune archive</h2><p>Les enregistrements archivés se retrouvent ici.</p></div>`;
+        return `<div class="vide"><h2>Ce dossier est vide</h2><p>Choisissez « Ranger » sur un enregistrement pour le placer ici.</p></div>`;
+      };
+      const liste = () => {
+        const v = visibles();
+        return v.length ? `<ul class="liste">${v.map(ligne).join('')}</ul>` : vide();
+      };
+      const vueListe = () => {
+        const nb = dans(S.lieu).length;
+        return `<div class="defile"><div class="contenu">
+          ${vue === 'tel' ? `<div class="voix"><button class="principal" data-a="muet">${i('session')}Session</button><button data-a="muet">${i('micro')}Dicter une idée</button></div>${puces()}` : ''}
+          <div class="titre-liste"><h1 tabindex="-1">${h(nomLieu(S.lieu))}</h1>
+            ${dossier(S.lieu) ? `<button class="nu carre" data-a="nom-dossier" aria-label="Renommer le dossier">${i('crayon')}</button>` : ''}
+            <span class="compte">${nb}<span class="sr"> enregistrements</span></span>
+            ${S.lieu === 'trier' && nb && !S.choix ? `<button data-a="suite">Trier à la suite</button>` : ''}
+            ${nb && !S.choix ? `<button class="nu" data-a="choisir">Sélectionner</button>` : ''}
+            ${S.choix ? `<button class="nu" data-a="tout">${S.choix.size && S.choix.size === visibles().length ? 'Tout décocher' : 'Tout sélectionner'}</button><button data-a="fin-choix">Terminer</button>` : ''}</div>
+          <div class="filtres"><label class="recherche">${i('chercher')}<input type="search" id="q" placeholder="Rechercher" aria-label="Rechercher un enregistrement" value="${h(S.q)}"/></label>
+            <select id="tri" aria-label="Ordre de la liste">${[['recent', 'Plus récents'], ['ancien', 'Plus anciens'], ['nom', 'Nom de A à Z']].map(([v, t]) => `<option value="${v}" ${S.tri === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+          <div id="liste">${liste()}</div></div></div>`;
+      };
+      const vueNote = (n) => `<div class="defile"><article class="contenu">
+          <div class="titre-note"><input id="titre" maxlength="200" aria-label="Nom de l’enregistrement" value="${h(nomStocke(n))}"/><button class="nu carre" data-a="focus-titre" aria-label="Modifier le nom">${i('crayon')}</button></div>
+          <p class="discret">${n.type} · ${quand(n)} · Sauvegardée sur le Mac mini${n.etat ? ` · ${n.etat}` : ''}</p>
+          <div class="rang"><button data-a="ranger" data-id="${n.id}">${i('dossier')}Ranger · ${h(chemin(n.dossier))}</button><button data-a="muet">${i('lire')}Écouter</button><button class="carre" data-a="menu" data-id="${n.id}" aria-label="Autres actions">${i('menu')}</button></div>
+          <p class="texte">${h(n.texte)}</p>
+          <p class="discret">La synthèse, la copie, l’export et l’envoi au second cerveau restent à leur place, sous le texte. Ils ne sont pas dessinés ici.</p>
+        </article></div>`;
+      const vueSuite = () => {
+        const f = S.file;
+        const n = note(f.ids[f.rang]);
+        if (!n)
+          return `<div class="defile"><div class="contenu"><div class="vide"><h2 tabindex="-1">Tri terminé</h2><p>${f.ranges} rangé${f.ranges > 1 ? 's' : ''}, ${f.archives} archivé${f.archives > 1 ? 's' : ''}, ${f.passes} passé${f.passes > 1 ? 's' : ''}.</p><button data-a="quitter">Revenir à la liste</button></div></div></div>`;
+        return `<div class="defile"><div class="contenu">
+          <p class="discret" id="ou">${n.type} · ${quand(n)}</p>
+          <label class="etiquette" for="nom-suite" style="margin-top:8px">Nom</label>
+          <input class="champ" id="nom-suite" maxlength="200" value="${h(nomStocke(n))}"/>
+          <p class="texte">${h(n.texte)}</p>
+          <button data-a="muet">${i('lire')}Écouter</button>
+          <h2 class="etiquette">Ranger dans</h2>
+          <div class="choix-dossiers">${S.recents.slice(0, 4).map((d) => `<button data-a="suite-ranger" data-id="${d}">${i('dossier')}${h(chemin(d))}</button>`).join('')}</div>
+          <button class="nu" data-a="ranger" data-id="${n.id}" style="margin-top:8px">${i('chercher')}Autre dossier…</button>
+        </div></div>`;
+      };
+      const bas = () => {
+        const n = S.file && note(S.file.ids[S.file.rang]);
+        return `<div class="bas"><div class="annulation" role="status">${S.annuler ? `<p>${h(S.annuler.texte)}</p>${S.annuler.avant ? '<button class="nu" data-a="annuler">Annuler</button>' : ''}<button class="nu carre" data-a="fermer-message" aria-label="Fermer le message">${i('fermer')}</button>` : ''}</div>
+          ${S.choix ? `<div class="lot"><p>${S.choix.size} sélectionné${S.choix.size > 1 ? 's' : ''}</p><button class="principal" data-a="ranger-lot" ${S.choix.size ? '' : 'disabled'}>Ranger</button><button data-a="archiver-lot" ${S.choix.size ? '' : 'disabled'}>${S.lieu === 'archives' ? 'Restaurer' : 'Archiver'}</button></div>`
+          : n ? `<div class="suite"><button data-a="suite-archiver">${i('archive')}Archiver</button><button class="passer" data-a="passer">Passer</button></div>`
+          : vue === 'mac' && !S.file ? `<div class="dock"><div><span>Dictez, puis relisez.<small>Transcription sur le Mac mini</small></span><button data-a="muet">${i('micro')}Dicter une note</button></div></div>` : ''}</div>`;
+      };
+      const entete = () => {
+        if (S.file) {
+          const total = S.file.ids.length;
+          return `<header class="entete"><strong>${S.file.rang < total ? `Tri à la suite · ${S.file.rang + 1} sur ${total}` : 'Tri à la suite'}</strong><button class="nu" data-a="quitter" style="margin-left:auto">Quitter</button></header>`;
+        }
+        if (S.ouvert) return `<header class="entete"><button class="nu" data-a="retour" style="margin-left:-14px">${i('retour')}${h(nomLieu(S.lieu))}</button><span class="reseau">Mac mini connecté</span><button class="nu carre" data-a="muet" aria-label="Réglages">${i('reglages')}</button></header>`;
+        return `<header class="entete">${vue === 'tel' ? '<span class="marque"><img src="../web/public/autis/icone-ios-v2-180.png" alt=""/>autis</span>' : '<span>Mes notes</span>'}<span class="reseau">Mac mini connecté</span><button class="nu carre" data-a="muet" aria-label="Réglages">${i('reglages')}</button></header>`;
+      };
+      let position = 0;
+      function rendre(cible) {
+        const avant = $('.defile')?.scrollTop ?? 0;
+        app.className = vue;
+        app.innerHTML = `${vue === 'mac' ? colonne() : ''}<main class="zone">${entete()}${S.file ? vueSuite() : S.ouvert ? vueNote(note(S.ouvert)) : vueListe()}${bas()}</main>`;
+        const d = $('.defile');
+        d.scrollTop = cible === 'haut' ? 0 : cible === 'position' ? position : avant;
+        const actuelle = $('.puce[aria-current]');
+        if (actuelle) actuelle.parentElement.scrollLeft = actuelle.offsetLeft - 60;
+        const focus = typeof cible === 'string' && !['haut', 'position'].includes(cible) && $(cible);
+        if (focus) {
+          focus.focus();
+          if (focus.matches('input:not([type])')) focus.select();
+        }
+        document.querySelectorAll('[data-vue]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.vue === vue));
+        document.querySelectorAll('.barre [data-theme]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.theme === (document.documentElement.dataset.theme ?? 'clair')));
+      }
+
+      /* Actions */
+      const memoriser = (ids) => ids.map((id) => ({ id, dossier: note(id).dossier, archive: note(id).archive }));
+      const suivante = (id) => {
+        const v = visibles();
+        const n = v.findIndex((x) => x.id === id);
+        const s = v[n + 1] ?? v[n - 1];
+        return s ? `[data-a="ouvrir"][data-id="${s.id}"]` : 'h1';
+      };
+      function renommer(n, valeur) {
+        const v = valeur.trim();
+        if (v && v !== nomStocke(n)) n.nom = v;
+      }
+      function placer(ids, cible) {
+        const avant = memoriser(ids);
+        const focus = suivante(ids[0]);
+        ids.forEach((id) => { note(id).dossier = cible; });
+        if (cible) S.recents = [cible, ...S.recents.filter((d) => d !== cible)];
+        const quoi = ids.length > 1 ? `${ids.length} enregistrements rangés` : 'Rangé';
+        S.annuler = { texte: `${quoi} dans ${chemin(cible)}`, avant };
+        if (S.file) return avancer('ranges');
+        if (S.choix) S.choix = new Set();
+        rendre(S.ouvert ? '[data-a="ranger"]' : S.lieu === 'tous' || dossier(S.lieu) ? 'position' : focus);
+      }
+      function archiver(ids, etat) {
+        const avant = memoriser(ids);
+        const focus = suivante(ids[0]);
+        ids.forEach((id) => { note(id).archive = etat; });
+        const s = ids.length > 1 ? 's' : '';
+        S.annuler = { texte: `${ids.length > 1 ? ids.length + ' enregistrements a' : 'A'}rchivé${s}`, avant };
+        if (!etat) S.annuler.texte = `${ids.length > 1 ? ids.length + ' enregistrements r' : 'R'}estauré${s}`;
+        if (S.file) return avancer('archives');
+        if (S.choix) S.choix = new Set();
+        S.ouvert = null;
+        rendre(focus);
+      }
+      function avancer(compteur) {
+        S.file[compteur]++;
+        S.file.rang++;
+        S.annuler &&= { ...S.annuler, file: compteur };
+        rendre(note(S.file.ids[S.file.rang]) ? (vue === 'mac' ? '#nom-suite' : 'haut') : '.vide h2');
+      }
+      function ouvrirFenetre(contenu, source) {
+        fenetre.innerHTML = contenu;
+        const cadre = app.getBoundingClientRect();
+        const tel = vue === 'tel';
+        fenetre.className = tel ? 'panneau' : '';
+        fenetre.style.cssText = tel
+          ? `left:${cadre.left}px;width:${cadre.width}px;bottom:${innerHeight - cadre.bottom}px;top:auto;max-height:${cadre.height * 0.85}px`
+          : '';
+        fenetre.showModal();
+        if (!tel) {
+          const b = source?.getBoundingClientRect() ?? { right: innerWidth / 2 + 170, bottom: innerHeight / 3 };
+          const haut = Math.max(8, Math.min(b.bottom + 4, innerHeight - fenetre.offsetHeight - 8));
+          fenetre.style.cssText = `left:${Math.max(8, Math.min(b.right - 340, innerWidth - 348))}px;top:${haut}px;max-height:${innerHeight - haut - 8}px`;
+        }
+      }
+      const tete = (t) =>
+        `<div class="dialogue-titre"><h2 id="tf">${t}</h2><button class="nu carre" data-f="fermer" aria-label="Fermer">${i('fermer')}</button></div>`;
+      function fenetreRanger(ids, source) {
+        const actuel = ids.length === 1 ? note(ids[0]).dossier : undefined;
+        const entree = (id) =>
+          `<button class="entree nu" data-dossier="${id ?? ''}" ${actuel === id ? 'disabled' : ''}>${i('dossier')}${h(chemin(id))}${actuel === id ? '<small>Actuel</small>' : ''}</button>`;
+        const choix = (q) => {
+          const recents = S.recents.slice(0, 4);
+          const tous = [null, ...arbre().map((d) => d.id)];
+          if (!q) return `<h3>Récents</h3>${recents.map(entree).join('')}<h3>Tous les dossiers</h3>${tous.filter((d) => !recents.includes(d)).map(entree).join('')}<button class="entree nu" data-f="nouveau">${i('plus')}Nouveau dossier</button>`;
+          const trouves = tous.filter((d) => simple(chemin(d)).includes(simple(q)));
+          return `${trouves.map(entree).join('') || '<p>Aucun dossier de ce nom.</p>'}<button class="entree nu" data-f="creer">${i('plus')}Créer « ${h(q)} » et ranger</button>`;
+        };
+        const quoi = ids.length > 1 ? `${ids.length} enregistrements` : `«&nbsp;${h(affiche(note(ids[0])))}&nbsp;»`;
+        ouvrirFenetre(`${tete(`Ranger ${quoi}`)}<input class="champ" type="search" id="qd" placeholder="Chercher un dossier" aria-label="Chercher un dossier"/><div id="dossiers">${choix('')}</div>`, source);
+        const q = $('#qd', fenetre);
+        // Sur téléphone, le clavier masquerait les dossiers récents.
+        if (vue === 'mac') q.focus();
+        else $('#dossiers button', fenetre).focus();
+        q.oninput = () => { $('#dossiers', fenetre).innerHTML = choix(q.value.trim()); };
+        const finir = (cible) => {
+          fenetre.close();
+          placer(ids, cible);
+        };
+        const creer = (nom) => {
+          const id = 'd' + Date.now();
+          S.dossiers.push({ id, nom, parent: null });
+          finir(id);
+        };
+        q.onkeydown = (e) => {
+          const premier = $('#dossiers [data-dossier]:not(:disabled)', fenetre);
+          if (e.key === 'Enter' && q.value.trim() && premier) finir(premier.dataset.dossier || null);
+        };
+        fenetre.onclick = (e) => {
+          const b = e.target.closest('button');
+          if (!b) return e.target === fenetre && dehors(e) && fenetre.close();
+          if ('dossier' in b.dataset) finir(b.dataset.dossier || null);
+          else if (b.dataset.f === 'creer') creer(q.value.trim());
+          else if (b.dataset.f === 'nouveau') {
+            $('#dossiers', fenetre).innerHTML = `<label class="etiquette" for="nd">Nom du nouveau dossier</label><input class="champ" id="nd" maxlength="100"/><div class="fin"><button class="principal" data-f="valider">Créer et ranger</button></div>`;
+            q.hidden = true;
+            const nd = $('#nd', fenetre);
+            nd.focus();
+            nd.onkeydown = (e) => { if (e.key === 'Enter' && nd.value.trim()) creer(nd.value.trim()); };
+          } else if (b.dataset.f === 'valider') {
+            const nd = $('#nd', fenetre);
+            if (nd.value.trim()) creer(nd.value.trim());
+            else nd.focus();
+          } else fenetre.close();
+        };
+      }
+      const dehors = (e) => {
+        const r = fenetre.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      function fenetreMenu(id, source) {
+        const n = note(id);
+        ouvrirFenetre(`${tete(h(affiche(n)))}${S.ouvert ? `<button class="entree nu" data-f="fusion">${i('plus')}Fusionner…</button>` : ''}<button class="entree nu" data-f="archive">${i('archive')}${n.archive ? 'Restaurer' : 'Archiver'}</button><button class="entree nu danger" data-f="supprimer">${i('fermer')}Supprimer…</button>`, source);
+        fenetre.onclick = (e) => {
+          const f = e.target.closest('button')?.dataset.f;
+          if (!f) return e.target === fenetre && dehors(e) && fenetre.close();
+          if (f === 'supprimer') {
+            fenetre.innerHTML = `${tete('Supprimer cet enregistrement ?')}<p>« ${h(affiche(n))} » sera supprimé de tous vos appareils, avec son audio et son texte. Cette action est définitive.</p><div class="fin"><button data-f="fermer">Garder</button><button class="danger" data-f="oui">Supprimer définitivement</button></div>`;
+            return $('[data-f="fermer"]:last-of-type', fenetre)?.focus();
+          }
+          fenetre.close();
+          if (f === 'archive') archiver([id], !n.archive);
+          if (f === 'fusion') muet();
+          if (f === 'oui') {
+            const focus = suivante(id);
+            S.notes = S.notes.filter((x) => x.id !== id);
+            S.ouvert = null;
+            S.annuler = { texte: 'Enregistrement supprimé' };
+            rendre(focus);
+          }
+        };
+      }
+      function fenetreDossier(d, source) {
+        ouvrirFenetre(`${tete(d ? 'Renommer le dossier' : 'Nouveau dossier')}<label class="etiquette" for="nd" style="margin-top:0">Nom du dossier</label><input class="champ" id="nd" maxlength="100" value="${h(d?.nom ?? '')}"/><div class="fin"><button data-f="fermer">Fermer</button><button class="principal" data-f="ok">${d ? 'Enregistrer' : 'Créer le dossier'}</button></div>`, source);
+        const nd = $('#nd', fenetre);
+        nd.focus();
+        nd.select();
+        const ok = () => {
+          const nom = nd.value.trim();
+          if (!nom) return nd.focus();
+          if (d) d.nom = nom;
+          else S.dossiers.push({ id: (S.lieu = 'd' + Date.now()), nom, parent: null });
+          fenetre.close();
+          rendre('h1');
+        };
+        nd.onkeydown = (e) => e.key === 'Enter' && ok();
+        fenetre.onclick = (e) => {
+          const f = e.target.closest('button')?.dataset.f;
+          if (f === 'ok') ok();
+          else if (f || (e.target === fenetre && dehors(e))) fenetre.close();
+        };
+      }
+      const muet = () => {
+        S.annuler = { texte: 'Cette action ne change pas : elle n’est pas simulée dans la maquette.' };
+        rendre();
+      };
+      const garderNomSuite = () => {
+        const champ = $('#nom-suite');
+        if (champ) renommer(note(S.file.ids[S.file.rang]), champ.value);
+      };
+      const ACTIONS = {
+        muet,
+        lieu: (id) => { Object.assign(S, { lieu: id, q: '', ouvert: null, choix: null, file: null, annuler: null }); rendre('haut'); $('h1').focus(); },
+        plier: (id) => { if (!S.replies.delete(id)) S.replies.add(id); rendre(`[data-a="plier"][data-id="${id}"]`); },
+        ouvrir: (id) => { position = $('.defile').scrollTop; S.ouvert = id; S.annuler = null; rendre('haut'); $('[data-a="retour"]').focus(); },
+        retour: () => { const id = S.ouvert; S.ouvert = null; rendre('position'); $(`[data-a="ouvrir"][data-id="${id}"]`)?.focus({ preventScroll: true }); },
+        renommer: (id) => { S.annuler = null; S.renomme = id; rendre('#renommer'); },
+        ranger: (id, b) => { if (S.file) garderNomSuite(); fenetreRanger([id], b); },
+        menu: (id, b) => fenetreMenu(id, b),
+        nouveau: (_, b) => fenetreDossier(null, b),
+        'nom-dossier': (_, b) => fenetreDossier(dossier(S.lieu), b),
+        'focus-titre': () => { $('#titre').focus(); $('#titre').select(); },
+        partout: () => { S.lieu = 'tous'; rendre('#q'); },
+        choisir: () => { S.choix = new Set(); S.annuler = null; rendre('input[type="checkbox"]'); },
+        cocher: (id) => { if (!S.choix.delete(id)) S.choix.add(id); rendre(`[data-a="cocher"][data-id="${id}"]`); },
+        tout: () => { const v = visibles(); S.choix = S.choix.size === v.length ? new Set() : new Set(v.map((n) => n.id)); rendre('[data-a="tout"]'); },
+        'fin-choix': () => { S.choix = null; rendre('[data-a="choisir"]'); },
+        'ranger-lot': (_, b) => fenetreRanger([...S.choix], b),
+        'archiver-lot': () => archiver([...S.choix], S.lieu !== 'archives'),
+        suite: () => { Object.assign(S, { file: { ids: visibles().map((n) => n.id), rang: 0, ranges: 0, archives: 0, passes: 0 }, annuler: null }); if (S.file.ids.length) rendre(vue === 'mac' ? '#nom-suite' : 'haut'); else S.file = null; },
+        'suite-ranger': (id) => { garderNomSuite(); placer([S.file.ids[S.file.rang]], id); },
+        'suite-archiver': () => { garderNomSuite(); archiver([S.file.ids[S.file.rang]], true); },
+        passer: () => { garderNomSuite(); S.annuler = null; avancer('passes'); },
+        quitter: () => { if (S.file) garderNomSuite(); S.file = null; rendre('haut'); $('h1').focus(); },
+        annuler: () => {
+          const { avant, file } = S.annuler;
+          avant.forEach(({ id, ...reste }) => Object.assign(note(id), reste));
+          S.annuler = null;
+          if (file && S.file) { S.file.rang--; S.file[file]--; }
+          rendre(S.file ? '#nom-suite' : S.ouvert ? '[data-a="ranger"]' : `[data-a="ouvrir"][data-id="${avant[0].id}"]`);
+        },
+        'fermer-message': () => { S.annuler = null; rendre('h1'); },
+      };
+      app.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-a]');
+        if (b) ACTIONS[b.dataset.a](b.dataset.id, b);
+      });
+      app.addEventListener('input', (e) => {
+        if (e.target.id !== 'q') return;
+        S.q = e.target.value;
+        $('#liste').innerHTML = liste();
+      });
+      app.addEventListener('change', (e) => {
+        if (e.target.id === 'tri') { S.tri = e.target.value; rendre('#tri'); }
+        if (e.target.id === 'titre') renommer(note(S.ouvert), e.target.value);
+      });
+      function finirNom(garder, focus) {
+        const champ = $('#renommer');
+        if (!S.renomme || !champ) return;
+        const id = S.renomme;
+        S.renomme = null;
+        if (garder) renommer(note(id), champ.value);
+        rendre(focus ? `[data-a="renommer"][data-id="${id}"]` : undefined);
+      }
+      app.addEventListener('keydown', (e) => {
+        if (e.target.id === 'renommer' && ['Enter', 'Escape'].includes(e.key)) finirNom(e.key === 'Enter', true);
+        if (e.target.id === 'titre' && e.key === 'Enter') e.target.blur();
+      });
+      app.addEventListener('focusout', (e) => {
+        // Le clic en cours doit aboutir avant que la ligne ne soit redessinée.
+        if (e.target.id === 'renommer') setTimeout(() => finirNom(true, false), 150);
+      });
+      app.addEventListener('dragstart', (e) => {
+        const l = e.target.closest('[data-glisse]');
+        if (l) e.dataTransfer.setData('text/plain', l.dataset.glisse);
+      });
+      const depot = (e) => {
+        const l = e.target.closest('.lieu');
+        return l && !['tous', 'archives'].includes(l.dataset.id) ? l : null;
+      };
+      app.addEventListener('dragover', (e) => {
+        app.querySelectorAll('.depot').forEach((l) => l.classList.remove('depot'));
+        const l = depot(e);
+        if (l) { e.preventDefault(); l.classList.add('depot'); }
+      });
+      app.addEventListener('drop', (e) => {
+        const l = depot(e);
+        if (!l) return;
+        e.preventDefault();
+        placer([e.dataTransfer.getData('text/plain')], l.dataset.id === 'trier' ? null : l.dataset.id);
+      });
+      document.querySelectorAll('[data-vue]').forEach((b) => { b.onclick = () => { vue = b.dataset.vue; rendre('haut'); }; });
+      document.querySelectorAll('.barre [data-theme]').forEach((b) => { b.onclick = () => { document.documentElement.dataset.theme = b.dataset.theme; rendre(); }; });
+      document.getElementById('recommencer').onclick = () => { S = depart(); rendre('haut'); };
+      rendre('haut');
+    </script>
+  </body>
+</html>
