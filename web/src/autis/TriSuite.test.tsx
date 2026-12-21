@@ -57,7 +57,12 @@ const lent = () => {
   return { attente, finir };
 };
 const nom = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Nom' });
-const clic = (n: string) => fireEvent.click(screen.getByRole('button', { name: n }));
+// Une commande reste désactivée un instant après l’affichage du résultat : attendre comme une personne.
+const clic = async (name: string) => {
+  const bouton = screen.getByRole<HTMLButtonElement>('button', { name });
+  await waitFor(() => expect(bouton.disabled).toBe(false));
+  fireEvent.click(bouton);
+};
 
 it('nomme, range et avance en un choix, puis revient avec Annuler', async () => {
   const { b, notes, renommer, deplacer } = carnet(['a', 'b']);
@@ -66,32 +71,32 @@ it('nomme, range et avance en un choix, puis revient avec Annuler', async () => 
   expect(document.activeElement).toBe(nom());
   fireEvent.change(nom(), { target: { value: 'Atelier fictif' } });
   fireEvent.blur(nom());
-  clic('Projets');
+  await clic('Projets');
   await screen.findByText('Tri à la suite · 2 sur 2');
   expect(renommer).toHaveBeenCalledExactlyOnceWith('a', 'Atelier fictif');
   expect(deplacer).toHaveBeenCalledExactlyOnceWith('a', 'd1');
   expect(nom().value).toBe('Prise b');
   await waitFor(() => expect(document.activeElement).toBe(nom()));
   expect(screen.getByText('Rangé dans Projets')).toBeTruthy();
-  clic('Annuler');
+  await clic('Annuler');
   await screen.findByText('Tri à la suite · 1 sur 2');
   expect(notes.get('a')).toMatchObject({ titre: 'Atelier fictif', dossierId: null });
 });
 it('dresse le bilan et saute un enregistrement supprimé', async () => {
   const { b, notes } = carnet(['a', 'b', 'c', 'd', 'e']);
   render(<TriSuite b={b} ids={['a', 'b', 'c', 'd', 'e']} {...sorties()} />);
-  clic('Projets');
+  await clic('Projets');
   await screen.findByText(/2 sur 5/, { selector: 'strong' });
   notes.delete('c');
-  clic('Projets');
+  await clic('Projets');
   await screen.findByText(/4 sur 5/, { selector: 'strong' });
-  clic('Archiver');
+  await clic('Archiver');
   await screen.findByText(/5 sur 5/, { selector: 'strong' });
-  clic('Passer');
+  await clic('Passer');
   await screen.findByRole('heading', { name: 'Tri terminé' });
   expect(screen.getByText('2 rangés, 1 archivé, 1 passé.')).toBeTruthy();
   expect(notes.get('d')?.archive).toBe(true);
-  clic('Revenir à la liste');
+  await clic('Revenir à la liste');
   expect(quitter).toHaveBeenCalledOnce();
 });
 it('reste sur l’enregistrement avec la saisie quand le nom ou le rangement échoue', async () => {
@@ -99,12 +104,12 @@ it('reste sur l’enregistrement avec la saisie quand le nom ou le rangement éc
   render(<TriSuite b={b} ids={['a', 'b']} {...sorties()} />);
   renommer.mockRejectedValueOnce(new Error('Nom refusé.'));
   fireEvent.change(nom(), { target: { value: 'À garder' } });
-  clic('Projets');
+  await clic('Projets');
   await screen.findByText('Nom refusé.');
   expect(deplacer).not.toHaveBeenCalled();
   expect(nom().value).toBe('À garder');
   deplacer.mockRejectedValueOnce(new Error('Dossier refusé.'));
-  clic('Projets');
+  await clic('Projets');
   await screen.findByText('Dossier refusé.');
   expect(screen.getByText('Tri à la suite · 1 sur 2')).toBeTruthy();
   expect(nom().value).toBe('À garder');
@@ -113,7 +118,7 @@ it('garde le nom saisi en quittant', async () => {
   const { b, renommer } = carnet(['a']);
   render(<TriSuite b={b} ids={['a']} {...sorties()} />);
   fireEvent.change(nom(), { target: { value: 'Dernier nom' } });
-  clic('Quitter');
+  await clic('Quitter');
   await waitFor(() => expect(quitter).toHaveBeenCalledOnce());
   expect(renommer).toHaveBeenCalledWith('a', 'Dernier nom');
 });
@@ -129,14 +134,14 @@ it('ne donne pas à B le nom tapé pour A, supprimé ailleurs, et le dit', async
   const { b, notes, renommer, deplacer } = carnet(['a', 'b']);
   const vue = render(<TriSuite b={b} ids={['a', 'b']} {...sorties()} />);
   fireEvent.change(nom(), { target: { value: 'Nom de A' } });
-  clic('Autre dossier…');
+  await clic('Autre dossier…');
   notes.delete('a');
   vue.rerender(<TriSuite b={b} ids={['a', 'b']} {...sorties()} />);
   await screen.findByText('Tri à la suite · 2 sur 2');
   expect(nom().value).toBe('Prise b');
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByText(/supprimé sur un autre appareil/)).toBeTruthy();
-  clic('Projets');
+  await clic('Projets');
   await waitFor(() => expect(deplacer).toHaveBeenCalledWith('b', 'd1'));
   expect(renommer.mock.calls.filter(([id]) => id === 'b')).toEqual([]);
 });
@@ -145,7 +150,7 @@ it('saute un enregistrement déjà archivé ou rangé ailleurs', async () => {
   render(<TriSuite b={b} ids={['a', 'b', 'c']} {...sorties()} />);
   notes.set('b', { ...notes.get('b')!, archive: true });
   notes.set('c', { ...notes.get('c')!, dossierId: 'd1' });
-  clic('Passer');
+  await clic('Passer');
   await screen.findByRole('heading', { name: 'Tri terminé' });
   expect(screen.getByText('0 rangé, 0 archivé, 1 passé.')).toBeTruthy();
 });
@@ -158,7 +163,7 @@ it('enregistre la dernière version du nom quand le serveur est lent', async () 
   fireEvent.change(nom(), { target: { value: 'Atelier' } });
   fireEvent.blur(nom());
   fireEvent.change(nom(), { target: { value: 'Atelier du nord' } });
-  clic('Projets');
+  await clic('Projets');
   finir();
   await screen.findByText('Tri à la suite · 2 sur 2');
   expect(notes.get('a')?.titre).toBe('Atelier du nord');
@@ -182,7 +187,7 @@ it('laisse annulable un rangement qui aboutit après la fermeture', async () => 
   const reel = deplacer.getMockImplementation()!;
   deplacer.mockImplementationOnce((id, d) => attente.then(() => reel(id, d)));
   const vue = render(<TriSuite b={b} ids={['a', 'b']} {...sorties()} />);
-  clic('Projets');
+  await clic('Projets');
   await waitFor(() => expect(deplacer).toHaveBeenCalled());
   vue.unmount();
   finir();
@@ -199,30 +204,30 @@ it('permet de corriger ou de quitter hors ligne avec un nom non enregistré', as
   render(<TriSuite b={b} ids={['a']} {...sorties()} />);
   expect(nom().disabled).toBe(false);
   fireEvent.change(nom(), { target: { value: 'Nom hors ligne' } });
-  clic('Quitter');
+  await clic('Quitter');
   await screen.findByText('Hors ligne.');
   expect(quitter).not.toHaveBeenCalled();
-  clic('Quitter sans enregistrer le nom');
+  await clic('Quitter sans enregistrer le nom');
   expect(quitter).toHaveBeenCalledOnce();
   expect(renommer).toHaveBeenCalledOnce();
 });
 it('garde un nom refusé quand on annule l’action précédente', async () => {
   const { b, renommer } = carnet(['a', 'b']);
   render(<TriSuite b={b} ids={['a', 'b']} {...sorties()} />);
-  clic('Projets');
+  await clic('Projets');
   await screen.findByText('Tri à la suite · 2 sur 2');
   renommer.mockRejectedValueOnce(new Error('Nom refusé.'));
   fireEvent.change(nom(), { target: { value: 'Nom de B' } });
   fireEvent.blur(nom());
   await screen.findByText('Nom refusé.');
-  clic('Annuler');
+  await clic('Annuler');
   await screen.findByText('Tri à la suite · 1 sur 2');
-  clic('Passer');
+  await clic('Passer');
   await screen.findByText('Tri à la suite · 2 sur 2');
   expect(nom().value).toBe('Nom de B');
   fireEvent.blur(nom());
   await waitFor(() => expect(renommer).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText('Nom refusé.')).toBeNull());
-  clic('Passer');
+  await clic('Passer');
   await screen.findByText('0 rangé, 0 archivé, 2 passés.');
 });

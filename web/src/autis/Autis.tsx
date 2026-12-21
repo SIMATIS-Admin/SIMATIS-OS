@@ -206,6 +206,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     sansAccents(`${n.titre} ${nomAffiche(n)} ${n.texte}`).includes(filtre),
   );
   const bloquee = ecoute === note?.id || preparation || (!!note && enTraitement(note));
+  // Revenir à la liste ou ouvrir une note pendant l’attente a déjà choisi où aller.
+  const viserSiLibre = (cibles: string[]) => {
+    if (!viser.current.length) viser.current = cibles;
+  };
   const garde = async (action: () => Promise<void>) => {
     origine.current = document.activeElement;
     setAttente(true);
@@ -301,7 +305,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         bilan.echecs.length > 1 ? 'rangés' : 'rangé',
       );
       garderCochees(ids, bilan);
-      viser.current = focus;
+      viserSiLibre(focus);
     });
   };
   const archiver = (ids: string[], archive: boolean) => {
@@ -333,7 +337,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       // La note restaurée reste ouverte ; une autre a pu être ouverte pendant l’attente.
       if (archive && bilan.avant.length)
         setId((actuel) => (actuel && ids.includes(actuel) ? null : actuel));
-      viser.current = focus;
+      viserSiLibre(focus);
     });
   };
   const annuler = () => {
@@ -345,9 +349,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         setAnnulation({ texte, avant: restants });
         setMessage(erreur);
       }
-      viser.current = note
-        ? ['[data-geste="ranger-note"]']
-        : [...avant.map((e) => ligne(e.id)), TITRE_LISTE];
+      viserSiLibre(
+        note ? ['[data-geste="ranger-note"]'] : [...avant.map((e) => ligne(e.id)), TITRE_LISTE],
+      );
     });
   };
   const terminer = async (mettreEnPause = false) => {
