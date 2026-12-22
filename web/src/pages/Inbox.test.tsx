@@ -131,6 +131,11 @@ const execution = (statut: string) => ({
   rapport: null,
 });
 
+// Entry the server refuses in a batch (handled meanwhile elsewhere).
+let lotRefuse: string | null = null;
+const refusLot = (ids: string[]) =>
+  ids.filter((id) => id === lotRefuse).map((id) => ({ id, raison: 'Entrée déjà traitée.' }));
+
 function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   const method = init?.method ?? 'GET';
   calls.push({ url, method, body: init?.body ? (JSON.parse(init.body) as unknown) : undefined });
@@ -193,6 +198,10 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   if (url.endsWith('/routines/inbox/executions') && method === 'POST')
     return json(execution('demandee'), 201);
   if (url.includes('/executions/')) return json(execution(statutsExecution.shift() ?? 'terminee'));
+  if (url.endsWith('/inbox/lot')) {
+    const { ids } = JSON.parse(init?.body ?? '{}') as { ids: string[] };
+    return json({ faits: ids.filter((id) => id !== lotRefuse), refuses: refusLot(ids) });
+  }
   if (url.endsWith('/inbox/linkedin') && method === 'POST') return json({ lues: 3, nouveaux: 2 });
   if (url.endsWith('/sujets') && method === 'POST')
     return json(sujet('n1', { type: 'autre' }), 201);
@@ -216,6 +225,7 @@ describe('Inbox screen', () => {
     derniereRoutine = null;
     statutsExecution = [];
     echanges = [];
+    lotRefuse = null;
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
   afterEach(() => {
@@ -585,16 +595,72 @@ describe('Inbox screen', () => {
     expect(lignes[0]?.textContent).toContain('Hélène Morvan');
   });
 
-  it('checks a subject and reloads', async () => {
+  const lots = () => calls.filter((c) => c.url.endsWith('/inbox/lot'));
+  const cocher = async () => {
+    await screen.findAllByText('Répondre à Hélène');
+    const cases = screen.getAllByRole('checkbox', { name: /^Sélectionner : / });
+    expect(cases).toHaveLength(2);
+    return cases as HTMLInputElement[];
+  };
+
+  it('selects entries without handling them, then files the batch away and reloads', async () => {
     const onChange = vi.fn();
     render(<AvecEntete slug="simatis" onChange={onChange} />);
-    await screen.findAllByText('Répondre à Hélène');
-    const cases = screen.getAllByRole('checkbox', { name: 'Marquer comme traité' });
-    expect(cases).toHaveLength(2);
+    const cases = await cocher();
+    expect(screen.queryByRole('group', { name: 'Actions sur la sélection' })).toBeNull();
     fireEvent.click(cases[0] as HTMLElement);
-    await waitFor(() => expect(posts()[0]?.url).toBe('/api/i/simatis/sujets/s1/traite'));
+    fireEvent.click(cases[1] as HTMLElement);
+    expect(posts()).toHaveLength(0);
+    expect(screen.getByText('2 sélectionnées')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sans suite' }));
+    await waitFor(() => expect(lots()).toHaveLength(1));
+    expect(lots()[0]).toMatchObject({
+      url: '/api/i/simatis/inbox/lot',
+      body: { ids: ['s1', 's2'], action: 'sans_suite' },
+    });
+    expect(await screen.findByText(/2 entrées classées sans suite\./)).toBeTruthy();
     await waitFor(() => expect(onChange).toHaveBeenCalled());
-    expect(calls.filter((c) => c.url.includes('/inbox?')).length).toBeGreaterThan(1);
+    expect(screen.queryByRole('group', { name: 'Actions sur la sélection' })).toBeNull();
+  });
+
+  it('undoes the last batch on the entries it really changed', async () => {
+    lotRefuse = 's2';
+    render(<AvecEntete slug="simatis" />);
+    const cases = await cocher();
+    fireEvent.click(cases[0] as HTMLElement);
+    fireEvent.click(cases[1] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Traité' }));
+    expect(
+      await screen.findByText(/1 entrée traitée\. 1 non modifiée : Entrée déjà traitée\./),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(lots()).toHaveLength(2));
+    expect(lots()[1]?.body).toEqual({ ids: ['s1'], action: 'a_traiter' });
+    expect(await screen.findByText(/1 entrée remise à traiter\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
+  });
+
+  it('selects everything shown and sets a priority, with nothing to undo', async () => {
+    render(<AvecEntete slug="simatis" />);
+    const cases = await cocher();
+    fireEvent.click(cases[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Tout sélectionner (2)' }));
+    fireEvent.change(screen.getByLabelText('Priorité de la sélection'), { target: { value: '5' } });
+    await waitFor(() => expect(lots()).toHaveLength(1));
+    expect(lots()[0]?.body).toEqual({ ids: ['s1', 's2'], action: 'modifier', priorite: 5 });
+    expect(await screen.findByText(/2 entrées modifiées\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
+  });
+
+  it('files one entry away from its detail, and lists what was filed', async () => {
+    render(<AvecEntete slug="simatis" />);
+    await cocher();
+    fireEvent.click(screen.getByRole('button', { name: 'Classer sans suite' }));
+    await waitFor(() => expect(lots()).toHaveLength(1));
+    expect(lots()[0]?.body).toMatchObject({ action: 'sans_suite' });
+    fireEvent.change(screen.getByLabelText("Type d'entrée"), { target: { value: 'sans_suite' } });
+    await waitFor(() => expect(calls.some((c) => c.url.includes('filtre=sans_suite'))).toBe(true));
+    expect(screen.queryByRole('checkbox', { name: /^Sélectionner : / })).toBeNull();
   });
 
   it('lets the super administrator change the instance of an entry from its own instance', async () => {

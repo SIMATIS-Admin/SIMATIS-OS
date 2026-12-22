@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { propositions } from '../propositions/schema.js';
@@ -22,6 +22,8 @@ export type SujetTraite = {
 };
 
 const LIMITE = 200;
+// Une entrée classée sans suite ne laisse aucune trace dans le second cerveau.
+const STATUTS_REPORTES = ['tache', 'traite'] as const;
 const texte = (v: unknown) => (typeof v === 'string' ? v : null);
 
 // Handled subjects the Inbox routine has not reported into the second brain yet, oldest first.
@@ -41,7 +43,7 @@ export async function sujetsTraites(tx: Tx): Promise<SujetTraite[]> {
     .where(
       and(
         eq(sujets.instanceId, currentInstance),
-        ne(sujets.statut, 'a_traiter'),
+        inArray(sujets.statut, STATUTS_REPORTES),
         isNull(sujets.reporteAt),
       ),
     )
@@ -86,7 +88,7 @@ export async function marquerReporte(tx: Tx, ids: string[]): Promise<number> {
       and(
         eq(sujets.instanceId, currentInstance),
         inArray(sujets.id, ids),
-        ne(sujets.statut, 'a_traiter'),
+        inArray(sujets.statut, STATUTS_REPORTES),
         isNull(sujets.reporteAt),
       ),
     )
