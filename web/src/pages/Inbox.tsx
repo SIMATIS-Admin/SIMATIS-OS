@@ -17,6 +17,7 @@ import {
   fetchInbox,
   fetchRoutines,
   lancerRoutine,
+  lotInbox,
   marquerSujetTraite,
   ouvrirEchange,
   remettreSujet,
@@ -25,6 +26,7 @@ import {
   sujetEnTache,
   type EchangeAjout,
   type Execution,
+  type LotAction,
   type RoutineInfo,
   type CorpsAcquittement,
   type SujetVue,
@@ -33,6 +35,7 @@ import {
 import { Icon } from '../icons.js';
 import { PastilleInstance } from './transfert/PastilleInstance.js';
 import { PropositionDetail } from './inbox/Proposition.js';
+import { BarreLot } from './inbox/BarreLot.js';
 import { CompteRendu } from './inbox/CompteRendu.js';
 import { DossierRendezVous } from './inbox/DossierRendezVous.js';
 import { ReponseCampagneCarte } from './inbox/ReponseCampagne.js';
@@ -57,6 +60,7 @@ const FILTRES = [
   ['comptes_rendus', 'Comptes rendus'],
   ['a_valider', 'À valider'],
   ['traites', 'Traités'],
+  ['sans_suite', 'Sans suite'],
 ] as const;
 type Filtre = (typeof FILTRES)[number][0];
 
@@ -131,24 +135,44 @@ const provenance = (s: SujetVue): string => {
   return PROVENANCES[s.origine] ?? s.origine;
 };
 
+// What a batch did, as the pilot reads it: « 3 entrées classées sans suite. »
+const BILANS: Record<LotAction['action'], [string, string]> = {
+  sans_suite: ['classée sans suite', 'classées sans suite'],
+  traite: ['traitée', 'traitées'],
+  a_traiter: ['remise à traiter', 'remises à traiter'],
+  modifier: ['modifiée', 'modifiées'],
+};
+const bilanLot = (n: number, action: LotAction['action']) =>
+  n === 0
+    ? 'Aucune entrée modifiée.'
+    : `${n} ${n > 1 ? 'entrées' : 'entrée'} ${BILANS[action][n > 1 ? 1 : 0]}.`;
+
 function Ligne({
   s,
   slug,
   on,
+  coche,
   onOuvrir,
   onCocher,
 }: {
   s: SujetVue;
   slug: string;
   on: boolean;
+  // null : l'entrée ne se sélectionne pas (proposition à décider, entrée déjà close).
+  coche: boolean | null;
   onOuvrir: () => void;
   onCocher: () => void;
 }) {
   const [ico, libelle] = TYPES[s.type];
   return (
     <div className={`vq-item inbox-item ${on ? 'on' : ''}`}>
-      {s.statut === 'a_traiter' && s.type !== 'a_valider' ? (
-        <input type="checkbox" aria-label="Marquer comme traité" onChange={onCocher} />
+      {coche !== null ? (
+        <input
+          type="checkbox"
+          aria-label={`Sélectionner : ${s.titre}`}
+          checked={coche}
+          onChange={onCocher}
+        />
       ) : (
         <span className="inbox-case" />
       )}
@@ -448,6 +472,7 @@ function Detail({
   slug,
   s,
   onTraite,
+  onSansSuite,
   onRemettre,
   onTache,
   onModifier,
@@ -468,6 +493,7 @@ function Detail({
     critique: boolean;
   }) => void;
   onTraite: () => void;
+  onSansSuite: () => void;
   onRemettre: () => void;
   onTache: () => void;
   onModifier: (modif: { echeance?: string | null; priorite?: number }) => void;
@@ -590,6 +616,9 @@ function Detail({
               )}
               <button className="btn" onClick={onTraite}>
                 Marquer comme traité
+              </button>
+              <button className="btn" onClick={onSansSuite}>
+                Classer sans suite
               </button>
             </>
           ) : (
@@ -990,6 +1019,10 @@ export function Inbox({
   const [tri, setTri] = useState<Tri>('priorite');
   const [message, setMessage] = useState<string | null>(null);
   const [edition, setEdition] = useState<SujetVue | null>(null);
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+  // Entries the last batch closed: what « Annuler » puts back to handle.
+  const [annulable, setAnnulable] = useState<string[] | null>(null);
+  const [lotEnCours, setLotEnCours] = useState(false);
   // No button when the instance has no Inbox routine (or the routines cannot be read).
   const [routine, setRoutine] = useState<RoutineInfo | null>(null);
 
@@ -1014,25 +1047,26 @@ export function Inbox({
   const maintenant = Date.now();
   const aujourdhui = jourParis(new Date(maintenant));
   const fin = jourParis(new Date(maintenant + 6 * 86_400_000));
+  // Closed entries (handled or filed away) keep the server order and are not selected.
+  const clos = filtre === 'traites' || filtre === 'sans_suite';
   const parMandat = (list ?? [])
     .filter((s) => !mandat || s.instance.slug === mandat)
-    .sort(filtre === 'traites' ? () => 0 : TRIS_COMPARATEURS[tri]);
+    .sort(clos ? () => 0 : TRIS_COMPARATEURS[tri]);
   const compteurs = Object.fromEntries(
     SECTEURS.map(([k]) => [k, parMandat.filter((s) => secteurDe(s, aujourdhui, fin) === k).length]),
   ) as Record<Secteur, number>;
   // Treated subjects keep their order, as a single list.
   const visibles =
-    secteur && filtre !== 'traites'
+    secteur && !clos
       ? parMandat.filter((s) => secteurDe(s, aujourdhui, fin) === secteur)
       : parMandat;
-  const groupes =
-    filtre === 'traites'
-      ? [{ cle: null, titre: null, items: visibles }]
-      : SECTEURS.map(([cle, titre]) => ({
-          cle,
-          titre,
-          items: visibles.filter((s) => secteurDe(s, aujourdhui, fin) === cle),
-        })).filter((g) => g.items.length > 0);
+  const groupes = clos
+    ? [{ cle: null, titre: null, items: visibles }]
+    : SECTEURS.map(([cle, titre]) => ({
+        cle,
+        titre,
+        items: visibles.filter((s) => secteurDe(s, aujourdhui, fin) === cle),
+      })).filter((g) => g.items.length > 0);
   const choisi = visibles.find((s) => s.id === sel) ?? visibles[0];
   const position = Math.max(
     0,
@@ -1040,12 +1074,36 @@ export function Inbox({
   );
 
   const apres = (texte: string | null) => {
+    setAnnulable(null);
     setMessage(texte);
     load();
     onChange?.();
   };
   const erreur = (e: unknown) => setMessage(e instanceof Error ? e.message : String(e));
   const agir = (p: Promise<unknown>, texte: string) => p.then(() => apres(texte), erreur);
+
+  const selectionnables = clos ? [] : visibles.filter((s) => s.type !== 'a_valider');
+  // What is hidden by a filter is never acted on, even if it was ticked before.
+  const choisis = selectionnables.filter((s) => selection.has(s.id)).map((s) => s.id);
+  const basculer = (id: string) => {
+    const suite = new Set(selection);
+    if (!suite.delete(id)) suite.add(id);
+    setSelection(suite);
+  };
+  const lot = (ids: string[], action: LotAction) => {
+    setLotEnCours(true);
+    void lotInbox(slug, ids, action)
+      .then((r) => {
+        const refus = r.refuses.length
+          ? ` ${r.refuses.length} non modifiée${r.refuses.length > 1 ? 's' : ''} : ${r.refuses[0]?.raison ?? ''}`
+          : '';
+        apres(`${bilanLot(r.faits.length, action.action)}${refus}`);
+        setSelection(new Set());
+        const annule = action.action === 'traite' || action.action === 'sans_suite';
+        setAnnulable(annule && r.faits.length ? r.faits : null);
+      }, erreur)
+      .finally(() => setLotEnCours(false));
+  };
 
   const detail = () => {
     if (!choisi) return null;
@@ -1077,6 +1135,7 @@ export function Inbox({
         s={s}
         onTransfere={(cible) => apres(`Entrée transférée vers ${cible}.`)}
         onTraite={() => void agir(marquerSujetTraite(s.instance.slug, s.id), 'Traité.')}
+        onSansSuite={() => lot([s.id], { action: 'sans_suite' })}
         onRemettre={() => void agir(remettreSujet(s.instance.slug, s.id), 'Remis à traiter.')}
         onTache={() => setEdition(s)}
         onLivreBlanc={(numero) =>
@@ -1119,6 +1178,8 @@ export function Inbox({
             value={filtre}
             onChange={(e) => {
               setFiltre(e.target.value as Filtre);
+              setSelection(new Set());
+              setAnnulable(null);
               setSecteur(null);
               setSel(null);
             }}
@@ -1196,7 +1257,7 @@ export function Inbox({
             </select>,
             entete.droite,
           )}
-        {filtre !== 'traites' && (
+        {!clos && (
           <div className="inbox-compteurs" role="group" aria-label="Urgences">
             {SECTEURS.map(([k, libelle]) => (
               <button
@@ -1225,8 +1286,18 @@ export function Inbox({
             </select>
           </div>
         )}
+        {choisis.length > 0 && !pasAPas && (
+          <BarreLot
+            nombre={choisis.length}
+            total={selectionnables.length}
+            occupe={lotEnCours}
+            onAction={(action) => lot(choisis, action)}
+            onToutSelectionner={() => setSelection(new Set(selectionnables.map((s) => s.id)))}
+            onVider={() => setSelection(new Set())}
+          />
+        )}
         <div className="vq-list">
-          {visibles.length && filtre !== 'traites' && pasAPas ? (
+          {visibles.length && !clos && pasAPas ? (
             <div className="inbox-pas">
               <button
                 className="btn sm"
@@ -1248,7 +1319,7 @@ export function Inbox({
             </div>
           ) : null}
           {visibles.length ? (
-            filtre !== 'traites' && pasAPas ? null : (
+            !clos && pasAPas ? null : (
               groupes.map((g) => (
                 <section key={g.cle ?? 'liste'} className="inbox-groupe">
                   {g.titre && (
@@ -1262,10 +1333,13 @@ export function Inbox({
                       s={s}
                       slug={slug}
                       on={s.id === choisi?.id}
-                      onOuvrir={() => setSel(s.id)}
-                      onCocher={() =>
-                        void agir(marquerSujetTraite(s.instance.slug, s.id), 'Traité.')
+                      coche={
+                        clos || s.type === 'a_valider' || s.statut !== 'a_traiter'
+                          ? null
+                          : selection.has(s.id)
                       }
+                      onOuvrir={() => setSel(s.id)}
+                      onCocher={() => basculer(s.id)}
                     />
                   ))}
                 </section>
@@ -1277,6 +1351,8 @@ export function Inbox({
                 ''
               ) : filtre === 'traites' ? (
                 'Aucun sujet traité pour l’instant.'
+              ) : filtre === 'sans_suite' ? (
+                'Aucune entrée classée sans suite.'
               ) : list.length > 0 || filtre !== 'tout' || mandat || secteur ? (
                 'Aucun sujet dans cette sélection. Essaie un autre filtre.'
               ) : (
@@ -1294,7 +1370,20 @@ export function Inbox({
         </div>
       </div>
       <div>
-        {message && <p className="small muted">{message}</p>}
+        {message && (
+          <p className="small muted inbox-message">
+            {message}
+            {annulable && (
+              <button
+                className="btn sm"
+                disabled={lotEnCours}
+                onClick={() => lot(annulable, { action: 'a_traiter' })}
+              >
+                Annuler
+              </button>
+            )}
+          </p>
+        )}
         {detail()}
       </div>
       {edition && (

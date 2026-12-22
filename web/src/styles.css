@@ -1274,6 +1274,27 @@ textarea.input {
   width: 16px;
   margin-top: 3px;
 }
+/* Batch actions on the selected entries, above the list. */
+.inbox-lot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.inbox-lot .input {
+  width: auto;
+}
+.inbox-lot-nombre {
+  margin-right: 4px;
+}
+.inbox-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 /* Priority gauge: five segments, green (not urgent) to red (urgent); unlit ones stay grey. */
 .inbox-jauge {
   display: inline-flex;
