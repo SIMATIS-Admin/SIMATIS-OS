@@ -36,7 +36,8 @@ export const ORIGINES_SUJET = [
   'partenaire',
   'linkedin',
 ] as const;
-export const STATUTS_SUJET = ['a_traiter', 'tache', 'traite'] as const;
+// `sans_suite` : classé sans rien en faire ; jamais reporté dans le second cerveau.
+export const STATUTS_SUJET = ['a_traiter', 'tache', 'traite', 'sans_suite'] as const;
 export const PRIORITE_MIN = 1;
 export const PRIORITE_MAX = 5;
 export const PRIORITE_DEFAUT = 3;

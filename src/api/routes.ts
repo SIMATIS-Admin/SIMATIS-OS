@@ -119,6 +119,7 @@ import {
   DepotRefuse,
   repondreMessagePartage,
 } from '../inbox/service.js';
+import { appliquerLot, LOT_MAX } from '../inbox/lot.js';
 import { estNumeroLivreBlanc } from '../inbox/livre-blanc.js';
 import { LinkedinIndisponible, lireLinkedin } from '../inbox/linkedin-passages.js';
 import {
@@ -1682,6 +1683,33 @@ export function registerApi(
   app.get<SlugParams>(
     '/api/i/:slug/inbox/compteur',
     onInstance(async (i) => ({ n: await compterInbox(db, i) })),
+  );
+  // One action on several entries at once; entries the action does not fit come back refused.
+  const lotInboxSchema = z
+    .object({
+      ids: z.array(z.uuid()).min(1).max(LOT_MAX),
+      action: z.enum(['sans_suite', 'traite', 'a_traiter', 'modifier']),
+      echeance: z.iso.datetime({ offset: true }).nullable().optional(),
+      priorite: z.number().int().min(PRIORITE_MIN).max(PRIORITE_MAX).optional(),
+    })
+    .strict()
+    .refine((c) => {
+      const reglage = c.echeance !== undefined || c.priorite !== undefined;
+      return c.action === 'modifier' ? reglage : !reglage;
+    });
+  app.post<SlugParams & { Body: unknown }>(
+    '/api/i/:slug/inbox/lot',
+    onInstance<SlugParams & { Body: unknown }>(async (i, request, reply) => {
+      const corps = lotInboxSchema.safeParse(request.body);
+      if (!corps.success) return reply.code(400).send({ error: 'Lot invalide' });
+      const { ids, action, echeance, priorite } = corps.data;
+      if (action !== 'modifier') return appliquerLot(db, i, ids, { action });
+      return appliquerLot(db, i, ids, {
+        action,
+        ...(echeance !== undefined ? { echeance: echeance ? new Date(echeance) : null } : {}),
+        ...(priorite !== undefined ? { priorite } : {}),
+      });
+    }),
   );
 
   // Reads the LinkedIn notifications the pilot's Gmail filter files under a label, and drops the

@@ -34,7 +34,14 @@ import {
 } from './schema.js';
 
 export type FiltreInbox =
-  'tout' | 'mails' | 'devis' | 'diagnostics' | 'comptes_rendus' | 'a_valider' | 'traites';
+  | 'tout'
+  | 'mails'
+  | 'devis'
+  | 'diagnostics'
+  | 'comptes_rendus'
+  | 'a_valider'
+  | 'traites'
+  | 'sans_suite';
 export const FILTRES_INBOX: FiltreInbox[] = [
   'tout',
   'mails',
@@ -43,6 +50,7 @@ export const FILTRES_INBOX: FiltreInbox[] = [
   'comptes_rendus',
   'a_valider',
   'traites',
+  'sans_suite',
 ];
 
 const TYPES_FILTRE: Partial<Record<FiltreInbox, TypeSujet[]>> = {
@@ -200,6 +208,7 @@ async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise
 
 const condition = (filtre: FiltreInbox): SQL | undefined => {
   if (filtre === 'traites') return inArray(sujets.statut, ['tache', 'traite']);
+  if (filtre === 'sans_suite') return eq(sujets.statut, 'sans_suite');
   const types = TYPES_FILTRE[filtre];
   return and(eq(sujets.statut, 'a_traiter'), types ? inArray(sujets.type, types) : undefined);
 };
@@ -215,7 +224,8 @@ export async function listInbox(
       withInstance(db, i.id, (tx) => vues(tx, i, condition(filtre))),
     ),
   );
-  return parInstance.flat().sort(filtre === 'traites' ? parTraitement : trierInbox);
+  const clos = filtre === 'traites' || filtre === 'sans_suite';
+  return parInstance.flat().sort(clos ? parTraitement : trierInbox);
 }
 
 export async function compterInbox(db: Executor, instance: Instance): Promise<number> {

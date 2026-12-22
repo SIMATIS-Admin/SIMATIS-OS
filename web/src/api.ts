@@ -1098,7 +1098,7 @@ export type SujetVue = {
   lien: string | null;
   echeance: string | null;
   priorite: number;
-  statut: 'a_traiter' | 'tache' | 'traite';
+  statut: 'a_traiter' | 'tache' | 'traite' | 'sans_suite';
   tacheId: string | null;
   createdAt: string;
   traiteAt: string | null;
@@ -1319,6 +1319,12 @@ export const compteRenduSujet = (
   id: string,
   corps: { eventId?: string; texte: string; cerveau?: boolean; contactId?: string | null },
 ) => sendJson<SujetVue>('POST', sujet(slug, id, 'compte-rendu'), corps);
+export type LotAction =
+  | { action: 'sans_suite' | 'traite' | 'a_traiter' }
+  | { action: 'modifier'; echeance?: string | null; priorite?: number };
+export type ResultatLot = { faits: string[]; refuses: { id: string; raison: string }[] };
+export const lotInbox = (slug: string, ids: string[], action: LotAction) =>
+  sendJson<ResultatLot>('POST', `/api/i/${slug}/inbox/lot`, { ids, ...action });
 export const marquerSujetTraite = (slug: string, id: string) =>
   sendJson<SujetVue>('POST', sujet(slug, id, 'traite'), {});
 export const remettreSujet = (slug: string, id: string) =>
