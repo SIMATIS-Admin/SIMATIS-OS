@@ -52,21 +52,24 @@ export function BarreLot({
           </option>
         ))}
       </select>
-      <input
-        className="input"
-        type="date"
-        aria-label="Échéance de la sélection"
-        value=""
-        disabled={occupe}
-        onChange={(e) => {
-          // Noon, local time: the day stays the same wherever the server runs.
-          if (e.target.value)
-            onAction({
-              action: 'modifier',
-              echeance: new Date(`${e.target.value}T12:00:00`).toISOString(),
-            });
-        }}
-      />
+      <label className="inbox-lot-champ">
+        <span className="small muted">Échéance</span>
+        <input
+          className="input"
+          type="date"
+          aria-label="Échéance de la sélection"
+          value=""
+          disabled={occupe}
+          onChange={(e) => {
+            // Noon, local time: the day stays the same wherever the server runs.
+            if (e.target.value)
+              onAction({
+                action: 'modifier',
+                echeance: new Date(`${e.target.value}T12:00:00`).toISOString(),
+              });
+          }}
+        />
+      </label>
       {nombre < total && (
         <button className="btn sm" onClick={onToutSelectionner}>
           Tout sélectionner ({total})

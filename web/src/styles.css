@@ -1286,6 +1286,11 @@ textarea.input {
 .inbox-lot .input {
   width: auto;
 }
+.inbox-lot-champ {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .inbox-lot-nombre {
   margin-right: 4px;
 }
