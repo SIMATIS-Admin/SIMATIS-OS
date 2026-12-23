@@ -4,6 +4,7 @@ import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { abandonnerEchanges } from '../inbox/echanges.js';
+import { compterATrier } from '../inbox/tri.js';
 import { listInstances } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { questionsEnAttente } from '../inbox/questions-partenaire.js';
@@ -102,6 +103,46 @@ async function nettoyerApresRelance(tx: Tx, debutJour: Date): Promise<number> {
   }
 }
 
+// « Après chaque routine Inbox » : une fois le passage du jour terminé, le tri suit une fois, et
+// seulement s'il reste des entrées qu'il n'a pas vues (un passage de Claude pour rien coûte).
+async function trierApresInbox(tx: Tx, debutJour: Date): Promise<number> {
+  const tri = (await listerRoutines(tx)).find((r) => r.cle === 'tri');
+  if (!tri?.actif || paramsOf('tri', tri.params).declenchement !== 'Après chaque routine Inbox')
+    return 0;
+  const [inbox] = await tx
+    .select({ fin: executions.fin })
+    .from(executions)
+    .where(
+      and(
+        eq(executions.instanceId, currentInstance),
+        eq(executions.routine, 'inbox'),
+        eq(executions.statut, 'terminee'),
+        gte(executions.fin, debutJour),
+      ),
+    )
+    .orderBy(desc(executions.fin))
+    .limit(1);
+  if (!inbox?.fin) return 0;
+  const [suite] = await tx
+    .select({ id: executions.id })
+    .from(executions)
+    .where(
+      and(
+        eq(executions.instanceId, currentInstance),
+        eq(executions.routine, 'tri'),
+        gte(executions.createdAt, inbox.fin),
+      ),
+    );
+  if (suite || (await compterATrier(tx)) === 0) return 0;
+  try {
+    await demanderExecution(tx, 'tri', PLANIFIE);
+    return 1;
+  } catch (error) {
+    if (error instanceof DejaEnCours) return 0;
+    throw error;
+  }
+}
+
 const RELANCE_APRES_ECHEC_MS = 3_600_000;
 
 // Une question en attente appelle l'agent sans attendre une heure fixe : une fois par question
@@ -169,6 +210,7 @@ export async function planifier(db: Database, maintenant = new Date()): Promise<
         }
       }
       n += await nettoyerApresRelance(tx, debutJour);
+      n += await trierApresInbox(tx, debutJour);
       if (concerne('question', instance)) n += await repondreAuxQuestions(tx, maintenant);
       return n;
     });

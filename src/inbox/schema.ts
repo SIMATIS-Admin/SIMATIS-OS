@@ -81,6 +81,8 @@ export const sujets = pgTable(
     recuLe: timestamp('recu_le', { withTimezone: true }),
     reponsePreparee: jsonb('reponse_preparee').$type<ReponsePreparee>(),
     compteRenduPrepare: jsonb('compte_rendu_prepare').$type<CompteRenduPrepare>(),
+    // Ce que la routine de tri propose pour l'entrée, ou la marque d'un choix du pilote.
+    tri: jsonb('tri').$type<TriSujet>(),
   },
   (t) => [
     index('sujets_instance_statut_idx').on(t.instanceId, t.statut),
@@ -88,6 +90,27 @@ export const sujets = pgTable(
     instanceIsolation('sujets'),
   ],
 );
+
+// Décision que la routine de tri propose pour une entrée ouverte. `classer` et `doublon` la rangent
+// sans suite, `tache` la transforme en tâche ; `repondre` et `a_voir` la laissent au pilote.
+export const DECISIONS_TRI = ['classer', 'tache', 'repondre', 'doublon', 'a_voir'] as const;
+export type DecisionTri = (typeof DECISIONS_TRI)[number];
+
+// `propose` : en attente d'acquittement. `acquitte` : appliquée par le pilote. `ecarte` : le pilote
+// a décidé lui-même pour cette entrée (modifiée, remise à traiter, sortie d'un paquet) ; le tri ne la
+// propose plus jamais.
+export type TriSujet =
+  | { etat: 'ecarte'; le: string }
+  | {
+      etat: 'propose' | 'acquitte';
+      decision: DecisionTri;
+      raison: string;
+      proposeLe: string;
+      // Entrée que celle-ci double (décision `doublon`).
+      doublonDe: string | null;
+      // Échéance proposée pour la tâche (décision `tache`).
+      echeance: string | null;
+    };
 
 // Réponse que la routine a rédigée pour un mail à répondre : le texte et, quand elle l'a créé, le
 // brouillon de la messagerie. Rien n'est envoyé par l'OS : c'est le pilote qui valide dans sa messagerie.

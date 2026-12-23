@@ -120,6 +120,14 @@ import {
   repondreMessagePartage,
 } from '../inbox/service.js';
 import { appliquerLot, LOT_MAX } from '../inbox/lot.js';
+import {
+  acquitterTri,
+  annulerTri,
+  ecarterTri,
+  lancerTri,
+  TRI_MAX,
+  triEnAttente,
+} from '../inbox/tri.js';
 import { estNumeroLivreBlanc } from '../inbox/livre-blanc.js';
 import { LinkedinIndisponible, lireLinkedin } from '../inbox/linkedin-passages.js';
 import {
@@ -1710,6 +1718,35 @@ export function registerApi(
         ...(priorite !== undefined ? { priorite } : {}),
       });
     }),
+  );
+
+  // The sort of the Inbox: packets proposed by the routine, acknowledged by the pilot.
+  app.get<SlugParams>(
+    '/api/i/:slug/inbox/tri',
+    onInstance((i) => triEnAttente(db, i)),
+  );
+  app.post<SlugParams>(
+    '/api/i/:slug/inbox/tri/lancer',
+    onInstance((i) => lancerTri(db, i)),
+  );
+  const triSchema = z.object({ ids: z.array(z.uuid()).min(1).max(TRI_MAX) }).strict();
+  const surTri = (action: (i: Instance, ids: string[]) => Promise<unknown>) =>
+    onInstance<SlugParams & { Body: unknown }>(async (i, request, reply) => {
+      const corps = triSchema.safeParse(request.body);
+      if (!corps.success) return reply.code(400).send({ error: 'Tri invalide' });
+      return action(i, corps.data.ids);
+    });
+  app.post<SlugParams & { Body: unknown }>(
+    '/api/i/:slug/inbox/tri/acquitter',
+    surTri((i, ids) => acquitterTri(db, i, ids, connexionDeps)),
+  );
+  app.post<SlugParams & { Body: unknown }>(
+    '/api/i/:slug/inbox/tri/ecarter',
+    surTri((i, ids) => ecarterTri(db, i, ids)),
+  );
+  app.post<SlugParams & { Body: unknown }>(
+    '/api/i/:slug/inbox/tri/annuler',
+    surTri((i, ids) => annulerTri(db, i, ids)),
   );
 
   // Reads the LinkedIn notifications the pilot's Gmail filter files under a label, and drops the

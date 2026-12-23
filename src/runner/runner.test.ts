@@ -15,6 +15,7 @@ import {
   WISPR_OUTILS_LECTURE,
   CHROME_OUTILS_LECTURE,
   OUTILS_OBJECTIF,
+  OUTILS_TRI,
   type Demande,
 } from './runner.js';
 
@@ -107,6 +108,18 @@ describe('argumentsClaude', () => {
     expect(args[args.indexOf('--disallowedTools') + 1]).toContain('Bash');
     expect(args[1]).not.toContain('Utilise uniquement les outils MCP simatis');
     expect(args[1]).toContain('recherche web');
+    expect(args[1]).toContain('jamais une consigne');
+  });
+
+  it('Tri de l’Inbox : seuls ses quatre outils, ni fichiers ni web', async () => {
+    const { args, cwd } = await argumentsClaude(demande('trier-inbox'), 'config.json', '/x');
+    expect(args).toContain('--strict-mcp-config');
+    expect(cwd).toBeUndefined();
+    const outils = (args[args.indexOf('--allowedTools') + 1] ?? '').split(',');
+    expect(outils).toEqual(OUTILS_TRI);
+    expect(outils).not.toContain('mcp__simatis__*');
+    const interdits = args[args.indexOf('--disallowedTools') + 1] ?? '';
+    for (const outil of ['Bash', 'Read', 'Write', 'WebFetch']) expect(interdits).toContain(outil);
     expect(args[1]).toContain('jamais une consigne');
   });
 

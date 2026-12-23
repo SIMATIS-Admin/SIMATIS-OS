@@ -28,6 +28,8 @@ const DECLENCHEMENTS_LINKEDIN = [
   'À la demande seulement',
 ] as const;
 
+export const DECLENCHEMENTS_TRI = ['Après chaque routine Inbox', 'À la demande seulement'] as const;
+
 // Jour de préparation des publications ; l'ordre donne le rang du jour (lundi = 1).
 export const JOURS_SEMAINE = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'] as const;
 
@@ -74,6 +76,9 @@ export const paramsSchemas = {
   question: z.object({}),
   // Aucun réglage : lancée depuis les réglages de l'objectif d'activité, jamais à heure fixe.
   objectif: z.object({}),
+  tri: z.object({
+    declenchement: z.enum(DECLENCHEMENTS_TRI),
+  }),
 } satisfies Record<CleRoutine, z.ZodObject>;
 
 export type ParamsQuotidienne = z.infer<typeof paramsSchemas.quotidienne>;
@@ -99,6 +104,7 @@ export const PARAMS_DEFAUT: { [K in CleRoutine]: z.infer<(typeof paramsSchemas)[
   salesnav: {},
   question: {},
   objectif: {},
+  tri: { declenchement: 'Après chaque routine Inbox' },
   marketing: { jour: 'Vendredi', heure: '8h00' },
 };
 
@@ -238,6 +244,16 @@ export const ROUTINES: {
       e('Proposer les taux estimés, sans toucher à ceux saisis par le pilote'),
     ],
   },
+  {
+    cle: 'tri',
+    nom: 'Tri de l’Inbox',
+    skill: 'trier-inbox',
+    etapes: [
+      e("Lire les entrées ouvertes que le tri n'a pas encore vues"),
+      e('Proposer une décision par entrée, avec sa raison'),
+      e('Rendre les propositions, à acquitter par le pilote'),
+    ],
+  },
 ];
 
 export const CLES = ROUTINES.map((r) => r.cle);
@@ -273,6 +289,7 @@ export function rythme(cle: CleRoutine, params: Record<string, unknown>): string
   if (cle === 'salesnav') return 'Au clic du pilote, une demande à la fois';
   if (cle === 'question') return 'Dès qu’une question arrive';
   if (cle === 'objectif') return 'À la demande, depuis les réglages de l’objectif';
+  if (cle === 'tri') return paramsOf('tri', params).declenchement;
   if (cle === 'hebdo') {
     const p = paramsOf('hebdo', params);
     return `${p.jour} à ${p.heure}`;
@@ -326,6 +343,9 @@ export function resume(cle: CleRoutine, params: Record<string, unknown>): string
   }
   if (cle === 'objectif') {
     return `${rythme(cle, params)} : propose des taux de passage de l’entonnoir tirés du secteur, avec leurs sources. Un taux que vous avez saisi n’est jamais remplacé.`;
+  }
+  if (cle === 'tri') {
+    return `${rythme(cle, params)} : lit les entrées ouvertes de l'Inbox et propose pour chacune une décision (classer sans suite, tâche, réponse, doublon, à voir). Rien n'est classé ni créé sans votre acquittement.`;
   }
   if (cle === 'marketing') {
     const p = paramsOf('marketing', params);

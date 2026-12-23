@@ -22,7 +22,8 @@ export type CleRoutine =
   | 'salesnav'
   | 'marketing'
   | 'question'
-  | 'objectif';
+  | 'objectif'
+  | 'tri';
 export type StatutExecution = 'demandee' | 'en_cours' | 'terminee' | 'echouee';
 export type EtapeExecution = { etape: string; statut: 'en_cours' | 'fait' | 'echec'; at: string };
 export type Rapport = { fait: string[]; attente: string[]; echec: string[] };
@@ -46,6 +47,7 @@ export const routines = pgTable(
         'marketing',
         'question',
         'objectif',
+        'tri',
       ],
     }).notNull(),
     actif: boolean('actif').notNull().default(true),
@@ -73,6 +75,7 @@ export const executions = pgTable(
         'marketing',
         'question',
         'objectif',
+        'tri',
       ],
     }).notNull(),
     statut: text('statut', { enum: ['demandee', 'en_cours', 'terminee', 'echouee'] })
