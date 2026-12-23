@@ -1294,6 +1294,62 @@ textarea.input {
 .inbox-lot-nombre {
   margin-right: 4px;
 }
+/* Packets of the sorting routine, above the list. */
+.inbox-tri {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.inbox-tri-tete,
+.inbox-tri-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-tri-tete {
+  margin-bottom: 4px;
+}
+.inbox-tri-ligne {
+  justify-content: space-between;
+  padding: 3px 0;
+}
+.inbox-tri-titre,
+.inbox-tri-entree {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.inbox-tri-titre {
+  flex: 1;
+  min-height: 28px;
+}
+.inbox-tri-entree {
+  font-weight: 600;
+}
+.inbox-tri-entree:hover {
+  text-decoration: underline;
+}
+.inbox-tri-lignes {
+  margin: 0 0 6px;
+  padding: 0 0 0 18px;
+  list-style: none;
+}
+.inbox-tri-lignes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+}
+.inbox-tri-lignes small {
+  display: block;
+}
+.inbox-tri-lignes .badge {
+  margin-left: 6px;
+}
 .inbox-message {
   display: flex;
   flex-wrap: wrap;

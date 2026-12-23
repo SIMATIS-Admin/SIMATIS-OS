@@ -36,6 +36,7 @@ import { Icon } from '../icons.js';
 import { PastilleInstance } from './transfert/PastilleInstance.js';
 import { PropositionDetail } from './inbox/Proposition.js';
 import { BarreLot } from './inbox/BarreLot.js';
+import { PaquetsTri } from './inbox/Tri.js';
 import { CompteRendu } from './inbox/CompteRendu.js';
 import { DossierRendezVous } from './inbox/DossierRendezVous.js';
 import { ReponseCampagneCarte } from './inbox/ReponseCampagne.js';
@@ -1257,6 +1258,17 @@ export function Inbox({
             </select>,
             entete.droite,
           )}
+        {!clos && !pasAPas && (
+          <PaquetsTri
+            slug={slug}
+            recharge={list}
+            onChange={fini}
+            onOuvrir={(id) => {
+              setSecteur(null);
+              setSel(id);
+            }}
+          />
+        )}
         {!clos && (
           <div className="inbox-compteurs" role="group" aria-label="Urgences">
             {SECTEURS.map(([k, libelle]) => (

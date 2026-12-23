@@ -114,6 +114,14 @@ const CHAMPS: Record<string, Champ[]> = {
       o: ['Après chaque rapprochement de boîte mail', 'À la demande seulement'],
     },
   ],
+  tri: [
+    {
+      k: 'declenchement',
+      l: 'Déclenchement',
+      t: 'select',
+      o: ['Après chaque routine Inbox', 'À la demande seulement'],
+    },
+  ],
   evenement: [
     {
       k: 'devis',

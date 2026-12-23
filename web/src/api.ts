@@ -1325,6 +1325,35 @@ export type LotAction =
 export type ResultatLot = { faits: string[]; refuses: { id: string; raison: string }[] };
 export const lotInbox = (slug: string, ids: string[], action: LotAction) =>
   sendJson<ResultatLot>('POST', `/api/i/${slug}/inbox/lot`, { ids, ...action });
+export type DecisionTri = 'classer' | 'tache' | 'repondre' | 'doublon' | 'a_voir';
+export type LigneTri = {
+  id: string;
+  decision: DecisionTri;
+  titre: string;
+  raison: string;
+  echeance: string | null;
+  doublonDe: { id: string; titre: string } | null;
+  qui: string | null;
+  reponsePrete: boolean;
+  instance: { slug: string; nom: string; couleur: string | null };
+};
+export type TriEnAttente = {
+  proposeLe: string | null;
+  total: number;
+  aTrier: number;
+  enCours: boolean;
+  paquets: { decision: DecisionTri; lignes: LigneTri[] }[];
+};
+const tri = (slug: string, suite = '') => `/api/i/${slug}/inbox/tri${suite}`;
+export const fetchTri = (slug: string) => getJson<TriEnAttente>(tri(slug));
+export const acquitterTri = (slug: string, ids: string[]) =>
+  sendJson<ResultatLot>('POST', tri(slug, '/acquitter'), { ids });
+export const ecarterTri = (slug: string, ids: string[]) =>
+  sendJson<ResultatLot>('POST', tri(slug, '/ecarter'), { ids });
+export const annulerTri = (slug: string, ids: string[]) =>
+  sendJson<ResultatLot & { tachesGardees: number }>('POST', tri(slug, '/annuler'), { ids });
+export const lancerTri = (slug: string) =>
+  sendJson<{ lances: number; refus: string | null }>('POST', tri(slug, '/lancer'), {});
 export const marquerSujetTraite = (slug: string, id: string) =>
   sendJson<SujetVue>('POST', sujet(slug, id, 'traite'), {});
 export const remettreSujet = (slug: string, id: string) =>

@@ -6,6 +6,7 @@ import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { sujets } from './schema.js';
+import { choixDuPilote } from './service.js';
 
 export type ActionLot =
   | { action: 'sans_suite' }
@@ -40,6 +41,7 @@ const valeurs = (a: ActionLot) => {
       ...('echeance' in a ? { echeance: a.echeance } : {}),
       ...(a.priorite !== undefined ? { priorite: a.priorite } : {}),
       updatedAt: now,
+      tri: choixDuPilote(),
     };
   if (a.action === 'a_traiter')
     // Handled again later, it must be reported again into the second brain.
@@ -49,6 +51,7 @@ const valeurs = (a: ActionLot) => {
       traitePar: null,
       reporteAt: null,
       updatedAt: now,
+      tri: choixDuPilote(),
     };
   return { statut: a.action, traiteAt: now, traitePar: 'pilote', updatedAt: now };
 };

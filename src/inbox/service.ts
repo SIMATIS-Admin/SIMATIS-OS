@@ -30,6 +30,7 @@ import {
   type OrigineSujet,
   type ReponsePreparee,
   type StatutSujet,
+  type TriSujet,
   type TypeSujet,
 } from './schema.js';
 
@@ -102,6 +103,9 @@ export type SujetVue = {
 };
 
 export class SujetRefuse extends Error {}
+
+// Le pilote a décidé lui-même pour cette entrée : le tri ne la proposera plus.
+export const choixDuPilote = (): TriSujet => ({ etat: 'ecarte', le: new Date().toISOString() });
 
 const LIMITE = 200;
 
@@ -361,6 +365,7 @@ export async function remettreATraiter(
         traitePar: null,
         reporteAt: null,
         updatedAt: new Date(),
+        tri: choixDuPilote(),
       })
       .where(eq(sujets.id, id));
     await logEvent(tx, {
@@ -387,7 +392,7 @@ export async function modifierSujet(
     if (s.type === 'a_valider') throw new SujetRefuse('Validez ou écartez la proposition.');
     await tx
       .update(sujets)
-      .set({ ...modif, updatedAt: new Date() })
+      .set({ ...modif, updatedAt: new Date(), tri: choixDuPilote() })
       .where(eq(sujets.id, id));
     await logEvent(tx, {
       acteur: 'pilote',

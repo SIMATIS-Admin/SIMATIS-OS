@@ -131,6 +131,10 @@ const execution = (statut: string) => ({
   rapport: null,
 });
 
+// Packets of the sorting routine the server returns.
+const TRI_VIDE = { proposeLe: null, total: 0, aTrier: 0, enCours: false, paquets: [] as unknown[] };
+let tri: typeof TRI_VIDE = TRI_VIDE;
+
 // Entry the server refuses in a batch (handled meanwhile elsewhere).
 let lotRefuse: string | null = null;
 const refusLot = (ids: string[]) =>
@@ -198,6 +202,11 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   if (url.endsWith('/routines/inbox/executions') && method === 'POST')
     return json(execution('demandee'), 201);
   if (url.includes('/executions/')) return json(execution(statutsExecution.shift() ?? 'terminee'));
+  if (url.endsWith('/inbox/tri')) return json(tri);
+  if (url.includes('/inbox/tri/')) {
+    const { ids = [] } = JSON.parse(init?.body ?? '{}') as { ids?: string[] };
+    return json({ faits: ids, refuses: [], tachesGardees: 0 });
+  }
   if (url.endsWith('/inbox/lot')) {
     const { ids } = JSON.parse(init?.body ?? '{}') as { ids: string[] };
     return json({ faits: ids.filter((id) => id !== lotRefuse), refuses: refusLot(ids) });
@@ -220,6 +229,7 @@ describe('Inbox screen', () => {
     simulation = false;
     repondreErreur = false;
     supplementaires = [];
+    tri = TRI_VIDE;
     droitTransfert = false;
     routineActive = true;
     derniereRoutine = null;
@@ -570,7 +580,9 @@ describe('Inbox screen', () => {
   it('filters by type chips', async () => {
     render(<AvecEntete slug="simatis" />);
     await screen.findAllByText('Répondre à Hélène');
-    expect(calls[0]?.url).toBe('/api/i/simatis/inbox?filtre=tout');
+    // Le bandeau du tri lit aussi le serveur : seules les lectures de la liste comptent ici.
+    const lectures = () => calls.filter((c) => c.url.includes('/inbox?'));
+    expect(lectures()[0]?.url).toBe('/api/i/simatis/inbox?filtre=tout');
     const type = screen.getByRole('combobox', { name: "Type d'entrée" });
     for (const filtre of [
       'mails',
@@ -581,7 +593,9 @@ describe('Inbox screen', () => {
       'traites',
     ]) {
       fireEvent.change(type, { target: { value: filtre } });
-      await waitFor(() => expect(calls.at(-1)?.url).toBe(`/api/i/simatis/inbox?filtre=${filtre}`));
+      await waitFor(() =>
+        expect(lectures().at(-1)?.url).toBe(`/api/i/simatis/inbox?filtre=${filtre}`),
+      );
     }
   });
 
