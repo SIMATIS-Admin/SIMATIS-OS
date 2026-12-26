@@ -66,9 +66,15 @@ Non repris : les onglets automatiques (Promotions, Réseaux sociaux) et le marqu
 
 Besoin : envoyer depuis l'agenda de l'OS une invitation avec un lien, que l'invité ouvre d'un clic ; prendre des notes pendant l'échange. Pas de serveur de visio à nous : kMeet (Infomaniak) remplace Google Meet.
 
-- **Inviter** : une case « Ajouter une visio » dans le rendez-vous. À l'enregistrement, l'OS montre l'invitation et demande confirmation avant l'envoi. Elle contient un bouton pour rejoindre, le lien en clair, la signature et la mention d'un enregistrement possible.
+- **Inviter** : « Nouvelle visio », ou la case « Ajouter une visio » d'un rendez-vous, ouvre une seule fenêtre. À gauche, les réglages ; à droite, le message tel que l'invité le recevra.
+  - Client (cherché dans les fiches, il remplit prénom et adresse), thème, invités, date, début, durée. Le créneau signale un rendez-vous déjà posé.
+  - Nom proposé par la règle déjà en service (`src/visio/nomenclature.ts`) : « V - Client x Hôte - Motif ». Modifiable ; une fois modifié à la main, il n'est plus recalculé.
+  - Message prérédigé : « Bonjour Prénom, », « Comme convenu ensemble, voici ci-dessous le lien pour notre visio du … », le thème, « À bientôt, ». Modifiable ; changer le créneau, le client ou le thème ne remplace que ces éléments et garde les retouches.
+  - Sous le message : bouton « Rejoindre la visio », lien en clair, mention d'un enregistrement possible, signature.
+  - « Envoyer l'invitation » vaut confirmation, puisque le message complet est sous les yeux ; « Enregistrer sans envoyer » reste possible. L'invitation est un vrai événement d'agenda : l'invité peut l'accepter et le retrouver dans son propre agenda.
 - **Visio immédiate** : crée la salle et copie le lien, sans invitation.
-- **Rejoindre** : ouvre la salle et lance Autis sur ce rendez-vous, par l'adresse déjà en service (`visio-simatis://enregistrer?rdv=`). À côté : notes libres et texte en direct, rattachés au rendez-vous.
+- **Rejoindre** : ouvre la salle, avec les notes à côté. L'enregistrement ne démarre pas seul.
+- **Enregistrer avec Autis** : un bouton visible seulement dans l'OS, jamais dans la page de l'invité. Il lance Autis sur ce rendez-vous, par l'adresse déjà en service (`visio-simatis://enregistrer?rdv=`), avec durée, pause et arrêt. Quitter la visio arrête l'enregistrement. Texte en direct et compte rendu sont rattachés au rendez-vous. Autis doit être installé sur l'ordinateur utilisé ; l'enregistrement libre reste inchangé. Pause et arrêt depuis l'OS sont à ajouter : l'adresse actuelle ne sait que démarrer.
 - **Salle** : l'API `POST /1/kmeet/rooms` la planifie dans l'agenda Infomaniak (salle d'attente, mot de passe). Une simple adresse `kmeet.infomaniak.com/<identifiant>` suffit sans API ; l'identifiant est alors long et aléatoire.
 - **Lien reçu d'un tiers** (Meet, Teams, Zoom) : « Rejoindre » l'ouvre tel quel, avec les mêmes notes.
 - **À essayer avant de construire** : affichage de kMeet dans l'OS (non documenté ; sinon, kMeet s'ouvre dans un onglet et les notes restent dans l'OS), capture du son par Autis, entrée d'un invité sans compte sur ordinateur et téléphone.
