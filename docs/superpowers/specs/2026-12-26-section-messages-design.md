@@ -93,6 +93,40 @@ Exigence de Marc : mails, agenda et visio ne sont pas des outils à part. Tout �
 
 État au 26 décembre 2026 : l'historique des mails se lit déjà dans les fiches (lecture directe, Gmail) ; les liens rendez-vous vers contact, entreprise et affaire existent, comme la transcription rattachée au rendez-vous. À corriger : `creerVisio` n'utilise l'entreprise choisie que pour le titre, sans créer le lien.
 
+### Impact sur l'Inbox et ses routines
+
+Principe : **Mails contient les échanges, Inbox contient les décisions.** Aujourd'hui la routine va chercher dehors (messagerie, agenda, Wispr Flow), à heure fixe et avec Claude. Quand la donnée est dans l'OS, le repérage devient une règle de l'OS, immédiate, sans IA et sans dépendre du poste. Claude garde ce qui demande de lire, juger ou rédiger.
+
+| Aujourd'hui | Ensuite |
+| --- | --- |
+| Entrée « Répondre à… » par mail sans réponse | Plus d'entrée : repère « À répondre » dans Mails, avec la réponse préparée dans la conversation. Il part dès que Marc répond ou archive |
+| Entrée par brouillon oublié | Plus d'entrée : repère dans Brouillons |
+| Entrée « Rédiger le compte rendu » | Seulement pour un rendez-vous sans enregistrement ni compte rendu |
+| Résumé de visio à enregistrer à la main | Compte rendu enregistré d'office dans le rendez-vous, marqué « Rédigé par Claude, non relu » |
+| Rapprochement Wispr Flow | Seulement pour les réunions tenues hors de l'OS ; à retirer si Autis les couvre toutes |
+| Rendez-vous confirmé dans un mail | Conservé : proposition affichée dans la conversation et dans l'Inbox |
+| Notification LinkedIn | Déposée à l'arrivée du mail ; la lecture du texte complet dans Chrome reste |
+| Devis, diagnostics, idées, second cerveau, messages partenaires | Inchangé |
+
+**Après une visio enregistrée**, au plus une entrée, « Suite de la visio », et seulement s'il y a quelque chose à décider : tâches annoncées, mail de suite, affaire à faire avancer. Elle réutilise le dossier existant (`dossier-rdv.ts`, `suite-rdv.ts`). Sans suite, aucune entrée. La note du second cerveau attend toujours l'accord de Marc.
+
+Autres routines :
+
+- **Nettoyage des tâches après relance** : n'a plus lieu d'être pour les relances envoyées depuis l'OS. L'envoi clôt la tâche et propose la suivante.
+- **Relance quotidienne** : lit l'historique et les créneaux dans l'OS ; rédige toujours, sans rien envoyer.
+- **Sur événement** : la séquence s'arrête à l'arrivée de la réponse, par une règle.
+- **Base vivante** : rapprochement des réponses sur la copie locale ; leur classement par Claude reste.
+- **Tri de l'Inbox** : conservé, sur beaucoup moins d'entrées.
+- **Revue hebdomadaire, SalesNav, publications, entonnoir, questions partenaires** : inchangées.
+
+Garde-fous :
+
+- Une règle remplace une étape de la routine seulement dans les instances dont les mails sont copiés dans l'OS. Les autres gardent la routine actuelle.
+- Bascule étape par étape, avec quelques jours de comparaison : la règle doit trouver au moins ce que trouvait la routine. Mêmes clés de sujet, donc pas de doublon.
+- Les sujets déjà ouverts pour des mails restent jusqu'à leur traitement.
+- Le Cockpit additionne les mails « À répondre » et les décisions de l'Inbox : rien ne disparaît de sa vue.
+- Un enregistrement vide, trop court ou mal transcrit ne produit pas de compte rendu : l'entrée « Rédiger le compte rendu » revient.
+
 ## Libellés hors de Gmail
 
 Infomaniak range par dossiers : à l'import, un libellé devient un dossier, et un message à plusieurs libellés est copié plusieurs fois. Les libellés vivent donc dans l'OS :
@@ -154,7 +188,7 @@ Fournisseur de départ :
 
 ### Onglet Inbox
 
-L'Inbox actuelle, inchangée : tri, paquets, sélection, filtre par mandat, ajout manuel.
+L'Inbox actuelle, inchangée : tri, paquets, sélection, filtre par mandat, ajout manuel. Son écran ne change pas ; ce qui l'alimente s'allège ensuite, étape par étape (voir « Impact sur l'Inbox et ses routines »).
 
 ### Onglet Mails
 
