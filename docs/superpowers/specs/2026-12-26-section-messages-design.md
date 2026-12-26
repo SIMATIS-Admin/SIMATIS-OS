@@ -41,7 +41,26 @@ Non repris : les onglets automatiques (Promotions, Réseaux sociaux) et le marqu
 - Rendez-vous récurrents, invités et réponses, disponibilités, rappels, lieu, lien de visio, page de prise de rendez-vous.
 - Les tâches de l'OS restent à côté, à glisser dans un créneau.
 - Déplacer ou annuler un rendez-vous avec invités demande confirmation.
-- Agendas partagés par des clients : à relier en lecture et écriture quand ils sont chez Infomaniak ; ceux restés chez Google peuvent n'être visibles qu'en lecture.
+- Agendas partagés : modification à vérifier chez Infomaniak ; ceux restés chez Google peuvent n'être visibles qu'en lecture.
+
+### Signatures
+
+- Un seul registre pour tout l'OS : celui des campagnes de prospection (images nommées, une par défaut), généralisé aux mails.
+- Par signature : nom, image PNG ou JPEG, boîte associée, largeur, lien ouvert au clic, texte de remplacement. Aperçu en situation.
+- Choix par défaut distinct pour les nouveaux messages et pour les réponses ; changement possible message par message.
+- La signature se place sous le texte, avant le message cité. Elle est visible pendant la rédaction, telle qu'elle partira.
+- Rendu : image incorporée au message, largeur écrite en attribut (Outlook ignore `max-width`, seul réglage actuel des campagnes), image réduite à deux fois la largeur affichée, fond conservé en mode sombre.
+- Ni image ni coordonnées réelles dans le dépôt : les signatures sont des données de l'instance.
+
+### Agendas multiples
+
+- **Mes agendas** : ceux de Marc chez son fournisseur.
+- **Agendas reliés** : ceux d'autres personnes, avec leur accord. Droits affichés : libre ou occupé, lecture, modification. Par partage chez le même fournisseur, ou par lien d'abonnement, en lecture seule.
+- **Agendas de l'OS** : créés dans l'OS et n'existant que là. Agenda libre, salle ou ressource (l'OS signale une double réservation), jours fériés calculés.
+- Pour chacun : afficher, masquer, afficher seul, renommer, couleur, supprimer ou ne plus relier, avec annulation.
+- Un agenda de l'OS n'est pas visible dans l'application calendrier du téléphone, ni par d'autres personnes. L'écran de création le dit.
+- Un agenda en lecture seule ne se glisse pas et l'annonce à l'ouverture d'un rendez-vous.
+- Les rendez-vous simultanés s'affichent côte à côte.
 
 ## Libellés hors de Gmail
 
@@ -61,6 +80,10 @@ Le détail de cette correspondance relève de la conception 2.
 - La copie locale d'une boîte fournie par un client demande l'accord de ce client. Sans accord, cette boîte n'est pas copiée.
 
 La livraison 1 ne branche que la boîte de Marc, mais les données sont prévues pour plusieurs.
+
+## Référence visuelle
+
+Une maquette cliquable, gardée hors du dépôt, fixe les gestes et la disposition. Marc a validé la partie Mails le 26 décembre 2026.
 
 ## Constat
 
