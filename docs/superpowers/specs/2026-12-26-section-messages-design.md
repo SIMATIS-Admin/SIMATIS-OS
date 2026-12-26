@@ -62,6 +62,17 @@ Non repris : les onglets automatiques (Promotions, Réseaux sociaux) et le marqu
 - Un agenda en lecture seule ne se glisse pas et l'annonce à l'ouverture d'un rendez-vous.
 - Les rendez-vous simultanés s'affichent côte à côte.
 
+### Visio
+
+Besoin : envoyer depuis l'agenda de l'OS une invitation avec un lien, que l'invité ouvre d'un clic ; prendre des notes pendant l'échange. Pas de serveur de visio à nous : kMeet (Infomaniak) remplace Google Meet.
+
+- **Inviter** : une case « Ajouter une visio » dans le rendez-vous. À l'enregistrement, l'OS montre l'invitation et demande confirmation avant l'envoi. Elle contient un bouton pour rejoindre, le lien en clair, la signature et la mention d'un enregistrement possible.
+- **Visio immédiate** : crée la salle et copie le lien, sans invitation.
+- **Rejoindre** : ouvre la salle et lance Autis sur ce rendez-vous, par l'adresse déjà en service (`visio-simatis://enregistrer?rdv=`). À côté : notes libres et texte en direct, rattachés au rendez-vous.
+- **Salle** : l'API `POST /1/kmeet/rooms` la planifie dans l'agenda Infomaniak (salle d'attente, mot de passe). Une simple adresse `kmeet.infomaniak.com/<identifiant>` suffit sans API ; l'identifiant est alors long et aléatoire.
+- **Lien reçu d'un tiers** (Meet, Teams, Zoom) : « Rejoindre » l'ouvre tel quel, avec les mêmes notes.
+- **À essayer avant de construire** : affichage de kMeet dans l'OS (non documenté ; sinon, kMeet s'ouvre dans un onglet et les notes restent dans l'OS), capture du son par Autis, entrée d'un invité sans compte sur ordinateur et téléphone.
+
 ## Libellés hors de Gmail
 
 Infomaniak range par dossiers : à l'import, un libellé devient un dossier, et un message à plusieurs libellés est copié plusieurs fois. Les libellés vivent donc dans l'OS :
