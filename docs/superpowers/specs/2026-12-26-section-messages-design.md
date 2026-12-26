@@ -79,6 +79,20 @@ Besoin : envoyer depuis l'agenda de l'OS une invitation avec un lien, que l'invi
 - **Lien reçu d'un tiers** (Meet, Teams, Zoom) : « Rejoindre » l'ouvre tel quel, avec les mêmes notes.
 - **À essayer avant de construire** : affichage de kMeet dans l'OS (non documenté ; sinon, kMeet s'ouvre dans un onglet et les notes restent dans l'OS), capture du son par Autis, entrée d'un invité sans compte sur ordinateur et téléphone.
 
+### Tout est relié au CRM
+
+Exigence de Marc : mails, agenda et visio ne sont pas des outils à part. Tout échange avec une personne connue se retrouve dans sa fiche, celle de son entreprise et celle de l'affaire en cours, et inversement.
+
+- **Rapprochement par adresse** : toutes les adresses d'un contact comptent (`contact_emails`). Le contact entraîne son entreprise. L'affaire se relie seule quand une seule est ouverte ; sinon l'OS la fait choisir.
+- **Mail** : chaque conversation avec un contact connu apparaît dans l'historique des trois fiches, sans copie du contenu dans l'activité. Les mails internes, automatiques et les lettres d'information n'en créent pas.
+- **Rendez-vous et visio** : le client choisi à la création est enregistré comme lien, pas seulement repris dans le titre. Les invités connus sont reliés aussi.
+- **Transcription, notes et compte rendu** : portés par le rendez-vous, donc consultables depuis les trois fiches. Une seule activité par rendez-vous, mise à jour, jamais dupliquée.
+- **Adresse inconnue** : rien n'est créé en silence. L'OS propose de créer le contact ou de rattacher l'adresse à une fiche ; les échanges passés avec cette adresse sont alors reliés.
+- **Correction** : un lien se change ou se retire à la main, et le choix manuel n'est jamais écrasé.
+- **Cloisonnement** : une boîte n'alimente que les fiches de son instance. Aucune activité n'est écrite dans un CRM externe sans le double verrou des écritures réelles.
+
+État au 26 décembre 2026 : l'historique des mails se lit déjà dans les fiches (lecture directe, Gmail) ; les liens rendez-vous vers contact, entreprise et affaire existent, comme la transcription rattachée au rendez-vous. À corriger : `creerVisio` n'utilise l'entreprise choisie que pour le titre, sans créer le lien.
+
 ## Libellés hors de Gmail
 
 Infomaniak range par dossiers : à l'import, un libellé devient un dossier, et un message à plusieurs libellés est copié plusieurs fois. Les libellés vivent donc dans l'OS :
