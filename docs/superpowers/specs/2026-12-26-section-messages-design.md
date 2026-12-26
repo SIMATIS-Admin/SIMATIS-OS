@@ -4,80 +4,132 @@ Charte actuelle, icônes du jeu existant, aucun emoji.
 
 ## Intention (Marc)
 
-Quitter Google pour Infomaniak et traiter ses mails depuis l'OS, dans l'esprit de Gmail. Une nouvelle section réunit les mails et l'Inbox actuelle, sous deux onglets « type classeur » placés en haut : Mails d'un côté, Inbox de l'autre. L'Agenda suivra la même philosophie et prendra la place de l'actuel.
+Quitter Google pour Infomaniak sans perdre sa façon de travailler : reproduire dans l'OS toute la philosophie de Gmail et de Google Agenda. Les mails se classent comme aujourd'hui dans Gmail et se traitent par conversation. Une nouvelle section réunit les mails et l'Inbox actuelle, sous deux onglets « type classeur » placés en haut : Mails d'un côté, Inbox de l'autre. L'Agenda suit la même philosophie et prend la place de l'actuel.
+
+Usage constaté : quelques dizaines de libellés à plat (clients, fournisseurs, administration), une boîte de réception presque vide, moins de mille messages. Marc classe et archive.
 
 ## Cap et découpage
 
 Ce document détaille la livraison 1. Chacune des suivantes aura sa propre conception.
 
-1. **Section Messages** : deux onglets, l'Inbox actuelle, les fils récents en lecture.
-2. **Copie locale des mails** sur le serveur de l'OS, lecture complète et recherche.
-3. **Traitement** : répondre, envoyer, archiver, pièces jointes, raccourcis clavier.
-4. **Agenda** relié à Infomaniak : jour, semaine, mois, création au clic, déplacement au glisser. Remplace l'écran actuel et garde les tâches à côté. Déplacer ou annuler un rendez-vous avec invités demande confirmation.
-5. **Liens** : fiche du contact à côté du mail, tâche, rendez-vous, mandat, réponse préparée par Claude.
+1. **Lire** : section Messages, deux onglets, conversations, libellés, recherche. Lecture seule, sur la boîte déjà connectée.
+2. **Traiter** (Infomaniak) : toutes les actions de Gmail, listées plus bas. Essai sur une adresse secondaire.
+3. **Basculer** la messagerie : reprise des libellés, changement de domaine, période de double fonctionnement.
+4. **Agenda** : l'équivalent de Google Agenda, à la place de l'écran actuel.
+5. **Relier** : fiche du contact à côté du mail, tâche, rendez-vous, mandat, réponse préparée par Claude.
 
-Principe commun, proposé à Marc : Infomaniak reçoit et envoie ; l'OS garde une copie complète, sauvegardée. L'OS n'est pas un serveur de messagerie. Le connecteur Google reste, pour les instances qui l'utilisent.
+Principe commun, proposé à Marc : Infomaniak reçoit, envoie et filtre le spam ; l'OS garde une copie complète, sauvegardée. L'OS n'est pas un serveur de messagerie. Le connecteur Google reste, pour les instances qui l'utilisent.
+
+## La philosophie à reproduire
+
+### Gmail
+
+- **La conversation est l'unité.** Une ligne de liste = une conversation ; toute action porte sur elle entière. Un nouveau message la ramène dans la boîte de réception.
+- **Des libellés, pas des dossiers.** Une conversation peut en porter plusieurs. La boîte de réception est un libellé comme un autre : archiver, c'est le retirer. Rien ne se perd, tout reste dans « Tous les messages ».
+- **Chercher plutôt que ranger.** Recherche sur tout, avec les critères usuels : expéditeur, destinataire, objet, libellé, pièce jointe, dates, non lus.
+- **Traiter vite.** Sélection multiple, raccourcis clavier, annulation après chaque action.
+- Livraison 2 : répondre, répondre à tous, transférer, brouillon enregistré tout seul, signature, pièces jointes, annuler l'envoi, programmer l'envoi, mettre en attente, suivre, lu / non lu, spam, corbeille, libellés créés, renommés, colorés, et filtres qui classent à l'arrivée.
+
+Non repris : les onglets automatiques (Promotions, Réseaux sociaux) et le marqueur « Important », calculés par Google. Le tri par Claude pourra en tenir lieu.
+
+### Google Agenda
+
+- Vues jour, semaine, mois et planning ; plusieurs agendas superposés, chacun sa couleur, affichés ou masqués.
+- Clic sur un créneau pour créer, glisser pour déplacer, étirer pour changer la durée.
+- Rendez-vous récurrents, invités et réponses, disponibilités, rappels, lieu, lien de visio, page de prise de rendez-vous.
+- Les tâches de l'OS restent à côté, à glisser dans un créneau.
+- Déplacer ou annuler un rendez-vous avec invités demande confirmation.
+- À étudier dans sa conception : les agendas que d'autres partagent depuis Google. Hors de Google, ils peuvent n'être visibles qu'en lecture.
+
+## Libellés hors de Gmail
+
+Infomaniak range par dossiers : à l'import, un libellé devient un dossier, et un message à plusieurs libellés est copié plusieurs fois. Les libellés vivent donc dans l'OS :
+
+- l'OS les reprend directement de Gmail avant la bascule, avec leurs couleurs, y compris quand une conversation en porte plusieurs ;
+- côté Infomaniak, une conversation archivée est rangée dans le dossier d'un seul de ses libellés, pour rester retrouvable depuis le téléphone ;
+- un message déplacé depuis le téléphone met à jour l'OS.
+
+Le détail de cette correspondance relève de la conception 2.
 
 ## Constat
 
 - L'Inbox n'a plus d'entrée de menu : elle s'ouvre en fenêtre depuis le Cockpit, et son compteur s'affiche sur le Cockpit.
-- L'OS lit déjà les fils récents d'une boîte Gmail ou Infomaniak (dernier message, extrait, lien vers le webmail). Rien n'est copié en base.
+- L'OS lit déjà les fils récents, sans rien copier. Trop lent et trop partiel pour des libellés, des conversations complètes et une recherche.
+- L'autorisation Google actuelle permet de tout lire, libellés compris, mais ni d'archiver ni de classer. L'étendre demanderait une nouvelle validation de Google : les actions attendent donc Infomaniak.
 
 ## Approches
 
-- **A (retenue par Marc) : deux onglets de classeur.** Toute la largeur pour lire ; une seule liste visible à la fois, compensée par le compteur de chaque onglet.
-- **B : deux colonnes côte à côte.** Tout visible, mais listes étroites et lecture en fenêtre. Écartée par Marc.
+Disposition :
+
+- **A (retenue par Marc) : deux onglets de classeur.** Toute la largeur pour lire ; une seule liste visible à la fois, compensée par le compteur de l'onglet Inbox.
+- **B : deux colonnes côte à côte.** Écartée par Marc.
 - **C : une seule liste mêlant mails et Inbox.** Écartée : l'Inbox contient les décisions à prendre, les mails contiennent tout.
+
+Source des mails :
+
+- **A (proposée) : copie locale tenue à jour.** Affichage et recherche immédiats, libellés possibles, copie de sauvegarde. Il faut synchroniser.
+- **B : lecture en direct à chaque écran.** Rien à stocker, mais lent, et dépendant du fournisseur pour les libellés.
+- **C : intégrer un webmail libre existant.** Rapide à poser, mais étranger aux fiches, aux tâches et à la charte.
 
 ## Livraison 1
 
-### Menu
+### Menu et onglets
 
-- « Messages » (icône `inbox`) est épinglé en haut du menu, entre Cockpit et Agenda, dans toutes les instances.
-- La pastille de l'Inbox quitte le Cockpit pour Messages.
-
-### Onglets
-
-- Deux onglets de classeur en haut de l'écran : **Mails** à gauche, **Inbox** à droite. L'onglet actif est relié à la page qu'il ouvre, sans trait entre les deux ; l'autre est en retrait.
+- « Messages » (icône `inbox`) est épinglé en haut du menu, entre Cockpit et Agenda. La pastille de l'Inbox quitte le Cockpit pour Messages.
+- Deux onglets de classeur en haut de l'écran : **Mails** à gauche, **Inbox** à droite. L'onglet actif est relié à la page qu'il ouvre ; l'autre est en retrait.
 - L'onglet Inbox porte son nombre d'entrées à traiter. En version essentielle, il garde son nom actuel, « À traiter ».
-- L'écran s'ouvre sur le dernier onglet utilisé, Mails la première fois. Chaque onglet a son adresse, donc le bouton Retour du navigateur fonctionne.
-- Au clavier : flèches gauche et droite, rôles `tablist`, `tab` et `tabpanel`. Sur téléphone, les deux onglets se partagent la largeur.
+- L'écran s'ouvre sur le dernier onglet utilisé, Mails la première fois. Chaque onglet a son adresse : le bouton Retour fonctionne.
+- Clavier : flèches gauche et droite, rôles `tablist`, `tab` et `tabpanel`.
 
 ### Onglet Inbox
 
-L'Inbox actuelle, inchangée : tri, paquets, sélection, filtre par mandat, ajout manuel. Le bouton d'ajout et le filtre s'affichent dans l'en-tête quand cet onglet est ouvert.
+L'Inbox actuelle, inchangée : tri, paquets, sélection, filtre par mandat, ajout manuel.
 
 ### Onglet Mails
 
-- Les fils des 30 derniers jours, 100 au plus, du plus récent au plus ancien : correspondant, objet, extrait, date.
-- Trois filtres : Tous, À répondre (le dernier message n'est pas de moi et n'est pas automatique), Automatiques.
-- Un clic ouvre la conversation dans le webmail, dans un nouvel onglet du navigateur. La lecture dans l'OS arrive à la livraison 2.
-- Lecture seule : rien n'est marqué comme lu, classé, ni copié en base.
-- Un bouton Actualiser ; pas de relève automatique.
-- États prévus : chargement, aucun mail, boîte non branchée (lien vers Paramètres > Connexions), boîte injoignable (message clair et Réessayer).
-- Une instance de démonstration n'affiche que des mails fictifs.
+- **Colonne de gauche** : Boîte de réception, Suivis, Envoyés, Brouillons, Tous les messages, Spam, Corbeille, puis les libellés de Marc par ordre alphabétique, avec leur couleur et leur nombre de conversations non lues.
+- **Liste** : une ligne par conversation (participants, nombre de messages, objet, extrait, libellés, pièce jointe, date), non lues en gras, de la plus récente à la plus ancienne.
+- **Conversation** : tous les messages dans l'ordre, les anciens repliés, le dernier ouvert, le texte cité masqué. Pièces jointes téléchargeables. Un bouton « Répondre dans Gmail » en attendant la livraison 2.
+- **Recherche** en haut, sur tous les messages copiés, avec les critères cités plus haut.
+- **Raccourcis** de Gmail pour naviguer : `j`, `k`, Entrée, `u`, `/`.
+- Sur téléphone : liste, puis conversation en plein écran ; les libellés s'ouvrent dans un volet.
+- Lecture seule : ouvrir une conversation dans l'OS ne la marque pas comme lue dans Gmail. L'écran le dit une fois, discrètement.
+
+### Copie locale
+
+- Première copie complète en tâche de fond, avec sa progression, puis mise à jour toutes les quelques minutes et sur demande (Actualiser).
+- La copie suit la boîte : nouveaux messages, libellés modifiés, suppressions.
+- Dans l'instance de Marc seulement ; les autres instances gardent la lecture en direct dans leurs fiches, et leur onglet Mails l'explique.
+- Les mails sont cloisonnés par instance et compris dans la sauvegarde chiffrée. Ils n'apparaissent ni dans les journaux ni dans les exports. Une déconnexion propose d'effacer la copie.
+
+### Affichage sûr
+
+Un mail est un contenu non fiable : aucun script, isolement du reste de l'OS, images distantes bloquées jusqu'à « Afficher les images », adresse réelle des liens visible.
 
 ### Cockpit
 
-- Le signal « Inbox, N à traiter » reste et mène à l'onglet Inbox ; la fenêtre disparaît.
-- Le bouton d'ajout du Cockpit mène à l'onglet Inbox, formulaire ouvert.
+- Le signal « Inbox, N à traiter » reste et mène à l'onglet Inbox ; la fenêtre disparaît. Le bouton d'ajout y mène aussi, formulaire ouvert.
 - Les anciens liens vers l'Inbox ouvrent cet onglet.
 
-## Hors périmètre
+### États prévus
 
-Envoi, archivage, recherche, lecture complète, notifications, seconde boîte, changement de messagerie ou de domaine.
+Chargement, première copie en cours, libellé vide, recherche sans résultat, boîte non branchée (lien vers les Paramètres), boîte injoignable (la copie reste consultable, avec l'heure de la dernière mise à jour).
+
+## Hors périmètre de la livraison 1
+
+Toute écriture dans la boîte (répondre, classer, archiver), notifications, seconde boîte, changement de messagerie ou de domaine.
 
 ## Ce qui serait un échec
 
 - Traiter deux fois le même sujet, une fois dans Mails, une fois dans Inbox.
-- Perdre une fonction de l'Inbox en la déplaçant.
-- Un écran plus lent que Gmail au point d'y retourner : l'Inbox s'affiche sans attendre la lecture des mails.
+- Perdre une fonction de l'Inbox ou un libellé en route.
+- Un écran plus lent que Gmail au point d'y retourner.
 
 ## Vérification
 
-- Tests : onglets (clavier, adresse, mémoire), filtres, états d'erreur, isolation entre instances, compteur, anciens liens, ajout depuis le Cockpit.
+- Tests : regroupement en conversations, libellés multiples, recherche, mise à jour et suppressions, isolation entre instances, neutralisation du HTML, onglets, anciens liens, ajout depuis le Cockpit.
 - Contrôle dans le navigateur, ordinateur et téléphone, avec des données fictives.
 
 ## Laissé au constructeur
 
-Noms des composants et des routes, style exact des onglets dans la charte, forme de l'API de lecture des fils.
+Noms des composants, des tables et des routes, style exact des onglets dans la charte, moteur de recherche (celui de la base existante de préférence), découpage en PR.
