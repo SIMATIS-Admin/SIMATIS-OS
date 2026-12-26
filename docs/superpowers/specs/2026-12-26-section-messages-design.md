@@ -6,14 +6,16 @@ Charte actuelle, icônes du jeu existant, aucun emoji.
 
 Quitter Google pour Infomaniak sans perdre sa façon de travailler : reproduire dans l'OS toute la philosophie de Gmail et de Google Agenda. Les mails se classent comme aujourd'hui dans Gmail et se traitent par conversation. Une nouvelle section réunit les mails et l'Inbox actuelle, sous deux onglets « type classeur » placés en haut : Mails d'un côté, Inbox de l'autre. L'Agenda suit la même philosophie et prend la place de l'actuel.
 
+Pourquoi Infomaniak : des clients de Marc y sont déjà ou y passent. Même fournisseur, donc boîtes, agendas partagés et visios au même endroit, tout en gardant sa propre interface. L'OS vise donc Infomaniak d'abord ; Google n'est que le point de départ.
+
 Usage constaté : quelques dizaines de libellés à plat (clients, fournisseurs, administration), une boîte de réception presque vide, moins de mille messages. Marc classe et archive.
 
 ## Cap et découpage
 
 Ce document détaille la livraison 1. Chacune des suivantes aura sa propre conception.
 
-1. **Lire** : section Messages, deux onglets, conversations, libellés, recherche. Lecture seule, sur la boîte déjà connectée.
-2. **Traiter** (Infomaniak) : toutes les actions de Gmail, listées plus bas. Essai sur une adresse secondaire.
+1. **Lire** : section Messages, deux onglets, conversations, libellés, recherche. Lecture seule, sur une boîte Infomaniak où l'historique Gmail a été importé.
+2. **Traiter** : toutes les actions de Gmail, listées plus bas.
 3. **Basculer** la messagerie : reprise des libellés, changement de domaine, période de double fonctionnement.
 4. **Agenda** : l'équivalent de Google Agenda, à la place de l'écran actuel.
 5. **Relier** : fiche du contact à côté du mail, tâche, rendez-vous, mandat, réponse préparée par Claude.
@@ -39,7 +41,7 @@ Non repris : les onglets automatiques (Promotions, Réseaux sociaux) et le marqu
 - Rendez-vous récurrents, invités et réponses, disponibilités, rappels, lieu, lien de visio, page de prise de rendez-vous.
 - Les tâches de l'OS restent à côté, à glisser dans un créneau.
 - Déplacer ou annuler un rendez-vous avec invités demande confirmation.
-- À étudier dans sa conception : les agendas que d'autres partagent depuis Google. Hors de Google, ils peuvent n'être visibles qu'en lecture.
+- Agendas partagés par des clients : à relier en lecture et écriture quand ils sont chez Infomaniak ; ceux restés chez Google peuvent n'être visibles qu'en lecture.
 
 ## Libellés hors de Gmail
 
@@ -51,11 +53,21 @@ Infomaniak range par dossiers : à l'import, un libellé devient un dossier, et 
 
 Le détail de cette correspondance relève de la conception 2.
 
+## Plusieurs boîtes
+
+- Marc peut avoir une adresse chez un client en plus de la sienne. Chaque boîte est branchée sur l'instance concernée et y reste cloisonnée.
+- Dans Mon activité, un sélecteur affiche sa boîte, celle d'un mandat, ou toutes, comme le filtre par mandat de l'Inbox. Chaque conversation indique alors sa boîte.
+- Une réponse part toujours de la boîte qui a reçu le message.
+- La copie locale d'une boîte fournie par un client demande l'accord de ce client. Sans accord, cette boîte n'est pas copiée.
+
+La livraison 1 ne branche que la boîte de Marc, mais les données sont prévues pour plusieurs.
+
 ## Constat
 
 - L'Inbox n'a plus d'entrée de menu : elle s'ouvre en fenêtre depuis le Cockpit, et son compteur s'affiche sur le Cockpit.
 - L'OS lit déjà les fils récents, sans rien copier. Trop lent et trop partiel pour des libellés, des conversations complètes et une recherche.
-- L'autorisation Google actuelle permet de tout lire, libellés compris, mais ni d'archiver ni de classer. L'étendre demanderait une nouvelle validation de Google : les actions attendent donc Infomaniak.
+- L'autorisation Google actuelle permet de tout lire, libellés compris, mais ni d'archiver ni de classer. L'étendre demanderait une nouvelle validation de Google.
+- Une boîte Infomaniak se lit déjà par l'OS, mais ni l'envoi, ni les dossiers, ni l'agenda ne sont pris en charge.
 
 ## Approches
 
@@ -70,6 +82,11 @@ Source des mails :
 - **A (proposée) : copie locale tenue à jour.** Affichage et recherche immédiats, libellés possibles, copie de sauvegarde. Il faut synchroniser.
 - **B : lecture en direct à chaque écran.** Rien à stocker, mais lent, et dépendant du fournisseur pour les libellés.
 - **C : intégrer un webmail libre existant.** Rapide à poser, mais étranger aux fiches, aux tâches et à la charte.
+
+Fournisseur de départ :
+
+- **A (proposée) : Infomaniak d'emblée.** Un seul moteur de synchronisation, qui servira aussi aux boîtes chez les clients. Il faut ouvrir le compte avant de commencer.
+- **B : Gmail d'abord, Infomaniak ensuite.** Utilisable sans nouveau compte, mais deux moteurs à écrire, dont un jeté après la bascule.
 
 ## Livraison 1
 
@@ -89,11 +106,17 @@ L'Inbox actuelle, inchangée : tri, paquets, sélection, filtre par mandat, ajou
 
 - **Colonne de gauche** : Boîte de réception, Suivis, Envoyés, Brouillons, Tous les messages, Spam, Corbeille, puis les libellés de Marc par ordre alphabétique, avec leur couleur et leur nombre de conversations non lues.
 - **Liste** : une ligne par conversation (participants, nombre de messages, objet, extrait, libellés, pièce jointe, date), non lues en gras, de la plus récente à la plus ancienne.
-- **Conversation** : tous les messages dans l'ordre, les anciens repliés, le dernier ouvert, le texte cité masqué. Pièces jointes téléchargeables. Un bouton « Répondre dans Gmail » en attendant la livraison 2.
+- **Conversation** : tous les messages dans l'ordre, les anciens repliés, le dernier ouvert, le texte cité masqué. Pièces jointes téléchargeables. Un bouton « Répondre dans le webmail » en attendant la livraison 2.
 - **Recherche** en haut, sur tous les messages copiés, avec les critères cités plus haut.
 - **Raccourcis** de Gmail pour naviguer : `j`, `k`, Entrée, `u`, `/`.
 - Sur téléphone : liste, puis conversation en plein écran ; les libellés s'ouvrent dans un volet.
-- Lecture seule : ouvrir une conversation dans l'OS ne la marque pas comme lue dans Gmail. L'écran le dit une fois, discrètement.
+- Lecture seule : ouvrir une conversation dans l'OS ne la marque pas comme lue dans la boîte. L'écran le dit une fois, discrètement.
+
+### Préalables
+
+- Marc ouvre l'offre Infomaniak et crée son adresse. Le domaine n'est pas basculé : ses mails continuent d'arriver chez Google.
+- L'historique est importé avec l'outil d'Infomaniak. L'OS lit une fois les libellés dans Gmail pour les rétablir à l'identique.
+- Jusqu'à la bascule, l'onglet Mails montre donc l'état du dernier import, et le dit.
 
 ### Copie locale
 
