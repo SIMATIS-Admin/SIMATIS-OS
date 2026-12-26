@@ -108,6 +108,8 @@ Principe : **Mails contient les échanges, Inbox contient les décisions.** Aujo
 | Notification LinkedIn | Déposée à l'arrivée du mail ; la lecture du texte complet dans Chrome reste |
 | Devis, diagnostics, idées, second cerveau, messages partenaires | Inchangé |
 
+**Compte rendu d'office (décidé par Marc le 26 décembre 2026)** : il s'enregistre sans validation et crée l'activité dans les fiches liées. La mention « Rédigé par Claude, non relu » reste jusqu'à ce que Marc le relise ou le corrige ; rien ne le lui réclame. Il n'écrase jamais un compte rendu déjà écrit à la main.
+
 **Après une visio enregistrée**, au plus une entrée, « Suite de la visio », et seulement s'il y a quelque chose à décider : tâches annoncées, mail de suite, affaire à faire avancer. Elle réutilise le dossier existant (`dossier-rdv.ts`, `suite-rdv.ts`). Sans suite, aucune entrée. La note du second cerveau attend toujours l'accord de Marc.
 
 Autres routines :
