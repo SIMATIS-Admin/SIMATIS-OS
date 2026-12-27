@@ -121,6 +121,15 @@ import {
 } from '../inbox/service.js';
 import { appliquerLot, LOT_MAX } from '../inbox/lot.js';
 import {
+  annulerDemandeAssistant,
+  appliquerAssistant,
+  AssistantRefuse,
+  demanderAssistant,
+  ecarterAssistant,
+  lireAssistant,
+  viderAssistant,
+} from '../inbox/assistant.js';
+import {
   acquitterTri,
   annulerTri,
   ecarterTri,
@@ -1747,6 +1756,59 @@ export function registerApi(
   app.post<SlugParams & { Body: unknown }>(
     '/api/i/:slug/inbox/tri/annuler',
     surTri((i, ids) => annulerTri(db, i, ids)),
+  );
+
+  // The assistant of the Inbox: an instruction on a batch of entries, answered by Claude through
+  // the workstation's runner; nothing changes before the pilot applies.
+  const surAssistant = <R extends SlugParams>(
+    action: (i: Instance, request: FastifyRequest<R>, reply: FastifyReply) => Promise<unknown>,
+  ) =>
+    onInstance<R>(async (i, request, reply) => {
+      try {
+        return await action(i, request, reply);
+      } catch (error) {
+        if (error instanceof AssistantRefuse) return reply.code(409).send({ error: error.message });
+        throw error;
+      }
+    });
+  app.get<SlugParams>(
+    '/api/i/:slug/inbox/assistant',
+    onInstance((i) => lireAssistant(db, i)),
+  );
+  const consigneSchema = z
+    .object({ texte: z.string().min(1).max(8000), ids: z.array(z.uuid()).min(1).max(LOT_MAX) })
+    .strict();
+  app.post<SlugParams & { Body: unknown }>(
+    '/api/i/:slug/inbox/assistant',
+    surAssistant<SlugParams & { Body: unknown }>(async (i, request, reply) => {
+      const corps = consigneSchema.safeParse(request.body);
+      if (!corps.success) return reply.code(400).send({ error: 'Consigne invalide' });
+      return demanderAssistant(db, i, corps.data.texte, corps.data.ids);
+    }),
+  );
+  app.post<SlugParams>(
+    '/api/i/:slug/inbox/assistant/annuler',
+    surAssistant((i) => annulerDemandeAssistant(db, i)),
+  );
+  app.post<SlugParams>(
+    '/api/i/:slug/inbox/assistant/vider',
+    surAssistant((i) => viderAssistant(db, i)),
+  );
+  type SurMessage = { Params: { slug: string; messageId: string }; Body: unknown };
+  const choixSchema = z
+    .object({ indices: z.array(z.number().int().min(0)).max(12).optional() })
+    .strict();
+  app.post<SurMessage>(
+    '/api/i/:slug/inbox/assistant/:messageId/appliquer',
+    surAssistant<SurMessage>(async (i, request, reply) => {
+      const corps = choixSchema.safeParse(request.body ?? {});
+      if (!corps.success) return reply.code(400).send({ error: 'Choix invalide' });
+      return appliquerAssistant(db, i, request.params.messageId, corps.data.indices, connexionDeps);
+    }),
+  );
+  app.post<SurMessage>(
+    '/api/i/:slug/inbox/assistant/:messageId/ecarter',
+    surAssistant<SurMessage>((i, request) => ecarterAssistant(db, i, request.params.messageId)),
   );
 
   // Reads the LinkedIn notifications the pilot's Gmail filter files under a label, and drops the

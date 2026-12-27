@@ -238,3 +238,49 @@ export const echangesAjout = pgTable(
 );
 
 export type EchangeAjout = typeof echangesAjout.$inferSelect;
+
+// Ce que l'assistant de l'Inbox peut proposer sur un lot d'entrées (jeu fermé).
+export type OperationAssistant =
+  | { op: 'sans_suite'; ids: string[] }
+  | { op: 'a_traiter'; ids: string[] }
+  | { op: 'tache'; ids: string[]; echeance: string | null }
+  | { op: 'priorite'; ids: string[]; priorite: number }
+  | { op: 'echeance'; ids: string[]; echeance: string | null };
+export type ChangementAssistant = {
+  operation: OperationAssistant;
+  resume: string;
+  // Les titres tels que Claude les a lus, pour que le pilote voie sur quoi porte le changement.
+  titres: string[];
+};
+export type MessageAssistant = {
+  id: string;
+  de: 'marc' | 'claude';
+  texte: string;
+  creeLe: string;
+  // Demande du pilote : nombre d'entrées du lot.
+  portee?: number;
+  changements?: ChangementAssistant[];
+  statut?: 'en_attente' | 'appliquee' | 'ecartee';
+  appliquees?: number[];
+  bilan?: string;
+};
+export type ConversationAssistant = {
+  messages: MessageAssistant[];
+  // Le lot de la demande en cours, dans l'ordre où Claude le lit (il désigne les entrées par rang).
+  enCours: { demandeLe: string; ids: string[] } | null;
+  erreur?: string;
+};
+
+// La conversation de l'assistant de l'Inbox : une par espace (celui d'où le pilote regarde).
+export const inboxAssistant = pgTable(
+  'inbox_assistant',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    conversation: jsonb('conversation').$type<ConversationAssistant>().notNull(),
+  },
+  (t) => [
+    uniqueIndex('inbox_assistant_instance_idx').on(t.instanceId),
+    instanceIsolation('inbox_assistant'),
+  ],
+);
