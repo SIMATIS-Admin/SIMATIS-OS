@@ -1,248 +1,253 @@
-# Section « Messages » : Mails et Inbox — design
+# Messages, Agenda et Visio : conception
 
-Charte actuelle, icônes du jeu existant, aucun emoji.
+Réécrite d'un seul tenant le 27 décembre 2026, après une reprise complète demandée par Marc. Elle tient compte de deux relectures indépendantes de la maquette et remplace les versions précédentes. Rien n'est encore codé.
 
-## Intention (Marc)
+## Intention
 
-Quitter Google pour Infomaniak sans perdre sa façon de travailler : reproduire dans l'OS toute la philosophie de Gmail et de Google Agenda. Les mails se classent comme aujourd'hui dans Gmail et se traitent par conversation. Une nouvelle section réunit les mails et l'Inbox actuelle, sous deux onglets « type classeur » placés en haut : Mails d'un côté, Inbox de l'autre. L'Agenda suit la même philosophie et prend la place de l'actuel.
+Marc quitte Google pour Infomaniak sans changer sa façon de travailler. Il retrouve dans l'OS toute la philosophie de Gmail et de Google Agenda, avec en plus ce que Google ne fait pas : tout échange est relié au client, à son entreprise et à l'affaire en cours.
 
-Pourquoi Infomaniak : des clients de Marc y sont déjà ou y passent. Même fournisseur, donc boîtes, agendas partagés et visios au même endroit, tout en gardant sa propre interface. L'OS vise donc Infomaniak d'abord ; Google n'est que le point de départ.
+Infomaniak, parce que des clients y sont déjà ou y passent : même fournisseur, donc agendas partagés et visios au même endroit.
 
-Usage constaté : quelques dizaines de libellés à plat (clients, fournisseurs, administration), une boîte de réception presque vide, moins de mille messages. Marc classe et archive.
+Le partage des rôles : **les Mails contiennent les échanges, l'Inbox contient les décisions, l'Agenda contient le temps.**
 
-## Cap et découpage
+### Ce qui serait un échec
 
-Ce document détaille la livraison 1. Chacune des suivantes aura sa propre conception.
+- Traiter deux fois le même sujet, une fois dans Mails, une fois dans Inbox.
+- Perdre en route un libellé, une fonction de l'Inbox ou une fonction de l'Agenda actuel.
+- Un écran plus lent que Gmail, au point d'y retourner.
+- Un mail parti sans que Marc l'ait voulu.
 
-1. **Lire** : section Messages, deux onglets, conversations, libellés, recherche. Lecture seule, sur une boîte Infomaniak où l'historique Gmail a été importé.
-2. **Traiter** : toutes les actions de Gmail, listées plus bas.
-3. **Basculer** la messagerie : reprise des libellés, changement de domaine, période de double fonctionnement.
-4. **Agenda** : l'équivalent de Google Agenda, à la place de l'écran actuel.
-5. **Relier** : fiche du contact à côté du mail, tâche, rendez-vous, mandat, réponse préparée par Claude.
+## Décisions de Marc
 
-Principe commun, proposé à Marc : Infomaniak reçoit, envoie et filtre le spam ; l'OS garde une copie complète, sauvegardée. L'OS n'est pas un serveur de messagerie. Le connecteur Google reste, pour les instances qui l'utilisent.
-
-## La philosophie à reproduire
-
-### Gmail
-
-- **La conversation est l'unité.** Une ligne de liste = une conversation ; toute action porte sur elle entière. Un nouveau message la ramène dans la boîte de réception.
-- **Des libellés, pas des dossiers.** Une conversation peut en porter plusieurs. La boîte de réception est un libellé comme un autre : archiver, c'est le retirer. Rien ne se perd, tout reste dans « Tous les messages ».
-- **Chercher plutôt que ranger.** Recherche sur tout, avec les critères usuels : expéditeur, destinataire, objet, libellé, pièce jointe, dates, non lus.
-- **Traiter vite.** Sélection multiple, raccourcis clavier, annulation après chaque action.
-- Livraison 2 : répondre, répondre à tous, transférer, brouillon enregistré tout seul, signature, pièces jointes, annuler l'envoi, programmer l'envoi, mettre en attente, suivre, lu / non lu, spam, corbeille, libellés créés, renommés, colorés, et filtres qui classent à l'arrivée.
-
-Non repris : les onglets automatiques (Promotions, Réseaux sociaux) et le marqueur « Important », calculés par Google. Le tri par Claude pourra en tenir lieu.
-
-### Google Agenda
-
-- Vues jour, semaine, mois et planning ; plusieurs agendas superposés, chacun sa couleur, affichés ou masqués.
-- Clic sur un créneau pour créer, glisser pour déplacer, étirer pour changer la durée.
-- Rendez-vous récurrents, invités et réponses, disponibilités, rappels, lieu, lien de visio, page de prise de rendez-vous.
-- Les tâches de l'OS restent à côté, à glisser dans un créneau.
-- Déplacer ou annuler un rendez-vous avec invités demande confirmation.
-- Agendas partagés : modification à vérifier chez Infomaniak ; ceux restés chez Google peuvent n'être visibles qu'en lecture.
-
-### Signatures
-
-- Un seul registre pour tout l'OS : celui des campagnes de prospection (images nommées, une par défaut), généralisé aux mails.
-- Par signature : nom, image PNG ou JPEG, boîte associée, largeur, lien ouvert au clic, texte de remplacement. Aperçu en situation.
-- Choix par défaut distinct pour les nouveaux messages et pour les réponses ; changement possible message par message.
-- La signature se place sous le texte, avant le message cité. Elle est visible pendant la rédaction, telle qu'elle partira.
-- Rendu : image incorporée au message, largeur écrite en attribut (Outlook ignore `max-width`, seul réglage actuel des campagnes), image réduite à deux fois la largeur affichée, fond conservé en mode sombre.
-- Ni image ni coordonnées réelles dans le dépôt : les signatures sont des données de l'instance.
-
-### Agendas multiples
-
-- **Mes agendas** : ceux de Marc chez son fournisseur.
-- **Agendas reliés** : ceux d'autres personnes, avec leur accord. Droits affichés : libre ou occupé, lecture, modification. Par partage chez le même fournisseur, ou par lien d'abonnement, en lecture seule.
-- **Agendas de l'OS** : créés dans l'OS et n'existant que là. Agenda libre, salle ou ressource (l'OS signale une double réservation), jours fériés calculés.
-- Pour chacun : afficher, masquer, afficher seul, renommer, couleur, supprimer ou ne plus relier, avec annulation.
-- Un agenda de l'OS n'est pas visible dans l'application calendrier du téléphone, ni par d'autres personnes. L'écran de création le dit.
-- Un agenda en lecture seule ne se glisse pas et l'annonce à l'ouverture d'un rendez-vous.
-- Les rendez-vous simultanés s'affichent côte à côte.
-
-### Visio
-
-Besoin : envoyer depuis l'agenda de l'OS une invitation avec un lien, que l'invité ouvre d'un clic ; prendre des notes pendant l'échange. Pas de serveur de visio à nous : kMeet (Infomaniak) remplace Google Meet.
-
-- **Inviter** : « Nouvelle visio », ou la case « Ajouter une visio » d'un rendez-vous, ouvre une seule fenêtre. À gauche, les réglages ; à droite, le message tel que l'invité le recevra.
-  - Client (cherché dans les fiches, il remplit prénom et adresse), thème, invités, date, début, durée. Le créneau signale un rendez-vous déjà posé.
-  - Nom proposé par la règle déjà en service (`src/visio/nomenclature.ts`) : « V - Client x Hôte - Motif ». Modifiable ; une fois modifié à la main, il n'est plus recalculé.
-  - Message prérédigé : « Bonjour Prénom, », « Comme convenu ensemble, voici ci-dessous le lien pour notre visio du … », le thème, « À bientôt, ». Modifiable ; changer le créneau, le client ou le thème ne remplace que ces éléments et garde les retouches.
-  - Sous le message : bouton « Rejoindre la visio », lien en clair, mention d'un enregistrement possible, signature.
-  - « Envoyer l'invitation » vaut confirmation, puisque le message complet est sous les yeux ; « Enregistrer sans envoyer » reste possible. L'invitation est un vrai événement d'agenda : l'invité peut l'accepter et le retrouver dans son propre agenda.
-- **Visio immédiate** : crée la salle et copie le lien, sans invitation.
-- **Rejoindre** : ouvre la salle, avec les notes à côté. L'enregistrement ne démarre pas seul.
-- **Enregistrer avec Autis** : un bouton visible seulement dans l'OS, jamais dans la page de l'invité. Il lance Autis sur ce rendez-vous, par l'adresse déjà en service (`visio-simatis://enregistrer?rdv=`), avec durée, pause et arrêt. Quitter la visio arrête l'enregistrement. Texte en direct et compte rendu sont rattachés au rendez-vous. Autis doit être installé sur l'ordinateur utilisé ; l'enregistrement libre reste inchangé. Pause et arrêt depuis l'OS sont à ajouter : l'adresse actuelle ne sait que démarrer.
-- **Salle** : l'API `POST /1/kmeet/rooms` la planifie dans l'agenda Infomaniak (salle d'attente, mot de passe). Une simple adresse `kmeet.infomaniak.com/<identifiant>` suffit sans API ; l'identifiant est alors long et aléatoire.
-- **Lien reçu d'un tiers** (Meet, Teams, Zoom) : « Rejoindre » l'ouvre tel quel, avec les mêmes notes.
-- **À essayer avant de construire** : affichage de kMeet dans l'OS (non documenté ; sinon, kMeet s'ouvre dans un onglet et les notes restent dans l'OS), capture du son par Autis, entrée d'un invité sans compte sur ordinateur et téléphone.
-
-### Tout est relié au CRM
-
-Exigence de Marc : mails, agenda et visio ne sont pas des outils à part. Tout échange avec une personne connue se retrouve dans sa fiche, celle de son entreprise et celle de l'affaire en cours, et inversement.
-
-- **Rapprochement par adresse** : toutes les adresses d'un contact comptent (`contact_emails`). Le contact entraîne son entreprise. L'affaire se relie seule quand une seule est ouverte ; sinon l'OS la fait choisir.
-- **Mail** : chaque conversation avec un contact connu apparaît dans l'historique des trois fiches, sans copie du contenu dans l'activité. Les mails internes, automatiques et les lettres d'information n'en créent pas.
-- **Rendez-vous et visio** : le client choisi à la création est enregistré comme lien, pas seulement repris dans le titre. Les invités connus sont reliés aussi.
-- **Transcription, notes et compte rendu** : portés par le rendez-vous, donc consultables depuis les trois fiches. Une seule activité par rendez-vous, mise à jour, jamais dupliquée.
-- **Adresse inconnue** : rien n'est créé en silence. L'OS propose de créer le contact ou de rattacher l'adresse à une fiche ; les échanges passés avec cette adresse sont alors reliés.
-- **Correction** : un lien se change ou se retire à la main, et le choix manuel n'est jamais écrasé.
-- **Cloisonnement** : une boîte n'alimente que les fiches de son instance. Aucune activité n'est écrite dans un CRM externe sans le double verrou des écritures réelles.
-
-État au 26 décembre 2026 : l'historique des mails se lit déjà dans les fiches (lecture directe, Gmail) ; les liens rendez-vous vers contact, entreprise et affaire existent, comme la transcription rattachée au rendez-vous. À corriger : `creerVisio` n'utilise l'entreprise choisie que pour le titre, sans créer le lien.
-
-### Impact sur l'Inbox et ses routines
-
-Principe : **Mails contient les échanges, Inbox contient les décisions.** Aujourd'hui la routine va chercher dehors (messagerie, agenda, Wispr Flow), à heure fixe et avec Claude. Quand la donnée est dans l'OS, le repérage devient une règle de l'OS, immédiate, sans IA et sans dépendre du poste. Claude garde ce qui demande de lire, juger ou rédiger.
-
-| Aujourd'hui | Ensuite |
+| Sujet | Décision |
 | --- | --- |
-| Entrée « Répondre à… » par mail sans réponse | Plus d'entrée : repère « À répondre » dans Mails, avec la réponse préparée dans la conversation. Il part dès que Marc répond ou archive |
-| Entrée par brouillon oublié | Plus d'entrée : repère dans Brouillons |
-| Entrée « Rédiger le compte rendu » | Seulement pour un rendez-vous sans enregistrement ni compte rendu |
-| Résumé de visio à enregistrer à la main | Compte rendu enregistré d'office dans le rendez-vous, marqué « Rédigé par Claude, non relu » |
-| Rapprochement Wispr Flow | Seulement pour les réunions tenues hors de l'OS ; à retirer si Autis les couvre toutes |
-| Rendez-vous confirmé dans un mail | Conservé : proposition affichée dans la conversation et dans l'Inbox |
-| Notification LinkedIn | Déposée à l'arrivée du mail ; la lecture du texte complet dans Chrome reste |
-| Devis, diagnostics, idées, second cerveau, messages partenaires | Inchangé |
+| Disposition | Une section « Messages », deux onglets de classeur en haut : Mails, puis Inbox |
+| Mails | Conversations, libellés, archivage et recherche comme dans Gmail |
+| Agenda | Philosophie de Google Agenda, à la place de l'écran actuel |
+| Signatures | Images PNG, gérées dans l'OS, visibles en bas de chaque message |
+| Agendas | Reliés (associé, équipe) ou propres à l'OS (jours fériés, salle) |
+| Visio | Invitation simple depuis l'agenda, pas de serveur de visio à nous |
+| Enregistrement | Bouton Autis visible chez Marc seulement ; l'enregistrement libre reste |
+| Compte rendu | Enregistré d'office, marqué « Rédigé par Claude, non relu » |
+| Lien au CRM | Mails, rendez-vous et transcriptions reliés au contact, à l'entreprise et à l'affaire |
 
-**Compte rendu d'office (décidé par Marc le 26 décembre 2026)** : il s'enregistre sans validation et crée l'activité dans les fiches liées. La mention « Rédigé par Claude, non relu » reste jusqu'à ce que Marc le relise ou le corrige ; rien ne le lui réclame. Il n'écrase jamais un compte rendu déjà écrit à la main.
+Le reste de ce document est proposé et attend son accord.
 
-**Après une visio enregistrée**, au plus une entrée, « Suite de la visio », et seulement s'il y a quelque chose à décider : tâches annoncées, mail de suite, affaire à faire avancer. Elle réutilise le dossier existant (`dossier-rdv.ts`, `suite-rdv.ts`). Sans suite, aucune entrée. La note du second cerveau attend toujours l'accord de Marc.
+## Principes d'interface
 
-Autres routines :
-
-- **Nettoyage des tâches après relance** : n'a plus lieu d'être pour les relances envoyées depuis l'OS. L'envoi clôt la tâche et propose la suivante.
-- **Relance quotidienne** : lit l'historique et les créneaux dans l'OS ; rédige toujours, sans rien envoyer.
-- **Sur événement** : la séquence s'arrête à l'arrivée de la réponse, par une règle.
-- **Base vivante** : rapprochement des réponses sur la copie locale ; leur classement par Claude reste.
-- **Tri de l'Inbox** : conservé, sur beaucoup moins d'entrées.
-- **Revue hebdomadaire, SalesNav, publications, entonnoir, questions partenaires** : inchangées.
-
-Garde-fous :
-
-- Une règle remplace une étape de la routine seulement dans les instances dont les mails sont copiés dans l'OS. Les autres gardent la routine actuelle.
-- Bascule étape par étape, avec quelques jours de comparaison : la règle doit trouver au moins ce que trouvait la routine. Mêmes clés de sujet, donc pas de doublon.
-- Les sujets déjà ouverts pour des mails restent jusqu'à leur traitement.
-- Le Cockpit additionne les mails « À répondre » et les décisions de l'Inbox : rien ne disparaît de sa vue.
-- Un enregistrement vide, trop court ou mal transcrit ne produit pas de compte rendu : l'entrée « Rédiger le compte rendu » revient.
-
-## Libellés hors de Gmail
-
-Infomaniak range par dossiers : à l'import, un libellé devient un dossier, et un message à plusieurs libellés est copié plusieurs fois. Les libellés vivent donc dans l'OS :
-
-- l'OS les reprend directement de Gmail avant la bascule, avec leurs couleurs, y compris quand une conversation en porte plusieurs ;
-- côté Infomaniak, une conversation archivée est rangée dans le dossier d'un seul de ses libellés, pour rester retrouvable depuis le téléphone ;
-- un message déplacé depuis le téléphone met à jour l'OS.
-
-Le détail de cette correspondance relève de la conception 2.
-
-## Plusieurs boîtes
-
-- Marc peut avoir une adresse chez un client en plus de la sienne. Chaque boîte est branchée sur l'instance concernée et y reste cloisonnée.
-- Dans Mon activité, un sélecteur affiche sa boîte, celle d'un mandat, ou toutes, comme le filtre par mandat de l'Inbox. Chaque conversation indique alors sa boîte.
-- Une réponse part toujours de la boîte qui a reçu le message.
-- La copie locale d'une boîte fournie par un client demande l'accord de ce client. Sans accord, cette boîte n'est pas copiée.
-
-La livraison 1 ne branche que la boîte de Marc, mais les données sont prévues pour plusieurs.
+1. **Une seule recherche.** Celle de la barre du haut couvre les mails, les personnes et les affaires. Dans Messages, les mails viennent d'abord. Pas de seconde barre dans l'écran.
+2. **Ce qui attend une réponse passe devant.** La boîte de réception a deux parties : « À répondre », puis « Le reste ».
+3. **La fiche client à côté du mail.** Affaire, prochain rendez-vous, tâches, dernier échange, sans changer d'écran.
+4. **Rien ne part sans un clic de Marc.** Claude propose, toujours signalé par la même marque.
+5. **Tout s'annule.** Archiver, déplacer, supprimer, envoyer : un message en haut de l'écran, où il ne couvre aucun bouton, propose d'annuler, pendant 10 secondes pour un envoi.
+6. **Le message dit exactement ce qui a été fait** : « Tâche créée pour jeudi, affaire passée en Négociation », pas « C'est fait ».
+7. **Rien d'écrit ne se perd.** Réponse, compte rendu, notes de visio ou invitation commencés sont gardés, visibles et repris là où ils en étaient.
+8. **Un geste principal par écran.** Un seul bouton plein ; le reste est discret ou rangé dans un menu.
+9. **La charte de l'OS, sans variante.** Couleurs, boutons, menu, console et icônes existants. Aucun emoji.
+10. **Des phrases, pas des codes.** Dans une case d'agenda, « V - Client x Hôte - Motif » s'affiche « Client », puis l'heure et le motif. Le nom complet reste dans la fiche et chez l'invité.
 
 ## Référence visuelle
 
-Une maquette cliquable, gardée hors du dépôt, fixe les gestes et la disposition. Marc a validé la partie Mails le 26 décembre 2026.
+Une maquette cliquable, gardée hors du dépôt, fixe la disposition, les gestes et les textes. En cas d'écart avec ce document, demander à Marc. Elle couvre l'ordinateur, le téléphone et les états rares (chargement, première copie, panne, vide).
 
-## Constat
+## Mails
 
-- L'Inbox n'a plus d'entrée de menu : elle s'ouvre en fenêtre depuis le Cockpit, et son compteur s'affiche sur le Cockpit.
-- L'OS lit déjà les fils récents, sans rien copier. Trop lent et trop partiel pour des libellés, des conversations complètes et une recherche.
-- L'autorisation Google actuelle permet de tout lire, libellés compris, mais ni d'archiver ni de classer. L'étendre demanderait une nouvelle validation de Google.
-- Une boîte Infomaniak se lit déjà par l'OS, mais ni l'envoi, ni les dossiers, ni l'agenda ne sont pris en charge.
+### Philosophie reprise de Gmail
 
-## Approches
+- La **conversation** est l'unité : une ligne, et toute action porte sur elle entière. Un nouveau message la ramène dans la boîte.
+- Des **libellés**, pas des dossiers : plusieurs par conversation. Archiver, c'est sortir de la boîte ; rien ne se perd.
+- **Traiter vite** : sélection multiple, actions au survol, raccourcis de Gmail (`j`, `k`, `e`, `r`, `c`, `s`, `x`, `u`, `/`), annulation.
+- Attendus aussi : répondre à tous, transférer, brouillon enregistré tout seul, envoi programmé, spam, corbeille, libellés créés, renommés et colorés, filtres qui classent à l'arrivée.
+- Non repris : onglets automatiques et marqueur « Important », calculés par Google.
 
-Disposition :
+### Écran
 
-- **A (retenue par Marc) : deux onglets de classeur.** Toute la largeur pour lire ; une seule liste visible à la fois, compensée par le compteur de l'onglet Inbox.
-- **B : deux colonnes côte à côte.** Écartée par Marc.
-- **C : une seule liste mêlant mails et Inbox.** Écartée : l'Inbox contient les décisions à prendre, les mails contiennent tout.
+- **Colonne de gauche** : Nouveau mail, Boîte de réception, Suivis, En attente, Envoyés, Brouillons, puis « Plus de dossiers ». Un chiffre foncé compte les non lus, un chiffre gris le total. Les libellés sont en deux groupes : Clients, reliés à une entreprise de la base, et les autres. En bas, les boîtes affichées et les signatures.
+- **Liste** : expéditeur, objet, extrait, libellés, pièce jointe, date. L'objet commence toujours au même endroit. « Réponse prête » signale une proposition de Claude.
+- **Conversation** : messages anciens repliés, dernier ouvert, texte cité masqué. La réponse s'écrit dessous, sans fenêtre : à l'expéditeur ou à tous, avec une mise en forme réduite.
+- **Fiche client**, repliable. Adresse inconnue : « Créer le contact » ou « Relier à une fiche existante ».
+- **Nouveau mail** : fenêtre en bas à droite, qui laisse la boîte visible. Copie et copie cachée à la demande. La boîte d'envoi choisit sa signature ; si l'une ne correspond pas à l'autre, l'OS le signale. Fermer garde le brouillon.
+- Avant l'envoi, l'OS signale un objet vide ou une pièce jointe annoncée et absente ; un second clic envoie quand même. Un transfert sans destinataire ne part pas.
+- **Mettre en attente** : la conversation revient à la date choisie, ou seulement si personne n'a répondu au bout de trois jours.
+- **Rendez-vous repéré** dans un mail (« jeudi à 10 h me convient ») : l'OS vérifie le créneau et propose de créer la visio. L'invitation envoyée sert de réponse : la conversation sort de « À répondre » et la décision correspondante quitte l'Inbox.
 
-Source des mails :
+« À répondre » est une règle, sans IA : le dernier message vient de l'extérieur, d'une personne et non d'un automate. La conversation en sort quand Marc répond, archive, ou indique qu'il n'y a pas de réponse à faire.
 
-- **A (proposée) : copie locale tenue à jour.** Affichage et recherche immédiats, libellés possibles, copie de sauvegarde. Il faut synchroniser.
-- **B : lecture en direct à chaque écran.** Rien à stocker, mais lent, et dépendant du fournisseur pour les libellés.
-- **C : intégrer un webmail libre existant.** Rapide à poser, mais étranger aux fiches, aux tâches et à la charte.
+### Signatures
 
-Fournisseur de départ :
+Un seul registre pour tout l'OS, celui des campagnes de prospection, étendu aux mails. Par signature : nom, image PNG ou JPEG, boîte, largeur, lien au clic, texte de remplacement. Choix distinct pour les nouveaux messages et les réponses, modifiable à chaque mail.
 
-- **A (proposée) : Infomaniak d'emblée.** Un seul moteur de synchronisation, qui servira aussi aux boîtes chez les clients. Il faut ouvrir le compte avant de commencer.
-- **B : Gmail d'abord, Infomaniak ensuite.** Utilisable sans nouveau compte, mais deux moteurs à écrire, dont un jeté après la bascule.
+Rendu : image incorporée au message, largeur écrite en attribut (Outlook ignore `max-width`), image réduite à deux fois la largeur affichée. Les images réelles sont des données de l'instance, jamais du dépôt.
 
-## Livraison 1
+### Plusieurs boîtes
 
-### Menu et onglets
+Marc peut avoir plusieurs adresses. Chaque boîte appartient à une instance et y reste cloisonnée. Dans son espace, il affiche une boîte ou toutes. Une réponse part toujours de la boîte qui a reçu le message. Copier la boîte fournie par un client demande l'accord de ce client.
 
-- « Messages » (icône `inbox`) est épinglé en haut du menu, entre Cockpit et Agenda. La pastille de l'Inbox quitte le Cockpit pour Messages.
-- Deux onglets de classeur en haut de l'écran : **Mails** à gauche, **Inbox** à droite. L'onglet actif est relié à la page qu'il ouvre ; l'autre est en retrait.
-- L'onglet Inbox porte son nombre d'entrées à traiter. En version essentielle, il garde son nom actuel, « À traiter ».
-- L'écran s'ouvre sur le dernier onglet utilisé, Mails la première fois. Chaque onglet a son adresse : le bouton Retour fonctionne.
-- Clavier : flèches gauche et droite, rôles `tablist`, `tab` et `tabpanel`.
+### Libellés hors de Gmail
 
-### Onglet Inbox
-
-L'Inbox actuelle, inchangée : tri, paquets, sélection, filtre par mandat, ajout manuel. Son écran ne change pas ; ce qui l'alimente s'allège ensuite, étape par étape (voir « Impact sur l'Inbox et ses routines »).
-
-### Onglet Mails
-
-- **Colonne de gauche** : Boîte de réception, Suivis, Envoyés, Brouillons, Tous les messages, Spam, Corbeille, puis les libellés de Marc par ordre alphabétique, avec leur couleur et leur nombre de conversations non lues.
-- **Liste** : une ligne par conversation (participants, nombre de messages, objet, extrait, libellés, pièce jointe, date), non lues en gras, de la plus récente à la plus ancienne.
-- **Conversation** : tous les messages dans l'ordre, les anciens repliés, le dernier ouvert, le texte cité masqué. Pièces jointes téléchargeables. Un bouton « Répondre dans le webmail » en attendant la livraison 2.
-- **Recherche** en haut, sur tous les messages copiés, avec les critères cités plus haut.
-- **Raccourcis** de Gmail pour naviguer : `j`, `k`, Entrée, `u`, `/`.
-- Sur téléphone : liste, puis conversation en plein écran ; les libellés s'ouvrent dans un volet.
-- Lecture seule : ouvrir une conversation dans l'OS ne la marque pas comme lue dans la boîte. L'écran le dit une fois, discrètement.
-
-### Préalables
-
-- Marc ouvre l'offre Infomaniak et crée son adresse. Le domaine n'est pas basculé : ses mails continuent d'arriver chez Google.
-- L'historique est importé avec l'outil d'Infomaniak. L'OS lit une fois les libellés dans Gmail pour les rétablir à l'identique.
-- Jusqu'à la bascule, l'onglet Mails montre donc l'état du dernier import, et le dit.
-
-### Copie locale
-
-- Première copie complète en tâche de fond, avec sa progression, puis mise à jour toutes les quelques minutes et sur demande (Actualiser).
-- La copie suit la boîte : nouveaux messages, libellés modifiés, suppressions.
-- Dans l'instance de Marc seulement ; les autres instances gardent la lecture en direct dans leurs fiches, et leur onglet Mails l'explique.
-- Les mails sont cloisonnés par instance et compris dans la sauvegarde chiffrée. Ils n'apparaissent ni dans les journaux ni dans les exports. Une déconnexion propose d'effacer la copie.
+Infomaniak range par dossiers : un message à plusieurs libellés y serait copié plusieurs fois. Les libellés vivent donc dans l'OS, repris de Gmail avec leurs couleurs avant la bascule. Côté Infomaniak, une conversation archivée est rangée dans le dossier d'un seul libellé, pour rester lisible depuis le téléphone. Un déplacement fait depuis le téléphone met à jour l'OS.
 
 ### Affichage sûr
 
-Un mail est un contenu non fiable : aucun script, isolement du reste de l'OS, images distantes bloquées jusqu'à « Afficher les images », adresse réelle des liens visible.
+Un mail est un contenu non fiable : aucun script, isolement du reste de l'OS, images distantes bloquées jusqu'à accord, adresse réelle des liens visible.
 
-### Cockpit
+## Inbox
 
-- Le signal « Inbox, N à traiter » reste et mène à l'onglet Inbox ; la fenêtre disparaît. Le bouton d'ajout y mène aussi, formulaire ouvert.
-- Les anciens liens vers l'Inbox ouvrent cet onglet.
+Elle garde ses fonctions (tri par Claude, paquets, sélection, filtre par mandat, ajout manuel) mais ne contient plus que des décisions. Liste à gauche, groupée en Aujourd'hui, Cette semaine, Plus tard ; à droite, la décision choisie avec un seul bouton principal, adapté à sa nature.
 
-### États prévus
+Partout : en faire une tâche, reporter, classer sans suite. Une décision réglée laisse place à la suivante.
 
-Chargement, première copie en cours, libellé vide, recherche sans résultat, boîte non branchée (lien vers les Paramètres), boîte injoignable (la copie reste consultable, avec l'heure de la dernière mise à jour).
+- **Reporter n'est pas changer l'échéance.** La décision passe dans « Reportées », hors du compteur, avec les deux dates : « Revient lundi, promise pour vendredi ».
+- **Message LinkedIn** : l'OS copie la réponse et ouvre la conversation, puis demande « L'avez-vous envoyée ? » avant de classer.
+- **Compte rendu à écrire** : les notes prises pendant la visio sont reprises dans le texte de départ. Elles ne partent jamais chez le client.
 
-## Hors périmètre de la livraison 1
+### Ce qui l'alimente
 
-Toute écriture dans la boîte (répondre, classer, archiver), notifications, seconde boîte, changement de messagerie ou de domaine.
+Quand la donnée est dans l'OS, le repérage devient une règle immédiate, sans IA et sans dépendre du poste. Claude garde ce qui demande de lire, juger ou rédiger.
 
-## Ce qui serait un échec
+| Aujourd'hui | Ensuite |
+| --- | --- |
+| « Répondre à… » par mail sans réponse | Plus d'entrée : « À répondre » dans Mails, réponse préparée dans la conversation |
+| Brouillon oublié | Plus d'entrée : repère dans Brouillons |
+| « Rédiger le compte rendu » | Seulement pour un rendez-vous sans enregistrement |
+| Résumé de visio à enregistrer | Compte rendu rangé d'office |
+| Rapprochement Wispr Flow | Seulement pour les réunions tenues hors de l'OS |
+| Rendez-vous confirmé dans un mail | Conservé, dans la conversation et dans l'Inbox |
+| Notification LinkedIn | Déposée à l'arrivée du mail ; lecture du texte complet inchangée |
+| Devis, diagnostics, idées, second cerveau, partenaires | Inchangé |
 
-- Traiter deux fois le même sujet, une fois dans Mails, une fois dans Inbox.
-- Perdre une fonction de l'Inbox ou un libellé en route.
-- Un écran plus lent que Gmail au point d'y retourner.
+**Suite de la visio** : au plus une entrée par visio, et seulement s'il y a quelque chose à décider. Chaque action proposée montre la phrase entendue qui la justifie. Marc coche, puis valide une fois. Elle réutilise `dossier-rdv.ts` et `suite-rdv.ts`. La note du second cerveau attend toujours son accord.
+
+Autres routines :
+
+- **Nettoyage des tâches** : sans objet pour les relances envoyées depuis l'OS, l'envoi clôt la tâche et propose la suivante.
+- **Relance quotidienne** : lit l'historique et les créneaux dans l'OS ; rédige toujours, sans rien envoyer.
+- **Sur événement** : la séquence s'arrête par une règle à l'arrivée de la réponse.
+- **Les autres** : inchangées.
+
+Garde-fous :
+
+- Une règle ne remplace une étape de routine que dans les instances dont les mails sont copiés dans l'OS.
+- Quelques jours de comparaison avant chaque bascule : la règle doit trouver au moins ce que trouvait la routine. Mêmes clés de sujet, donc pas de doublon.
+- Le Cockpit additionne les mails « À répondre » et les décisions : rien ne disparaît de sa vue.
+
+## Agenda
+
+### Écran
+
+- Vues jour, semaine et mois. Créer d'un clic ou en traçant dans la grille, déplacer, étirer. Les mêmes choix existent dans une fenêtre, pour le clavier et le téléphone.
+- **Semaine** : les rendez-vous de Marc au premier plan, ceux des autres en rubans étroits à droite du jour. Un ruban ne prend de la place qu'à ses heures, pour garder les noms de clients lisibles. En vue **jour**, une colonne par agenda.
+- Un week-end vide prend moins de place.
+- **Créneau réservé** (production, prospection) : hachuré, sous les rendez-vous. Il ne bloque pas une invitation mais se voit.
+- **Invitation sans réponse** : contour pointillé.
+- **Prochaine visio** : un bandeau rappelle dans combien de temps, avec « Rejoindre ».
+- **Tâches à placer** : repliables à droite, à glisser dans la grille, où le créneau visé se dessine, ou à placer d'un clic au premier créneau libre, dont l'heure est écrite sur le bouton. Quand la place manque, la colonne des agendas se replie.
+- **Déplacer ou supprimer** un rendez-vous avec invités demande s'il faut les prévenir. Le mail parle alors du changement seul, avec l'ancien et le nouvel horaire. Sans changement d'horaire, aucun mail n'est proposé. Un chevauchement se dit avant de valider.
+- Repris de l'écran actuel : filtre par instance, tri des événements douteux, retards.
+- **Répétition** (chaque semaine, tous les quinze jours, chaque mois) et **toute la journée**.
+- Repris de Google Agenda, à détailler dans le plan de cette livraison : rappels, modification d'une seule occurrence ou de toute la série, réponses des invités, page de prise de rendez-vous.
+
+### Trois sortes d'agendas
+
+- **Mes agendas** : ceux de Marc chez son fournisseur.
+- **Agendas reliés** : ceux d'autres personnes, avec leur accord. Lecture ou modification. Par partage, ou par lien d'abonnement en lecture seule. Tant que la personne n'a pas accepté, l'agenda est marqué « en attente ».
+- **Agendas de l'OS** : agenda simple, salle à réserver (une double réservation est signalée), jours fériés calculés. Ils n'existent que dans l'OS, ni sur le téléphone ni chez d'autres personnes ; l'écran de création le dit.
+
+Pour chacun : afficher, afficher seul, renommer, changer la couleur, supprimer ou ne plus relier, avec annulation.
+
+## Visio
+
+### Inviter
+
+Une fenêtre, deux moitiés : à gauche les réglages, à droite le mail tel qu'il sera reçu.
+
+- Choisir une personne remplit le prénom, l'adresse, l'entreprise et le nom de l'événement, selon `src/visio/nomenclature.ts`. Le nom et le message restent modifiables.
+- **Message retouché** : seuls la date, l'heure, le thème et la formule de fin suivent encore les réglages, le reste appartient à Marc. Si une date écrite à la main contredit le créneau, l'OS le signale, propose de corriger, et retient l'envoi au premier clic.
+- La journée choisie s'affiche en une barre : ce qui est pris, où tombe le créneau, et des créneaux libres proposés.
+- Message prérédigé : « Bonjour Prénom, », « Comme convenu ensemble, voici ci-dessous le lien pour notre visio du… ». Puis le bouton « Rejoindre la visio » et la signature.
+- **Accord pour l'enregistrement** : une phrase du message le demande, présente par défaut. La retirer décoche l'accord : l'OS rappelle alors de le demander à voix haute avant d'enregistrer.
+- « Envoyer l'invitation » crée la salle, le mail, l'événement d'agenda et le lien au client. « Enregistrer sans envoyer » reste possible.
+- Le même écran sert à un rendez-vous sur place ou par téléphone.
+- Fermer une invitation commencée propose de la reprendre.
+- **Visio immédiate** : une salle tout de suite, lien à copier.
+
+### Pendant
+
+Un écran d'entrée permet de vérifier caméra et micro et dit si l'invité est là. La visio est celle de kMeet, avec ses propres commandes. L'OS ajoute autour : « Enregistrer avec Autis » (durée, pause, arrêt), et un volet visible par Marc seul avec les points à aborder, ses notes et le texte en direct. L'enregistrement ne démarre jamais seul. **Pendant un partage d'écran, le volet est masqué.** Quitter est réversible : « Revenir » reste proposé.
+
+Autis tourne sur le Mac : depuis un téléphone, l'OS le dit au lieu de proposer le bouton. L'adresse actuelle (`visio-simatis://enregistrer?rdv=`) ne sait que démarrer ; pause et arrêt sont à ajouter.
+
+### Après
+
+Quitter pour de bon arrête l'enregistrement. Le compte rendu (en bref, décidé, suites, notes, transcription) est rédigé puis rangé d'office dans les trois fiches. La mention « Rédigé par Claude, non relu » reste jusqu'à relecture ou correction ; rien ne la réclame. Il n'écrase jamais un texte écrit à la main. Un enregistrement vide ou trop court n'en produit pas : la décision « Rédiger le compte rendu » revient.
+
+### Salle
+
+L'API `POST /1/kmeet/rooms` planifie la salle (attente, mot de passe). À défaut, une adresse `kmeet.infomaniak.com/<identifiant long et aléatoire>` suffit. Un lien reçu d'un tiers (Meet, Teams, Zoom) s'ouvre tel quel, avec les mêmes notes.
+
+## Relié au CRM
+
+- Rapprochement par toutes les adresses du contact (`contact_emails`). Le contact entraîne son entreprise. L'affaire se relie seule quand une seule est ouverte ; sinon Marc choisit.
+- Une conversation apparaît dans l'historique des trois fiches, sans copie de son contenu. Mails internes, automatiques et lettres d'information n'en créent pas.
+- Une seule activité par rendez-vous, mise à jour, jamais dupliquée. Notes, transcription et compte rendu y sont portés.
+- Un lien se corrige à la main et le choix manuel n'est jamais écrasé.
+- Une boîte n'alimente que les fiches de son instance. Rien n'est écrit dans un CRM externe sans le double verrou.
+
+**À corriger d'abord** : `creerVisio` (`src/visio/service.ts`) n'utilise l'entreprise choisie que pour le titre, sans enregistrer le lien.
+
+## Montage
+
+- **Infomaniak** reçoit, envoie et filtre. **Le serveur de l'OS** garde une copie complète, comprise dans la sauvegarde chiffrée. L'OS n'est pas un serveur de messagerie.
+- Mails par IMAP et SMTP, agendas par CalDAV : le même moteur servira aux boîtes des clients.
+- Première copie en tâche de fond, les plus récents d'abord, utilisable aussitôt. Puis mise à jour continue et sur demande.
+- Infomaniak injoignable : l'OS affiche la copie, dit de quand elle date, garde les envois et les fait partir au retour.
+- Le connecteur Google reste, pour les instances qui l'utilisent.
+- Les mails n'apparaissent ni dans les journaux ni dans les exports. Déconnecter une boîte propose d'effacer sa copie.
+
+### Approches écartées
+
+- **Deux colonnes, ou une seule liste** mêlant mails et Inbox : écartées par le choix des deux onglets.
+- **Lecture en direct à chaque écran** : rien à stocker, mais lent et sans libellés.
+- **Webmail libre intégré** : rapide à poser, mais étranger aux fiches et à la charte.
+- **Moteur Gmail, puis moteur Infomaniak** : utilisable sans nouveau compte, mais deux moteurs à écrire, dont un jeté.
+- **Serveur de messagerie ou de visio maison** : trop lourd à tenir pour une seule personne.
+
+## Livraisons
+
+Chacune est utilisable seule et aura son plan.
+
+0. **Essayer** avant tout engagement : kMeet affiché dans l'OS (sinon ouvert dans un onglet, les notes restant dans l'OS) ; son capté par Autis ; invité sans compte sur ordinateur et téléphone ; droits de modification d'un agenda partagé. Et la correction de `creerVisio`.
+1. **Lire** : section Messages, onglets, conversations, libellés, recherche, fiche client. Lecture seule, sur une boîte Infomaniak où l'historique a été importé.
+2. **Traiter** : écrire, répondre, classer, mettre en attente, signatures, réponse préparée.
+3. **Basculer** la messagerie : libellés, domaine, période de double fonctionnement.
+4. **Agenda** : les trois sortes d'agendas, les gestes, les tâches, à la place de l'écran actuel.
+5. **Visio** : invitation, salle, Autis, compte rendu d'office.
+6. **Alléger** l'Inbox et ses routines, étape par étape.
+
+### Livraison 1 en détail
+
+- « Messages » entre Cockpit et Agenda dans le menu ; la pastille de l'Inbox y passe. Le signal du Cockpit reste et mène à l'onglet Inbox ; sa fenêtre disparaît et son bouton d'ajout y mène aussi. Les anciens liens fonctionnent.
+- L'écran s'ouvre sur le dernier onglet utilisé. Chaque onglet et chaque conversation a son adresse : le bouton Retour fonctionne.
+- L'Inbox actuelle est déplacée telle quelle. En version essentielle, elle garde son nom, « À traiter ».
+- Aucune écriture dans la boîte. Ouvrir une conversation ne la marque pas comme lue chez Infomaniak ; l'écran le dit une fois. « Répondre dans le webmail » en attendant la livraison 2.
+- Préalables : Marc ouvre l'offre Infomaniak et crée son adresse, sans basculer le domaine ; l'historique est importé avec l'outil d'Infomaniak ; l'OS lit une fois les libellés dans Gmail. Jusqu'à la bascule, l'écran montre l'état du dernier import, et le dit.
+- Seule l'instance de Marc copie ses mails. Ailleurs, l'onglet Mails explique comment brancher une boîte.
+
+## États
+
+Chargement (silhouettes des lignes), première copie avec progression, boîte vide, libellé vide, recherche sans résultat, boîte non branchée, fournisseur injoignable, envoi gardé, compte rendu en cours, contact inconnu, visio quittée, agenda relié en attente.
 
 ## Vérification
 
-- Tests : regroupement en conversations, libellés multiples, recherche, mise à jour et suppressions, isolation entre instances, neutralisation du HTML, onglets, anciens liens, ajout depuis le Cockpit.
-- Contrôle dans le navigateur, ordinateur et téléphone, avec des données fictives.
+- Tests : regroupement en conversations, libellés multiples, règle « À répondre », recherche, mises à jour et suppressions, isolement entre instances, neutralisation du HTML, conflits de créneau et de salle, invitation (texte retouché, date contradictoire), compte rendu jamais écrasé, notes privées jamais envoyées, report distinct de l'échéance.
+- Accessibilité : clavier seul, axe-core sans erreur, contrastes AA, cibles de 24 px au moins sur ordinateur et 40 px sur téléphone.
+- Navigateur : 360, 768, 1280 et 1440 px, avec des données fictives.
+
+## Encore à vérifier
+
+- L'accord des participants avant tout enregistrement : règle exacte à confirmer à la source avant la livraison 5.
+- L'adresse affichée dans l'image de signature d'une seconde boîte, à confirmer par Marc.
 
 ## Laissé au constructeur
 
-Noms des composants, des tables et des routes, style exact des onglets dans la charte, moteur de recherche (celui de la base existante de préférence), découpage en PR.
+Noms des composants, des tables et des routes, moteur de recherche (celui de la base de préférence), découpage en PR. Les polices, encore chargées chez Google, passent en local à cette occasion.
