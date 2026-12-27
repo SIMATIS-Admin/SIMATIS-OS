@@ -35,6 +35,7 @@ import {
 import { Icon } from '../icons.js';
 import { PastilleInstance } from './transfert/PastilleInstance.js';
 import { PropositionDetail } from './inbox/Proposition.js';
+import { Assistant } from './inbox/Assistant.js';
 import { BarreLot } from './inbox/BarreLot.js';
 import { PaquetsTri } from './inbox/Tri.js';
 import { CompteRendu } from './inbox/CompteRendu.js';
@@ -1395,6 +1396,22 @@ export function Inbox({
               </button>
             )}
           </p>
+        )}
+        {!pasAPas && (
+          <Assistant
+            slug={slug}
+            ids={
+              choisis.length
+                ? choisis
+                : visibles.flatMap((s) => (s.type === 'a_valider' ? [] : s.id))
+            }
+            selection={choisis.length > 0}
+            onApplique={(bilan, defaire) => {
+              apres(bilan);
+              setSelection(new Set());
+              setAnnulable(defaire.length ? defaire : null);
+            }}
+          />
         )}
         {detail()}
       </div>

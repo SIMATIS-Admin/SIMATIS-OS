@@ -1354,6 +1354,43 @@ export const annulerTri = (slug: string, ids: string[]) =>
   sendJson<ResultatLot & { tachesGardees: number }>('POST', tri(slug, '/annuler'), { ids });
 export const lancerTri = (slug: string) =>
   sendJson<{ lances: number; refus: string | null }>('POST', tri(slug, '/lancer'), {});
+export type ChangementAssistant = { resume: string; titres: string[] };
+export type MessageAssistant = {
+  id: string;
+  de: 'marc' | 'claude';
+  texte: string;
+  creeLe: string;
+  portee?: number;
+  changements?: ChangementAssistant[];
+  statut?: 'en_attente' | 'appliquee' | 'ecartee';
+  appliquees?: number[];
+  bilan?: string;
+};
+export type ConversationAssistant = {
+  messages: MessageAssistant[];
+  enCours: { demandeLe: string } | null;
+  erreur?: string;
+};
+const assistant = (slug: string, suite = '') => `/api/i/${slug}/inbox/assistant${suite}`;
+export const fetchAssistant = (slug: string) => getJson<ConversationAssistant>(assistant(slug));
+export const demanderAssistant = (slug: string, texte: string, ids: string[]) =>
+  sendJson<ConversationAssistant>('POST', assistant(slug), { texte, ids });
+export const annulerAssistant = (slug: string) =>
+  sendJson<ConversationAssistant>('POST', assistant(slug, '/annuler'), {});
+export const viderAssistant = (slug: string) =>
+  sendJson<ConversationAssistant>('POST', assistant(slug, '/vider'), {});
+export const appliquerAssistant = (slug: string, messageId: string, indices: number[]) =>
+  sendJson<{ conversation: ConversationAssistant; bilan: string; annulable: string[] }>(
+    'POST',
+    assistant(slug, `/${encodeURIComponent(messageId)}/appliquer`),
+    { indices },
+  );
+export const ecarterAssistant = (slug: string, messageId: string) =>
+  sendJson<ConversationAssistant>(
+    'POST',
+    assistant(slug, `/${encodeURIComponent(messageId)}/ecarter`),
+    {},
+  );
 export const marquerSujetTraite = (slug: string, id: string) =>
   sendJson<SujetVue>('POST', sujet(slug, id, 'traite'), {});
 export const remettreSujet = (slug: string, id: string) =>

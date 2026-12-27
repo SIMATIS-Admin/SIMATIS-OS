@@ -46,6 +46,8 @@ describe('tourCampagnes', () => {
     token: 'runner',
     claude: 'claude',
     methodesCampagne: () => Promise.resolve('Consignes fictives de rédaction.'),
+    // Sans cela le test lit la vraie connexion de Claude sur le poste, et échoue quand elle a expiré.
+    connecte: () => Promise.resolve(true),
     fetch: fetchFake,
     lancer: (_c: string, a: string[]) => {
       args.push(a);
