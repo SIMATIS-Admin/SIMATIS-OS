@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Assistant } from './Assistant.js';
 
-type Call = { url: string; body: { texte?: string; ids?: string[]; indices?: number[] } };
+type Call = {
+  url: string;
+  body: { texte?: string; ids?: string[]; indices?: number[]; mode?: string };
+};
 let calls: Call[] = [];
 let conversation: unknown;
 let refus: string | null = null;
@@ -77,7 +80,9 @@ describe('Inbox : assistant sur un lot', () => {
     fireEvent.change(screen.getByLabelText(/Consigne/), { target: { value: 'Classe tout' } });
     fireEvent.click(envoyer);
     expect((await screen.findByRole('status')).textContent).toMatch(/Claude réfléchit/);
-    expect(calls).toEqual([{ url: '', body: { texte: 'Classe tout', ids: ['a', 'b'] } }]);
+    expect(calls).toEqual([
+      { url: '', body: { texte: 'Classe tout', ids: ['a', 'b'], mode: 'lot' } },
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
     expect(calls[1]?.url).toBe('/annuler');
@@ -142,6 +147,62 @@ describe('Inbox : assistant sur un lot', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain(refus),
     );
+  });
+
+  it('adresse la consigne à l’entrée ouverte quand on le choisit', async () => {
+    render(
+      <Assistant
+        slug="simatis"
+        ids={['a', 'b']}
+        selection={false}
+        entree={{ id: 'b', titre: 'Question fictive' }}
+        onApplique={onApplique}
+      />,
+    );
+    expect(await screen.findByLabelText('Consigne · 2 entrées affichées')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'L’entrée ouverte' }));
+    expect(screen.getByLabelText('Consigne · l’entrée ouverte')).toBeTruthy();
+    expect(screen.getByText(/« Question fictive »/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Consigne/), { target: { value: 'Réponds' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Demander à Claude' }));
+    await screen.findByRole('status');
+    expect(calls).toEqual([{ url: '', body: { texte: 'Réponds', ids: ['b'], mode: 'entree' } }]);
+  });
+
+  it('ne propose pas l’entrée ouverte quand il n’y en a pas', async () => {
+    monter();
+    await screen.findByLabelText(/Consigne/);
+    expect(screen.queryByRole('button', { name: 'L’entrée ouverte' })).toBeNull();
+  });
+
+  it('montre la réponse rédigée avant de la ranger', async () => {
+    conversation = {
+      messages: [
+        { id: 'm1', de: 'marc', texte: 'Réponds', creeLe: 'x', entree: 'Question fictive' },
+        {
+          id: 'm2',
+          de: 'claude',
+          texte: 'Voici une réponse.',
+          creeLe: 'x',
+          statut: 'en_attente',
+          changements: [
+            {
+              resume: 'Ranger cette réponse dans l’entrée',
+              titres: ['Question fictive'],
+              operation: { op: 'reponse', objet: 'Re : question', texte: 'Bonjour Camille,' },
+            },
+          ],
+        },
+      ],
+      enCours: null,
+    };
+    monter();
+    expect(await screen.findByText('Sur l’entrée « Question fictive »')).toBeTruthy();
+    expect(screen.getByText('Objet : Re : question')).toBeTruthy();
+    expect(screen.getByText('Bonjour Camille,')).toBeTruthy();
+    expect(screen.queryByText(/Voir l’entrée/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer (1)' }));
+    await waitFor(() => expect(onApplique).toHaveBeenCalled());
   });
 
   it('se replie et s’en souvient', async () => {

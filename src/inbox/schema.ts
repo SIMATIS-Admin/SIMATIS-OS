@@ -245,7 +245,9 @@ export type OperationAssistant =
   | { op: 'a_traiter'; ids: string[] }
   | { op: 'tache'; ids: string[]; echeance: string | null }
   | { op: 'priorite'; ids: string[]; priorite: number }
-  | { op: 'echeance'; ids: string[]; echeance: string | null };
+  | { op: 'echeance'; ids: string[]; echeance: string | null }
+  // Réponse rédigée pour une entrée : rangée dans l'entrée à l'application, jamais envoyée.
+  | { op: 'reponse'; ids: string[]; objet: string | null; texte: string };
 export type ChangementAssistant = {
   operation: OperationAssistant;
   resume: string;
@@ -257,8 +259,9 @@ export type MessageAssistant = {
   de: 'marc' | 'claude';
   texte: string;
   creeLe: string;
-  // Demande du pilote : nombre d'entrées du lot.
+  // Demande du pilote : nombre d'entrées du lot, ou titre de l'entrée quand elle porte sur une seule.
   portee?: number;
+  entree?: string;
   changements?: ChangementAssistant[];
   statut?: 'en_attente' | 'appliquee' | 'ecartee';
   appliquees?: number[];
@@ -267,7 +270,8 @@ export type MessageAssistant = {
 export type ConversationAssistant = {
   messages: MessageAssistant[];
   // Le lot de la demande en cours, dans l'ordre où Claude le lit (il désigne les entrées par rang).
-  enCours: { demandeLe: string; ids: string[] } | null;
+  // `entree` : la demande porte sur l'entrée ouverte, lue en entier, et peut rendre une réponse rédigée.
+  enCours: { demandeLe: string; ids: string[]; mode?: 'lot' | 'entree' } | null;
   erreur?: string;
 };
 

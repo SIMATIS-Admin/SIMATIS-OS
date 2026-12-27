@@ -54,7 +54,12 @@ describe('Inbox : assistant sur un lot', () => {
       priorite: number;
       echeance: Date | null;
       tache_id: string | null;
-    }>('select statut, priorite, echeance, tache_id from sujets where id = $1', [id]);
+      reponse_preparee: { objet: string | null; texte: string; lienBrouillon: null } | null;
+      updated_at: Date;
+    }>(
+      'select statut, priorite, echeance, tache_id, reponse_preparee, updated_at from sujets where id = $1',
+      [id],
+    );
     return rows[0]!;
   };
   // Une demande posée puis la réponse de Claude : la proposition à appliquer.
@@ -279,6 +284,104 @@ describe('Inbox : assistant sur un lot', () => {
     await expect(ecarterAssistant(t.app.db, mandat, INCONNU)).rejects.toThrow(/introuvable/);
   });
 
+  describe('sur une entrée', () => {
+    const demander = async (i: Instance, id: string, operations: unknown[]) => {
+      await viderAssistant(t.app.db, i);
+      const c = await demanderAssistant(t.app.db, i, 'Prépare une réponse', [id], 'entree');
+      await poserReponseAssistant(t.app.db, i, c.enCours!.demandeLe, {
+        reponse: { texte: 'Voici une réponse.', operations },
+      });
+      return (await lireAssistant(t.app.db, i)).messages.at(-1)!;
+    };
+
+    it('donne à l’exécuteur l’entrée en entier, avec la réponse déjà rangée', async () => {
+      const a = await deposer(mandat, { titre: 'Demande fictive', resume: 'r'.repeat(9000) });
+      const b = await deposer(mandat);
+      await viderAssistant(t.app.db, propre);
+      await expect(demanderAssistant(t.app.db, propre, 'x', [a, b], 'entree')).rejects.toThrow(
+        /Ouvrez une entrée/,
+      );
+      await expect(demanderAssistant(t.app.db, propre, 'x', [INCONNU], 'entree')).rejects.toThrow(
+        /Ouvrez une entrée/,
+      );
+      const c = await demanderAssistant(t.app.db, propre, 'Réponds', [a], 'entree');
+      expect(c.messages.at(-1)).toMatchObject({ de: 'marc', entree: 'Demande fictive' });
+      expect(c.messages.at(-1)?.portee).toBeUndefined();
+      const vue = await demandeAssistant(t.app.db, propre);
+      expect(vue).toMatchObject({ mode: 'entree' });
+      expect(vue?.entrees[0]).toMatchObject({ n: 1, espace: 'Mandat', reponse: null });
+      expect(vue?.entrees[0]?.resume).toHaveLength(8000);
+      await annulerDemandeAssistant(t.app.db, propre);
+    });
+
+    it('range la réponse rédigée dans l’entrée, sans rien envoyer ni la faire retrier', async () => {
+      const a = await deposer(mandat, { titre: 'Question fictive' });
+      const avant = await ligne(a);
+      const message = await demander(propre, a, [
+        {
+          op: 'reponse',
+          objet: 'Re : question fictive',
+          texte: 'Bonjour Camille,\n\nOui.\n\nMarc',
+        },
+        { op: 'priorite', entrees: [1], priorite: 4 },
+      ]);
+      expect(message.changements?.[0]).toEqual({
+        operation: {
+          op: 'reponse',
+          ids: [a],
+          objet: 'Re : question fictive',
+          texte: 'Bonjour Camille,\n\nOui.\n\nMarc',
+        },
+        resume: 'Ranger cette réponse dans l’entrée',
+        titres: ['Question fictive'],
+      });
+      expect((await ligne(a)).reponse_preparee).toBeNull();
+      const r = await appliquerAssistant(t.app.db, propre, message.id, [0], deps());
+      expect(r.bilan).toBe('Réponse rangée dans l’entrée.');
+      expect(r.annulable).toEqual([]);
+      const apres = await ligne(a);
+      expect(apres.statut).toBe('a_traiter');
+      expect(apres.priorite).toBe(3);
+      expect(apres.reponse_preparee).toMatchObject({
+        objet: 'Re : question fictive',
+        texte: 'Bonjour Camille,\n\nOui.\n\nMarc',
+        lienBrouillon: null,
+      });
+      expect(apres.updated_at.getTime()).toBe(avant.updated_at.getTime());
+      // La réponse rangée repart vers Claude à la consigne suivante (« raccourcis-la »).
+      await viderAssistant(t.app.db, propre);
+      await demanderAssistant(t.app.db, propre, 'Raccourcis', [a], 'entree');
+      expect((await demandeAssistant(t.app.db, propre))?.entrees[0]?.reponse).toMatch(/^Bonjour/);
+      await annulerDemandeAssistant(t.app.db, propre);
+    });
+
+    it('refuse la réponse sur une entrée déjà traitée, et toute réponse rédigée sur un lot', async () => {
+      const a = await deposer(mandat);
+      const message = await demander(mandat, a, [{ op: 'reponse', texte: 'Bonjour,' }]);
+      expect(message.changements?.[0]?.operation).toMatchObject({ objet: null });
+      await appliquerLot(t.app.db, mandat, [a], { action: 'traite' });
+      const r = await appliquerAssistant(t.app.db, mandat, message.id, undefined, deps());
+      expect(r.bilan).toBe('Rien n’a changé. 1 entrée non modifiée : Entrée déjà traitée.');
+      expect((await ligne(a)).reponse_preparee).toBeNull();
+
+      const b = await deposer(mandat);
+      await viderAssistant(t.app.db, mandat);
+      const c = await demanderAssistant(t.app.db, mandat, 'Réponds à tout', [b]);
+      await poserReponseAssistant(t.app.db, mandat, c.enCours!.demandeLe, {
+        reponse: { texte: 'x', operations: [{ op: 'reponse', texte: 'Bonjour,' }] },
+      });
+      const lot = await lireAssistant(t.app.db, mandat);
+      expect(lot.erreur).toMatch(/L’entrée ouverte/);
+      expect(lot.messages).toHaveLength(1);
+      // Deux entrées pour une réponse : hors format.
+      const d = await demanderAssistant(t.app.db, mandat, 'Réponds', [b], 'entree');
+      await poserReponseAssistant(t.app.db, mandat, d.enCours!.demandeLe, {
+        reponse: { texte: 'x', operations: [{ op: 'reponse', entrees: [1, 2], texte: 'B' }] },
+      });
+      expect((await lireAssistant(t.app.db, mandat)).erreur).toMatch(/inutilisable/);
+    });
+  });
+
   describe('routes', () => {
     const pilote = (method: 'GET' | 'POST', url: string, payload?: object) =>
       app.inject({ method, url: `/api/i/as-mandat/inbox/assistant${url}`, payload });
@@ -299,6 +402,12 @@ describe('Inbox : assistant sur un lot', () => {
       ).toBe(401);
       expect((await pilote('POST', '', { texte: 'x', ids: [] })).statusCode).toBe(400);
       expect((await pilote('POST', '', { texte: 'x', ids: ['non'] })).statusCode).toBe(400);
+      expect((await pilote('POST', '', { texte: 'x', ids: [a], mode: 'tout' })).statusCode).toBe(
+        400,
+      );
+      const seule = await pilote('POST', '', { texte: 'Réponds', ids: [a], mode: 'entree' });
+      expect(seule.json()).toMatchObject({ enCours: { mode: 'entree' } });
+      expect((await pilote('POST', '/annuler')).statusCode).toBe(200);
 
       const pose = await pilote('POST', '', { texte: 'Classe la publicité', ids: [a] });
       expect(pose.statusCode).toBe(200);

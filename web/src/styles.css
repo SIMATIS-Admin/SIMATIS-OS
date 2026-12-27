@@ -1372,6 +1372,21 @@ textarea.input {
   gap: 8px;
   margin-top: 6px;
 }
+.inbox-assistant-portee {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inbox-assistant-cible {
+  margin: 0;
+}
+.inbox-assistant-reponse {
+  margin: 4px 0 4px 22px;
+}
+.inbox-assistant-reponse .reponse-texte {
+  max-height: 260px;
+  overflow-y: auto;
+}
 .inbox-assistant-erreur {
   color: var(--amber, #8a5a00);
 }

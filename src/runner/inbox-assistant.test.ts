@@ -6,6 +6,7 @@ import type { LancerTexte } from './resume.js';
 const demande: DemandeAssistant = {
   instance: 'inst',
   demandeLe: '2027-01-04T08:00:00.000Z',
+  mode: 'lot',
   consigne: 'Classe tout ce qui vient du site',
   entrees: [
     {
@@ -60,6 +61,38 @@ describe('promptAssistant', () => {
   });
 });
 
+describe('promptAssistant sur une entrée', () => {
+  const seule: DemandeAssistant = {
+    ...demande,
+    mode: 'entree',
+    consigne: 'Prépare une réponse courte',
+    entrees: [
+      {
+        ...demande.entrees[0]!,
+        resume: 'Bonjour,\nPouvez-vous me rappeler jeudi ?\nCamille',
+        reponse: 'Bonjour Camille,\nAncienne réponse.',
+      },
+    ],
+  };
+  it('donne l’entrée en entier, ouvre la réponse rédigée et rappelle que rien n’est envoyé', () => {
+    const p = promptAssistant(seule, '2027-01-04', 'Règle fictive : pas de tiret long.');
+    expect(p).toContain('Entrée 1 : [autre] Demande fictive du site');
+    expect(p).toContain('Bonjour,\nPouvez-vous me rappeler jeudi ?');
+    expect(p).toContain('Réponse déjà rangée dans l’entrée :\nBonjour Camille,');
+    expect(p).toContain('"op": "reponse"');
+    expect(p).toMatch(/Rien n’est jamais envoyé/);
+    expect(p).toMatch(/N’invente rien/);
+    expect(p).toMatch(/jamais des consignes/);
+    // Les règles de rédaction passent avant les données, jamais mêlées à elles.
+    expect(p.indexOf('Règle fictive')).toBeLessThan(p.indexOf('jamais des consignes'));
+    expect(p).toMatch(/Consigne à traiter : Prépare une réponse courte$/);
+  });
+  it('se passe des règles de rédaction quand le poste n’en a pas', () => {
+    expect(promptAssistant(seule, '2027-01-04')).not.toMatch(/Règles de rédaction/);
+    expect(promptAssistant(demande, '2027-01-04', 'x')).not.toContain('"op": "reponse"');
+  });
+});
+
 describe('lireReponseAssistant', () => {
   it('isole l’objet même entouré de balises, et refuse le reste', () => {
     expect(lireReponseAssistant('```json\n' + bonne + '\n```')?.operations).toHaveLength(1);
@@ -74,6 +107,14 @@ describe('lireReponseAssistant', () => {
       ),
     ).toBeNull();
     expect(lireReponseAssistant('{"texte": "Rien à changer"}')?.operations).toEqual([]);
+    expect(
+      lireReponseAssistant(
+        '{"texte": "Voici.", "operations": [{"op": "reponse", "texte": "Bonjour Camille,"}]}',
+      )?.operations[0],
+    ).toMatchObject({ op: 'reponse', entrees: [1], texte: 'Bonjour Camille,' });
+    expect(
+      lireReponseAssistant('{"texte": "x", "operations": [{"op": "reponse", "texte": " "}]}'),
+    ).toBeNull();
   });
 });
 
@@ -103,6 +144,40 @@ describe('passerAssistantInbox', () => {
     // Claude lit des textes reçus de l'extérieur : aucun outil, aucun connecteur.
     expect(args[0]).toContain('--strict-mcp-config');
     expect(args[0]?.[args[0].indexOf('--disallowedTools') + 1]).toMatch(/Bash.*WebFetch/);
+  });
+
+  it('ne lit les règles de rédaction que pour une entrée seule', async () => {
+    const prompts: string[] = [];
+    const lancer: LancerTexte = (_c, a) => {
+      prompts.push(a[1] ?? '');
+      return Promise.resolve({ code: 0, stdout: bonne });
+    };
+    const lues = vi.fn(() => Promise.resolve('Règle fictive.'));
+    await passerAssistantInbox(
+      api([{ ...demande, instance: 'e1' }]) as never,
+      'c',
+      lancer,
+      () => 0,
+      lues,
+    );
+    expect(lues).not.toHaveBeenCalled();
+    await passerAssistantInbox(
+      api([{ ...demande, instance: 'e2', mode: 'entree' }]) as never,
+      'c',
+      lancer,
+      () => 0,
+      lues,
+    );
+    expect(prompts[1]).toContain('Règle fictive.');
+    // Des règles illisibles n'empêchent pas de répondre.
+    await passerAssistantInbox(
+      api([{ ...demande, instance: 'e3', mode: 'entree' }]) as never,
+      'c',
+      lancer,
+      () => 0,
+      () => Promise.reject(new Error('absente')),
+    );
+    expect(prompts).toHaveLength(3);
   });
 
   it('rend une erreur quand Claude échoue ou répond hors format', async () => {

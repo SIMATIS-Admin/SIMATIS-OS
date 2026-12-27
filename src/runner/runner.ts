@@ -688,7 +688,10 @@ export async function tourConversationsPlan(opts: RunnerOptions): Promise<number
 export async function tourAssistantInbox(opts: RunnerOptions): Promise<number> {
   const api = clientOs(opts);
   if (!(await moteurChoisi(api)).engage) return 0;
-  return passerAssistantInbox(api, opts.claude, lancerClaudeTexte);
+  // La voix de Marc vient de sa skill de rédaction, quand le poste l'a ; sans elle, Claude s'en passe.
+  return passerAssistantInbox(api, opts.claude, lancerClaudeTexte, Date.now, () =>
+    lireSkill('naturelle'),
+  );
 }
 
 // « Raccourcir », « Plus direct », « Autre proposition » sur une publication Marketing.

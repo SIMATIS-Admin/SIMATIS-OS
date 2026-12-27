@@ -33,6 +33,10 @@ const MAX_MESSAGES = 30;
 const FIL_POUR_CLAUDE = 6;
 const MAX_CONSIGNE = 4000;
 const RESUME_MAX = 400;
+// Une entrée seule est lue en entier, ou presque : c'est d'elle que Claude tire sa réponse.
+const RESUME_ENTREE_MAX = 8000;
+const REPONSE_MAX = 6000;
+export type ModeAssistant = 'lot' | 'entree';
 const TITRES_MAX = 200;
 // Passé ce délai sans réponse, l'exécuteur est tenu pour arrêté : la conversation se libère.
 export const DELAI_ASSISTANT_MS = 15 * 60_000;
@@ -80,12 +84,15 @@ export function lireAssistant(
 }
 
 // Le pilote envoie une consigne sur un lot d'entrées : Claude répond au prochain passage de l'exécuteur.
-export function demanderAssistant(
+export async function demanderAssistant(
   db: Executor,
   instance: Instance,
   texte: string,
   ids: string[],
+  mode: ModeAssistant = 'lot',
 ): Promise<ConversationAssistant> {
+  // Lue avant la transaction de la conversation : l'entrée peut vivre dans un autre espace.
+  const seule = mode === 'entree' ? await localiser(db, instance, [...new Set(ids)]) : [];
   return withInstance(db, instance.id, async (tx) => {
     const consigne = texte.trim().slice(0, MAX_CONSIGNE);
     if (!consigne) throw new AssistantRefuse('Écrivez une consigne.');
@@ -95,6 +102,8 @@ export function demanderAssistant(
       throw new AssistantRefuse(
         `Le lot dépasse ${LOT_MAX} entrées : filtrez ou sélectionnez moins.`,
       );
+    if (mode === 'entree' && (lot.length !== 1 || seule.length !== 1))
+      throw new AssistantRefuse('Ouvrez une entrée pour lui adresser la consigne.');
     const c = await charger(tx, instance);
     if (c.enCours) throw new AssistantRefuse('Claude répond encore : patientez un instant.');
     const message: MessageAssistant = {
@@ -102,11 +111,13 @@ export function demanderAssistant(
       de: 'marc',
       texte: consigne,
       creeLe: new Date().toISOString(),
-      portee: lot.length,
+      ...(mode === 'entree'
+        ? { entree: (seule[0]?.sujet.titre ?? '').slice(0, TITRES_MAX) }
+        : { portee: lot.length }),
     };
     return enregistrer(tx, {
       messages: [...c.messages, message],
-      enCours: { demandeLe: message.creeLe, ids: lot },
+      enCours: { demandeLe: message.creeLe, ids: lot, mode },
     });
   });
 }
@@ -173,10 +184,13 @@ export type EntreeLot = {
   recueLe: string;
   contact: string | null;
   entreprise: string | null;
+  // Mode « entrée » : la réponse déjà rangée dans l'entrée, que le pilote peut faire reprendre.
+  reponse?: string | null;
 };
 export type DemandeAssistant = {
   instance: string;
   demandeLe: string;
+  mode: ModeAssistant;
   consigne: string;
   entrees: EntreeLot[];
   messages: { de: 'marc' | 'claude'; texte: string }[];
@@ -201,11 +215,13 @@ export async function demandeAssistant(
   });
   if (!c?.enCours) return null;
   const { ids, demandeLe } = c.enCours;
+  const mode: ModeAssistant = c.enCours.mode ?? 'lot';
   const parId = new Map((await localiser(db, instance, ids)).map((l) => [l.sujet.id, l]));
   const consigne = [...c.messages].reverse().find((m) => m.de === 'marc')?.texte ?? '';
   return {
     instance: instance.slug,
     demandeLe,
+    mode,
     consigne,
     // Le rang suit la liste de la demande, même si une entrée a disparu depuis.
     entrees: ids.flatMap((id, i) => {
@@ -217,7 +233,9 @@ export async function demandeAssistant(
         espace: l.espace.nom,
         type: s.type,
         titre: s.titre,
-        resume: s.resume ? s.resume.slice(0, RESUME_MAX) : null,
+        resume: s.resume
+          ? s.resume.slice(0, mode === 'entree' ? RESUME_ENTREE_MAX : RESUME_MAX)
+          : null,
         origine: s.origine,
         statut: s.statut,
         echeance: s.echeance?.toISOString() ?? null,
@@ -225,6 +243,7 @@ export async function demandeAssistant(
         recueLe: (s.recuLe ?? s.createdAt).toISOString(),
         contact: l.contact,
         entreprise: l.entreprise,
+        ...(mode === 'entree' ? { reponse: s.reponsePreparee?.texte ?? null } : {}),
       };
     }),
     messages: c.messages.slice(-FIL_POUR_CLAUDE).map((m) => ({ de: m.de, texte: m.texte })),
@@ -243,6 +262,12 @@ const operationClaudeSchema = z.discriminatedUnion('op', [
     priorite: z.number().int().min(PRIORITE_MIN).max(PRIORITE_MAX),
   }),
   z.object({ op: z.literal('echeance'), entrees: rangs, echeance: jour.nullable() }),
+  z.object({
+    op: z.literal('reponse'),
+    entrees: rangs.max(1).default([1]),
+    objet: z.string().trim().max(300).nullish(),
+    texte: z.string().trim().min(1).max(REPONSE_MAX),
+  }),
 ]);
 // La réponse de Claude : un message et, éventuellement, des changements (jeu fermé).
 export const reponseAssistantSchema = z.object({
@@ -261,6 +286,7 @@ const entrees = (n: number) => `${n} entrée${n > 1 ? 's' : ''}`;
 
 const decrire = (o: OperationAssistant): string => {
   const n = entrees(o.ids.length);
+  if (o.op === 'reponse') return 'Ranger cette réponse dans l’entrée';
   if (o.op === 'sans_suite') return `Classer sans suite ${n}`;
   if (o.op === 'a_traiter') return `Remettre à traiter ${n}`;
   if (o.op === 'priorite') return `Passer ${n} en priorité ${o.priorite}`;
@@ -311,12 +337,21 @@ export async function poserReponseAssistant(
         return true;
       }
       const cibles = ids as string[];
+      // Une réponse se rédige d'après l'entrée lue en entier : jamais sur un lot.
+      if (o.op === 'reponse' && lot.mode !== 'entree') {
+        await echec(
+          'Claude a rédigé une réponse sans avoir lu l’entrée en entier. Ouvrez l’entrée et choisissez « L’entrée ouverte ».',
+        );
+        return true;
+      }
       const operation: OperationAssistant =
-        o.op === 'priorite'
-          ? { op: o.op, ids: cibles, priorite: o.priorite }
-          : o.op === 'tache' || o.op === 'echeance'
-            ? { op: o.op, ids: cibles, echeance: instant(o.echeance) }
-            : { op: o.op, ids: cibles };
+        o.op === 'reponse'
+          ? { op: o.op, ids: cibles, objet: o.objet || null, texte: o.texte }
+          : o.op === 'priorite'
+            ? { op: o.op, ids: cibles, priorite: o.priorite }
+            : o.op === 'tache' || o.op === 'echeance'
+              ? { op: o.op, ids: cibles, echeance: instant(o.echeance) }
+              : { op: o.op, ids: cibles };
       changements.push({
         operation,
         resume: decrire(operation),
@@ -390,12 +425,52 @@ async function creerTaches(
   return bilan;
 }
 
+// Range la réponse rédigée dans l'entrée, où le pilote la relit et la copie. Rien n'est envoyé.
+// `updatedAt` ne bouge pas : l'entrée garde sa place dans le tri, qui ne la relit pas pour autant.
+async function rangerReponse(
+  db: Executor,
+  instance: Instance,
+  o: Extract<OperationAssistant, { op: 'reponse' }>,
+): Promise<Bilan> {
+  const bilan: Bilan = { faits: [], refuses: [] };
+  const trouvees = await localiser(db, instance, o.ids);
+  const vues = new Set(trouvees.map((l) => l.sujet.id));
+  for (const id of o.ids)
+    if (!vues.has(id)) bilan.refuses.push({ id, raison: 'Entrée introuvable.' });
+  for (const { espace, sujet: s } of trouvees) {
+    if (s.type === 'a_valider' || s.statut !== 'a_traiter') {
+      bilan.refuses.push({
+        id: s.id,
+        raison:
+          s.type === 'a_valider' ? 'Validez ou écartez la proposition.' : 'Entrée déjà traitée.',
+      });
+      continue;
+    }
+    await withInstance(db, espace.id, (tx) =>
+      tx
+        .update(sujets)
+        .set({
+          reponsePreparee: {
+            objet: o.objet,
+            texte: o.texte,
+            lienBrouillon: null,
+            prepareeLe: new Date().toISOString(),
+          },
+        })
+        .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, s.id))),
+    );
+    bilan.faits.push(s.id);
+  }
+  return bilan;
+}
+
 const executer = (
   db: Executor,
   instance: Instance,
   o: OperationAssistant,
   deps: ConnexionDeps,
 ): Promise<Bilan> => {
+  if (o.op === 'reponse') return rangerReponse(db, instance, o);
   if (o.op === 'tache') return creerTaches(db, instance, o.ids, o.echeance, deps);
   if (o.op === 'sans_suite' || o.op === 'a_traiter')
     return appliquerLot(db, instance, o.ids, { action: o.op });
@@ -413,6 +488,7 @@ const FAIT: Record<OperationAssistant['op'], (n: number) => string> = {
   tache: (n) => `${n} tâche${n > 1 ? 's' : ''} créée${n > 1 ? 's' : ''}`,
   priorite: (n) => `priorité changée sur ${entrees(n)}`,
   echeance: (n) => `échéance changée sur ${entrees(n)}`,
+  reponse: () => 'réponse rangée dans l’entrée',
 };
 
 export type ResultatAssistant = {
