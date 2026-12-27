@@ -1354,13 +1354,19 @@ export const annulerTri = (slug: string, ids: string[]) =>
   sendJson<ResultatLot & { tachesGardees: number }>('POST', tri(slug, '/annuler'), { ids });
 export const lancerTri = (slug: string) =>
   sendJson<{ lances: number; refus: string | null }>('POST', tri(slug, '/lancer'), {});
-export type ChangementAssistant = { resume: string; titres: string[] };
+export type ChangementAssistant = {
+  resume: string;
+  titres: string[];
+  // Une réponse rédigée se lit avant d'être rangée dans l'entrée.
+  operation?: { op: string; objet?: string | null; texte?: string };
+};
 export type MessageAssistant = {
   id: string;
   de: 'marc' | 'claude';
   texte: string;
   creeLe: string;
   portee?: number;
+  entree?: string;
   changements?: ChangementAssistant[];
   statut?: 'en_attente' | 'appliquee' | 'ecartee';
   appliquees?: number[];
@@ -1373,8 +1379,12 @@ export type ConversationAssistant = {
 };
 const assistant = (slug: string, suite = '') => `/api/i/${slug}/inbox/assistant${suite}`;
 export const fetchAssistant = (slug: string) => getJson<ConversationAssistant>(assistant(slug));
-export const demanderAssistant = (slug: string, texte: string, ids: string[]) =>
-  sendJson<ConversationAssistant>('POST', assistant(slug), { texte, ids });
+export const demanderAssistant = (
+  slug: string,
+  texte: string,
+  ids: string[],
+  mode: 'lot' | 'entree' = 'lot',
+) => sendJson<ConversationAssistant>('POST', assistant(slug), { texte, ids, mode });
 export const annulerAssistant = (slug: string) =>
   sendJson<ConversationAssistant>('POST', assistant(slug, '/annuler'), {});
 export const viderAssistant = (slug: string) =>

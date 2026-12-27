@@ -1406,6 +1406,9 @@ export function Inbox({
                 : visibles.flatMap((s) => (s.type === 'a_valider' ? [] : s.id))
             }
             selection={choisis.length > 0}
+            entree={
+              choisi && choisi.type !== 'a_valider' ? { id: choisi.id, titre: choisi.titre } : null
+            }
             onApplique={(bilan, defaire) => {
               apres(bilan);
               setSelection(new Set());

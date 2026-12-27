@@ -56,15 +56,22 @@ function Proposition({
               )}{' '}
               <span>{c.resume}</span>
             </label>
-            {!traite && (
-              <details>
-                <summary>Voir {c.titres.length > 1 ? 'les entrées' : 'l’entrée'}</summary>
-                <ul>
-                  {c.titres.map((t, j) => (
-                    <li key={j}>{t}</li>
-                  ))}
-                </ul>
-              </details>
+            {c.operation?.op === 'reponse' ? (
+              <div className="inbox-assistant-reponse">
+                {c.operation.objet && <p className="small muted">Objet : {c.operation.objet}</p>}
+                <pre className="reponse-texte">{c.operation.texte}</pre>
+              </div>
+            ) : (
+              !traite && (
+                <details>
+                  <summary>Voir {c.titres.length > 1 ? 'les entrées' : 'l’entrée'}</summary>
+                  <ul>
+                    {c.titres.map((t, j) => (
+                      <li key={j}>{t}</li>
+                    ))}
+                  </ul>
+                </details>
+              )
             )}
           </li>
         ))}
@@ -92,12 +99,14 @@ function Proposition({
   );
 }
 
-// L'assistant de l'Inbox : une consigne sur le lot (la sélection, sinon ce qui est affiché). Claude
-// propose, le pilote relit et applique ; rien n'est envoyé à personne.
+// L'assistant de l'Inbox : une consigne sur le lot (la sélection, sinon ce qui est affiché) ou sur
+// l'entrée ouverte, pour laquelle Claude peut rédiger une réponse. Claude propose, le pilote relit
+// et applique ; rien n'est envoyé à personne.
 export function Assistant({
   slug,
   ids,
   selection,
+  entree = null,
   onApplique,
 }: {
   slug: string;
@@ -105,6 +114,8 @@ export function Assistant({
   ids: string[];
   // Vrai quand le lot est la sélection du pilote, faux quand c'est la liste affichée.
   selection: boolean;
+  // L'entrée ouverte dans le détail, quand une consigne peut porter sur elle seule.
+  entree?: { id: string; titre: string } | null;
   onApplique: (bilan: string, annulable: string[]) => void;
 }) {
   const [conversation, setConversation] = useState<ConversationAssistant | null>(null);
@@ -112,6 +123,7 @@ export function Assistant({
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState('');
   const [replie, setReplie] = useState(() => localStorage.getItem(CLE_REPLI) === '1');
+  const [surEntree, setSurEntree] = useState(false);
   const enCours = !!conversation?.enCours;
 
   const lire = useCallback(() => {
@@ -155,12 +167,15 @@ export function Assistant({
     setReplie(!replie);
   };
 
+  // Sans entrée ouverte, la consigne retombe sur le lot.
+  const seule = surEntree && entree ? entree : null;
   const n = ids.length;
-  const portee =
+  const lot =
     n === 0
       ? 'Aucune entrée à l’écran'
       : `${n} entrée${n > 1 ? 's' : ''} ${selection ? `sélectionnée${n > 1 ? 's' : ''}` : `affichée${n > 1 ? 's' : ''}`}`;
-  const trop = n > LOT_MAX;
+  const portee = seule ? 'l’entrée ouverte' : lot;
+  const trop = !seule && n > LOT_MAX;
   const messages = conversation?.messages ?? [];
 
   return (
@@ -205,6 +220,9 @@ export function Assistant({
                   Sur {m.portee} entrée{m.portee > 1 ? 's' : ''}
                 </small>
               )}
+              {m.de === 'marc' && m.entree !== undefined && (
+                <small className="muted">Sur l’entrée « {m.entree} »</small>
+              )}
               <Proposition
                 message={m}
                 occupe={occupe}
@@ -245,7 +263,38 @@ export function Assistant({
             </div>
           ) : (
             <div className="stack">
+              {entree && (
+                <div
+                  className="inbox-assistant-portee"
+                  role="group"
+                  aria-label="Portée de la consigne"
+                >
+                  <button
+                    type="button"
+                    className={`chip ${seule ? '' : 'on'}`}
+                    aria-pressed={!seule}
+                    onClick={() => setSurEntree(false)}
+                  >
+                    {lot}
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip ${seule ? 'on' : ''}`}
+                    aria-pressed={!!seule}
+                    title={entree.titre}
+                    onClick={() => setSurEntree(true)}
+                  >
+                    L’entrée ouverte
+                  </button>
+                </div>
+              )}
               <label htmlFor="ia-consigne">Consigne · {portee}</label>
+              {seule && (
+                <p className="small muted inbox-assistant-cible">
+                  « {seule.titre} » : demandez par exemple « prépare une réponse courte ». La
+                  réponse sera rangée dans l’entrée, jamais envoyée.
+                </p>
+              )}
               <textarea
                 id="ia-consigne"
                 className="input"
@@ -262,10 +311,13 @@ export function Assistant({
                 <button
                   className="btn sm primary"
                   type="button"
-                  disabled={occupe || !texte.trim() || n === 0 || trop}
+                  disabled={occupe || !texte.trim() || (!seule && n === 0) || trop}
                   onClick={() =>
                     void agir(
-                      () => demanderAssistant(slug, texte, ids),
+                      () =>
+                        seule
+                          ? demanderAssistant(slug, texte, [seule.id], 'entree')
+                          : demanderAssistant(slug, texte, ids),
                       (c) => {
                         setConversation(c);
                         setTexte('');

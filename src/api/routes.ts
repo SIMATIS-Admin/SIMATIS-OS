@@ -1776,14 +1776,18 @@ export function registerApi(
     onInstance((i) => lireAssistant(db, i)),
   );
   const consigneSchema = z
-    .object({ texte: z.string().min(1).max(8000), ids: z.array(z.uuid()).min(1).max(LOT_MAX) })
+    .object({
+      texte: z.string().min(1).max(8000),
+      ids: z.array(z.uuid()).min(1).max(LOT_MAX),
+      mode: z.enum(['lot', 'entree']).optional(),
+    })
     .strict();
   app.post<SlugParams & { Body: unknown }>(
     '/api/i/:slug/inbox/assistant',
     surAssistant<SlugParams & { Body: unknown }>(async (i, request, reply) => {
       const corps = consigneSchema.safeParse(request.body);
       if (!corps.success) return reply.code(400).send({ error: 'Consigne invalide' });
-      return demanderAssistant(db, i, corps.data.texte, corps.data.ids);
+      return demanderAssistant(db, i, corps.data.texte, corps.data.ids, corps.data.mode);
     }),
   );
   app.post<SlugParams>(
