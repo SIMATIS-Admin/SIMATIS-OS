@@ -1,6 +1,6 @@
 # Messages, Agenda et Visio : conception
 
-Réécrite d'un seul tenant le 27 décembre 2026, après une reprise complète demandée par Marc. Elle tient compte de deux relectures indépendantes de la maquette et remplace les versions précédentes. Rien n'est encore codé.
+Réécrite d'un seul tenant le 27 décembre 2026, après une reprise complète demandée par Marc. Elle tient compte de trois relectures indépendantes de la maquette et remplace les versions précédentes. Rien n'est encore codé.
 
 ## Intention
 
@@ -39,12 +39,13 @@ Le reste de ce document est proposé et attend son accord.
 2. **Ce qui attend une réponse passe devant.** La boîte de réception a deux parties : « À répondre », puis « Le reste ».
 3. **La fiche client à côté du mail.** Affaire, prochain rendez-vous, tâches, dernier échange, sans changer d'écran.
 4. **Rien ne part sans un clic de Marc.** Claude propose, toujours signalé par la même marque.
-5. **Tout s'annule.** Archiver, déplacer, supprimer, envoyer : un message en haut de l'écran, où il ne couvre aucun bouton, propose d'annuler, pendant 10 secondes pour un envoi.
+5. **Tout s'annule.** Archiver, déplacer, supprimer, envoyer : un message posé dans le bas du menu, où il ne couvre rien, propose d'annuler pendant 10 secondes. Il reste tant que la souris ou le curseur est dessus. Sur téléphone, il s'affiche en haut.
 6. **Le message dit exactement ce qui a été fait** : « Tâche créée pour jeudi, affaire passée en Négociation », pas « C'est fait ».
 7. **Rien d'écrit ne se perd.** Réponse, compte rendu, notes de visio ou invitation commencés sont gardés, visibles et repris là où ils en étaient.
 8. **Un geste principal par écran.** Un seul bouton plein ; le reste est discret ou rangé dans un menu.
 9. **La charte de l'OS, sans variante.** Couleurs, boutons, menu, console et icônes existants. Aucun emoji.
 10. **Des phrases, pas des codes.** Dans une case d'agenda, « V - Client x Hôte - Motif » s'affiche « Client », puis l'heure et le motif. Le nom complet reste dans la fiche et chez l'invité.
+11. **Une couleur, un client.** La couleur d'un client est la même dans ses mails et dans l'agenda. Les autres libellés sont gris tant que Marc ne choisit pas une couleur ; les agendas ont leurs propres teintes.
 
 ## Référence visuelle
 
@@ -65,11 +66,11 @@ Une maquette cliquable, gardée hors du dépôt, fixe la disposition, les gestes
 - **Colonne de gauche** : Nouveau mail, Boîte de réception, Suivis, En attente, Envoyés, Brouillons, puis « Plus de dossiers ». Un chiffre foncé compte les non lus, un chiffre gris le total. Les libellés sont en deux groupes : Clients, reliés à une entreprise de la base, et les autres. En bas, les boîtes affichées et les signatures.
 - **Liste** : expéditeur, objet, extrait, libellés, pièce jointe, date. L'objet commence toujours au même endroit. « Réponse prête » signale une proposition de Claude.
 - **Conversation** : messages anciens repliés, dernier ouvert, texte cité masqué. La réponse s'écrit dessous, sans fenêtre : à l'expéditeur ou à tous, avec une mise en forme réduite.
-- **Fiche client**, repliable. Adresse inconnue : « Créer le contact » ou « Relier à une fiche existante ».
+- **Fiche client**, ouverte d'office quand la place le permet, repliable. Fermée, son bouton signale une tâche en retard. Ses tâches sont celles de l'Agenda, avec leur créneau. Adresse inconnue : « Créer le contact » ou « Relier à une fiche existante ».
 - **Nouveau mail** : fenêtre en bas à droite, qui laisse la boîte visible. Copie et copie cachée à la demande. La boîte d'envoi choisit sa signature ; si l'une ne correspond pas à l'autre, l'OS le signale. Fermer garde le brouillon.
 - Avant l'envoi, l'OS signale un objet vide ou une pièce jointe annoncée et absente ; un second clic envoie quand même. Un transfert sans destinataire ne part pas.
 - **Mettre en attente** : la conversation revient à la date choisie, ou seulement si personne n'a répondu au bout de trois jours.
-- **Rendez-vous repéré** dans un mail (« jeudi à 10 h me convient ») : l'OS vérifie le créneau et propose de créer la visio. L'invitation envoyée sert de réponse : la conversation sort de « À répondre » et la décision correspondante quitte l'Inbox.
+- **Rendez-vous repéré** dans un mail (« jeudi à 10 h me convient ») : l'OS vérifie le créneau et propose de créer la visio. L'invitation part dans la même conversation et sert de réponse : la conversation dit si le lien a été envoyé, sort de « À répondre » et la décision correspondante quitte l'Inbox.
 
 « À répondre » est une règle, sans IA : le dernier message vient de l'extérieur, d'une personne et non d'un automate. La conversation en sort quand Marc répond, archive, ou indique qu'il n'y a pas de réponse à faire.
 
@@ -95,9 +96,9 @@ Un mail est un contenu non fiable : aucun script, isolement du reste de l'OS, im
 
 Elle garde ses fonctions (tri par Claude, paquets, sélection, filtre par mandat, ajout manuel) mais ne contient plus que des décisions. Liste à gauche, groupée en Aujourd'hui, Cette semaine, Plus tard ; à droite, la décision choisie avec un seul bouton principal, adapté à sa nature.
 
-Partout : en faire une tâche, reporter, classer sans suite. Une décision réglée laisse place à la suivante.
+Une barre fixe en bas, au même endroit pour toutes les décisions : le bouton principal, puis en faire une tâche, reporter, classer sans suite. Une décision réglée ou reportée laisse place à la suivante encore à décider ; quand il n'y en a plus, l'écran le dit. Le second clic d'un double-clic ne touche pas la décision suivante. Les mêmes trois actions valent pour une sélection.
 
-- **Reporter n'est pas changer l'échéance.** La décision passe dans « Reportées », hors du compteur, avec les deux dates : « Revient lundi, promise pour vendredi ».
+- **Reporter n'est pas changer l'échéance.** La décision revient demain, lundi, à une date choisie ou sans date. Elle passe dans « Reportées », groupe replié et hors du compteur, avec les deux dates : « Revient lundi, promise pour vendredi ».
 - **Message LinkedIn** : l'OS copie la réponse et ouvre la conversation, puis demande « L'avez-vous envoyée ? » avant de classer.
 - **Compte rendu à écrire** : les notes prises pendant la visio sont reprises dans le texte de départ. Elles ne partent jamais chez le client.
 
@@ -116,7 +117,7 @@ Quand la donnée est dans l'OS, le repérage devient une règle immédiate, sans
 | Notification LinkedIn | Déposée à l'arrivée du mail ; lecture du texte complet inchangée |
 | Devis, diagnostics, idées, second cerveau, partenaires | Inchangé |
 
-**Suite de la visio** : au plus une entrée par visio, et seulement s'il y a quelque chose à décider. Chaque action proposée montre la phrase entendue qui la justifie. Marc coche, puis valide une fois. Elle réutilise `dossier-rdv.ts` et `suite-rdv.ts`. La note du second cerveau attend toujours son accord.
+**Suite de la visio** : au plus une entrée par visio, et seulement s'il y a quelque chose à décider. Chaque action proposée montre la phrase entendue qui la justifie. Marc coche, puis valide une fois. Une tâche déjà connue est avancée, jamais recréée ; terminée, elle n'est plus proposée. Le compte rendu s'ouvre sans quitter l'Inbox, et les cases cochées sont gardées. Elle réutilise `dossier-rdv.ts` et `suite-rdv.ts`. La note du second cerveau attend toujours son accord.
 
 Autres routines :
 
@@ -142,7 +143,7 @@ Garde-fous :
 - **Invitation sans réponse** : contour pointillé.
 - **Prochaine visio** : un bandeau rappelle dans combien de temps, avec « Rejoindre ».
 - **Tâches à placer** : repliables à droite, à glisser dans la grille, où le créneau visé se dessine, ou à placer d'un clic au premier créneau libre, dont l'heure est écrite sur le bouton. Quand la place manque, la colonne des agendas se replie.
-- **Déplacer ou supprimer** un rendez-vous avec invités demande s'il faut les prévenir. Le mail parle alors du changement seul, avec l'ancien et le nouvel horaire. Sans changement d'horaire, aucun mail n'est proposé. Un chevauchement se dit avant de valider.
+- **Déplacer ou supprimer** un rendez-vous avec invités demande s'il faut les prévenir. Le mail parle alors du changement seul, avec l'ancien et le nouvel horaire. La question se pose à l'écart du rendez-vous, déjà dessiné à son nouvel horaire ; pour une durée, elle donne la nouvelle heure de fin. Sans changement d'horaire, aucun mail n'est proposé. Un chevauchement se dit avant de valider.
 - Repris de l'écran actuel : filtre par instance, tri des événements douteux, retards.
 - **Répétition** (chaque semaine, tous les quinze jours, chaque mois) et **toute la journée**.
 - Repris de Google Agenda, à détailler dans le plan de cette livraison : rappels, modification d'une seule occurrence ou de toute la série, réponses des invités, page de prise de rendez-vous.
@@ -152,6 +153,8 @@ Garde-fous :
 - **Mes agendas** : ceux de Marc chez son fournisseur.
 - **Agendas reliés** : ceux d'autres personnes, avec leur accord. Lecture ou modification. Par partage, ou par lien d'abonnement en lecture seule. Tant que la personne n'a pas accepté, l'agenda est marqué « en attente ».
 - **Agendas de l'OS** : agenda simple, salle à réserver (une double réservation est signalée), jours fériés calculés. Ils n'existent que dans l'OS, ni sur le téléphone ni chez d'autres personnes ; l'écran de création le dit.
+
+Un nouvel événement va dans l'agenda de Marc. Un autre agenda se choisit à la création, parmi ceux qu'il peut modifier, et le contrôle des créneaux en tient compte. Le dernier choix n'est pas retenu, pour ne rien ranger au mauvais endroit sans le voir.
 
 Pour chacun : afficher, afficher seul, renommer, changer la couleur, supprimer ou ne plus relier, avec annulation.
 
@@ -165,6 +168,7 @@ Une fenêtre, deux moitiés : à gauche les réglages, à droite le mail tel qu'
 - **Message retouché** : seuls la date, l'heure, le thème et la formule de fin suivent encore les réglages, le reste appartient à Marc. Si une date écrite à la main contredit le créneau, l'OS le signale, propose de corriger, et retient l'envoi au premier clic.
 - La journée choisie s'affiche en une barre : ce qui est pris, où tombe le créneau, et des créneaux libres proposés.
 - Message prérédigé : « Bonjour Prénom, », « Comme convenu ensemble, voici ci-dessous le lien pour notre visio du… ». Puis le bouton « Rejoindre la visio » et la signature.
+- **Déjà convenu, ou proposé.** « Comme convenu » n'est écrit que si c'est vrai. Si le client avait confirmé une autre heure, l'OS le rappelle, propose de la reprendre, et le mail devient une proposition : « Je vous propose plutôt le… Est-ce possible pour vous ? ». Marc peut choisir la formule. Un « comme convenu » resté dans un texte retouché est signalé et retient l'envoi au premier clic.
 - **Accord pour l'enregistrement** : une phrase du message le demande, présente par défaut. La retirer décoche l'accord : l'OS rappelle alors de le demander à voix haute avant d'enregistrer.
 - « Envoyer l'invitation » crée la salle, le mail, l'événement d'agenda et le lien au client. « Enregistrer sans envoyer » reste possible.
 - Le même écran sert à un rendez-vous sur place ou par téléphone.
@@ -179,7 +183,7 @@ Autis tourne sur le Mac : depuis un téléphone, l'OS le dit au lieu de proposer
 
 ### Après
 
-Quitter pour de bon arrête l'enregistrement. Le compte rendu (en bref, décidé, suites, notes, transcription) est rédigé puis rangé d'office dans les trois fiches. La mention « Rédigé par Claude, non relu » reste jusqu'à relecture ou correction ; rien ne la réclame. Il n'écrase jamais un texte écrit à la main. Un enregistrement vide ou trop court n'en produit pas : la décision « Rédiger le compte rendu » revient.
+Quitter pour de bon arrête l'enregistrement. Le compte rendu (en bref, décidé, suites, notes, transcription) est rédigé puis rangé d'office dans les trois fiches. La mention « Rédigé par Claude, non relu » reste jusqu'à relecture ou correction ; rien ne la réclame. « En bref », « Décidé » et « Suites » se corrigent ensemble, avec ajout et retrait de lignes ; une correction abandonnée se reprend. Il n'écrase jamais un texte écrit à la main. Un enregistrement vide ou trop court n'en produit pas : la décision « Rédiger le compte rendu » revient.
 
 ### Salle
 
@@ -239,7 +243,7 @@ Chargement (silhouettes des lignes), première copie avec progression, boîte vi
 
 ## Vérification
 
-- Tests : regroupement en conversations, libellés multiples, règle « À répondre », recherche, mises à jour et suppressions, isolement entre instances, neutralisation du HTML, conflits de créneau et de salle, invitation (texte retouché, date contradictoire), compte rendu jamais écrasé, notes privées jamais envoyées, report distinct de l'échéance.
+- Tests : regroupement en conversations, libellés multiples, règle « À répondre », recherche, mises à jour et suppressions, isolement entre instances, neutralisation du HTML, conflits de créneau et de salle, invitation (texte retouché, date contradictoire, heure différente de celle confirmée), tâche proposée déjà existante, compte rendu jamais écrasé, notes privées jamais envoyées, report distinct de l'échéance.
 - Accessibilité : clavier seul, axe-core sans erreur, contrastes AA, cibles de 24 px au moins sur ordinateur et 40 px sur téléphone.
 - Navigateur : 360, 768, 1280 et 1440 px, avec des données fictives.
 
