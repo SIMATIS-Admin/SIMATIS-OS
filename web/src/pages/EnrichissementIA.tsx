@@ -72,11 +72,11 @@ export function LancerEnrichissement({
     >
       <div className="bv-enrichir">
         <p>
-          Codex recherche un dirigeant si la fiche contient uniquement une entreprise. Si un contact
-          figure déjà sur la fiche, Codex recherche les coordonnées de cette personne.
+          L’IA recherche un dirigeant si la fiche contient uniquement une entreprise. Si un contact
+          figure déjà sur la fiche, elle recherche les coordonnées de cette personne.
         </p>
         <p>
-          Pour chaque contact, Codex cherche son e-mail professionnel, son téléphone et son profil
+          Pour chaque contact, elle cherche son e-mail professionnel, son téléphone et son profil
           LinkedIn.
         </p>
         {trop && (
@@ -85,7 +85,7 @@ export function LancerEnrichissement({
           </p>
         )}
         <p className="small muted">
-          Codex recherche sur le web public depuis le Mac connecté. Vous choisissez ensuite les
+          L’IA recherche sur le web public depuis le Mac connecté. Vous choisissez ensuite les
           suggestions à appliquer à vos fiches.
         </p>
         {error && <p className="error">{error}</p>}

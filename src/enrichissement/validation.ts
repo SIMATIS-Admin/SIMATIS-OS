@@ -63,7 +63,7 @@ export async function appliquerSuggestion(
   const preuve = s.preuve ? LIBELLES_PREUVE[s.preuve] : `confiance ${s.confiance}`;
   await ajouterNoteOrigine(tx, instanceId, r.id, {
     date: new Date().toISOString(),
-    origine: 'Enrichissement Codex',
+    origine: 'Enrichissement IA',
     texte: `${auto ? 'Contact complété automatiquement' : 'Contact vérifié'} : ${[s.prenom, s.nom, s.fonction].filter(Boolean).join(' · ')}. Preuve : ${preuve}. Email : ${s.modeEmail === 'deduit' ? 'déduit, à vérifier' : 'publié ou non renseigné'}.`,
     source: s.sourceUrl,
   });

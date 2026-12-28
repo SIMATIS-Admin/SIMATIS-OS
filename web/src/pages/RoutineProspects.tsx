@@ -81,7 +81,7 @@ export function RoutineProspects({ slug, fermer }: { slug: string; fermer: () =>
             />
           </label>
           <p>
-            Les contacts retenus sont ajoutés à la Base vivante. La recherche utilise Codex sur le
+            Les contacts retenus sont ajoutés à la Base vivante. La recherche utilise Claude sur le
             Mac connecté.
           </p>
           {routine.bilan && (
