@@ -1,6 +1,6 @@
 # Messages, Agenda et Visio : conception
 
-Réécrite d'un seul tenant le 27 décembre 2026, après une reprise complète demandée par Marc. Elle tient compte de trois relectures indépendantes de la maquette et remplace les versions précédentes. Rien n'est encore codé.
+Réécrite d'un seul tenant le 27 décembre 2026, puis reprise le 28 pour l'Inbox : ses fonctions actuelles, tri et assistant compris, ont été inventoriées et son écran redessiné. Elle tient compte de plusieurs relectures indépendantes de la maquette et remplace les versions précédentes. Rien n'est encore codé.
 
 ## Intention
 
@@ -70,7 +70,7 @@ Une maquette cliquable, gardée hors du dépôt, fixe la disposition, les gestes
 - **Nouveau mail** : fenêtre en bas à droite, qui laisse la boîte visible. Copie et copie cachée à la demande. La boîte d'envoi choisit sa signature ; si l'une ne correspond pas à l'autre, l'OS le signale. Fermer garde le brouillon.
 - Avant l'envoi, l'OS signale un objet vide ou une pièce jointe annoncée et absente ; un second clic envoie quand même. Un transfert sans destinataire ne part pas.
 - **Mettre en attente** : la conversation revient à la date choisie, ou seulement si personne n'a répondu au bout de trois jours.
-- **Rendez-vous repéré** dans un mail (« jeudi à 10 h me convient ») : l'OS vérifie le créneau et propose de créer la visio. L'invitation part dans la même conversation et sert de réponse : la conversation dit si le lien a été envoyé, sort de « À répondre » et la décision correspondante quitte l'Inbox.
+- **Rendez-vous repéré** dans un mail (« jeudi à 10 h me convient ») : l'OS vérifie le créneau et propose de créer la visio. L'invitation part dans la même conversation et sert de réponse : la conversation dit si le lien a été envoyé et sort de « À répondre ».
 
 « À répondre » est une règle, sans IA : le dernier message vient de l'extérieur, d'une personne et non d'un automate. La conversation en sort quand Marc répond, archive, ou indique qu'il n'y a pas de réponse à faire.
 
@@ -94,13 +94,80 @@ Un mail est un contenu non fiable : aucun script, isolement du reste de l'OS, im
 
 ## Inbox
 
-Elle garde ses fonctions (tri par Claude, paquets, sélection, filtre par mandat, ajout manuel) mais ne contient plus que des décisions. Liste à gauche, groupée en Aujourd'hui, Cette semaine, Plus tard ; à droite, la décision choisie avec un seul bouton principal, adapté à sa nature.
+### Sa place
 
-Une barre fixe en bas, au même endroit pour toutes les décisions : le bouton principal, puis en faire une tâche, reporter, classer sans suite. Une décision réglée ou reportée laisse place à la suivante encore à décider ; quand il n'y en a plus, l'écran le dit. Le second clic d'un double-clic ne touche pas la décision suivante. Les mêmes trois actions valent pour une sélection.
+**Ce qui se règle en répondant à un mail reçu reste dans Mails. L'Inbox reçoit tout le reste** : suites de visio, comptes rendus à écrire, relances et premiers mails préparés, propositions et rapports à produire, messages LinkedIn, questions d'un partenaire, idées. Un sujet n'existe qu'à un endroit : un rendez-vous repéré dans un mail se règle dans la conversation.
 
-- **Reporter n'est pas changer l'échéance.** La décision revient demain, lundi, à une date choisie ou sans date. Elle passe dans « Reportées », groupe replié et hors du compteur, avec les deux dates : « Revient lundi, promise pour vendredi ».
-- **Message LinkedIn** : l'OS copie la réponse et ouvre la conversation, puis demande « L'avez-vous envoyée ? » avant de classer.
-- **Compte rendu à écrire** : les notes prises pendant la visio sont reprises dans le texte de départ. Elles ne partent jamais chez le client.
+### Un seul squelette pour les deux intercalaires
+
+Même colonne à gauche, même liste, même lecture, même fiche client, mêmes mots et mêmes touches. Seuls changent le contenu et les deux ajouts propres à l'Inbox : ce que Claude propose, et la demande à Claude.
+
+- **Un client choisi dans un intercalaire le reste dans l'autre.** Une ligne fait le pont : « 2 conversations avec ce client dans vos mails », « 2 décisions à prendre pour ce client dans l'Inbox ». Choisir une vue sans client libère l'autre intercalaire.
+- **Colonne** : Ajouter une entrée ; À décider, Suivis, En attente, Traitées, Faites par Claude ; les clients ; les natures ; en bas, le rangement par Claude, avec ses heures et « Ranger maintenant ».
+- **Une seule ligne de fraîcheur** à droite des intercalaires, avec le détail par source (mails, site et partenaires, LinkedIn, tri) et les lancements à la main. Elle remplace les trois boutons actuels.
+
+### Liste
+
+- **Rangée par échéance** : En retard, Aujourd'hui, Cette semaine, Plus tard, Sans date. Dans un groupe, ce que Claude a déjà préparé passe devant. L'ordre d'arrivée reste possible. La priorité de 1 à 5 disparaît : presque toutes les entrées portent la même. Une étoile, comme dans les mails, suffit à suivre.
+- Une ligne sur deux niveaux : qui et quelle entreprise ; le sujet et la raison ; à droite, **la décision attendue** (« Relire et envoyer », « Choisir les suites », « À écrire »), et la date promise. Elle est en brun quand Claude a préparé le travail, en gris quand tout reste à faire. Une date que le titre du groupe donne déjà n'est pas répétée. Une entrée jamais ouverte est en gras.
+- **Quand quelqu'un attend une réponse** (test rempli, message LinkedIn, question d'un partenaire), l'échéance est posée d'office au lendemain ouvré, et se modifie. Sans cela, ces entrées tomberaient dans « Sans date », tout en bas.
+- **Un seul compteur**, le même sur le menu, l'intercalaire et « À décider » : tout ce qui n'est pas en attente, y compris ce que Claude propose de ranger.
+- Au survol d'une ligne, sur une sélection ou en haut d'une entrée, les mêmes gestes dans le même ordre : sans suite, en attente, tâche. Les icônes ne cachent ni la décision ni la date. Fermer un menu en cliquant à côté ne décide de rien.
+- Au doigt : glisser vers la droite classe sans suite, vers la gauche fait revenir demain, comme dans les Mails.
+- Au clavier, une touche n'agit que sur la ligne désignée. Z annule la dernière action.
+
+### Ce que Claude propose a une seule forme
+
+Un bandeau en tête de liste : « Claude propose d'en ranger 6 : 3 tâches à créer, 2 à classer sans suite, 1 doublon à retirer ». Il remplace les cinq paquets actuels.
+
+- « Voir les 6 » déplie les lignes, cochées d'avance, puis « Valider les 6 » les applique : jamais d'un clic à l'aveugle. Chaque décision se change sur place, et le bouton dit combien partent.
+- **Au-delà de huit lignes** (retour de congés), elles se rangent par sorte de décision, chacune validée à part.
+- Une ligne décochée reste à Marc : elle rejoint la liste et n'est plus reproposée.
+- Une entrée est dans le bandeau ou dans la liste, jamais dans les deux.
+
+### Demander à Claude
+
+- Une ligne fixe, écrite ou dictée : au pied de la liste, elle porte sur la liste ou la sélection ; dans une entrée, juste au-dessus du bouton principal, elle porte sur cette entrée. Au téléphone, elle se replie derrière une icône.
+- La réponse s'affiche au-dessus de la demande : des changements à valider ou à écarter, un ordre conseillé avec « Commencer », ou un résumé. Rien ne s'applique sans clic, et Claude n'envoie jamais.
+- Une demande incomprise reste écrite, pour être corrigée.
+- Pendant qu'il réécrit un texte, l'envoi est fermé, mais on peut passer à une autre entrée. « Revenir au texte d'avant » reste proposé.
+
+### Entrée ouverte
+
+En haut, les gestes communs. En bas, un pied fixe : la demande à Claude, **un seul bouton plein**, adapté à la nature de l'entrée, et le nom de la suivante. Après une décision, la suivante s'ouvre ; hors revue, la dernière ramène à la liste. La fiche client garde sa place d'une entrée à l'autre, même sans client. Le second clic d'un double-clic ne touche pas l'entrée suivante.
+
+| Nature | Ce que montre l'entrée | Bouton principal |
+| --- | --- | --- |
+| Suite de visio | Résumé, compte rendu, actions cochées avec la phrase entendue, modifiables | Valider ces choix |
+| Mail à envoyer | Mail complet avec objet et signature, dernier échange, réponses au test | Envoyer, tout de suite ou plus tard |
+| Message LinkedIn | Message reçu, réponse préparée | Copier et ouvrir LinkedIn, puis « L'avez-vous envoyée ? » |
+| Question d'un partenaire | Question, réponse préparée | Envoyer la réponse |
+| Compte rendu à écrire | Notes prises pendant la visio, texte ou dictée | Mettre au propre, relire, puis ranger |
+| Enregistrement libre | Écoute, passages utiles, contacts probables avec la raison | Ranger chez ce client |
+| Proposition, rapport | Pièces sur lesquelles Claude s'appuiera | Faire préparer par Claude |
+| Idée | Note | Garder au second cerveau |
+
+- **Passer en revue** enchaîne les entrées de la vue, avec un avancement (« 3 faites, 8 restantes ») et « Passer cette entrée ». Au bout, un écran dit ce qui a été décidé, ce qui a été passé, et ce qui reviendra.
+- **Corriger** : titre, nature et client se corrigent au même endroit, pour toute entrée ; l'échéance se change sur l'entrée même.
+- **Mettre en attente n'est pas changer l'échéance.** L'entrée quitte la liste et revient cet après-midi, demain, lundi ou à une date choisie : le même menu que dans les Mails. L'OS prévient, avant et après, si ce retour tombe après la date promise.
+- **LinkedIn** : l'OS ne voit pas ce qui part de là. La question « L'avez-vous envoyée ? » attend donc sur l'entrée, même si Marc la quitte.
+- **Compte rendu en deux temps** : Claude met les notes au propre et propose des suites ; rien n'est rangé avant relecture, et les notes d'origine se reprennent. « Ranger tel quel » reste possible.
+- **Faire préparer** met l'entrée en attente ; elle revient quand le document est prêt à relire.
+- **Mail envoyé depuis l'Inbox** : il apparaît dans Envoyés et dans l'historique des fiches, comme un autre.
+- Les notes de visio ne partent jamais chez le client. Le compte rendu s'ouvre sans quitter l'Inbox, et les cases cochées sont gardées.
+- **Traitées** garde ce que Marc a décidé, par jour et par rangement ; **Faites par Claude**, ce qui l'a été sans lui. Une ligne s'ouvre sur place et se remet à décider ; un rangement entier aussi. La tâche créée disparaît alors. Un mail parti se relit, il ne se reprend pas.
+
+### Ajouter
+
+Une seule zone : écrire, dicter ou coller un échange. Claude trouve le client, la date et la nature, et dit ce qu'il a trouvé. L'entrée s'ouvre ensuite, prête à corriger. Depuis la vue d'un client, il est repris. « Ajouter tel quel » garde le texte sans passer par Claude.
+
+### Quand Claude ne répond pas
+
+Claude passe par le poste de Marc. Poste éteint, l'OS le dit : les entrées continuent d'arriver, ce qui est déjà préparé reste valable ; la demande et « Faire préparer » sont fermées, tout le reste se décide. Rien n'attend en silence.
+
+### Ce qui existe déjà et se garde
+
+Tri, acquittement par lot, assistant, sélection multiple, dossier de rendez-vous, réponses de campagne et de partenaire, transfert vers un autre espace, niveaux d'autonomie : les services restent, l'écran change. L'Inbox affiche les espaces de Marc ensemble ; le filtre par client remplace le filtre par mandat.
 
 ### Ce qui l'alimente
 
@@ -113,11 +180,11 @@ Quand la donnée est dans l'OS, le repérage devient une règle immédiate, sans
 | « Rédiger le compte rendu » | Seulement pour un rendez-vous sans enregistrement |
 | Résumé de visio à enregistrer | Compte rendu rangé d'office |
 | Rapprochement Wispr Flow | Seulement pour les réunions tenues hors de l'OS |
-| Rendez-vous confirmé dans un mail | Conservé, dans la conversation et dans l'Inbox |
+| Rendez-vous confirmé dans un mail | Dans la conversation seulement, avec « Visio à créer » |
 | Notification LinkedIn | Déposée à l'arrivée du mail ; lecture du texte complet inchangée |
 | Devis, diagnostics, idées, second cerveau, partenaires | Inchangé |
 
-**Suite de la visio** : au plus une entrée par visio, et seulement s'il y a quelque chose à décider. Chaque action proposée montre la phrase entendue qui la justifie. Marc coche, puis valide une fois. Une tâche déjà connue est avancée, jamais recréée ; terminée, elle n'est plus proposée. Le compte rendu s'ouvre sans quitter l'Inbox, et les cases cochées sont gardées. Elle réutilise `dossier-rdv.ts` et `suite-rdv.ts`. La note du second cerveau attend toujours son accord.
+**Suite de la visio** : au plus une entrée par visio, et seulement s'il y a quelque chose à décider. Une tâche déjà connue est avancée, jamais recréée ; terminée, elle n'est plus proposée. Elle réutilise `dossier-rdv.ts` et `suite-rdv.ts`. La note du second cerveau attend toujours son accord.
 
 Autres routines :
 
@@ -211,6 +278,8 @@ L'API `POST /1/kmeet/rooms` planifie la salle (attente, mot de passe). À défau
 ### Approches écartées
 
 - **Deux colonnes, ou une seule liste** mêlant mails et Inbox : écartées par le choix des deux onglets.
+- **Inbox en deux volets**, liste étroite et détail : les lignes étaient trop courtes pour lire la raison, et l'écran ne ressemblait plus aux Mails.
+- **Entrées présentées une par une** : rapide pour trier, mais on ne voit plus l'ensemble. « Passer en revue » en garde l'avantage.
 - **Lecture en direct à chaque écran** : rien à stocker, mais lent et sans libellés.
 - **Webmail libre intégré** : rapide à poser, mais étranger aux fiches et à la charte.
 - **Moteur Gmail, puis moteur Infomaniak** : utilisable sans nouveau compte, mais deux moteurs à écrire, dont un jeté.
@@ -226,24 +295,24 @@ Chacune est utilisable seule et aura son plan.
 3. **Basculer** la messagerie : libellés, domaine, période de double fonctionnement.
 4. **Agenda** : les trois sortes d'agendas, les gestes, les tâches, à la place de l'écran actuel.
 5. **Visio** : invitation, salle, Autis, compte rendu d'office.
-6. **Alléger** l'Inbox et ses routines, étape par étape.
+6. **Alléger** les routines de l'Inbox, étape par étape.
 
 ### Livraison 1 en détail
 
 - « Messages » entre Cockpit et Agenda dans le menu ; la pastille de l'Inbox y passe. Le signal du Cockpit reste et mène à l'onglet Inbox ; sa fenêtre disparaît et son bouton d'ajout y mène aussi. Les anciens liens fonctionnent.
 - L'écran s'ouvre sur le dernier onglet utilisé. Chaque onglet et chaque conversation a son adresse : le bouton Retour fonctionne.
-- L'Inbox actuelle est déplacée telle quelle. En version essentielle, elle garde son nom, « À traiter ».
+- L'Inbox prend son nouvel écran dès cette livraison, sur les services existants : même squelette que les Mails, donc une seule fois le travail. En version essentielle, elle garde son nom, « À traiter ».
 - Aucune écriture dans la boîte. Ouvrir une conversation ne la marque pas comme lue chez Infomaniak ; l'écran le dit une fois. « Répondre dans le webmail » en attendant la livraison 2.
 - Préalables : Marc ouvre l'offre Infomaniak et crée son adresse, sans basculer le domaine ; l'historique est importé avec l'outil d'Infomaniak ; l'OS lit une fois les libellés dans Gmail. Jusqu'à la bascule, l'écran montre l'état du dernier import, et le dit.
 - Seule l'instance de Marc copie ses mails. Ailleurs, l'onglet Mails explique comment brancher une boîte.
 
 ## États
 
-Chargement (silhouettes des lignes), première copie avec progression, boîte vide, libellé vide, recherche sans résultat, boîte non branchée, fournisseur injoignable, envoi gardé, compte rendu en cours, contact inconnu, visio quittée, agenda relié en attente.
+Chargement (silhouettes des lignes), première copie avec progression, boîte vide, libellé vide, recherche sans résultat, boîte non branchée, fournisseur injoignable, envoi gardé, Claude à l'arrêt, retour de congés (une soixantaine d'entrées), tout est décidé, compte rendu en cours, contact inconnu, visio quittée, agenda relié en attente.
 
 ## Vérification
 
-- Tests : regroupement en conversations, libellés multiples, règle « À répondre », recherche, mises à jour et suppressions, isolement entre instances, neutralisation du HTML, conflits de créneau et de salle, invitation (texte retouché, date contradictoire, heure différente de celle confirmée), tâche proposée déjà existante, compte rendu jamais écrasé, notes privées jamais envoyées, report distinct de l'échéance.
+- Tests : regroupement en conversations, libellés multiples, règle « À répondre », recherche, mises à jour et suppressions, isolement entre instances, neutralisation du HTML, conflits de créneau et de salle, invitation (texte retouché, date contradictoire, heure différente de celle confirmée), tâche proposée déjà existante, compte rendu jamais écrasé, notes privées jamais envoyées, mise en attente distincte de l'échéance, entrée jamais à la fois dans le bandeau et dans la liste, ligne décochée jamais reproposée, annulation exacte d'un lot, remise à décider qui retire la tâche créée, échéance d'office au lendemain ouvré, envoi fermé pendant une réécriture, touche sans effet hors de la ligne désignée.
 - Accessibilité : clavier seul, axe-core sans erreur, contrastes AA, cibles de 24 px au moins sur ordinateur et 40 px sur téléphone.
 - Navigateur : 360, 768, 1280 et 1440 px, avec des données fictives.
 
