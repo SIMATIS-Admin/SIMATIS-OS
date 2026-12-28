@@ -7,6 +7,16 @@ import { EditionTache } from './Edition.js';
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let refus: string | null = null;
+let campagne: object = {};
+const enRedaction = {
+  id: 'camp-1',
+  mode: 'relance',
+  statut: 'redaction',
+  erreur: null,
+  reglage: {},
+  resultat: null,
+  brouillons: [],
+};
 
 const tache = (extra: Partial<TacheVue> = {}): TacheVue => ({
   id: 't1',
@@ -36,19 +46,11 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
         : new Response(JSON.stringify({ campagneId: 'camp-1', refusees: [] }), { status: 201 }),
     );
   }
-  return Promise.resolve(
-    new Response(
-      JSON.stringify({
-        id: 'camp-1',
-        mode: 'relance',
-        statut: 'redaction',
-        erreur: null,
-        reglage: {},
-        resultat: null,
-        brouillons: [],
-      }),
-    ),
-  );
+  if (url.endsWith('/finaliser')) {
+    const r = { brouillons: 0, echecs: 1, restants: 1, suivisCrees: 0, suivisNonCrees: 0, clos: 0 };
+    return Promise.resolve(new Response(JSON.stringify({ ...r, faites: 0, simulation: false })));
+  }
+  return Promise.resolve(new Response(JSON.stringify(campagne)));
 }
 
 const ouvrir = (t: TacheVue) =>
@@ -60,6 +62,7 @@ describe('Brouillon de relance depuis une tâche de mail', () => {
   beforeEach(() => {
     calls = [];
     refus = null;
+    campagne = enRedaction;
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
   afterEach(() => {
@@ -114,6 +117,37 @@ describe('Brouillon de relance depuis une tâche de mail', () => {
     expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
       reglage: { creneaux: true },
     });
+  });
+
+  it('« Continuer la relecture » relit le mail tel qu’il a été corrigé', async () => {
+    const mail = (objet: string) => ({
+      ...enRedaction,
+      statut: 'relecture',
+      brouillons: [
+        {
+          id: 'b1',
+          contactNom: 'Romain Arpin',
+          contactEmail: 'romain@exemple.test',
+          societe: null,
+          touche: 1,
+          etat: 'pret',
+          objet,
+          corps: '<p>Bonjour,</p>',
+          note: null,
+          consigne: null,
+          suiviType: 'delai',
+          suiviDate: null,
+        },
+      ],
+    });
+    campagne = mail('Première version');
+    ouvrir(tache());
+    fireEvent.click(screen.getByRole('button', { name: /Préparer un brouillon/ }));
+    await screen.findByText('Objet : Première version');
+    campagne = mail('Version corrigée');
+    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continuer la relecture' }));
+    expect(await screen.findByText('Objet : Version corrigée')).toBeTruthy();
   });
 
   it('affiche la raison du refus du serveur', async () => {

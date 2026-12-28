@@ -3,6 +3,7 @@ import {
   creneauPasse,
   creneauxCites,
   libelleCreneau,
+  refusCreneauPasse,
   remplacerCreneaux,
 } from './creneaux-cites.js';
 
@@ -38,9 +39,9 @@ describe('Créneaux cités dans un mail', () => {
   });
 
   it('lit aussi un texte simple, une ligne par créneau', () => {
-    expect(jours('Par exemple :\n• mardi 24 novembre à 15h\n\nBien à vous,', '2026-11-17T08:00:00Z')).toEqual(
-      ['2026-11-24T14:00:00.000Z'],
-    );
+    expect(
+      jours('Par exemple :\n• mardi 24 novembre à 15h\n\nBien à vous,', '2026-11-17T08:00:00Z'),
+    ).toEqual(['2026-11-24T14:00:00.000Z']);
   });
 
   it('ignore une date citée dans une phrase : ce n’est pas une proposition', () => {
@@ -70,25 +71,71 @@ describe('Créneaux cités dans un mail', () => {
     expect(creneauPasse('<p>Bonjour</p>', new Date())).toBeNull();
   });
 
-  it('remplace les créneaux un pour un sans toucher au reste', () => {
+  it('refuse aussi un créneau passé écrit autrement, mais pas une phrase qui raconte', () => {
+    const le28 = new Date('2026-12-28T08:00:00Z');
+    for (const ligne of [
+      'Mardi 22 décembre à 15:00',
+      'Le mardi 22 décembre à 15h',
+      'Mardi 22 décembre à 15:00 ?',
+      'Mardi 22 décembre à 15h ou 16h',
+      'Mardi 22 décembre de 15h à 16h30',
+      'ou le mardi 22 décembre vers 15 heures (visio)',
+      '1. Mardi 22 décembre, 15:00',
+      'Mardi 22 d&eacute;cembre &agrave; 15h',
+    ])
+      expect(refusCreneauPasse(`<ul><li>${ligne}</li></ul>`, le28), ligne).toMatch(/créneau passé/);
+    // Le 22 décembre 2026 est un mardi : le jour écrit est faux.
+    expect(refusCreneauPasse('<li>Mercredi 22 décembre à 15:00</li>', le28)).toMatch(
+      /jour qui n’existe pas/,
+    );
+    for (const phrase of [
+      'Mardi 22 décembre à 15h, nous parlions de vos devis.',
+      'Suite à notre échange du mardi 22 décembre à 15h, je reviens vers vous.',
+      'Le mardi 12 janvier à 15h ou 16h ?',
+    ])
+      expect(refusCreneauPasse(`<p>${phrase}</p>`, le28), phrase).toBeNull();
+  });
+
+  const LUNDI = new Date('2026-12-28T08:00:00Z');
+
+  it('remplace les créneaux passés un pour un sans toucher au reste', () => {
     expect(
-      remplacerCreneaux(MAIL, ['Lundi 11 janvier à 09:30', 'Mardi 12 janvier à 14:00', 'En trop']),
+      remplacerCreneaux(
+        MAIL,
+        ['Lundi 11 janvier à 09:30', 'Mardi 12 janvier à 14:00', 'En trop'],
+        LUNDI,
+      ),
     ).toBe(
       '<p>Bonjour Claire,</p><p>Je suis disponible :</p><ul><li>Lundi 11 janvier à 09:30</li><li>Mardi 12 janvier à 14:00</li></ul><p>Bien à vous,</p>',
     );
   });
 
+  it('garde un créneau encore à venir, et ne le propose pas deux fois', () => {
+    expect(
+      remplacerCreneaux(
+        '<ul><li>Mardi 22 décembre à 15:00</li><li>Vendredi 8 janvier à 17:30</li></ul>',
+        ['Vendredi 8 janvier à 17:30', 'Mardi 12 janvier à 14:00'],
+        LUNDI,
+      ),
+    ).toBe('<ul><li>Mardi 12 janvier à 14:00</li><li>Vendredi 8 janvier à 17:30</li></ul>');
+  });
+
   it('garde les puces et la mise en forme écrites dans la ligne', () => {
     expect(
-      remplacerCreneaux('<p>Possible :<br>- mardi 24 novembre à 15h<br>Merci</p>', [
-        'Lundi 11 janvier à 09:30',
-      ]),
+      remplacerCreneaux(
+        '<p>Possible :<br>- mardi 24 novembre à 15h<br>Merci</p>',
+        ['Lundi 11 janvier à 09:30'],
+        LUNDI,
+      ),
     ).toBe('<p>Possible :<br>- Lundi 11 janvier à 09:30<br>Merci</p>');
   });
 
   it('retire la ligne d’un créneau qui n’a pas de remplaçant', () => {
-    expect(remplacerCreneaux(MAIL, ['Lundi 11 janvier à 09:30'])).toBe(
+    expect(remplacerCreneaux(MAIL, ['Lundi 11 janvier à 09:30'], LUNDI)).toBe(
       '<p>Bonjour Claire,</p><p>Je suis disponible :</p><ul><li>Lundi 11 janvier à 09:30</li></ul><p>Bien à vous,</p>',
     );
+    expect(
+      remplacerCreneaux('<p>Possible :<br>mardi 24 novembre à 15h</p><p>Merci</p>', [], LUNDI),
+    ).toBe('<p>Possible :</p><p>Merci</p>');
   });
 });

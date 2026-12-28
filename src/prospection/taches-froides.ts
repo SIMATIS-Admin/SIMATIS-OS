@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, like, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, ne } from 'drizzle-orm';
 import { taches } from '../crm/schema.js';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -13,6 +13,26 @@ const parTitre = <T>(lignes: T[], titre: (l: T) => string) => {
   for (const l of lignes) m.set(titre(l), [...(m.get(titre(l)) ?? []), l]);
   return m;
 };
+
+// Finaliser une campagne garde ses mails verrouillés pendant tous les envois. Un passage régulier qui
+// les modifierait en même temps pourrait faire annuler la finalisation, donc renvoyer des mails déjà
+// partis : il prend d'abord la campagne, et laisse pour la fois suivante celle qui est occupée.
+export async function verrouillerCampagnes(tx: Executor, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const libres = await tx
+    .select({ id: prospectionCampagnes.id })
+    .from(prospectionCampagnes)
+    .where(
+      and(
+        eq(prospectionCampagnes.instanceId, currentInstance),
+        inArray(prospectionCampagnes.id, ids),
+        ne(prospectionCampagnes.statut, 'terminee'),
+      ),
+    )
+    .orderBy(asc(prospectionCampagnes.id))
+    .for('update', { skipLocked: true });
+  return new Set(libres.map((c) => c.id));
+}
 
 // Un contact à froid n'est pas dans le CRM : sa tâche de relance ne le connaît que par son titre.
 // Chaque mail rédigé pour la même touche la rejoint, pour que l'une mène à l'autre et que l'envoi la
@@ -32,6 +52,7 @@ export async function relierTachesFroides(tx: Executor): Promise<number> {
   const mails = await tx
     .select({
       id: prospectionBrouillons.id,
+      campagneId: prospectionBrouillons.campagneId,
       tacheId: prospectionBrouillons.tacheId,
       touche: prospectionBrouillons.touche,
       contactNom: prospectionBrouillons.contactNom,
@@ -47,16 +68,30 @@ export async function relierTachesFroides(tx: Executor): Promise<number> {
       ),
     );
   const mailsDe = parTitre(mails, (m) => titreRelanceFroide(m.touche, m.contactNom));
-  let liens = 0;
-  for (const [titre, memes] of parTitre(ouvertes, (t) => t.titre)) {
+  const paires = [...parTitre(ouvertes, (t) => t.titre)].flatMap(([titre, memes]) => {
     const [tache, autreTache] = memes;
     const [mail, autreMail] = mailsDe.get(titre) ?? [];
-    if (!tache || autreTache || !mail || autreMail || mail.tacheId) continue;
-    await tx
+    return !tache || autreTache || !mail || autreMail || mail.tacheId ? [] : [{ tache, mail }];
+  });
+  const libres = await verrouillerCampagnes(
+    tx,
+    paires.map((p) => p.mail.campagneId),
+  );
+  let liens = 0;
+  for (const { tache, mail } of paires) {
+    if (!libres.has(mail.campagneId)) continue;
+    const r = await tx
       .update(prospectionBrouillons)
       .set({ tacheId: tache.id })
-      .where(eq(prospectionBrouillons.id, mail.id));
-    liens += 1;
+      .where(
+        and(
+          eq(prospectionBrouillons.id, mail.id),
+          isNull(prospectionBrouillons.tacheId),
+          inArray(prospectionBrouillons.etat, ['a_rediger', 'pret', 'a_verifier']),
+        ),
+      )
+      .returning({ id: prospectionBrouillons.id });
+    liens += r.length;
   }
   return liens;
 }

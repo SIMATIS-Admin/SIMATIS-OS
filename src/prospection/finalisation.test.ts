@@ -355,6 +355,36 @@ describe('Relecture et finalisation d’une campagne', () => {
     ).rejects.toThrow(/aucun mail prêt/i);
   });
 
+  it('écarter le dernier mail qui attendait termine la campagne, si un autre est parti', async () => {
+    const { campagneId, brouillons } = await enRelecture(['Nora', 'Oscar']);
+    const statut = async () => (await dans((tx) => lireCampagne(tx, campagneId))).statut;
+    const [parti, autre] = brouillons;
+    await finaliserCampagne(t.app.db, instance, campagneId, deps(), { ids: [parti!.id] });
+    expect(await statut()).toBe('relecture');
+    await dans((tx) => modifierBrouillon(tx, autre!.id, { etat: 'ecarte' }));
+    expect(await statut()).toBe('terminee');
+    // Rien n'est parti : la campagne reste ouverte, un mail peut être rétabli.
+    const seule = await enRelecture(['Paula']);
+    await dans((tx) => modifierBrouillon(tx, seule.brouillons[0]!.id, { etat: 'ecarte' }));
+    expect((await dans((tx) => lireCampagne(tx, seule.campagneId))).statut).toBe('relecture');
+  });
+
+  it('un mail que Claude n’a pas rédigé ne peut pas être déclaré relu', async () => {
+    const { brouillons } = await enRelecture(['Quentin']);
+    const id = brouillons[0]!.id;
+    await t.owner.db
+      .update(prospectionBrouillons)
+      .set({ etat: 'a_verifier', objet: null, corps: null })
+      .where(eq(prospectionBrouillons.id, id));
+    await expect(dans((tx) => modifierBrouillon(tx, id, { etat: 'pret' }))).rejects.toThrow(
+      /pas rédigé/,
+    );
+    const ecrit = await dans((tx) =>
+      modifierBrouillon(tx, id, { objet: 'Suite', corps: '<p>Bonjour,</p>' }),
+    );
+    expect(ecrit.etat).toBe('pret');
+  });
+
   it('refuse de finaliser sans messagerie branchée', async () => {
     const sans = await createInstance(t.owner.db, {
       slug: 'final-sans',
@@ -661,6 +691,11 @@ describe('Finalisation d’une campagne à froid', () => {
       etat: 'pret',
       note: `Ce mail propose un créneau passé : ${passe}.`,
     });
+    // Le texte repris, le refus ne vaut plus.
+    const repris = await dans((tx) =>
+      modifierBrouillon(tx, brouillons[0]!.id, { corps: '<p>Bonjour,</p>' }),
+    );
+    expect(repris).toMatchObject({ etat: 'pret', note: null });
   });
 
   it('un contact déjà parti reste relançable, même si sa campagne a encore des mails à relire', async () => {

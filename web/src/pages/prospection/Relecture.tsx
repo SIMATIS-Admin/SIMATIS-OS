@@ -79,6 +79,11 @@ export function Relecture({
     (x) => x.etat === 'pret' && (selection.length === 0 || selection.includes(x.id)),
   ).length;
 
+  // Le serveur a terminé la campagne : des mails sont partis, le dernier en attente vient d'être écarté.
+  const terminee =
+    brouillons.some((x) => x.etat === 'cree') &&
+    brouillons.every((x) => x.etat === 'cree' || x.etat === 'ecarte');
+
   const modifier = async (id: string, champs: Parameters<typeof modifierBrouillonCampagne>[3]) => {
     try {
       const maj = await modifierBrouillonCampagne(slug, campagne.id, id, champs);
@@ -272,7 +277,7 @@ export function Relecture({
               </button>
               <button
                 className={`btn sm ${b.etat === 'ecarte' ? '' : 'danger'}`}
-                disabled={b.etat === 'a_rediger'}
+                disabled={b.etat === 'a_rediger' || terminee}
                 onClick={() =>
                   void modifier(b.id, { etat: b.etat === 'ecarte' ? 'pret' : 'ecarte' })
                 }
@@ -298,6 +303,11 @@ export function Relecture({
                     J'ai relu ce mail
                   </button>
                 </div>
+              </div>
+            )}
+            {b.etat === 'pret' && b.note && (
+              <div className="alert amber" style={{ marginBottom: 12 }}>
+                <div>{b.note}</div>
               </div>
             )}
             {edition ? (
@@ -440,6 +450,11 @@ export function Relecture({
         </div>
       </div>
 
+      {terminee && (
+        <p className="small" role="status" style={{ marginTop: 12 }}>
+          Plus aucun mail à relire : la campagne est terminée.
+        </p>
+      )}
       {erreur && (
         <p className="small" role="alert" style={{ color: 'var(--red)', marginTop: 12 }}>
           {erreur}

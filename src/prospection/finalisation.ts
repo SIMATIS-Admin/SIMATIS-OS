@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import type { ImageIntegree } from '../connecteurs/google/google.js';
 import { getConnector, writeVia, type ConnexionDeps } from '../connexions/service.js';
@@ -21,6 +21,7 @@ import {
   prospectionOccurrences,
   prospectionSignatures,
   prospectionSuiviFroid,
+  type EtatBrouillon,
   type ReglageCampagne,
   type ResultatCampagne,
   type SuiviBrouillon,
@@ -83,6 +84,9 @@ export function raisonSuivi(c: {
 const dateValide = (date: string | null | undefined): date is string =>
   !!date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= jourDe(new Date());
 
+// Ni parti ni écarté : la campagne attend encore ce mail.
+const EN_ATTENTE: EtatBrouillon[] = ['a_rediger', 'pret', 'a_verifier'];
+
 type Patch = {
   objet?: string;
   corps?: string;
@@ -98,6 +102,19 @@ export async function modifierBrouillon(
   id: string,
   patch: Patch,
 ): Promise<BrouillonVue> {
+  // Écarter peut terminer la campagne : elle se prend avant le mail, dans le même ordre que la
+  // finalisation.
+  if (patch.etat === 'ecarte')
+    await tx
+      .select({ id: prospectionCampagnes.id })
+      .from(prospectionCampagnes)
+      .where(
+        and(
+          eq(prospectionCampagnes.instanceId, currentInstance),
+          sql`${prospectionCampagnes.id} = (select b.campagne_id from prospection_brouillons b where b.id = ${id})`,
+        ),
+      )
+      .for('update');
   const [b] = await tx
     .select({ b: prospectionBrouillons, statut: prospectionCampagnes.statut })
     .from(prospectionBrouillons)
@@ -118,6 +135,11 @@ export async function modifierBrouillon(
   if (patch.corps !== undefined && !patch.corps.trim())
     throw new CampagneInvalide('Le mail est vide.');
   if (b.b.etat === 'cree') throw new CampagneInvalide('Ce brouillon est déjà créé.');
+  if (patch.etat === 'pret' && !((patch.objet ?? b.b.objet) && (patch.corps ?? b.b.corps)))
+    throw new CampagneInvalide(
+      'Ce mail n’est pas rédigé : écrivez-le, ou demandez à Claude de le reformuler.',
+    );
+  const texteRepris = patch.objet !== undefined || patch.corps !== undefined;
 
   const suiviType = patch.suiviType ?? b.b.suiviType;
   let suiviDate: Date | null = b.b.suiviDate;
@@ -142,10 +164,8 @@ export async function modifierBrouillon(
       ...(patch.etat !== undefined
         ? { etat: patch.etat, note: patch.etat === 'pret' ? null : b.b.note }
         : {}),
-      // Retoucher un brouillon à vérifier vaut validation.
-      ...(patch.etat === undefined &&
-      b.b.etat === 'a_verifier' &&
-      (patch.objet !== undefined || patch.corps !== undefined)
+      // Retoucher un brouillon à vérifier vaut validation, et répond au refus noté sur un mail prêt.
+      ...(patch.etat === undefined && b.b.etat !== 'ecarte' && texteRepris
         ? { etat: 'pret' as const, note: null }
         : {}),
       suiviType,
@@ -155,7 +175,33 @@ export async function modifierBrouillon(
     .where(eq(prospectionBrouillons.id, id))
     .returning();
   if (!row) throw new CampagneIntrouvable('Brouillon introuvable.');
+  if (row.etat === 'ecarte' && b.statut === 'relecture') await terminerSiVide(tx, row.campagneId);
   return sansInstance(row);
+}
+
+// Des mails sont partis et le dernier qui attendait vient d'être écarté : il n'y a plus rien à
+// finaliser. Une campagne dont aucun mail n'est parti reste ouverte, pour pouvoir en rétablir un.
+async function terminerSiVide(tx: Executor, campagneId: string): Promise<void> {
+  const etats = await tx
+    .selectDistinct({ etat: prospectionBrouillons.etat })
+    .from(prospectionBrouillons)
+    .where(
+      and(
+        eq(prospectionBrouillons.instanceId, currentInstance),
+        eq(prospectionBrouillons.campagneId, campagneId),
+      ),
+    );
+  if (!etats.some((e) => e.etat === 'cree') || etats.some((e) => EN_ATTENTE.includes(e.etat)))
+    return;
+  await tx
+    .update(prospectionCampagnes)
+    .set({
+      statut: 'terminee',
+      termineAt: new Date(),
+      updatedAt: new Date(),
+      resultat: sql`jsonb_set(${prospectionCampagnes.resultat}, '{restants}', '0')`,
+    })
+    .where(eq(prospectionCampagnes.id, campagneId));
 }
 
 const sansInstance = <T extends { instanceId: string; source: string; sourceId: string | null }>(
@@ -440,8 +486,7 @@ export async function finaliserCampagne(
     }
 
     resultat.restants =
-      brouillons.filter((b) => ['a_rediger', 'pret', 'a_verifier'].includes(b.etat)).length -
-      resultat.brouillons;
+      brouillons.filter((b) => EN_ATTENTE.includes(b.etat)).length - resultat.brouillons;
     await tx
       .update(prospectionCampagnes)
       .set({

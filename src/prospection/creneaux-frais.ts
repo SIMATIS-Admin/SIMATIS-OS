@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { creneauxLibres } from '../connecteurs/google/creneaux.js';
 import { freeBusy } from '../connecteurs/google/google.js';
 import { currentInstance } from '../db/columns.js';
@@ -13,9 +13,8 @@ import {
 import type { McpDeps, ToolCtx } from '../mcp/tools.js';
 import { propositions } from '../propositions/schema.js';
 import { connexion, google } from '../routines/outils-mcp.js';
-import { attribuerCreneaux } from './redaction.js';
 import { prospectionBrouillons, prospectionCampagnes } from './schema.js';
-import { relierTachesFroides } from './taches-froides.js';
+import { relierTachesFroides, verrouillerCampagnes } from './taches-froides.js';
 
 const FUSEAU = 'Europe/Paris';
 
@@ -76,7 +75,11 @@ export async function renouvelerCreneaux(
     campagne: perimes(
       (
         await tx
-          .select({ id: prospectionBrouillons.id, corps: prospectionBrouillons.corps })
+          .select({
+            id: prospectionBrouillons.id,
+            campagneId: prospectionBrouillons.campagneId,
+            corps: prospectionBrouillons.corps,
+          })
           .from(prospectionBrouillons)
           .innerJoin(
             prospectionCampagnes,
@@ -86,11 +89,15 @@ export async function renouvelerCreneaux(
             and(
               eq(prospectionBrouillons.instanceId, currentInstance),
               eq(prospectionCampagnes.statut, 'relecture'),
+              // Une date dans une réponse confirme un rendez-vous, elle n'en propose pas : la changer
+              // donnerait un faux rendez-vous. Le refus d'envoi suffit.
+              ne(prospectionCampagnes.mode, 'reponse'),
+              sql`${prospectionCampagnes.reglage}->>'creneaux' = 'true'`,
               inArray(prospectionBrouillons.etat, ['pret', 'a_verifier']),
               isNotNull(prospectionBrouillons.corps),
             ),
           )
-      ).map((b) => ({ id: b.id, corps: b.corps ?? '' })),
+      ).map((b) => ({ ...b, corps: b.corps ?? '' })),
     ),
     routine: perimes(
       await tx
@@ -101,8 +108,11 @@ export async function renouvelerCreneaux(
             eq(propositions.instanceId, currentInstance),
             eq(propositions.type, 'email.brouillon'),
             eq(propositions.statut, 'proposee'),
+            // Même raison : sans tâche, ce peut être une réponse.
+            sql`${propositions.contenu}->>'tacheId' is not null`,
           ),
-        ),
+        )
+        .orderBy(asc(propositions.id)),
     ),
   }));
   const total = campagne.length + routine.length;
@@ -112,15 +122,26 @@ export async function renouvelerCreneaux(
     reserveDeCreneaux({ instance, tx, acteur: 'os', deps }, maintenant),
   );
   if (libelles.length === 0) return 0;
-  const parMail = attribuerCreneaux(libelles, total);
-  const nouveau = (m: Attente, rang: number) =>
-    remplacerCreneaux(m.corps, parMail[rang] ?? [], maintenant);
+  // Deux mails voisins ne proposent pas les mêmes ; chacun prend dans toute la réserve s'il le faut.
+  const nouveau = (m: Attente, rang: number) => {
+    const debut = (3 * rang) % libelles.length;
+    return remplacerCreneaux(
+      m.corps,
+      [...libelles.slice(debut), ...libelles.slice(0, debut)],
+      maintenant,
+    );
+  };
 
   return withInstance(deps.db, instance.id, async (tx) => {
     let faits = 0;
     // Marc a pu relire, écarter ou envoyer un mail pendant la lecture de l'agenda : seul un texte
     // resté le même, et toujours en attente, est remplacé.
+    const libres = await verrouillerCampagnes(
+      tx,
+      campagne.map((m) => m.campagneId),
+    );
     for (const [i, m] of campagne.entries()) {
+      if (!libres.has(m.campagneId)) continue;
       const r = await tx
         .update(prospectionBrouillons)
         .set({

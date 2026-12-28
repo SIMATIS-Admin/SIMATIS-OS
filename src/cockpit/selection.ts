@@ -84,7 +84,9 @@ const NOTE_MAX = 10_000;
 const mailDe = (t: TacheCandidate): Pick<Candidat, 'mail' | 'personne'> =>
   t.campagneId
     ? { mail: 'campagne' }
-    : t.personneId ? { mail: 'relance', personne: t.personneId } : { mail: 'autre' };
+    : t.personneId
+      ? { mail: 'relance', personne: t.personneId }
+      : { mail: 'autre' };
 
 // Les rangs de la spec, du plus pressé au moins pressé. Un mail en retard n'est pas une urgence :
 // sinon les anciennes relances prendraient toutes les places chaque jour.
