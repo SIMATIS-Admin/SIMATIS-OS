@@ -1,11 +1,15 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { argumentsCodex } from './codex-mcp.js';
+import { suivrePoste } from './poste.js';
 import {
+  battement,
   CODE_DELAI,
+  CODE_VEILLE,
   lancerProcessus,
+  prompt,
   argumentsClaude,
   lancementCodexRoutine,
   tour,
@@ -542,18 +546,368 @@ describe('délai maximal d’un lancement', () => {
       lancer: () => Promise.resolve(CODE_DELAI),
     });
     expect(corps).toHaveLength(1);
-    expect(String(corps[0]?.erreur)).toMatch(/dépassait 2 heures/);
+    expect(String(corps[0]?.erreur)).toMatch(/dépassait 50 minutes/);
+    expect(corps[0]?.cause).toBe('delai');
   });
 
   it('arrête un processus figé et rend le code de délai', async () => {
     const debut = Date.now();
-    const code = await lancerProcessus('sleep', ['30'], undefined, undefined, 200);
+    const code = await lancerProcessus('sleep', ['30'], undefined, undefined, {
+      delaiMs: 200,
+    });
     expect(code).toBe(CODE_DELAI);
     expect(Date.now() - debut).toBeLessThan(5_000);
   });
 
   it('un processus qui finit à temps garde son code', async () => {
-    expect(await lancerProcessus('sh', ['-c', 'exit 3'], undefined, undefined, 5_000)).toBe(3);
-    expect(await lancerProcessus('true', [], undefined, undefined, 5_000)).toBe(0);
+    expect(
+      await lancerProcessus('sh', ['-c', 'exit 3'], undefined, undefined, { delaiMs: 5_000 }),
+    ).toBe(3);
+    expect(await lancerProcessus('true', [], undefined, undefined, { delaiMs: 5_000 })).toBe(0);
+  });
+
+  it('arrête au réveil un processus que la veille a coupé', async () => {
+    let heure = 0;
+    const code = await lancerProcessus('sleep', ['30'], undefined, undefined, {
+      veille: { toutesLesMs: 20, ecartMaxMs: 1_000, horloge: () => (heure += 2_000) },
+    });
+    expect(code).toBe(CODE_VEILLE);
+  });
+
+  it('rend la sortie du processus à qui la demande', async () => {
+    let sortie = '';
+    const code = await lancerProcessus(
+      'sh',
+      ['-c', 'echo Bonjour; echo Alerte >&2; exit 1'],
+      undefined,
+      undefined,
+      { surSortie: (texte) => (sortie += texte) },
+    );
+    expect(code).toBe(1);
+    expect(sortie).toContain('Bonjour');
+    expect(sortie).toContain('Alerte');
+  });
+});
+
+describe('attendre plutôt qu’échouer', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const uneDemande = (n: number, change: Partial<Demande> = {}): Demande => ({
+    ...demande('relance-quotidienne', false),
+    id: uuid(n),
+    ...change,
+  });
+  // Un serveur de l'OS réduit à sa file : une demande prise en sort, une demande remise y revient.
+  const osFictif = (file: Demande[], refuser: string[] = []) => {
+    const appels: { chemin: string; corps: Record<string, unknown> }[] = [];
+    const prises = new Set<string>();
+    const fetch = ((url: string, init?: RequestInit) => {
+      const chemin = url.replace('http://os.test/api/runner/', '');
+      const corps = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<
+        string,
+        unknown
+      >;
+      if (init?.method === 'POST') appels.push({ chemin, corps });
+      const id = chemin.split('/')[1] ?? '';
+      if (chemin === 'demandes')
+        return Promise.resolve(Response.json(file.filter((d) => !prises.has(d.id))));
+      if (chemin === 'moteur') return Promise.resolve(Response.json({ moteur: 'claude' }));
+      if (chemin.endsWith('/demarrer')) {
+        if (refuser.includes(id)) return Promise.resolve(new Response('', { status: 409 }));
+        prises.add(id);
+        return Promise.resolve(Response.json({ tokenId: 't1', token: 'jeton-fictif' }));
+      }
+      if (chemin.endsWith('/fin') && corps.remettre) prises.delete(id);
+      return Promise.resolve(Response.json({ ok: true }));
+    }) as unknown as typeof globalThis.fetch;
+    return {
+      fetch,
+      vers: (suffixe: string) => appels.filter((x) => x.chemin.endsWith(suffixe)),
+    };
+  };
+  const options = (
+    os: ReturnType<typeof osFictif>,
+    change: Partial<Parameters<typeof tour>[0]>,
+  ) => ({
+    base: 'http://os.test',
+    token: 'runner',
+    claude: 'claude-fictif',
+    fetch: os.fetch,
+    poste: () => Promise.resolve({ nom: 'poste', claude: '2.1', skills: ['relance-quotidienne'] }),
+    eveille: () => Promise.resolve(true),
+    connexion: () => Promise.resolve({ connecte: true }),
+    suivi: suivrePoste(),
+    lancer: () => Promise.resolve(0),
+    ...change,
+  });
+  const quiDit = (texte: string, code = 1): NonNullable<Parameters<typeof tour>[0]['lancer']> => {
+    return (_c, _a, _d, _e, o) => {
+      o?.surSortie?.(texte);
+      return Promise.resolve(code);
+    };
+  };
+
+  it('pendant un réveil de maintenance du Mac, l’exécuteur ne prend rien et ne dit rien', async () => {
+    const os = osFictif([uneDemande(1)]);
+    const o = options(os, { eveille: () => Promise.resolve(false) });
+    expect(await tour(o)).toBe(0);
+    await battement(o);
+    expect(os.vers('')).toEqual([]);
+  });
+
+  it('Claude déconnecté : aucune demande n’est prise, l’OS est prévenu', async () => {
+    const os = osFictif([uneDemande(1), uneDemande(2)]);
+    await tour(options(os, { connexion: () => Promise.resolve({ connecte: false }) }));
+    expect(os.vers('/demarrer')).toEqual([]);
+    expect(os.vers('presence').at(-1)?.corps.etat).toMatchObject({ claude: 'deconnecte' });
+  });
+
+  it.each([
+    ['OAuth session expired and could not be refreshed', 'deconnecte'],
+    ["You've hit your limit · resets 3pm", 'limite'],
+    ['API Error: Connection error.', 'reseau'],
+  ])(
+    '« %s » : la demande est remise, la série s’arrête, l’essai suivant attend',
+    async (texte, etat) => {
+      const os = osFictif([uneDemande(1), uneDemande(2)]);
+      const o = options(os, { lancer: quiDit(texte) });
+      await tour(o);
+      expect(os.vers('/demarrer')).toHaveLength(1);
+      expect(os.vers('/fin').map((x) => x.corps)).toEqual([
+        { instance: 'fictif', tokenId: 't1', remettre: true },
+      ]);
+      expect(os.vers('presence').at(-1)?.corps.etat).toMatchObject({ claude: etat });
+      await tour(o);
+      expect(os.vers('/demarrer')).toHaveLength(1);
+    },
+  );
+
+  it('un envoi SalesNav coupé en route n’est jamais remis en attente', async () => {
+    const os = osFictif([uneDemande(1, { routine: 'salesnav' })]);
+    await tour(options(os, { lancer: quiDit("You've hit your limit") }));
+    expect(os.vers('/fin')[0]?.corps).toMatchObject({ cause: 'arret' });
+    expect(os.vers('/fin')[0]?.corps.remettre).toBeUndefined();
+  });
+
+  it('une routine réussie qui parle de limite n’arrête pas la série', async () => {
+    const os = osFictif([uneDemande(1), uneDemande(2)]);
+    await tour(options(os, { lancer: quiDit("Un prospect écrit : you've hit your limit", 0) }));
+    expect(os.vers('/demarrer')).toHaveLength(2);
+    expect(os.vers('/fin').every((x) => x.corps.remettre === undefined)).toBe(true);
+  });
+
+  it('une demande refusée par le serveur est passée, la suivante est faite', async () => {
+    const os = osFictif([uneDemande(1), uneDemande(2)], [uuid(1)]);
+    await tour(options(os, {}));
+    expect(os.vers('/fin').map((x) => x.chemin)).toEqual([`executions/${uuid(2)}/fin`]);
+  });
+
+  it('une demande arrivée pendant la série est prise dans la foulée', async () => {
+    const file = [uneDemande(1)];
+    const os = osFictif(file);
+    let lances = 0;
+    await tour(
+      options(os, {
+        lancer: () => {
+          lances += 1;
+          if (lances === 1) file.unshift(uneDemande(3));
+          return Promise.resolve(0);
+        },
+      }),
+    );
+    expect(lances).toBe(2);
+  });
+
+  it('le signe de vie annonce la routine en main, puis plus rien une fois finie', async () => {
+    const os = osFictif([uneDemande(1)]);
+    const suivi = suivrePoste();
+    const o = options(os, {
+      suivi,
+      lancer: async () => {
+        await battement(o);
+        return 0;
+      },
+    });
+    await tour(o);
+    expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([uuid(1)]);
+    await battement(o);
+    expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+  });
+
+  it('la série s’arrête si le Mac se rendort entre deux routines', async () => {
+    const os = osFictif([uneDemande(1), uneDemande(2)]);
+    let lectures = 0;
+    // Éveillé à l'ouverture de la série et avant la première routine, plus ensuite.
+    await tour(options(os, { eveille: () => Promise.resolve((lectures += 1) <= 2) }));
+    expect(os.vers('/demarrer')).toHaveLength(1);
+  });
+
+  it('veille pendant la routine : elle est rendue comme interrompue, pour être refaite', async () => {
+    const os = osFictif([uneDemande(1)]);
+    await tour(options(os, { lancer: () => Promise.resolve(CODE_VEILLE) }));
+    expect(os.vers('/fin')[0]?.corps).toMatchObject({ cause: 'interrompue' });
+    expect(os.vers('/fin')[0]?.corps.erreur).toMatch(/en veille/);
+  });
+
+  it('une routine a 50 minutes, et la veille du Mac est guettée', async () => {
+    const os = osFictif([uneDemande(1)]);
+    const recues: unknown[] = [];
+    await tour(
+      options(os, {
+        lancer: (_c, _a, _d, _e, o) => {
+          recues.push(o);
+          return Promise.resolve(0);
+        },
+      }),
+    );
+    expect(recues).toEqual([
+      expect.objectContaining({
+        delaiMs: 50 * 60_000,
+        veille: { toutesLesMs: 15_000, ecartMaxMs: 180_000 },
+      }),
+    ]);
+  });
+
+  it('après une panne passée, une routine réussie remet l’état à « ok »', async () => {
+    const os = osFictif([uneDemande(1), uneDemande(2)]);
+    const suivi = suivrePoste();
+    suivi.panne('limite', new Date(Date.now() - 11 * 60_000));
+    const etats: unknown[] = [];
+    await tour(
+      options(os, {
+        suivi,
+        lancer: () => {
+          etats.push(suivi.etat()?.claude);
+          return Promise.resolve(0);
+        },
+      }),
+    );
+    expect(etats).toEqual(['limite', 'ok']);
+  });
+
+  it('file vide après une panne passée : l’état repasse à « ok »', async () => {
+    const suivi = suivrePoste();
+    suivi.panne('reseau', new Date(Date.now() - 11 * 60_000));
+    await tour(options(osFictif([]), { suivi }));
+    expect(suivi.etat()?.claude).toBe('ok');
+  });
+
+  describe('fin que le serveur n’a pas reçue', () => {
+    const coupure = (os: ReturnType<typeof osFictif>) => {
+      const etat: { fin: 'coupee' | 502 | 404 | 'ok' } = { fin: 'coupee' };
+      const fetch = ((url: string, init?: RequestInit) => {
+        if (!url.endsWith('/fin') || etat.fin === 'ok') return os.fetch(url, init);
+        return etat.fin === 'coupee'
+          ? Promise.reject(new TypeError('fetch failed'))
+          : Promise.resolve(new Response('', { status: etat.fin }));
+      }) as unknown as typeof globalThis.fetch;
+      return { etat, fetch };
+    };
+
+    it.each(['coupee', 502] as const)(
+      '%s : gardée en main, puis renvoyée telle quelle au signe de vie suivant',
+      async (panne) => {
+        const os = osFictif([uneDemande(1)]);
+        const { etat, fetch } = coupure(os);
+        etat.fin = panne;
+        const o = options(os, { fetch, lancer: quiDit('API Error: Connection error.') });
+        await expect(tour(o)).rejects.toThrow();
+        // Le signe de vie passe quand même, et dit au serveur de ne pas la croire perdue.
+        await battement(o);
+        expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([uuid(1)]);
+        expect(os.vers('/fin')).toEqual([]);
+        etat.fin = 'ok';
+        await battement(o);
+        expect(os.vers('/fin').map((x) => x.corps)).toEqual([
+          { instance: 'fictif', tokenId: 't1', remettre: true },
+        ]);
+        await battement(o);
+        expect(os.vers('/fin')).toHaveLength(1);
+        expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+      },
+    );
+
+    it('renvoi en cours : un autre signe de vie la dit toujours en main, sans la renvoyer', async () => {
+      const os = osFictif([uneDemande(1)]);
+      const { etat, fetch } = coupure(os);
+      const o = options(os, { fetch });
+      await expect(tour(o)).rejects.toThrow();
+      etat.fin = 'ok';
+      let liberer = () => {};
+      const lent = new Promise<void>((r) => (liberer = r));
+      const envois: string[] = [];
+      const lente = (async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/fin')) {
+          envois.push(url);
+          await lent;
+        }
+        return fetch(url, init);
+      }) as unknown as typeof globalThis.fetch;
+      const premier = battement({ ...o, fetch: lente });
+      await vi.waitFor(() => expect(envois).toHaveLength(1));
+      await battement({ ...o, fetch: lente });
+      expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([uuid(1)]);
+      liberer();
+      await premier;
+      expect(envois).toHaveLength(1);
+      expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+    });
+
+    it('reçue sans que la réponse revienne : reprise, l’ancienne fin ne la coupe pas', async () => {
+      const os = osFictif([uneDemande(1)]);
+      let repond = false;
+      const fetch = (async (url: string, init?: RequestInit) => {
+        const reponse = await os.fetch(url, init);
+        if (url.endsWith('/fin') && !repond) throw new TypeError('fetch failed');
+        return reponse;
+      }) as unknown as typeof globalThis.fetch;
+      const o = options(os, { fetch, lancer: quiDit('API Error: Connection error.') });
+      await expect(tour(o)).rejects.toThrow();
+      o.suivi.enPause = () => false;
+      let pendant = -1;
+      await tour({
+        ...o,
+        lancer: async () => {
+          const avant = os.vers('/fin').length;
+          repond = true;
+          await battement(o);
+          pendant = os.vers('/fin').length - avant;
+          return 0;
+        },
+      });
+      expect(pendant).toBe(0);
+    });
+
+    it('jamais reçue : oubliée au bout d’une heure, le serveur l’aura fermée', async () => {
+      const os = osFictif([uneDemande(1)]);
+      const { fetch } = coupure(os);
+      const o = options(os, { fetch });
+      await expect(tour(o)).rejects.toThrow();
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 });
+      try {
+        await battement(o);
+        expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('refusée par le serveur : abandonnée, sans insister', async () => {
+      const os = osFictif([uneDemande(1)]);
+      const { etat, fetch } = coupure(os);
+      etat.fin = 404;
+      const o = options(os, { fetch });
+      await expect(tour(o)).rejects.toThrow('404');
+      etat.fin = 'ok';
+      await battement(o);
+      expect(os.vers('/fin')).toEqual([]);
+      expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+    });
+  });
+
+  it('dit à Claude quelles connexions manquent, pour qu’il n’en fasse pas un échec', () => {
+    expect(prompt(uneDemande(1, { absentes: ['agenda'] }))).toMatch(
+      /Non branché dans cet espace, c'est normal : agenda\./,
+    );
+    expect(prompt(uneDemande(1))).not.toMatch(/Non branché/);
   });
 });

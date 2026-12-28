@@ -1030,6 +1030,13 @@
       "when": 1798448930942,
       "tag": "0146_thin_lady_mastermind",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1798451074863,
+      "tag": "0147_condemned_madame_masque",
+      "breakpoints": true
     }
   ]
 }
