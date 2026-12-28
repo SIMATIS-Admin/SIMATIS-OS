@@ -55,6 +55,7 @@ export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   erreur: null,
   aReconnecter: false,
   classement: { possible: true, raison: null, enAttente: 0 },
+  bascule: null,
   ...plus,
 });
 export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => ({

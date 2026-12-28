@@ -177,6 +177,7 @@ export function sourceInfomaniak(
     if (!boite) throw new SourceIndisponible('Votre boîte n’est pas encore copiée.', false);
     return boite;
   };
+  const adresse = (ctx.secrets.IMAP_USER ?? '').toLowerCase();
   // Le relevé de ce passage est-il allé au bout ?
   let complet: boolean | null = null;
 
@@ -238,11 +239,11 @@ export function sourceInfomaniak(
 
   return {
     fournisseur: 'infomaniak',
+    adresse,
     // Aucune limite par minute ici : seul compte le temps que prend un passage.
     lot: 200,
 
     async profil() {
-      const adresse = (ctx.secrets.IMAP_USER ?? '').toLowerCase();
       const boite = await dans(boiteDe);
       if (!boite) return avec(() => Promise.resolve({ adresse, total: 0, repere: '0' }));
       await releverUneFois();

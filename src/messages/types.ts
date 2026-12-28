@@ -51,6 +51,8 @@ export type LibelleLu = { cle: string; nom: string; fond: string | null; encre: 
 // Ce que la copie demande à un fournisseur, en lecture seule.
 export type SourceMail = {
   fournisseur: 'gmail' | 'infomaniak';
+  // Quand elle se connaît sans rien demander au fournisseur.
+  adresse?: string;
   // Mails lus par passage, si ce n'est pas la limite de Google.
   lot?: number;
   profil(): Promise<{ adresse: string; total: number; repere: string }>;

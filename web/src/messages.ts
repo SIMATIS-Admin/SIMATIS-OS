@@ -143,6 +143,13 @@ export type ColonneMails = {
   brouillons: number;
   libelles: LibelleMail[];
 };
+// Le passage de la copie, de Gmail à Infomaniak. null : rien à en dire.
+export type EtatBascule =
+  | null
+  | { etat: 'possible' }
+  | { etat: 'autre_adresse'; adresse: string }
+  | { etat: 'en_cours'; vus: number }
+  | { etat: 'finie'; retrouves: number; gardes: number; ranges: number; le: string };
 export type EtatBoite =
   | { etat: 'indisponible'; raison: 'espace' | 'connexion' }
   | { etat: 'a_copier'; adresse: string | null }
@@ -158,6 +165,7 @@ export type EtatBoite =
       // Archiver, jeter, libeller. `raison` : pourquoi non, ou pourquoi pas encore chez le
       // fournisseur ; `enAttente` : les mails qu'il n'a pas encore reçus.
       classement: { possible: boolean; raison: string | null; enAttente: number };
+      bascule: EtatBascule;
     };
 export type BoiteCopiee = Extract<EtatBoite, { copies: number }>;
 
@@ -166,6 +174,13 @@ const mails = (slug: string, suite = '') => `/api/i/${encodeURIComponent(slug)}/
 export const fetchEtatBoite = (slug: string) => request<EtatBoite>(mails(slug, '/etat'));
 export const copierBoite = (slug: string) =>
   request<EtatBoite>(mails(slug, '/boite'), { method: 'POST' });
+// `quandMeme` : même si les nouveaux mails n'arrivent pas encore chez Infomaniak.
+export const basculerBoite = (slug: string, quandMeme: boolean) =>
+  request<EtatBoite>(mails(slug, '/bascule'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ quandMeme }),
+  });
 // Relève la boîte tout de suite, sans attendre le passage de la minute.
 export const actualiserBoite = (slug: string) =>
   request<EtatBoite>(mails(slug, '/actualiser'), { method: 'POST' });

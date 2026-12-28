@@ -1,3 +1,4 @@
+import { resolveMx } from 'node:dns/promises';
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
+import { commencerBascule } from './bascule.js';
 import { choisirContact } from './fiche.js';
 import { sourceGmail } from './gmail.js';
 import { sourceInfomaniak } from './infomaniak/source.js';
@@ -31,11 +33,27 @@ import {
   PasEncorePartis,
 } from './passage.js';
 import { classementDe, type Classement } from './reporter.js';
-import { mailMessages } from './schema.js';
+import { mailExemplaires, mailMessages, type BilanBascule, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
 export type OuvrirBoite = (instance: Instance) => Promise<SourceMail>;
-export type MessagesDeps = { db: Database; ouvrir: OuvrirBoite; realWrites: boolean };
+export type MessagesDeps = {
+  db: Database;
+  ouvrir: OuvrirBoite;
+  realWrites: boolean;
+  // Les serveurs où arrivent les mails d'un domaine.
+  serveursDeReception?: (domaine: string) => Promise<string[]>;
+};
+
+// Passer la copie de Gmail à Infomaniak. null : rien à en dire.
+export type EtatBascule =
+  | null
+  | { etat: 'possible' }
+  // Une autre boîte que celle de la copie est branchée.
+  | { etat: 'autre_adresse'; adresse: string }
+  // `vus` : mails déjà relevés chez Infomaniak.
+  | { etat: 'en_cours'; vus: number }
+  | ({ etat: 'finie' } & BilanBascule);
 
 export type EtatBoite =
   // Pas l'espace de Marc, ou aucune boîte branchée.
@@ -53,6 +71,7 @@ export type EtatBoite =
       erreur: string | null;
       aReconnecter: boolean;
       classement: Classement;
+      bascule: EtatBascule;
     };
 
 async function messagerieBranchee(tx: Tx): Promise<SourceMail['fournisseur'] | null> {
@@ -76,6 +95,42 @@ export const ouvrirBoite =
       : sourceGmail(ctx, googleFetch ? { fetch: googleFetch } : {});
   };
 
+async function etatBascule(
+  deps: MessagesDeps,
+  instance: Instance,
+  boite: Boite,
+  branchee: SourceMail['fournisseur'] | null,
+): Promise<EtatBascule> {
+  if (boite.basculeAt) {
+    const [compte] = await withInstance(deps.db, instance.id, (tx) =>
+      tx
+        .select({ vus: sql<number>`count(distinct ${mailExemplaires.cle})::int` })
+        .from(mailExemplaires)
+        .where(
+          and(
+            eq(mailExemplaires.instanceId, currentInstance),
+            eq(mailExemplaires.boiteId, boite.id),
+          ),
+        ),
+    );
+    return { etat: 'en_cours', vus: compte?.vus ?? 0 };
+  }
+  if (boite.basculeBilan) return { etat: 'finie', ...boite.basculeBilan };
+  if (boite.fournisseur !== 'gmail' || branchee !== 'infomaniak') return null;
+  const { adresse } = await deps.ouvrir(instance);
+  return !adresse || adresse === boite.adresse
+    ? { etat: 'possible' }
+    : { etat: 'autre_adresse', adresse };
+}
+
+const mxDe = async (domaine: string) => (await resolveMx(domaine)).map((m) => m.exchange);
+// Sans réponse, la bascule n'est pas retenue pour autant.
+async function arriveAilleurs(deps: MessagesDeps, adresse: string): Promise<boolean> {
+  const domaine = adresse.split('@').at(-1) ?? '';
+  const serveurs = await (deps.serveursDeReception ?? mxDe)(domaine).catch(() => []);
+  return serveurs.length > 0 && !serveurs.some((s) => /(^|\.)infomaniak\.(ch|com)\.?$/i.test(s));
+}
+
 export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise<EtatBoite> {
   if (instance.type !== 'propre') return { etat: 'indisponible', raison: 'espace' };
   const copie = await withInstance(deps.db, instance.id, async (tx) => {
@@ -88,12 +143,15 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
     return {
       boite,
       copies: compte?.n ?? 0,
-      branchee: (await messagerieBranchee(tx)) !== null,
+      branchee: await messagerieBranchee(tx),
       classement: await classementDe(tx, instance, boite, deps.realWrites),
     };
   });
   if (copie) {
     const { boite, copies, branchee, classement } = copie;
+    const bascule = await etatBascule(deps, instance, boite, branchee);
+    // Une messagerie qui vient de changer n'est pas une panne : l'écran propose la suite.
+    const change = bascule?.etat === 'possible' || bascule?.etat === 'autre_adresse';
     return {
       etat: boite.copieFinieAt ? 'a_jour' : 'copie',
       adresse: boite.adresse,
@@ -101,9 +159,10 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       nonCopies: boite.misDeCote.length,
       total: boite.total,
       releveLe: boite.releveAt?.toISOString() ?? null,
-      erreur: boite.erreur,
-      aReconnecter: boite.aReconnecter || !branchee,
+      erreur: change ? null : boite.erreur,
+      aReconnecter: !change && (boite.aReconnecter || !branchee),
       classement,
+      bascule,
     };
   }
   try {
@@ -183,6 +242,14 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
     if (!(erreur instanceof SourceIndisponible)) throw erreur;
     return reply.code(erreur.aReconnecter ? 409 : 502).send({ error: erreur.message });
   };
+
+  // La copie prend des heures : la réponse n'attend même pas le premier lot.
+  const lancer = (instance: Instance, source: SourceMail) =>
+    void passer(db, instance, source, new Date(), { toutDeSuite: true }).then(
+      (probleme) =>
+        probleme && app.log.warn({ probleme, slug: instance.slug }, 'mail copy pass failed'),
+      () => app.log.warn({ slug: instance.slug }, 'mail copy pass failed'),
+    );
 
   app.get<Slug & { Querystring: Record<string, string> }>(
     '/api/i/:slug/mails',
@@ -301,16 +368,43 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
         const source = await ouvrir(instance);
         const { adresse } = await source.profil();
         await creerBoite(db, instance, adresse, source.fournisseur);
-        // La copie prend des heures : la réponse n'attend même pas le premier lot.
-        void passer(db, instance, source, new Date(), { toutDeSuite: true }).then(
-          (probleme) =>
-            probleme && app.log.warn({ probleme, slug: instance.slug }, 'mail copy pass failed'),
-          () => app.log.warn({ slug: instance.slug }, 'mail copy pass failed'),
-        );
+        lancer(instance, source);
       } catch (erreur) {
         return refus(reply, erreur);
       }
       return reply.code(201).send(await etatBoite(deps, instance));
+    }),
+  );
+
+  app.post<Slug>(
+    '/api/i/:slug/mails/bascule',
+    surInstance(async (instance, reply, request) => {
+      const demande = z.object({ quandMeme: z.boolean().optional() }).safeParse(request.body ?? {});
+      if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
+      const boite = await withInstance(db, instance.id, boiteDe);
+      if (!boite) return reply.code(409).send({ error: 'Votre boîte n’est pas encore copiée.' });
+      if (boite.fournisseur === 'infomaniak') return etatBoite(deps, instance);
+      try {
+        const source = await ouvrir(instance);
+        if (source.fournisseur !== 'infomaniak')
+          return reply
+            .code(409)
+            .send({ error: 'Branchez d’abord Infomaniak dans Paramètres > Connexions.' });
+        if (
+          source.adresse === boite.adresse &&
+          !demande.data.quandMeme &&
+          (await arriveAilleurs(deps, boite.adresse))
+        )
+          return reply.code(409).send({
+            error: 'Vos nouveaux mails n’arrivent pas encore chez Infomaniak.',
+            code: 'reception',
+          });
+        await commencerBascule(db, instance, source.adresse ?? '');
+        lancer(instance, source);
+      } catch (erreur) {
+        return refus(reply, erreur);
+      }
+      return etatBoite(deps, instance);
     }),
   );
 
