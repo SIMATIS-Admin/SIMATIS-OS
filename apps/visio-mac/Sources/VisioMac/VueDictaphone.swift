@@ -1,10 +1,11 @@
 import AppKit
-import ApplicationServices
+import AVFoundation
 import SwiftUI
 
 struct VueDictaphone: View {
     @ObservedObject var dictee: Dictaphone
     @ObservedObject var modele: Modele
+    @State private var insertionAutorisee = AutorisationInsertion.accordee
 
     var body: some View {
         ScrollView {
@@ -18,6 +19,20 @@ struct VueDictaphone: View {
                     }
                     .padding(.top, 8)
                 }
+                if !insertionAutorisee {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(AutisIdentite.danger)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Autis ne peut pas encore écrire dans vos applications.").font(AutisIdentite.corps.weight(.medium))
+                            Text("Autorisez-le, puis cochez Autis dans Accessibilité. En attendant, vos dictées arrivent ici et se copient.")
+                                .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
+                            Button("Autoriser Autis") { AutorisationInsertion.demander() }
+                                .buttonStyle(BoutonAutis())
+                        }
+                    }
+                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AutisIdentite.fond, in: RoundedRectangle(cornerRadius: 12))
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 10) {
                         if dictee.etat == .preparation || dictee.etat == .transcription {
@@ -26,7 +41,8 @@ struct VueDictaphone: View {
                             Image(systemName: dictee.etat == .ecoute ? "mic.fill" : "mic")
                                 .foregroundStyle(dictee.etat == .ecoute ? AutisIdentite.danger : AutisIdentite.action)
                         }
-                        Text(dictee.statut).font(.headline).accessibilityAddTraits(.updatesFrequently)
+                        Text(dictee.etat == .repos && !dictee.echec && !insertionAutorisee ? "Prêt à dicter ici seulement" : dictee.statut)
+                            .font(.headline).accessibilityAddTraits(.updatesFrequently)
                         Spacer()
                         if let debut = dictee.debut {
                             TimelineView(.periodic(from: .now, by: 1)) { contexte in
@@ -54,17 +70,6 @@ struct VueDictaphone: View {
                         .font(AutisIdentite.detail).textSelection(.enabled)
                         .foregroundStyle(dictee.echec ? AutisIdentite.danger : AutisIdentite.secondaire)
                         .accessibilityAddTraits(.updatesFrequently)
-                }
-                if !AXIsProcessTrusted() {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "keyboard")
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Autorisez l’insertion dans vos applications.").font(AutisIdentite.detail.weight(.medium))
-                            Text("Activez Autis dans Accessibilité. Vous pouvez déjà dicter ici et copier le texte.")
-                                .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
-                            Button("Voir les autorisations") { modele.onglet = "reglages" }
-                        }
-                    }
                 }
                 Divider()
                 HStack {
@@ -99,6 +104,19 @@ struct VueDictaphone: View {
             }
             .frame(maxWidth: 680).padding(32).frame(maxWidth: .infinity)
         }
+        .suivreAutorisations { insertionAutorisee = AutorisationInsertion.accordee }
+    }
+}
+
+private extension View {
+    // L'autorisation se donne dans une autre application : la relire tant que l'écran est ouvert.
+    func suivreAutorisations(_ relire: @escaping @MainActor () -> Void) -> some View {
+        task {
+            while !Task.isCancelled {
+                relire()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
     }
 }
 
@@ -117,6 +135,8 @@ struct RaccourciAutis: View {
 struct VueReglages: View {
     @ObservedObject var modele: Modele
     @ObservedObject var dictee: Dictaphone
+    @State private var insertionAutorisee = AutorisationInsertion.accordee
+    @State private var microAutorise = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
 
     var body: some View {
         ScrollView {
@@ -136,16 +156,39 @@ struct VueReglages: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Autorisations du Mac").font(.headline)
-                    Text("L’accessibilité permet d’insérer le texte à l’emplacement du curseur. Le microphone est nécessaire pour enregistrer votre voix.")
-                        .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
-                    Button("Ouvrir Accessibilité") { ouvrir("Privacy_Accessibility") }
-                    Button("Ouvrir Microphone") { ouvrir("Privacy_Microphone") }
+                    autorisation("Accessibilité", "Écrire le texte à l’emplacement du curseur.", accordee: insertionAutorisee) {
+                        insertionAutorisee ? ouvrir("Privacy_Accessibility") : AutorisationInsertion.demander()
+                    }
+                    autorisation("Microphone", "Enregistrer votre voix.", accordee: microAutorise) {
+                        // Autis n'apparaît dans les Réglages du Mac qu'après une première demande.
+                        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                            Task { _ = await AVCaptureDevice.requestAccess(for: .audio) }
+                        } else { ouvrir("Privacy_Microphone") }
+                    }
                 }
                 Divider()
                 Label("Vos notes sont communes au Mac et au téléphone. La transcription et l’envoi au second cerveau passent par le Mac mini.", systemImage: "desktopcomputer")
                     .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
             }
             .frame(maxWidth: 680, alignment: .leading).padding(32).frame(maxWidth: .infinity)
+        }
+        .suivreAutorisations {
+            insertionAutorisee = AutorisationInsertion.accordee
+            microAutorise = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        }
+    }
+
+    private func autorisation(_ nom: String, _ role: String, accordee: Bool, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: accordee ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                .foregroundStyle(accordee ? AutisIdentite.action : AutisIdentite.danger).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(nom) · \(accordee ? "autorisé" : "à autoriser")").font(AutisIdentite.corps.weight(.medium))
+                Text(role).font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
+            }
+            Spacer()
+            Button(accordee ? "Ouvrir" : "Autoriser", action: action)
+                .accessibilityLabel("\(accordee ? "Ouvrir" : "Autoriser") \(nom)")
         }
     }
 
