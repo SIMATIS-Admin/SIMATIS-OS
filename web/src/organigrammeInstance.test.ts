@@ -41,6 +41,7 @@ const source = (id: string, i: InstanceSummary, e: EtatInstance) =>
 
 describe('accesFonction', () => {
   it('ouvre une section de menu et fait hériter ses sous-fonctions', () => {
+    expect(accesFonction('Inbox', undefined, instance()).vue).toBe('messages');
     expect(accesFonction('Pipeline', undefined, instance())).toEqual({
       vue: 'pipeline',
       raison: null,

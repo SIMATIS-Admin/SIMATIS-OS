@@ -7,15 +7,12 @@ import { ActiviteRecente, Brief } from './Brief.js';
 import { Aujourdhui } from './cockpit/Aujourdhui.js';
 import { Onglets, type Onglet } from './cockpit/Onglets.js';
 import { EtatCommercial } from './EtatCommercial.js';
-import { Fenetre } from './Fenetre.js';
-import { Inbox } from './Inbox.js';
 import { PanneauProspection } from './Prospection.js';
+import { adresseOnglet } from './messages/onglets.js';
 import { useLibelles } from '../shell/essentiel.js';
 
-type InboxProps = Parameters<typeof Inbox>[0];
-type Props = InboxProps & {
-  // Appelé à la fermeture de la fenêtre de l'Inbox : l'écran remet à zéro l'ajout.
-  onFerme?: () => void;
+type Props = {
+  slug: string;
   // Instance de type `propre` (Mon activité) : l'écran « Aujourd'hui ». Le cockpit d'un mandat reste
   // sans programme : la journée se pilote depuis Mon activité.
   propre?: boolean;
@@ -30,13 +27,9 @@ const dateDuJour = () =>
   });
 
 // Le poste de pilotage. Mon activité : ce qu'il y a à faire maintenant. Un mandat : son brief, son
-// état commercial et des onglets. L'Inbox se résume à un nombre et s'ouvre dans une fenêtre.
-export function Cockpit({ onFerme, propre = false, ...props }: Props) {
-  const { slug, onChange, ajoutOuvert } = props;
-  const [ouvert, setOuvert] = useState(false);
+// état commercial et des onglets. L'Inbox se résume à un nombre, qui mène à la section Messages.
+export function Cockpit({ slug, propre = false }: Props) {
   const { essentiel, boite } = useLibelles();
-  // Compte les passages par l'Inbox : ce qui y est traité change aussi les cartes du jour.
-  const [version, setVersion] = useState(0);
   const [aTraiter, setATraiter] = useState<number | null>(null);
   // Blocs de l'agenda que l'OS n'a pas su classer (Mon activité : le cockpit d'un mandat a sa tuile).
   const [aConfirmer, setAConfirmer] = useState(0);
@@ -56,16 +49,9 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
       actif = false;
     };
   }, [slug, propre]);
-  // Le « + » de l'en-tête agit sur l'Inbox : on l'ouvre pour lui.
-  useEffect(() => {
-    if (ajoutOuvert) setOuvert(true);
-  }, [ajoutOuvert]);
 
-  const fermer = () => {
-    setOuvert(false);
-    onFerme?.();
-    compter();
-    setVersion((v) => v + 1);
+  const ouvrirInbox = () => {
+    location.hash = adresseOnglet(slug, 'inbox');
   };
 
   const etatInbox =
@@ -80,7 +66,7 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
     <button
       type="button"
       className={`cockpit-signal${aTraiter ? ' attention' : ''}`}
-      onClick={() => setOuvert(true)}
+      onClick={ouvrirInbox}
     >
       <Icon name={aTraiter === 0 ? 'check' : 'inbox'} />
       {/* Zone « status » atomique : le lecteur d'écran annonce « Inbox, 3 à traiter » d'un bloc, sans déplacer le focus. */}
@@ -107,9 +93,8 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
         <Aujourdhui
           slug={slug}
           inbox={{ nom: boite, etat: etatInbox }}
-          onInbox={() => setOuvert(true)}
+          onInbox={ouvrirInbox}
           onSujet={compter}
-          version={version}
           aConfirmer={aConfirmer}
           rubriques={[
             ...onglets,
@@ -132,17 +117,6 @@ export function Cockpit({ onFerme, propre = false, ...props }: Props) {
           <EtatCommercial slug={slug} />
           <Onglets onglets={onglets} label="Suivi" />
         </section>
-      )}
-      {ouvert && (
-        <Fenetre titre={boite} large onFermer={fermer}>
-          <Inbox
-            {...props}
-            onChange={() => {
-              compter();
-              onChange?.();
-            }}
-          />
-        </Fenetre>
       )}
     </div>
   );
