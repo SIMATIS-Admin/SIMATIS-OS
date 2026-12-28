@@ -339,7 +339,7 @@ export function suitesProposees(
       ...(avecTelephone
         ? [{ libelle: 'Relancer par téléphone dans 5 jours', canal: 'appel', jours: 5 } as Suite]
         : []),
-      { libelle: 'Relancer par mail dans 7 jours', canal: 'email', jours: 7 },
+      { libelle: 'Relancer par mail dans 14 jours', canal: 'email', jours: 14 },
       aucune,
     ];
   if (resultat === 'joint')
