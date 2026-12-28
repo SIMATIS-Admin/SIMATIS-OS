@@ -288,6 +288,8 @@ export type MessageAssistant = {
   statut?: 'en_attente' | 'appliquee' | 'ecartee';
   appliquees?: number[];
   bilan?: string;
+  // Claude n'a pas su quoi faire de la consigne : le pilote la reprend.
+  incompris?: true;
   // Par quoi commencer, d'après Claude : des entrées du lot, la première d'abord.
   ordre?: string[];
 };

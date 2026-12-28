@@ -1,3 +1,4 @@
+import type { LigneARanger } from './inbox.js';
 import type { InstanceSummary } from './nav.js';
 
 export type StatutCommercial = 'suspect' | 'prospect' | 'client';
@@ -1256,7 +1257,13 @@ const sujet = (slug: string, id: string, action: string) =>
   inst(slug, `sujets/${encodeURIComponent(id)}/${action}`);
 export const ajouterSujet = (
   slug: string,
-  saisie: { titre: string; resume?: string; echeance?: string; priorite?: number },
+  saisie: {
+    titre: string;
+    resume?: string;
+    echeance?: string;
+    priorite?: number;
+    entrepriseId?: string;
+  },
 ) => sendJson<SujetVue>('POST', inst(slug, 'sujets'), saisie);
 // Only the given fields change; an echeance of null removes the due date.
 export const modifierSujet = (
@@ -1284,8 +1291,11 @@ export const ouvrirEchange = (slug: string, texte: string) =>
 export const fetchEchange = (slug: string, id: string) => getJson<EchangeAjout>(echange(slug, id));
 export const repondreEchange = (slug: string, id: string, texte: string) =>
   sendJson<EchangeAjout>('POST', echange(slug, id, 'messages'), { texte });
-export const ajouterDepuisEchange = (slug: string, id: string) =>
-  sendJson<{ echange: EchangeAjout; sujet: SujetVue }>('POST', echange(slug, id, 'ajouter'), {});
+// `entrepriseId` : le client de la vue ouverte, repris quand le texte n'en nomme aucun.
+export const ajouterDepuisEchange = (slug: string, id: string, entrepriseId?: string) =>
+  sendJson<{ echange: EchangeAjout; sujet: SujetVue }>('POST', echange(slug, id, 'ajouter'), {
+    entrepriseId,
+  });
 export const annulerEchange = (slug: string, id: string) =>
   sendJson<EchangeAjout>('POST', echange(slug, id, 'annuler'), {});
 export const attribuerReunionSujet = (
@@ -1384,11 +1394,17 @@ export const annulerTri = (slug: string, ids: string[]) =>
   sendJson<ResultatLot & { tachesGardees: number }>('POST', tri(slug, '/annuler'), { ids });
 export const lancerTri = (slug: string) =>
   sendJson<{ lances: number; refus: string | null }>('POST', tri(slug, '/lancer'), {});
+export type OperationAssistant = { ids: string[] } & (
+  | { op: 'sans_suite' | 'a_traiter' }
+  | { op: 'tache' | 'echeance'; echeance: string | null }
+  | { op: 'attente'; jusqua: string }
+  | { op: 'priorite'; priorite: number }
+  | { op: 'reponse'; objet: string | null; texte: string }
+);
 export type ChangementAssistant = {
   resume: string;
   titres: string[];
-  // Une réponse rédigée se lit avant d'être rangée dans l'entrée.
-  operation?: { op: string; objet?: string | null; texte?: string };
+  operation: OperationAssistant;
 };
 export type MessageAssistant = {
   id: string;
@@ -1397,15 +1413,26 @@ export type MessageAssistant = {
   creeLe: string;
   portee?: number;
   entree?: string;
+  entreeId?: string;
   changements?: ChangementAssistant[];
   statut?: 'en_attente' | 'appliquee' | 'ecartee';
   appliquees?: number[];
   bilan?: string;
+  incompris?: true;
+  ordre?: string[];
 };
 export type ConversationAssistant = {
   messages: MessageAssistant[];
-  enCours: { demandeLe: string } | null;
+  enCours: { demandeLe: string; ids: string[]; mode?: 'lot' | 'entree' } | null;
   erreur?: string;
+};
+export type ResultatAssistant = {
+  conversation: ConversationAssistant;
+  bilan: string;
+  annulable: string[];
+  faits: number;
+  refuses: number;
+  lot: string | null;
 };
 const assistant = (slug: string, suite = '') => `/api/i/${slug}/inbox/assistant${suite}`;
 export const fetchAssistant = (slug: string) => getJson<ConversationAssistant>(assistant(slug));
@@ -1419,11 +1446,17 @@ export const annulerAssistant = (slug: string) =>
   sendJson<ConversationAssistant>('POST', assistant(slug, '/annuler'), {});
 export const viderAssistant = (slug: string) =>
   sendJson<ConversationAssistant>('POST', assistant(slug, '/vider'), {});
-export const appliquerAssistant = (slug: string, messageId: string, indices: number[]) =>
-  sendJson<{ conversation: ConversationAssistant; bilan: string; annulable: string[] }>(
+// `lignes` : relues entrée par entrée ; `indices` : les changements pris tels quels.
+export const appliquerAssistant = (
+  slug: string,
+  messageId: string,
+  indices: number[],
+  lignes: LigneARanger[] = [],
+) =>
+  sendJson<ResultatAssistant>(
     'POST',
     assistant(slug, `/${encodeURIComponent(messageId)}/appliquer`),
-    { indices },
+    { indices, ...(lignes.length ? { lignes } : {}) },
   );
 export const ecarterAssistant = (slug: string, messageId: string) =>
   sendJson<ConversationAssistant>(

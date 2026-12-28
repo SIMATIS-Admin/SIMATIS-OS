@@ -13,6 +13,7 @@ import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
 import { mettreEnAttente } from './attente.js';
 import { appliquerLot, LOT_MAX } from './lot.js';
+import { ranger, type LigneARanger } from './ranger.js';
 import {
   inboxAssistant,
   PRIORITE_MAX,
@@ -303,6 +304,7 @@ export const reponseAssistantSchema = z.object({
   texte: z.string().trim().min(1).max(3000),
   operations: z.array(operationClaudeSchema).max(12).default([]),
   ordre: z.array(z.number().int().min(1)).max(10).default([]),
+  incompris: z.boolean().default(false),
 });
 export type ReponseAssistant = z.input<typeof reponseAssistantSchema>;
 
@@ -407,6 +409,7 @@ export async function poserReponseAssistant(
       creeLe: new Date().toISOString(),
       ...(changements.length > 0 ? { changements, statut: 'en_attente' as const } : {}),
       ...(ordre.length > 0 ? { ordre } : {}),
+      ...(lu.data.incompris ? { incompris: true as const } : {}),
     };
     await enregistrer(tx, { messages: [...c.messages, message], enCours: null });
     return true;
@@ -499,9 +502,9 @@ async function rangerReponse(
             lienBrouillon: null,
             prepareeLe: new Date().toISOString(),
           },
-          // Elle remplace ce qui était écrit, et ce qui a pu être copié.
-          brouillon: null,
-          reponseCopieeLe: null,
+          // Elle remplace ce qui était écrit, et ce qui a pu être copié. Sur un compte rendu, le
+          // texte en cours est celui des notes : il reste.
+          ...(s.type === 'compte_rendu' ? {} : { brouillon: null, reponseCopieeLe: null }),
         })
         .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, s.id))),
     );
@@ -559,24 +562,38 @@ export type ResultatAssistant = {
   bilan: string;
   // Entrées classées sans suite par ce clic : ce que « Annuler » remet à traiter.
   annulable: string[];
+  // Entrées changées, et celles qui n'ont pas pu l'être.
+  faits: number;
+  refuses: number;
+  // Ce que le pilote a relu entrée par entrée, à remettre d'un geste.
+  lot: string | null;
 };
 
-// Le pilote applique les changements proposés, tous ou ceux qu'il a cochés. Chaque changement
-// s'applique entrée par entrée : ce qui ne s'y prête plus est refusé et dit dans le bilan.
+// Le pilote applique les changements proposés, tous ou ceux qu'il a cochés (`indices`), ou les range
+// entrée par entrée après les avoir corrigés (`lignes`). Ce qui ne s'y prête plus est refusé et dit
+// dans le bilan.
 export async function appliquerAssistant(
   db: Executor,
   instance: Instance,
   messageId: string,
   indices: number[] | undefined,
   deps: ConnexionDeps,
+  lignes: LigneARanger[] = [],
 ): Promise<ResultatAssistant> {
+  if (lignes.some((l) => l.rangement === 'attente' && l.jusqua.getTime() <= Date.now()))
+    throw new AssistantRefuse('Choisissez une date à venir.');
   // La proposition est réservée avant d'agir : un double clic n'applique pas deux fois.
   const { changements, ordonnes } = await withInstance(db, instance.id, async (tx) => {
     const c = await charger(tx, instance);
     const liste = enAttente(c, messageId).changements ?? [];
-    const choisis = indices ?? liste.map((_, i) => i);
-    if (choisis.length === 0) throw new AssistantRefuse('Choisissez au moins un changement.');
-    if (choisis.some((i) => !Number.isInteger(i) || i < 0 || i >= liste.length))
+    const choisis = indices ?? (lignes.length ? [] : liste.map((_, i) => i));
+    if (choisis.length + lignes.length === 0)
+      throw new AssistantRefuse('Choisissez au moins un changement.');
+    const vises = new Set(liste.flatMap((x) => x.operation.ids));
+    if (
+      choisis.some((i) => !Number.isInteger(i) || i < 0 || i >= liste.length) ||
+      lignes.some((l) => !vises.has(l.id))
+    )
       throw new AssistantRefuse('Changement inconnu.');
     const tries = [...new Set(choisis)].sort((a, b) => a - b);
     await enregistrer(tx, marquer(c, messageId, { statut: 'appliquee', appliquees: tries }));
@@ -586,11 +603,25 @@ export async function appliquerAssistant(
   const annulable: string[] = [];
   let refuses = 0;
   let raison = '';
+  let faits = 0;
+  let lot: string | null = null;
   try {
+    if (lignes.length) {
+      const r = await ranger(db, instance, lignes, deps);
+      const n = (g: LigneARanger['rangement']) =>
+        lignes.filter((l) => l.rangement === g && r.faits.includes(l.id)).length;
+      for (const g of ['sans_suite', 'tache', 'attente'] as const)
+        if (n(g)) parties.push(FAIT[g](n(g)));
+      if (r.faits.length) lot = r.lot;
+      faits += r.faits.length;
+      refuses += r.refuses.length;
+      raison = r.refuses[0]?.raison ?? '';
+    }
     for (const i of ordonnes) {
       const o = changements[i]!.operation;
       const r = await executer(db, instance, o, deps);
       if (r.faits.length) parties.push(FAIT[o.op](r.faits.length));
+      faits += r.faits.length;
       if (o.op === 'sans_suite') annulable.push(...r.faits);
       refuses += r.refuses.length;
       raison ||= r.refuses[0]?.raison ?? '';
@@ -615,7 +646,7 @@ export async function appliquerAssistant(
   const conversation = await withInstance(db, instance.id, async (tx) =>
     enregistrer(tx, marquer(await charger(tx, instance), messageId, { bilan })),
   );
-  return { conversation, bilan, annulable };
+  return { conversation, bilan, annulable, faits, refuses, lot };
 }
 
 export function ecarterAssistant(

@@ -23,6 +23,7 @@ import {
 import { corrigerSujet } from './corriger.js';
 import { deposerSujet, type DepotSujet } from './depot.js';
 import { appliquerLot } from './lot.js';
+import { remettre, type LigneARanger } from './ranger.js';
 
 const INCONNU = '00000000-0000-4000-8000-000000000000';
 
@@ -264,6 +265,54 @@ describe('Inbox : assistant sur un lot', () => {
     );
   });
 
+  it('range entrée par entrée ce que le pilote a relu, sous un même lot', async () => {
+    const [a, b, c, d] = [
+      await deposer(mandat),
+      await deposer(mandat, { titre: 'Rappeler un client fictif' }),
+      await deposer(propre),
+      await deposer(propre),
+    ];
+    const { message } = await proposer(
+      propre,
+      [a, b, c, d],
+      [
+        { op: 'sans_suite', entrees: [1, 2, 3] },
+        { op: 'echeance', entrees: [4], echeance: '2027-02-01' },
+      ],
+    );
+    const hors = await deposer(propre);
+    const passee = [{ id: a, rangement: 'attente' as const, jusqua: new Date(0) }];
+    const refus = (lignes: LigneARanger[]) =>
+      expect(appliquerAssistant(t.app.db, propre, message.id, [], deps(), lignes)).rejects;
+    await refus([{ id: hors, rangement: 'sans_suite' }]).toThrow(/inconnu/);
+    await refus(passee).toThrow(/date à venir/);
+    // « b » devient une tâche, « c » a été décochée.
+    const r = await appliquerAssistant(t.app.db, propre, message.id, [1], deps(), [
+      { id: a, rangement: 'sans_suite' },
+      { id: b, rangement: 'tache', echeance: null },
+    ]);
+    expect(r.bilan).toBe(
+      '1 entrée classée sans suite, 1 tâche créée, échéance changée sur 1 entrée.',
+    );
+    expect(r.faits).toBe(3);
+    expect(await ligne(c)).toMatchObject({ statut: 'a_traiter' });
+    expect((await ligne(d)).echeance).not.toBeNull();
+    const remis = await remettre(t.app.db, propre, { lot: r.lot! });
+    expect(remis.faits.sort()).toEqual([a, b].sort());
+    expect(await ligne(b)).toMatchObject({ statut: 'a_traiter', tache_id: null });
+  });
+
+  it('dit quand Claude n’a pas compris la consigne', async () => {
+    const a = await deposer(mandat);
+    await viderAssistant(t.app.db, mandat);
+    const d = await demanderAssistant(t.app.db, mandat, 'Fais le nécessaire', [a]);
+    await poserReponseAssistant(t.app.db, mandat, d.enCours!.demandeLe, {
+      reponse: { texte: 'Que voulez-vous changer ?', incompris: true },
+    });
+    const fin = (await lireAssistant(t.app.db, mandat)).messages.at(-1);
+    expect(fin).toMatchObject({ texte: 'Que voulez-vous changer ?', incompris: true });
+  });
+
   describe('faire revenir et mettre en ordre', () => {
     const jourDans = (jours: number) =>
       new Date(Date.now() + jours * 24 * 3_600_000).toISOString().slice(0, 10);
@@ -482,6 +531,14 @@ describe('Inbox : assistant sur un lot', () => {
         reponse_copiee_le: null,
         reponse_preparee: { texte: 'Bref.' },
       });
+    });
+
+    it('laisse au compte rendu les notes du pilote', async () => {
+      const a = await deposer(mandat, { titre: 'Réunion fictive', type: 'compte_rendu' });
+      await corrigerSujet(t.app.db, mandat, a, { brouillon: 'Mes notes.' });
+      const message = await demander(propre, a, [{ op: 'reponse', objet: null, texte: 'Bref.' }]);
+      await appliquerAssistant(t.app.db, propre, message.id, [0], deps());
+      expect(await ligne(a)).toMatchObject({ brouillon: 'Mes notes.' });
     });
 
     it('refuse la réponse sur une entrée déjà traitée, et toute réponse rédigée sur un lot', async () => {

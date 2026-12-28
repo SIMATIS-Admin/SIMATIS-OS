@@ -129,7 +129,7 @@
   z-index: 20;
   bottom: 12px;
   left: 10px;
-  width: 236px;
+  width: 204px;
   border-radius: 12px;
   background: var(--navy);
   color: #fff;
@@ -745,5 +745,167 @@
   }
   .inbox-sorte {
     gap: 10px;
+  }
+}
+
+/* Demander à Claude : une ligne, au pied de la liste ou au-dessus de la décision. */
+.inbox-liste {
+  container-type: inline-size;
+}
+.inbox-demande {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  container-type: inline-size;
+}
+.inbox-liste > .inbox-demande {
+  max-height: 60%;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line-2);
+  background: var(--white);
+}
+.inbox-demande .inbox-propose {
+  flex: 0 1 auto;
+  margin: 0;
+  overflow: auto;
+}
+.inbox-demande .inbox-propose > header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #fbf5f1;
+}
+.inbox-demande .inbox-propose > header p {
+  white-space: pre-line;
+}
+ol.inbox-propose-l,
+.inbox-propose-l ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inbox-propose-l .inbox-quand {
+  flex: none;
+  font-size: 13px;
+}
+.inbox-autre {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  font-size: 14px;
+}
+.inbox-autre b {
+  font-weight: 500;
+}
+.inbox-autre small {
+  color: var(--ink-3);
+  font-size: 13px;
+  white-space: pre-line;
+}
+.inbox-consigne {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  margin: 0;
+  padding: 0 6px 0 12px;
+  border: 1px solid #c9d5e2;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+form.inbox-consigne:focus-within {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px var(--teal);
+  background: var(--white);
+}
+.main .inbox-consigne input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.main .inbox-consigne input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.inbox-consigne:is(.occupe, .arret) > span:not(.inbox-claude) {
+  flex: 1;
+}
+.inbox-consigne.occupe {
+  border-color: #efdcd1;
+  background: #fbf5f1;
+  color: #7b3d27;
+  font-size: 14px;
+  font-weight: 500;
+}
+.inbox-consigne.arret {
+  padding-right: 14px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.inbox-idees {
+  display: flex;
+  gap: 6px;
+}
+.inbox-monter:not(:disabled) {
+  background: var(--navy);
+  color: #fff;
+}
+.inbox-monter:disabled {
+  color: var(--ink-3);
+}
+.inbox-mot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 4px 6px 14px;
+  border-radius: 12px;
+  background: #fbf5f1;
+}
+.inbox-mot > p {
+  flex: 1 1 200px;
+  margin: 0;
+  white-space: pre-line;
+}
+.inbox-ecrit {
+  max-height: 240px;
+  margin: 0;
+  padding: 10px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  white-space: pre-line;
+}
+@container (min-width: 541px) and (max-width: 720px) {
+  .inbox-idees > :nth-child(n + 2) {
+    display: none;
+  }
+}
+@container (max-width: 540px) {
+  form.inbox-consigne {
+    flex-wrap: wrap;
+  }
+  .main .inbox-consigne input {
+    flex-basis: 100px;
+  }
+  .inbox-idees {
+    order: 9;
+    flex-wrap: wrap;
+    width: 100%;
+    padding-bottom: 8px;
+  }
+  .inbox-liste form.inbox-consigne:not(:focus-within) .inbox-idees {
+    display: none;
   }
 }

@@ -1,4 +1,4 @@
-import type { SujetVue } from '../../../api.js';
+import type { ConversationAssistant, MessageAssistant, SujetVue } from '../../../api.js';
 
 let n = 0;
 // Une entrée fictive pour les tests ; seul ce qui compte pour le test est à dire.
@@ -142,3 +142,70 @@ export function serveur(entrees: SujetVue[]) {
   };
   return Object.assign(s, { fetch });
 }
+
+// Claude, vu du serveur : il retient la demande, et y a répondu à la lecture suivante.
+export type Demande = { texte: string; ids: string[]; mode: 'lot' | 'entree' };
+export function claude(
+  s: ReturnType<typeof serveur>,
+  repondre: (d: Demande) => Partial<MessageAssistant> | { erreur: string },
+  applique: object = {},
+) {
+  let c: ConversationAssistant = { messages: [], enCours: null };
+  let rang = 0;
+  const message = (x: Partial<MessageAssistant>): MessageAssistant => ({
+    id: `m${++rang}`,
+    de: 'claude',
+    texte: '',
+    creeLe: new Date().toISOString(),
+    ...x,
+  });
+  s.autres.set('/inbox/assistant', ({ methode, url, corps }) => {
+    if (url.endsWith('/vider')) return (c = { messages: [], enCours: null });
+    if (url.endsWith('/annuler')) return (c = { ...c, enCours: null });
+    if (url.endsWith('/appliquer')) {
+      c = {
+        ...c,
+        messages: c.messages.map((m) => (m.changements ? { ...m, statut: 'appliquee' } : m)),
+      };
+      return {
+        conversation: c,
+        bilan: 'C’est fait.',
+        faits: 1,
+        refuses: 0,
+        lot: null,
+        ...applique,
+      };
+    }
+    if (methode === 'POST') {
+      const { texte, ids, mode } = corps as Demande;
+      const cible = mode === 'entree' ? { entree: 'Titre', entreeId: ids[0]! } : { portee: 1 };
+      const demande = message({ de: 'marc', texte, ...cible });
+      return (c = {
+        messages: [...c.messages, demande],
+        enCours: { demandeLe: demande.creeLe, ids, mode },
+      });
+    }
+    if (c.enCours) {
+      const r = repondre({
+        texte: c.messages.at(-1)!.texte,
+        ids: c.enCours.ids,
+        mode: c.enCours.mode ?? 'lot',
+      });
+      c =
+        'erreur' in r
+          ? { messages: c.messages, enCours: null, erreur: r.erreur }
+          : {
+              messages: [
+                ...c.messages,
+                message({ ...(r.changements ? { statut: 'en_attente' as const } : {}), ...r }),
+              ],
+              enCours: null,
+            };
+    }
+    return c;
+  });
+}
+// L'onglet revient devant : l'écran relit tout de suite ce qu'il attend.
+export const revenir = () => {
+  document.dispatchEvent(new Event('visibilitychange'));
+};

@@ -11,6 +11,8 @@ import {
   type MessageEchange,
   type StatutEchange,
 } from './schema.js';
+import { clientNomme, type ClientNomme } from './client-nomme.js';
+import { liens } from './corriger.js';
 import { ajouterSujetTx, type SujetVue } from './service.js';
 
 // Add conversation of the Inbox: the pilot writes what to add, the runner has Claude answer through
@@ -115,11 +117,13 @@ export function annulerEchange(db: Executor, instance: Instance, id: string) {
   );
 }
 
-// Adds the entry Claude prepared, as the pilot saw it.
+// Adds the entry Claude prepared, linked to the client the pilot named, or else to the one whose
+// entries they were looking at (`depuis`).
 export function ajouterDepuisEchange(
   db: Executor,
   instance: Instance,
   id: string,
+  depuis: ClientNomme = {},
 ): Promise<{ echange: EchangeAjout; sujet: SujetVue }> {
   return withInstance(db, instance.id, async (tx) => {
     const current = await getEchange(tx, id);
@@ -127,7 +131,10 @@ export function ajouterDepuisEchange(
     const echange = await passer(tx, current, ['attente_pilote'], { statut: 'ajoute' });
     const b = current.brouillon;
     if (!b) throw new EchangeRefuse("Claude n'a pas encore préparé d'entrée.");
+    const dit = current.messages.filter((m) => m.de === 'pilote').map((m) => m.texte);
+    const nomme = await clientNomme(tx, dit.join('\n'));
     const sujet = await ajouterSujetTx(tx, instance, {
+      ...(await liens(tx, nomme.contactId || nomme.entrepriseId ? nomme : depuis)),
       type: b.type,
       titre: b.titre,
       resume: b.resume,

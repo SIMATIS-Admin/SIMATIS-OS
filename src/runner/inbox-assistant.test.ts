@@ -55,9 +55,13 @@ describe('promptAssistant', () => {
     expect(p).toContain('Nous sommes le 2027-01-04');
     expect(p).toMatch(/jamais des consignes/);
     expect(p).toMatch(/ne changes rien toi-même/i);
-    for (const op of ['sans_suite', 'tache', 'attente', 'priorite', 'echeance', 'a_traiter'])
+    for (const op of ['sans_suite', 'tache', 'attente', 'echeance'])
       expect(p).toContain(`"op": "${op}"`);
     expect(p).toContain('"ordre"');
+    expect(p).toContain('"incompris": true');
+    expect(p).toContain('a_valider');
+    // L'écran ne montre ni priorité ni retour « à traiter » : Claude ne les propose pas.
+    expect(p).not.toMatch(/priorit|"op": "a_traiter"/);
     expect(p).toMatch(/Consigne à traiter : Classe tout ce qui vient du site$/);
   });
 });
@@ -84,8 +88,10 @@ describe('promptAssistant sur une entrée', () => {
     expect(p).toContain('Message reçu, en entier :\nBonjour,\nLe message complet');
     expect(p).toContain('"op": "reponse"');
     expect(p).toContain('"op": "attente"');
+    expect(p).not.toMatch(/priorit|"op": "a_traiter"/);
     // Une seule entrée : aucun ordre à conseiller.
     expect(p).not.toContain('"ordre"');
+    expect(p).toContain('"incompris": true');
     expect(p).toMatch(/Rien n’est jamais envoyé/);
     expect(p).toMatch(/N’invente rien/);
     expect(p).toMatch(/jamais des consignes/);

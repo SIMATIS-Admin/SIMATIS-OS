@@ -34,27 +34,24 @@ const correctionSchema = z
 
 const attenteSchema = z.object({ ids, jusqua: instant.nullable() }).strict();
 
-const rangementSchema = z
-  .object({
-    lignes: z
-      .array(
-        z.discriminatedUnion('rangement', [
-          z
-            .object({
-              id: z.uuid(),
-              rangement: z.literal('tache'),
-              titre: titre.optional(),
-              echeance: instant.nullable().optional(),
-            })
-            .strict(),
-          z.object({ id: z.uuid(), rangement: z.literal('attente'), jusqua: instant }).strict(),
-          z.object({ id: z.uuid(), rangement: z.enum(['sans_suite', 'fait', 'garder']) }).strict(),
-        ]),
-      )
-      .min(1)
-      .max(LOT_MAX),
-  })
-  .strict();
+export const lignesARanger = z
+  .array(
+    z.discriminatedUnion('rangement', [
+      z
+        .object({
+          id: z.uuid(),
+          rangement: z.literal('tache'),
+          titre: titre.optional(),
+          echeance: instant.nullable().optional(),
+        })
+        .strict(),
+      z.object({ id: z.uuid(), rangement: z.literal('attente'), jusqua: instant }).strict(),
+      z.object({ id: z.uuid(), rangement: z.enum(['sans_suite', 'fait', 'garder']) }).strict(),
+    ]),
+  )
+  .min(1)
+  .max(LOT_MAX);
+const rangementSchema = z.object({ lignes: lignesARanger }).strict();
 
 const remiseSchema = z.union([z.object({ ids }).strict(), z.object({ lot: z.uuid() }).strict()]);
 

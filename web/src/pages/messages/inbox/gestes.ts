@@ -1,4 +1,10 @@
-import type { ResultatLot, SujetVue } from '../../../api.js';
+import {
+  appliquerAssistant,
+  type ChangementAssistant,
+  type ConversationAssistant,
+  type ResultatLot,
+  type SujetVue,
+} from '../../../api.js';
 import {
   attendreSujets,
   corrigerSujet,
@@ -30,6 +36,13 @@ export type LigneProposee = {
   coche: boolean;
 };
 export type Gestes = ReturnType<typeof gestesInbox>;
+
+const aRangerAinsi = ({ s: { id }, genre, date }: LigneProposee): LigneARanger =>
+  genre === 'tache'
+    ? { id, rangement: 'tache', echeance: date }
+    : genre === 'attente'
+      ? { id, rangement: 'attente', jusqua: date! }
+      : { id, rangement: 'sans_suite' };
 
 const s1 = (n: number) => (n > 1 ? 's' : '');
 // Ce que le serveur n'a pas voulu, et de qui il parle : le pilote est déjà sur l'entrée d'après.
@@ -149,16 +162,67 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
     // Ce que Claude proposait, corrigé par le pilote. Ce qu'il a décoché rejoint la liste.
     appliquer: (lignes: LigneProposee[], maintenant: Date) =>
       ranger(
-        lignes.map((l): LigneARanger => {
-          const { id } = l.s;
-          if (!l.coche) return { id, rangement: 'garder' };
-          if (l.genre === 'tache') return { id, rangement: 'tache', echeance: l.date };
-          if (l.genre === 'attente') return { id, rangement: 'attente', jusqua: l.date! };
-          return { id, rangement: 'sans_suite' };
-        }),
+        lignes.map((l) => (l.coche ? aRangerAinsi(l) : { id: l.s.id, rangement: 'garder' })),
         () => `${bilan(lignes, true, maintenant)}.`,
         lignes.filter((l) => !l.coche).map((l) => l.s.id),
       ),
+    // Ce que Claude propose à la demande du pilote. Les lignes ont pu être corrigées ; les autres
+    // changements s'appliquent tels quels. Une ligne décochée ne change pas.
+    accepter: (
+      message: string,
+      lignes: LigneProposee[],
+      autres: (ChangementAssistant & { rang: number })[],
+      recevoir: (c: ConversationAssistant) => void,
+    ) => {
+      const prises = lignes.filter((l) => l.coche);
+      const attente = new Map(
+        prises.flatMap((l) => (l.genre === 'attente' ? [[l.s.id, l.date]] : [])),
+      );
+      const parties = prises.map((l) => l.s.id).filter((id) => !attente.has(id));
+      const datees = trouver(
+        autres.flatMap((a) => (a.operation.op === 'echeance' ? a.operation.ids : [])),
+      );
+      return agir({
+        visees: prises.map((l) => l.s),
+        montrer: (l) =>
+          sans(parties)(l).map((s) =>
+            attente.has(s.id) ? { ...s, revientLe: attente.get(s.id)! } : s,
+          ),
+        faire: async () => {
+          const r = await appliquerAssistant(
+            slug,
+            message,
+            autres.map((a) => a.rang),
+            prises.map(aRangerAinsi),
+          );
+          recevoir(r.conversation);
+          return {
+            texte: r.refuses ? '' : r.bilan,
+            ...(r.refuses ? { refus: r.bilan } : {}),
+            ...(r.lot || datees.length
+              ? {
+                  annuler: async () => {
+                    const rendu = r.lot ? await remettre(r.lot)() : undefined;
+                    await Promise.all(
+                      datees.map((s) => corrigerSujet(s, { echeance: s.echeance })),
+                    );
+                    return rendu;
+                  },
+                }
+              : {}),
+          };
+        },
+      });
+    },
+    // Une réponse réécrite par Claude prend la place du texte de l'entrée.
+    reecrire: async (
+      message: string,
+      recevoir: (c: ConversationAssistant) => void,
+    ): Promise<Fait | void> => {
+      const r = await appliquerAssistant(slug, message, [0]);
+      recevoir(r.conversation);
+      if (r.refuses) return { texte: '', refus: r.bilan };
+    },
     attendre: (ids: string[], retour: Date, maintenant: Date) => {
       const iso = retour.toISOString();
       const visees = trouver(ids);

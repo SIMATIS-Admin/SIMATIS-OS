@@ -5,8 +5,10 @@ import './entree.css';
 import { useEffect, useRef, useState } from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Annonce } from '../Annonce.js';
-import { adresseEntree, adresseInbox } from '../onglets.js';
+import { adresseEntree, adresseInbox, NOUVELLE } from '../onglets.js';
+import { Ajout } from './Ajout.js';
 import { ColonneInbox } from './ColonneInbox.js';
+import { DemandeListe } from './Demande.js';
 import { Entree } from './Entree.js';
 import { FinRevue } from './FinRevue.js';
 import { gestesInbox } from './gestes.js';
@@ -16,10 +18,13 @@ import {
   enAttente,
   groupes,
   NATURES,
+  pourQuand,
   VUES,
   type OrdreInbox,
   type VueInbox,
 } from './regles.js';
+import { useAjout, type ClientRepris } from './useAjout.js';
+import { useAssistant } from './useAssistant.js';
 import { useEntrees } from './useEntrees.js';
 
 type Props = {
@@ -43,6 +48,7 @@ const ordreGarde = (): OrdreInbox => {
 export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
   const source = useEntrees(slug, onChange);
   const { entrees, annonce } = source;
+  const assistant = useAssistant(slug);
   const gestes = gestesInbox(slug, source);
   // Une entrée ouverte garde derrière elle la vue d'où elle vient.
   const [vue, setVue] = useState(demandee);
@@ -53,10 +59,11 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
   const maintenant = new Date();
 
   const l = entrees ?? [];
+  const client = clients(l, slug, maintenant).find((c) => c.cle === vue);
   const titre =
     VUES.find((v) => v.vue === vue)?.nom ??
     NATURES.find((n) => `n:${n.nature}` === vue)?.nom ??
-    clients(l, slug, maintenant).find((c) => c.cle === vue)?.nom ??
+    client?.nom ??
     'Client';
   const triees = groupes(l, vue, ordre, maintenant);
   const retour = adresseInbox(slug, vue);
@@ -127,6 +134,31 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
       })
       .finally(() => setOccupe(false));
   };
+  /* ---------- Ajouter ---------- */
+  const [aCorriger, setACorriger] = useState<string | null>(null);
+  const ajout = useAjout(slug, async (s, claude) => {
+    const nom = s.entreprise?.nom ?? s.contact?.nom;
+    await source.agir({
+      faire: () =>
+        Promise.resolve({
+          texte: claude
+            ? `Ajoutée, ${nom ? `rattachée à ${nom}` : 'sans client reconnu'}${s.echeance ? `, ${pourQuand(s.echeance, new Date())}` : ''}.`.replace(
+                /\.\.$/,
+                '.',
+              )
+            : 'Ajoutée telle quelle.',
+        }),
+    });
+    if (present.current.entree !== NOUVELLE) return;
+    setACorriger(claude ? s.id : null);
+    aller(adresseEntree(slug, s.id));
+  });
+  const repris: ClientRepris | null = !client
+    ? null
+    : client.cle.startsWith('i:')
+      ? { nom: client.nom, couleur: client.couleur, espace: client.cle.slice(2) }
+      : { nom: client.nom, couleur: null, espace: slug, entreprise: client.cle.slice(2) };
+
   const lancerRevue = (choisies: string[]) => {
     const [premiere] = choisies;
     if (!premiere) return;
@@ -183,6 +215,18 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
         colonneOuverte={colonneOuverte}
         onColonne={() => setColonneOuverte(true)}
         onRevue={() => lancerRevue(triees.flatMap((g) => g.lignes.map((s) => s.id)))}
+        demande={(affichees, choisies) => (
+          <DemandeListe
+            slug={slug}
+            affichees={affichees}
+            choisies={choisies}
+            entrees={l}
+            maintenant={maintenant}
+            assistant={assistant}
+            gestes={gestes}
+            onCommencer={lancerRevue}
+          />
+        )}
       />
       {revue?.finie && !entree && (
         <FinRevue
@@ -208,11 +252,16 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
           suivante={suivante}
           aller={(s) => aller(adresseEntree(slug, s.id))}
           passer={avancer}
+          assistant={assistant}
+          aCorriger={aCorriger === entree}
           decider={decider}
           occupe={occupe}
         />
       )}
-      {entree && !ouverte && entrees && (
+      {entree === NOUVELLE && (
+        <Ajout slug={slug} ajout={ajout} client={repris} arret={assistant.arret} retour={retour} />
+      )}
+      {entree && entree !== NOUVELLE && !ouverte && entrees && (
         <section className="mails-lecture" aria-label="Entrée">
           <div className="messages-vide">
             <h2>Cette entrée n’est plus à décider</h2>

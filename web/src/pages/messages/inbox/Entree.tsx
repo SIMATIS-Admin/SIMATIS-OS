@@ -24,6 +24,7 @@ import {
   provenance,
   quandRevient,
 } from './regles.js';
+import type { Assistant } from './useAssistant.js';
 import type { Entrees } from './useEntrees.js';
 
 type Props = {
@@ -41,6 +42,9 @@ type Props = {
   aller: (s: SujetVue) => void;
   // En revue, passer la dernière mène au bilan.
   passer: () => void;
+  assistant: Assistant;
+  // Préparée à l'instant par Claude : ce qu'il a compris se corrige d'abord.
+  aCorriger: boolean;
   decider: Decision['decider'];
   occupe: boolean;
 };
@@ -58,6 +62,8 @@ export function Entree({
   suivante,
   aller,
   passer,
+  assistant,
+  aCorriger,
   decider,
   occupe,
 }: Props) {
@@ -66,7 +72,7 @@ export function Entree({
   const outils = useRef<HTMLDivElement>(null);
   const article = useRef<HTMLElement>(null);
   const boutonFiche = useRef<HTMLButtonElement>(null);
-  const [corriger, setCorriger] = useState(false);
+  const [corriger, setCorriger] = useState(aCorriger);
   const [volet, setVolet] = useVolet();
   const [demandee, setDemandee] = useState(false);
   const espace = s.instance.slug;
@@ -135,6 +141,7 @@ export function Entree({
     s,
     suivante,
     gestes,
+    assistant,
     agir,
     noter,
     relire,

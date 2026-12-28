@@ -357,6 +357,8 @@ export type SujetSaisi = {
   echeance?: Date | null;
   priorite?: number;
   type?: Exclude<TypeSujet, 'a_valider'>;
+  contactId?: string | null | undefined;
+  entrepriseId?: string | null | undefined;
 };
 
 // An entry typed by the pilot (or prepared with Claude). Each one has its own key; the Inbox routine
@@ -375,6 +377,8 @@ export async function ajouterSujetTx(
     sourceId: randomUUID(),
     echeance: saisie.echeance ?? null,
     priorite: saisie.priorite,
+    contactId: saisie.contactId ?? null,
+    entrepriseId: saisie.entrepriseId ?? null,
   });
   // Écrite par le pilote : elle n'est pas nouvelle pour lui.
   await tx.update(sujets).set({ ouvertLe: new Date() }).where(eq(sujets.id, id));

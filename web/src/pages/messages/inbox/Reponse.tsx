@@ -122,7 +122,7 @@ export function ReponseLinkedIn() {
       />
       {/* L'OS ne voit pas ce qui part de LinkedIn : la question attend sur l'entrée. */}
       {copiee ? (
-        <Pied alerte={alerte}>
+        <Pied alerte={alerte} texte={{ lu: texte, ecrire }}>
           <p className="inbox-question" role="status">
             Réponse copiée. L’avez-vous envoyée ?
           </p>
@@ -134,7 +134,7 @@ export function ReponseLinkedIn() {
           </button>
         </Pied>
       ) : (
-        <Pied alerte={alerte}>
+        <Pied alerte={alerte} texte={{ lu: texte, ecrire }}>
           {texte.trim() || !lien ? (
             <Principal icone="copier" disabled={!texte.trim()} onClick={() => void partir()}>
               Copier et ouvrir LinkedIn
@@ -186,7 +186,7 @@ export function ReponsePartenaire() {
         L’espace est partagé : rien d’un autre client, ni de confidentiel. Une réponse envoyée ne se
         modifie plus.
       </p>
-      <Pied>
+      <Pied texte={{ lu: texte, ecrire }}>
         <Principal
           icone="send"
           disabled={!texte.trim() || !objet.trim()}
@@ -350,7 +350,9 @@ export function ReponseMail() {
           {prete.objet && <p className="inbox-objet">{prete.objet}</p>}
         </Lettre>
       )}
-      <Pied alerte={alerte}>{decision}</Pied>
+      <Pied alerte={alerte} texte={{ lu: texte, ecrire }}>
+        {decision}
+      </Pied>
     </>
   );
 }

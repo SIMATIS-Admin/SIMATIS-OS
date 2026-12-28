@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
+import { entreprises } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
 import { archiveInstance, listInstances } from '../instances/service.js';
@@ -41,6 +42,16 @@ describe('Inbox : API', () => {
         sourceId: cle,
       }),
     );
+  };
+  const entreprise = async (slug: string) => {
+    const { id: instanceId } = await instance(slug);
+    return withInstance(t.app.db, instanceId, async (tx) => {
+      const [e] = await tx
+        .insert(entreprises)
+        .values({ instanceId, nom: 'Entreprise fictive' })
+        .returning({ id: entreprises.id });
+      return e!.id;
+    });
   };
   const inbox = async (slug: string, filtre = 'tout') =>
     (await req('GET', `/api/i/${slug}/inbox?filtre=${filtre}`)).body as Sujet[];
@@ -140,6 +151,15 @@ describe('Inbox : API', () => {
       (await inbox('helioval')).filter((s) => s.titre === 'Appeler le fournisseur'),
     ).toHaveLength(2);
     expect((await req('POST', '/api/i/helioval/sujets', { titre: '  ' })).status).toBe(400);
+    // Ajoutée depuis la vue d'un client, elle lui est reliée ; d'un autre espace, elle est refusée.
+    const relie = await req('POST', '/api/i/helioval/sujets', {
+      titre: 'Préparer la visite',
+      entrepriseId: await entreprise('helioval'),
+    });
+    expect(relie.status).toBe(201);
+    expect(relie.body).toMatchObject({ entreprise: { nom: 'Entreprise fictive' } });
+    const ailleurs = { titre: 'x', entrepriseId: await entreprise('simatis') };
+    expect((await req('POST', '/api/i/helioval/sujets', ailleurs)).status).toBe(400);
     expect(
       (await req('POST', '/api/i/helioval/sujets', { titre: 'x', type: 'devis' })).status,
     ).toBe(400);

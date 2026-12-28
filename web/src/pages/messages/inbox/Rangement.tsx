@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { SujetVue } from '../../../api.js';
+import type { ChangementAssistant, SujetVue } from '../../../api.js';
 import claudeMark from '../../../assets/claude-mark.svg';
 import { Icon } from '../../../icons.js';
 import { Choix, Menu } from '../Menu.js';
@@ -34,6 +34,7 @@ const verbe = (l: LigneProposee, maintenant: Date) =>
       : RANGEMENTS[l.genre].nom;
 
 type Change = (ids: string[], x: Partial<LigneProposee>) => void;
+type Autre = ChangementAssistant & { coche: boolean; onCoche: () => void };
 
 function Une({
   slug,
@@ -183,6 +184,7 @@ export function Propositions({
   onChange,
   onValider,
   onFermer,
+  autres = [],
   action,
   children,
 }: {
@@ -196,17 +198,20 @@ export function Propositions({
   onChange: Change;
   onValider: (lignes: LigneProposee[]) => void;
   onFermer?: () => void;
+  // Des changements qui ne rangent rien, pris ou laissés d'un bloc.
+  autres?: Autre[];
   action?: ReactNode;
   children?: ReactNode;
 }) {
-  const n = lignes.filter((l) => l.coche).length;
+  const total = lignes.length + autres.length;
+  const n = [...lignes, ...autres].filter((l) => l.coche).length;
   const longue = lignes.length > COURTE;
   const parSorte = SORTES.map((genre) => ({
     genre,
     lignes: lignes.filter((l) => l.genre === genre),
   })).filter((g) => g.lignes.length > 0);
-  // Une mise en attente demandée à Claude n'a pas de sorte à elle : ses lignes restent à plat.
-  const aPlat = !longue || lignes.some((l) => l.genre === 'attente');
+  // Ce qui a été demandé à Claude se valide en une fois : ses lignes restent à plat.
+  const aPlat = !longue || Boolean(onFermer);
   return (
     <section className={`inbox-propose${ouvert ? ' ouverte' : ''}`} aria-label={titre}>
       <header>
@@ -228,33 +233,44 @@ export function Propositions({
           )}
           {onFermer && (
             <button type="button" className="btn sm ghost" onClick={onFermer}>
-              {lignes.length > 0 ? 'Écarter' : 'Fermer'}
+              {total > 0 ? 'Écarter' : 'Fermer'}
             </button>
           )}
           {action}
-          {ouvert && lignes.length > 0 && aPlat && (
+          {ouvert && total > 0 && aPlat && (
             <button
               type="button"
               className="btn sm primary"
               disabled={n === 0 && Boolean(onFermer)}
               onClick={() => onValider(lignes)}
             >
-              {n === lignes.length
+              {n === total
                 ? n > 1
                   ? `Valider les ${n}`
                   : 'Valider'
                 : n > 0
-                  ? `Valider ${n} sur ${lignes.length}`
+                  ? `Valider ${n} sur ${total}`
                   : 'Tout laisser'}
             </button>
           )}
         </span>
       </header>
       {ouvert && children}
-      {ouvert && lignes.length > 0 && (
+      {ouvert && total > 0 && (
         <div className="inbox-propose-l">
           {aPlat ? (
             <ul>
+              {autres.map((a) => (
+                <li key={a.resume} className={a.coche ? undefined : 'non'}>
+                  <Case nom={a.resume} coche={a.coche} onChange={a.onCoche} />
+                  <span className="inbox-autre">
+                    <b>{a.resume}</b>
+                    <small>
+                      {a.operation.op === 'reponse' ? a.operation.texte : a.titres.join(', ')}
+                    </small>
+                  </span>
+                </li>
+              ))}
               {lignes.map((l) => (
                 <Une key={l.s.id} slug={slug} l={l} maintenant={maintenant} onChange={onChange} />
               ))}

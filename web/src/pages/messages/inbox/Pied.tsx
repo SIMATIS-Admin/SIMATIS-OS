@@ -1,10 +1,13 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SimulationTache, SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import { enTete } from '../textes.js';
+import { DemandeEntree, type TexteOuvert } from './Demande.js';
 import type { Gestes } from './gestes.js';
 import { sansDouble } from './Ligne.js';
+import { Claude } from './Rangement.js';
 import { nommee, qui } from './regles.js';
+import type { Assistant } from './useAssistant.js';
 import type { Entrees } from './useEntrees.js';
 
 export type Decision = Pick<Entrees, 'agir' | 'noter' | 'relire'> & {
@@ -13,6 +16,7 @@ export type Decision = Pick<Entrees, 'agir' | 'noter' | 'relire'> & {
   s: SujetVue;
   suivante: SujetVue | undefined;
   gestes: Gestes;
+  assistant: Assistant;
   // Fait le geste et ouvre l'entrée suivante. `attendre` : seulement une fois le serveur d'accord,
   // pour ce qui part au-dehors ou porte un texte.
   decider: (geste: () => Promise<boolean>, attendre?: boolean) => void;
@@ -46,11 +50,32 @@ export function useEnvoi() {
     );
 }
 
-// Le même pied pour toutes les natures : la décision est toujours au même endroit.
-export function Pied({ alerte, children }: { alerte?: string | null; children: ReactNode }) {
-  const { slug, suivante } = useDecision();
+// Le même pied pour toutes les natures : la demande à Claude, puis la décision, toujours au même
+// endroit. `texte` : celui que Claude peut réécrire sur place.
+export function Pied({
+  alerte,
+  texte,
+  children,
+}: {
+  alerte?: string | null;
+  texte?: TexteOuvert;
+  children: ReactNode;
+}) {
+  const d = useDecision();
+  const { slug, suivante, s, assistant } = d;
+  // Sur téléphone, la demande est repliée tant qu'il n'y a rien à y lire.
+  const [ouverte, setOuverte] = useState(false);
+  const champ = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ouverte) champ.current?.focus();
+  }, [ouverte]);
+  const e = assistant.dernier(s.id);
+  const aLire = assistant.enCours(s.id) === 'ici' || Boolean(e?.reponse ?? e?.erreur);
+  // Une proposition se valide sur sa page : Claude n'y change rien.
+  const demande = s.type !== 'a_valider';
   return (
-    <footer className="inbox-pied">
+    <footer className={`inbox-pied${ouverte || aLire ? ' deplie' : ''}`}>
+      {demande && <DemandeEntree d={d} texte={texte} champ={champ} />}
       <div role="group" aria-label="Décider" onClickCapture={sansDouble}>
         {alerte && (
           <p role="alert" className="inbox-alerte">
@@ -59,6 +84,17 @@ export function Pied({ alerte, children }: { alerte?: string | null; children: R
           </p>
         )}
         {children}
+        {demande && (
+          <button
+            type="button"
+            className="mails-bouton inbox-claude-b"
+            aria-label="Demander à Claude"
+            aria-expanded={ouverte || aLire}
+            onClick={() => setOuverte(!ouverte)}
+          >
+            <Claude />
+          </button>
+        )}
         <span className="mails-pousse" />
         {suivante && <span className="inbox-ensuite">Ensuite : {qui(suivante, slug)[0]}</span>}
       </div>

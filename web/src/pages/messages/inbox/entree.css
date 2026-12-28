@@ -517,3 +517,104 @@
     transition: none;
   }
 }
+
+/* La demande à Claude, au-dessus de la décision. Repliée sur un écran étroit. */
+.inbox-pied > .inbox-demande {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+.main .inbox-claude-b {
+  display: none;
+}
+@container (max-width: 480px) {
+  .inbox-pied:not(.deplie) > .inbox-demande {
+    display: none;
+  }
+  .main .inbox-claude-b {
+    display: inline-grid;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    border: 1px solid #efdcd1;
+  }
+}
+
+/* Ajouter une entrée */
+.inbox-ajout {
+  gap: 14px;
+}
+.main .inbox-ajout h2 {
+  margin: 0;
+}
+.inbox-ajout > .inbox-aide {
+  margin: 0;
+}
+.inbox-repris {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--ink-3);
+}
+.inbox-repris .inbox-puce {
+  padding-right: 2px;
+}
+.main .inbox-repris button {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+.inbox-repris button svg {
+  width: 14px;
+  height: 14px;
+}
+.inbox-ajout-a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-lit,
+.inbox-question-c > p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: #7b3d27;
+  font-weight: 500;
+}
+.inbox-question-c {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fbf5f1;
+}
+.main .inbox-ajout .inbox-texte {
+  min-height: 150px;
+  padding: 12px 14px;
+  border: 1px solid #c9d5e2;
+  border-radius: 12px;
+  background: var(--white);
+}
+.main .inbox-ajout .inbox-texte:focus {
+  border-color: var(--teal);
+  outline: 0;
+  box-shadow: 0 0 0 1px var(--teal);
+}
+.main .inbox-ajout .inbox-texte[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.main .inbox-ajout .inbox-texte:read-only {
+  background: var(--surface-subtle);
+}

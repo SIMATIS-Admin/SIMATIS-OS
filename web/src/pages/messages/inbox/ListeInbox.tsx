@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import { Modal } from '../../Overlay.js';
@@ -53,6 +60,8 @@ type Props = {
   colonneOuverte: boolean;
   onColonne: () => void;
   onRevue: () => void;
+  // La demande à Claude, au pied de la liste.
+  demande: (affichees: SujetVue[], choisies: string[]) => ReactNode;
 };
 
 export function ListeInbox({
@@ -73,6 +82,7 @@ export function ListeInbox({
   colonneOuverte,
   onColonne,
   onRevue,
+  demande,
 }: Props) {
   const cache = ouverte !== undefined;
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
@@ -357,6 +367,7 @@ export function ListeInbox({
           )}
         </div>
       </div>
+      {!cache && demande(lignes, ids)}
       {aide && (
         <Modal title="Raccourcis du clavier" onClose={() => setAide(false)}>
           <dl className="inbox-touches">
