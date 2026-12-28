@@ -143,6 +143,7 @@ describe('Aujourdhui', () => {
     vi.useRealTimers();
     vi.resetAllMocks();
     location.hash = '';
+    sessionStorage.clear();
   });
 
   it('dit le temps devant soi, et « Commencer » ouvre ce qu’il annonce', async () => {
@@ -355,7 +356,7 @@ describe('Aujourdhui', () => {
         '10 hmaintenant',
         '50 min libres',
         '10 h 50NordalisDiagnostic, 40 min',
-        '6 h 30 réservées',
+        '11 h 306 h 30 réservées',
       ]);
       expect(frise.getAllByRole('link')).toHaveLength(2);
     });
@@ -363,6 +364,14 @@ describe('Aujourdhui', () => {
     it('sans rendez-vous ou sans agenda, le dit simplement', async () => {
       await afficher();
       expect(screen.getByText('Aucun rendez-vous.')).toBeTruthy();
+      cleanup();
+      // Un créneau réservé n'est pas un rendez-vous, mais il se voit, avec son heure.
+      const reserve = { ...RDV, debut: a('10:00'), fin: a('12:00'), reserve: true, lien: null };
+      await afficher(jour({ agenda: [reserve] }));
+      const frise = within(screen.getByRole('region', { name: 'Ma journée' }));
+      expect(frise.getAllByRole('listitem').map((l) => l.textContent)).toContain(
+        '11 h2 h réservées',
+      );
       cleanup();
       await afficher(jour({}, { agenda: 'erreur' }));
       expect(screen.getByText("L'agenda n'a pas pu être lu.")).toBeTruthy();
@@ -412,10 +421,40 @@ describe('Aujourdhui', () => {
     expect(api.reporterTachesDuJour.mock.calls[0]?.[2]).toHaveLength(2);
     fireEvent.click(bouton('Travailler quand même'));
     expect(titres()).toHaveLength(2);
+    // Revenu d'une fiche, le pilote retrouve sa journée de travail.
     cleanup();
+    await afficher(jour({ off: true, candidats: [carte('1')] }));
+    expect(titres()).toHaveLength(1);
+    cleanup();
+    sessionStorage.clear();
     await afficherConge({});
     expect(screen.getByText('Rien ne vous est demandé.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Reporter/ })).toBeNull();
+  });
+
+  it('congé : la tâche en cours reste à portée, les rendez-vous à confirmer attendent', async () => {
+    api.fetchJourCockpit.mockResolvedValue(
+      jour({ off: true, enCours: { ...carte('1'), depuis: a('08:40') } }),
+    );
+    render(ecran(2));
+    await screen.findByText("Vous êtes en congé aujourd'hui");
+    expect(within(enCours()).getByRole('button', { name: 'Terminé' })).toBeTruthy();
+    expect(screen.queryByText('Rien ne vous est demandé.')).toBeNull();
+    expect(screen.queryByText('2 rendez-vous à confirmer')).toBeNull();
+  });
+
+  it('réponse tardive : ne ramène pas le pilote parti sur un autre écran', async () => {
+    await afficher(jour({ candidats: [carte('1', { fiche: '#/mandat-a/fiche/contact/c1' })] }));
+    let repondre = () => {};
+    api.mettreEnCours.mockReturnValue(new Promise<void>((ok) => (repondre = ok)));
+    fireEvent.click(bouton('Commencer : Tâche 1'));
+    location.hash = '#/simatis/messages';
+    await act(async () => {
+      repondre();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(api.fetchJourCockpit).toHaveBeenCalledTimes(2));
+    expect(location.hash).toBe('#/simatis/messages');
   });
 
   it('terminé : le nombre de choses faites, et le prochain jour travaillé', async () => {
@@ -434,6 +473,15 @@ describe('Aujourdhui', () => {
     expect(apercu.getByText('Nordalis à 10 h')).toBeTruthy();
     expect(apercu.getByText('2 tâches prévues')).toBeTruthy();
     expect(api.fetchJourCockpit).toHaveBeenCalledWith('simatis', '2027-01-14');
+    // Un agenda illisible n'est pas une journée vide.
+    cleanup();
+    api.fetchJourCockpit.mockImplementation((_: string, j: string) =>
+      Promise.resolve(j === JOUR ? jour({ faits }) : jour({}, { agenda: 'erreur' })),
+    );
+    render(ecran());
+    const illisible = within(await screen.findByRole('region', { name: 'Jeudi 14 janvier' }));
+    expect(illisible.getByText('Aucune tâche prévue')).toBeTruthy();
+    expect(illisible.queryByText('Aucun rendez-vous')).toBeNull();
     // Ajouter reste possible.
     expect(
       screen.getByRole('textbox', { name: "Ajouter une tâche pour aujourd'hui" }),
@@ -945,8 +993,60 @@ describe('Aujourdhui', () => {
       expect(api.mettreEnCours).not.toHaveBeenCalled();
     });
 
+    // Deux tâches pour la même personne : un seul mail, qui coche les deux.
+    const memePersonne = () => {
+      const { contact } = tache('m1');
+      api.fetchTaches.mockResolvedValue({
+        enRetard: [tache('m1'), { ...tache('m2'), contact }],
+        taches: [],
+      });
+    };
+    const envoyer = async () => {
+      await screen.findByText(/Action 1 sur 1/);
+      expect(api.mettreEnCours).not.toHaveBeenCalled();
+      fireEvent.click(bouton(/Envoyer le mail/));
+      await screen.findByRole('dialog', { name: 'Séquence terminée' });
+      expect(api.marquerTacheFaite.mock.calls).toEqual(
+        expect.arrayContaining([
+          ['mandat-a', 'm1'],
+          ['mandat-a', 'm2'],
+        ]),
+      );
+    };
+
     it('un mail seul s’ouvre comme les autres, avec toutes les tâches de la personne', async () => {
-      await afficher(jour({ candidats: [relance('m1')] }));
+      memePersonne();
+      await afficher(jour({ candidats: [relance('m1'), relance('m2', { personne: 'm1' })] }));
+      fireEvent.click(bouton(/^Voir le détail/));
+      fireEvent.click(bouton('Commencer : Relancer m1'));
+      await envoyer();
+    });
+
+    it.each([
+      ['« Reprendre »', 'Reprendre'],
+      ['le lot', /^1 relance à relire/],
+    ])('%s n’oublie pas la tâche déjà en cours pour la même personne', async (_, nom) => {
+      memePersonne();
+      const prete = (id: string) => relance(id, { mail: 'prete', personne: 'm1' });
+      await afficher(
+        jour({ enCours: { ...prete('m1'), depuis: a('08:40') }, candidats: [prete('m2')] }),
+      );
+      fireEvent.click(bouton(nom));
+      await envoyer();
+    });
+
+    it.each([
+      ['à heure fixée', { mail: undefined, ecrire: true, urgence: 'heure' }],
+      ['que Claude doit encore préparer', { mail: 'attendue' }],
+    ] as const)('un mail %s s’écrit aussi sur place', async (_, c) => {
+      await afficher(
+        jour({
+          candidats: [relance('m1', { ...c, fiche: '#/mandat-a/fiche/contact/m1' })],
+          relances: { 'mandat-a': { max: 8, preparation: 'demandee' } },
+        }),
+      );
+      const liste = screen.queryByRole('button', { name: /^Voir la liste/ });
+      if (liste) fireEvent.click(liste);
       fireEvent.click(bouton('Commencer : Relancer m1'));
       await screen.findByText(/Action 1 sur 1/);
       expect(api.mettreEnCours).not.toHaveBeenCalled();

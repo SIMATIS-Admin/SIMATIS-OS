@@ -63,6 +63,8 @@ export type Candidat = {
   // « prete », « attendue » : la routine de relance l'a préparé, ou le préparera.
   mail?: 'relance' | 'prete' | 'attendue' | 'autre' | 'campagne';
   campagne?: string;
+  // Mail à heure fixée : il garde sa ligne, et s'écrit sur place.
+  ecrire?: true;
   // À qui l'on écrit : deux tâches pour la même personne ne font qu'un mail.
   personne?: string;
   // Ce que la tâche dit de faire, faute de personne (adresse, brouillon déjà prêt). HTML possible.
@@ -157,6 +159,9 @@ export function trierCandidats(e: EntreesSelection): Candidat[] {
           ? { appel: true as const, personne: t.personneId }
           : {}),
         ...(t.type === 'email' && urgence !== 'heure' && !t.mission ? mailDe(t) : {}),
+        ...(t.type === 'email' && urgence === 'heure' && t.personneId && !t.mission && !t.campagneId
+          ? { ecrire: true as const, personne: t.personneId }
+          : {}),
         ...(t.type === 'email' && !t.personneId && !t.campagneId && t.notes
           ? { note: t.notes.slice(0, NOTE_MAX) }
           : {}),

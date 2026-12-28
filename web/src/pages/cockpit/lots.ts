@@ -133,7 +133,10 @@ export function lots(
       genre: 'mails',
       icone: 'mail',
       titre: `${mails.n} mail${s(mails.n)} à répondre`,
-      detail: enumerer([...mails.noms, ...(reste > 0 ? [`${reste} autre${s(reste)}`] : [])]),
+      detail: enumerer([
+        ...mails.noms,
+        ...(reste > 0 ? [`${reste} autre${s(reste)} mail${s(reste)}`] : []),
+      ]),
       minutes: mails.n * MINUTES_MAIL,
       lien: adresseMails(slug),
       taches: [],
@@ -238,5 +241,9 @@ export function lotsFinis(cle: string, lots: Pick<Lot, 'id' | 'genre'>[]): strin
   if (vus.cle !== cle) vus = { cle, genres: new Map() };
   for (const l of lots) vus.genres.set(l.id, l.genre);
   const restants = new Set(lots.map((l) => l.id));
-  return [...vus.genres].filter(([id]) => !restants.has(id)).map(([, genre]) => FINI[genre]);
+  const finis = [...vus.genres].filter(([id]) => !restants.has(id)).map(([, genre]) => genre);
+  const campagnes = finis.filter((g) => g === 'campagne').length;
+  return [...new Set(finis)].map((g) =>
+    g === 'campagne' && campagnes > 1 ? `${campagnes} campagnes relues` : FINI[g],
+  );
 }

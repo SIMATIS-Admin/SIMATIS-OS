@@ -19,16 +19,12 @@
   border-radius: 20px;
   background: var(--bg);
 }
+/* Les fenêtres s'ouvrent ici, mais gardent leurs propres marges. */
 .aj .alert,
-.aj p,
-.aj h2,
-.aj h3,
-.aj ul,
-.aj ol {
+.aj :is(p, h2, h3, ul, ol):not(:where(.bv-voile *)) {
   margin: 0;
 }
-.aj ul,
-.aj ol {
+.aj :is(ul, ol):not(:where(.bv-voile *)) {
   padding: 0;
   list-style: none;
 }
@@ -560,15 +556,13 @@
 .aj-rdv :is(b, small) {
   display: block;
 }
-.aj-rdv b,
-.aj-passe b {
+.aj-rdv b {
   font-weight: 600;
 }
 .aj-rdv small {
   color: #c9d9ec;
   font-size: 13px;
 }
-.aj-rdv + .aj-rdv,
 .aj-frise li:has(.aj-rdv) + li:has(.aj-rdv) {
   margin-top: 4px;
 }

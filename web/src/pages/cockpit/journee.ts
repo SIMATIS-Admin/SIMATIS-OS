@@ -44,23 +44,28 @@ export function frise(
     fin,
     lien,
   });
+  // Le temps réservé à une activité se lit à part du temps libre.
   const trou = (debut: number, fin: number): BlocJour[] => {
-    const minutes = Math.floor((fin - debut) / MINUTE);
-    if (minutes < TROU_MIN) return [];
-    const couvert = reserves.reduce(
-      (n, r) =>
-        n + Math.max(0, Math.min(fin, Date.parse(r.fin)) - Math.max(debut, Date.parse(r.debut))),
-      0,
-    );
-    return [
-      {
-        genre: 'libre',
-        debut: new Date(debut).toISOString(),
+    const parts: { de: number; a: number; reserve: boolean }[] = [];
+    let de = debut;
+    for (const r of reserves) {
+      const commence = Math.max(de, Date.parse(r.debut));
+      const a = Math.min(fin, Date.parse(r.fin));
+      if (a <= commence) continue;
+      parts.push({ de, a: commence, reserve: false }, { de: commence, a, reserve: true });
+      de = a;
+    }
+    return [...parts, { de, a: fin, reserve: false }].flatMap((p) => {
+      const minutes = Math.floor((p.a - p.de) / MINUTE);
+      if (minutes < TROU_MIN) return [];
+      return {
+        genre: 'libre' as const,
+        debut: new Date(p.de).toISOString(),
         minutes: arrondir(minutes),
-        reserve: couvert * 2 >= fin - debut,
+        reserve: p.reserve,
         hauteur: borner(34, minutes * 0.75, 120),
-      },
-    ];
+      };
+    });
   };
   const finis = vrais.filter((r) => Date.parse(r.fin) <= maintenant);
   const blocs: BlocJour[] = [

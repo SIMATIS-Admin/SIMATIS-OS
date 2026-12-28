@@ -4897,6 +4897,8 @@ export type CandidatCockpit = {
   mission?: boolean;
   // Appel à une personne connue : sa fiche d'appel s'ouvre sur place.
   appel?: true;
+  // Mail à heure fixée : il garde sa ligne, et s'écrit sur place.
+  ecrire?: true;
   // Mail que l'écran regroupe avec ceux du même espace ; « autre » : aucune personne liée ;
   // « campagne » : déjà rédigé, à relire dans `campagne` ; « prete » : préparé par la routine de
   // relance, à relire ; « attendue » : elle le préparera.

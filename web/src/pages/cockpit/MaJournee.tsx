@@ -19,7 +19,10 @@ function Bloc({ b, maintenant }: { b: BlocJour; maintenant: number }) {
   if (b.genre === 'libre')
     return (
       <li>
-        <span className="aj-heure" />
+        {/* Le trait donne déjà l'heure de ce qui commence maintenant. */}
+        <span className="aj-heure">
+          {b.reserve && Date.parse(b.debut) > maintenant && heureLisible(b.debut)}
+        </span>
         <span className="aj-libre" style={{ minHeight: b.hauteur }}>
           {duree(b.minutes)} {b.reserve ? 'réservée' : 'libre'}
           {pluriel(b.minutes)}
@@ -65,7 +68,7 @@ export function MaJournee({ d, maintenant }: { d: JourCockpit; maintenant: numbe
             ? "L'agenda n'a pas pu être lu."
             : "L'agenda n'est pas encore connecté."}
         </p>
-      ) : agenda.some((a) => !a.reserve) ? (
+      ) : agenda.length > 0 ? (
         <ol className="aj-frise">
           {frise(d.selection, maintenant).map((b) => (
             <Bloc

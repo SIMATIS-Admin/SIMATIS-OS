@@ -55,8 +55,7 @@ export function phrase({
   enCours,
 }: EntreesPhrase): Phrase {
   const temps = fenetreDeTemps(agendaLu ? agenda : [], maintenant);
-  const { enRdv, prochain } = temps;
-  const minutes = temps.minutes && Math.max(1, temps.minutes);
+  const { enRdv, enchaine, prochain, minutes } = temps;
   const vide = lots.length === 0 && priorites.length === 0 && !enCours;
 
   if (vide && agendaLu && !enRdv && !prochain && aPreparer === 0)
@@ -83,8 +82,9 @@ export function phrase({
   if (enRdv)
     return {
       titre,
-      sous:
-        minutes === null
+      sous: enchaine
+        ? `Ensuite, ${nomDe(enchaine)}. Libre à partir de ${heureLisible(temps.libreA)}.`
+        : minutes === null
           ? "Ensuite, plus de rendez-vous aujourd'hui."
           : `Ensuite, ${enToutes(minutes)} devant vous.`,
       bouton: fiche(enRdv),

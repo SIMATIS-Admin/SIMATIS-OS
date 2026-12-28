@@ -137,6 +137,26 @@ describe('trierCandidats', () => {
     expect(r.filter((c) => c.appel).map((c) => [c.sourceId, c.personne])).toEqual([['appel', 'p']]);
   });
 
+  it('un mail à heure fixée garde sa ligne, mais s’écrit sur place', () => {
+    const mail = {
+      type: 'email' as const,
+      personneId: 'p',
+      avecHeure: true,
+      echeance: new Date(`${JOUR}T14:00:00Z`),
+    };
+    const r = trier({
+      taches: [
+        tache('mail', mail),
+        tache('sans-personne', { ...mail, personneId: null }),
+        tache('campagne', { ...mail, campagneId: 'k' }),
+        tache('mission', { ...mail, mission: true }),
+        tache('appel', { ...mail, type: 'appel' }),
+      ],
+    });
+    expect(r.every((c) => c.urgence === 'heure' && !c.mail)).toBe(true);
+    expect(r.filter((c) => c.ecrire).map((c) => [c.sourceId, c.personne])).toEqual([['mail', 'p']]);
+  });
+
   it('une tâche de devis ouvre le devis en brouillon de l’affaire', () => {
     const devis = { opportuniteId: 'o1', devisId: 'd1', slug: 'mandat' };
     const r = trier({

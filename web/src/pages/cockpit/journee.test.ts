@@ -85,7 +85,7 @@ describe('frise', () => {
     expect(vue(agenda, '08:55')).toEqual(['maintenant', 'rdv Long', 'rdv Dedans', 'rdv Collé']);
   });
 
-  it('un créneau réservé qui couvre l’essentiel du trou lui donne son nom', () => {
+  it('le temps réservé se lit à part du temps libre, et ne se compte qu’une fois', () => {
     const agenda = [
       rdv('B - Marc - Commerce', '09:00', '12:00', true),
       rdv('Un', '10:00', '11:00'),
@@ -95,10 +95,16 @@ describe('frise', () => {
       'maintenant',
       'réservé 60',
       'rdv Un',
-      'libre 240',
+      'réservé 60',
+      'libre 180',
       'rdv Deux',
       'libre 60',
     ]);
+    const memeHeure = [
+      rdv('B - Marc - Commerce', '10:00', '11:00', true),
+      rdv('B - Marc - Marketing', '10:00', '11:00', true),
+    ];
+    expect(vue(memeHeure, '09:00')).toEqual(['maintenant', 'libre 60', 'réservé 60', 'libre 360']);
   });
 
   it('le soir, ne compte plus de temps libre', () => {

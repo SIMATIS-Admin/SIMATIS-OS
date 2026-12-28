@@ -75,7 +75,7 @@ describe('lots', () => {
     });
     expect(mails(3, ['Camille', 'Louis', 'Nadia'])?.detail).toBe('Camille, Louis et Nadia');
     expect(mails(6, ['Camille', 'Louis', 'Nadia'])?.detail).toBe(
-      'Camille, Louis, Nadia et 3 autres',
+      'Camille, Louis, Nadia et 3 autres mails',
     );
     // Trois mails de la même personne : elle est nommée une fois.
     expect(mails(3, ['Camille'])?.detail).toBe('Camille');
@@ -210,5 +210,7 @@ describe('lotsFinis', () => {
       'Inbox à jour',
     ]);
     expect(lotsFinis(cle('13'), [])).toEqual([]);
+    lotsFinis(cle('13'), [lot('campagne:a', 'campagne'), lot('campagne:b', 'campagne')]);
+    expect(lotsFinis(cle('13'), [])).toEqual(['2 campagnes relues']);
   });
 });

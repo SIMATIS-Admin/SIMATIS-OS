@@ -37,5 +37,8 @@ describe('fenetreDeTemps', () => {
     expect(f.enRdv?.titre).toBe('RDV 09:00');
     expect(f.prochain?.titre).toBe('RDV 11:00');
     expect(f.minutes).toBe(30);
+    expect(f.enchaine?.titre).toBe('RDV 10:00');
+    expect(f.libreA).toBe(t('10:30'));
+    expect(fenetreDeTemps(agenda.slice(0, 1), t('09:15')).enchaine).toBeNull();
   });
 });

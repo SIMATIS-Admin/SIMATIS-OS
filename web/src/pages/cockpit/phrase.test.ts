@@ -165,6 +165,17 @@ describe('phrase : ce que « Commencer » ouvre', () => {
     );
   });
 
+  it('deux rendez-vous qui s’enchaînent : nomme le second avant de compter le temps', () => {
+    const agenda = [rdv('08:30', '09:30'), rdv('09:30', '10:30', 'Suivant')];
+    expect(dire({ agenda }).sous).toBe('Ensuite, Suivant. Libre à partir de 11 h 30.');
+    // Ils se chevauchent, et un troisième arrive plus tard.
+    expect(
+      dire({
+        agenda: [rdv('08:30', '09:30'), rdv('09:15', '10:00', 'Suivant'), rdv('13:00', '14:00')],
+      }).sous,
+    ).toBe('Ensuite, Suivant. Libre à partir de 11 h.');
+  });
+
   it('une tâche en cours : le bandeau suffit', () => {
     expect(dire({ lots: [RELANCES], enCours: true })).toMatchObject({ sous: null, bouton: null });
   });

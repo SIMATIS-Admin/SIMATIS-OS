@@ -74,6 +74,9 @@ const verifier = (r: unknown) => {
   if (simulee(r)) throw new Error(r.message ?? "Simulation : rien n'a été modifié.");
 };
 
+// Jour de congé où le pilote travaille quand même : il quitte l'écran à chaque tâche, et y revient.
+const CLE_CONGE = 'cockpit:travailler';
+
 // Le cockpit de Mon activité : une phrase dit le temps qu'il reste et par quoi commencer, puis deux
 // listes, ce qui est prêt à valider et ce que le pilote fait lui-même. Tout le reste est sous « Plus ».
 export function Aujourdhui({
@@ -110,7 +113,9 @@ export function Aujourdhui({
     relire,
     agir,
   } = useJour(slug, reprendreLeClavier);
-  const [travaillerQuandMeme, setTravaillerQuandMeme] = useState<string | null>(null);
+  const [travaillerQuandMeme, setTravaillerQuandMeme] = useState(() =>
+    sessionStorage.getItem(CLE_CONGE),
+  );
   const [ajout, setAjout] = useState('');
   const [fenetre, setFenetre] = useState<string | null>(null);
   // Fenêtre de la semaine : le lundi à valider, ou '' pour la semaine suivante.
@@ -129,13 +134,23 @@ export function Aujourdhui({
     (s?.candidats ?? []).filter(
       (c) => c.mail === x.mail && c.espace === x.espace && personneDe(c) === personneDe(x),
     );
+  // La tâche en cours a quitté les listes : elle suit quand même les mails de sa personne.
+  const ouvrirMails = (taches: CandidatCockpit[]) => {
+    const e = s?.enCours;
+    const oubliee =
+      e?.personne &&
+      !e.appel &&
+      taches.every((t) => t.id !== e.id) &&
+      taches.some((t) => t.espace === e.espace && t.personne === e.personne);
+    setRelances(oubliee ? [e, ...taches] : taches);
+  };
   // Ce qui s'ouvre ici, sans passer « en cours » : l'écran le montre déjà.
   const surPlace = (c: CandidatCockpit): (() => void) | undefined => {
     if (c.mission) return () => setMission(c);
-    if (c.appel) return () => setRelances([c]);
-    if (c.mail === 'relance' || c.mail === 'prete') {
+    if (c.appel || c.ecrire) return () => setRelances([c]);
+    if (c.mail === 'relance' || c.mail === 'prete' || c.mail === 'attendue') {
       const siennes = memePersonne(c);
-      return () => setRelances(siennes.length > 0 ? siennes : [c]);
+      return () => ouvrirMails(siennes.length > 0 ? siennes : [c]);
     }
     return undefined;
   };
@@ -150,12 +165,14 @@ export function Aujourdhui({
     const ici = surPlace(c);
     if (ici) return ici();
     const avant = s?.enCours;
+    const depuis = location.hash;
     void agir(
       c.id,
       async () => {
         await mettreEnCours(slug, jour, c.id);
         const lien = lienDe(c);
-        if (lien) location.hash = lien;
+        // Parti ailleurs entre-temps, le pilote n'est pas ramené de force.
+        if (lien && location.hash === depuis) location.hash = lien;
       },
       avant ? { dire: () => remise(avant) } : {},
     );
@@ -251,6 +268,10 @@ export function Aujourdhui({
   };
 
   const off = !!s?.off && travaillerQuandMeme !== jour;
+  const travailler = () => {
+    sessionStorage.setItem(CLE_CONGE, jour);
+    setTravaillerQuandMeme(jour);
+  };
   const lundi = d?.semaineAValider;
   const echecs = bilan?.echecs ?? [];
   const [echec] = echecs;
@@ -348,9 +369,9 @@ export function Aujourdhui({
   const taches = candidats.filter((c) => c.genre === 'tache');
 
   const geste = (g: Geste) => {
-    if (g.genre === 'lot') setRelances(g.lot.taches);
+    if (g.genre === 'lot') ouvrirMails(g.lot.taches);
     else if (g.genre === 'ligne')
-      if (g.ligne.genre === 'mails') setRelances(g.ligne.taches);
+      if (g.ligne.genre === 'mails') ouvrirMails(g.ligne.taches);
       else commencer(g.ligne);
   };
 
@@ -449,7 +470,9 @@ export function Aujourdhui({
       titre="Vous êtes en congé aujourd'hui"
       sous={
         taches.length === 0
-          ? 'Rien ne vous est demandé.'
+          ? s?.enCours
+            ? null
+            : 'Rien ne vous est demandé.'
           : taches.length === 1
             ? 'Une tâche attend votre retour.'
             : `${taches.length} tâches attendent votre retour.`
@@ -467,7 +490,7 @@ export function Aujourdhui({
           {report.quand}
         </button>
       )}
-      <button type="button" className="btn" onClick={() => setTravaillerQuandMeme(jour)}>
+      <button type="button" className="btn" onClick={travailler}>
         Travailler quand même
       </button>
       {menuPlus}
@@ -493,7 +516,7 @@ export function Aujourdhui({
           {erreurAction}
         </p>
       )}
-      {s?.enCours && !off && (
+      {s?.enCours && (
         <EnCours
           carte={s.enCours}
           espace={nomEspace(s.enCours.espace)}
@@ -523,7 +546,7 @@ export function Aujourdhui({
       {d && !off && (
         <div className="aj-duo">
           <div>
-            <AValider lots={aValider} finis={finis} onLot={(l) => setRelances(l.taches)}>
+            <AValider lots={aValider} finis={finis} onLot={(l) => ouvrirMails(l.taches)}>
               {preparations.map((p) => (
                 <Preparation
                   key={p.espace}
@@ -687,12 +710,12 @@ function Depliant({ titre, children }: { titre: string; children: ReactNode }) {
 
 // La journée finie : ce qui attend au prochain jour travaillé, pour partir tranquille.
 function JourSuivant({ slug, jour }: { slug: string; jour: string }) {
-  const [lu, setLu] = useState<JourCockpit['selection'] | null>(null);
+  const [lu, setLu] = useState<JourCockpit | null>(null);
   useEffect(() => {
     let actif = true;
     // Un aperçu qui manque ne retire rien à l'écran.
     fetchJourCockpit(slug, jour).then(
-      (r) => actif && setLu(r.selection),
+      (r) => actif && setLu(r),
       () => undefined,
     );
     return () => {
@@ -700,20 +723,23 @@ function JourSuivant({ slug, jour }: { slug: string; jour: string }) {
     };
   }, [slug, jour]);
   if (!lu) return null;
-  const premier = lu.agenda.find((a) => !a.reserve);
-  const n = lu.candidats.filter((c) => c.genre === 'tache').length;
+  const premier = lu.selection.agenda.find((a) => !a.reserve);
+  const n = lu.selection.candidats.filter((c) => c.genre === 'tache').length;
   return (
     <section className="aj-bloc" aria-labelledby="aj-suivant">
       <header>
         <h3 id="aj-suivant">{dateLongue(jour)}</h3>
       </header>
       <ul className="aj-panneau aj-suivant">
-        <li>
-          <Icon name="cal" />
-          {premier
-            ? `${nomCourt(premier.titre).nom} à ${heureLisible(premier.debut)}`
-            : 'Aucun rendez-vous'}
-        </li>
+        {/* Un agenda illisible n'est pas une journée sans rendez-vous. */}
+        {(premier || lu.agenda === 'ok') && (
+          <li>
+            <Icon name="cal" />
+            {premier
+              ? `${nomCourt(premier.titre).nom} à ${heureLisible(premier.debut)}`
+              : 'Aucun rendez-vous'}
+          </li>
+        )}
         <li>
           <Icon name="check" />
           {n === 0
