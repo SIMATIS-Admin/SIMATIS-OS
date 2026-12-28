@@ -253,7 +253,8 @@ export function Lecture({
   );
   // La réponse arrive par cette relecture ou par celle de la boîte.
   const attendait = useRef(false);
-  useEffect(() => {
+  // Avant l'affichage : sinon la réponse s'ouvrirait deux fois de suite.
+  useLayoutEffect(() => {
     if (attendait.current && lue?.claude && !attendClaude && !lue.claude.erreur) prendre(lue);
     attendait.current = attendClaude;
   }, [lue, attendClaude, prendre]);
