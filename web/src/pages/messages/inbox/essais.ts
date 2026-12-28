@@ -139,6 +139,10 @@ export function serveur(entrees: SujetVue[]) {
     s.appels.push(appel);
     const [, faire] =
       [...s.autres, ...Object.entries(repondre)].find(([morceau]) => url.includes(morceau)) ?? [];
+    // Comme le vrai serveur : une entrée déjà rangée ne se corrige plus.
+    const visee = /sujets\/([^/]+)\/corriger/.exec(url)?.[1];
+    if (visee && !s.enPanne && !s.ouvertes.some((e) => e.id === visee))
+      return Response.json({ error: 'Sujet déjà traité.' }, { status: 409 });
     const rendu = faire && !s.enPanne ? await faire(appel) : undefined;
     return Response.json(rendu ?? { error: 'Le serveur ne répond pas.' }, {
       status: rendu === undefined ? 500 : 200,

@@ -39,11 +39,13 @@ export function useEntrees(slug: string, onChange?: () => void): Entrees {
   const [tour, setTour] = useState(0);
   const [annonce, setAnnonce] = useState<Fait | null>(null);
   const jeton = useRef(0);
+  const enLecture = useRef(false);
   const prevenir = useRef(onChange);
   prevenir.current = onChange;
 
   const relire = useCallback(async () => {
     const mien = ++jeton.current;
+    enLecture.current = true;
     try {
       const lues = await fetchInbox(slug, 'ouvertes');
       if (mien !== jeton.current) return;
@@ -52,6 +54,8 @@ export function useEntrees(slug: string, onChange?: () => void): Entrees {
       setEchec(false);
     } catch {
       if (mien === jeton.current) setEchec(true);
+    } finally {
+      if (mien === jeton.current) enLecture.current = false;
     }
   }, [slug]);
 
@@ -80,10 +84,15 @@ export function useEntrees(slug: string, onChange?: () => void): Entrees {
     },
     [relire],
   );
-  const noter = useCallback((id: string, x: Partial<SujetVue>) => {
-    jeton.current += 1;
-    setBase((l) => l && l.map((s) => (s.id === id ? { ...s, ...x } : s)));
-  }, []);
+  const noter = useCallback(
+    (id: string, x: Partial<SujetVue>) => {
+      jeton.current += 1;
+      setBase((l) => l && l.map((s) => (s.id === id ? { ...s, ...x } : s)));
+      // La lecture en route ne compte plus : elle repart, sinon ce qu'elle ramenait manquerait.
+      if (enLecture.current) void relire();
+    },
+    [relire],
+  );
   const oublier = useCallback(() => setAnnonce(null), []);
   const annuler = () => {
     const defaire = annonce?.annuler;

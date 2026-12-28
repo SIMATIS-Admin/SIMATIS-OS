@@ -56,11 +56,11 @@ function ChoixRdv({
 
 // Compte rendu à écrire ou à relire, rangé sur son rendez-vous.
 export function CompteRendu() {
-  const { s, noter } = useDecision();
+  const { s } = useDecision();
   const envoyer = useEnvoi();
   const { slug } = s.instance;
   const depart = s.compteRenduPrepare?.texte ?? s.reunion?.resume ?? '';
-  const { texte, ecrire, etat, modifie } = useBrouillon(s, depart, noter);
+  const { texte, ecrire, etat, modifie } = useBrouillon(depart);
   const [candidats, setCandidats] = useState<CandidatRdv[] | null>(null);
   const [choix, setChoix] = useState(NOUVEAU);
   const [vide, setVide] = useState(false);
@@ -156,11 +156,11 @@ function phrase(l: LigneSuite, maintenant: Date): [titre: string, detail: string
 }
 
 export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
-  const { s, noter, maintenant } = useDecision();
+  const { s, maintenant } = useDecision();
   const envoyer = useEnvoi();
   const { slug } = s.instance;
   const depart = s.compteRenduPrepare?.texte ?? '';
-  const { texte, ecrire, etat } = useBrouillon(s, depart, noter);
+  const { texte, ecrire, etat } = useBrouillon(depart);
   const [edition, setEdition] = useState(false);
   const [eventId, setEventId] = useState(dossier.rdv?.eventId ?? NOUVEAU);
   const [candidats, setCandidats] = useState<Rdv[] | null>(null);

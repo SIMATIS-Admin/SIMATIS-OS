@@ -187,6 +187,10 @@ describe('Inbox : la liste et le rangement', () => {
     const bandeau = await screen.findByRole('region', { name: 'Claude propose d’en ranger 9' });
     fireEvent.click(bouton('Voir les 9', bandeau));
     const sorte = within(bandeau).getByRole('region', { name: 'Classer sans suite' });
+    // Rien ne se valide sans avoir été montré.
+    expect(within(sorte).queryByRole('button', { name: /Valider/ })).toBeNull();
+    fireEvent.click(bouton('Voir les 2', sorte));
+    expect(within(sorte).getAllByRole('link')).toHaveLength(2);
     fireEvent.click(bouton('Valider les 2', sorte));
     await screen.findByText('2 classées sans suite.');
     expect((s.vers('/ranger')[0]!.corps.lignes as { id: string }[]).map((l) => l.id)).toEqual([
@@ -196,6 +200,37 @@ describe('Inbox : la liste et le rangement', () => {
     expect(
       await screen.findByRole('region', { name: 'Claude propose d’en ranger 7' }),
     ).toBeTruthy();
+  });
+
+  it('annuler une remise en attente rend à chacune sa date', async () => {
+    const avant = '2027-01-09T07:00:00.000Z';
+    const s = ouvrir(
+      [
+        entree({ id: 'a', titre: 'Déjà en attente', revientLe: avant }),
+        entree({ id: 'b', titre: 'Aussi', revientLe: '2027-01-20T07:00:00.000Z' }),
+      ],
+      'attente',
+    );
+    fireEvent.click(within(await ligne('Déjà en attente')).getByRole('checkbox'));
+    fireEvent.click(within(await ligne('Aussi')).getByRole('checkbox'));
+    fireEvent.click(
+      bouton('Mettre en attente', document.querySelector<HTMLElement>('.mails-outils')!),
+    );
+    fireEvent.click(bouton(/^Demain/));
+    await screen.findByText(/2 entrées reviennent demain/);
+    fireEvent.click(bouton('Annuler'));
+    await waitFor(() =>
+      expect(s.ouvertes.map((e) => e.revientLe)).toEqual([avant, '2027-01-20T07:00:00.000Z']),
+    );
+  });
+
+  it('ne propose pas d’annuler ce qui n’a pas été fait', async () => {
+    const s = ouvrir([entree({ id: 'a', titre: 'Prise ailleurs' })]);
+    s.refuser.set('a', 'Entrée déjà traitée.');
+    fireEvent.click(bouton('Mettre en attente', await ligne('Prise ailleurs')));
+    fireEvent.click(bouton(/^Demain/));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
   });
 
   it('ne range pas la ligne d’après au second clic d’un double-clic', async () => {

@@ -154,10 +154,16 @@ function Sorte({
         <button
           type="button"
           className={`btn sm${ouverte ? ' primary' : ''}`}
-          disabled={n === 0}
-          onClick={() => onValider(lignes)}
+          disabled={ouverte && n === 0}
+          onClick={() => (ouverte ? onValider(lignes) : setOuverte(true))}
         >
-          {tout ? `Valider les ${n}` : `Valider ${n} sur ${lignes.length}`}
+          {!ouverte
+            ? lignes.length > 1
+              ? `Voir les ${lignes.length}`
+              : 'Voir'
+            : tout
+              ? `Valider les ${n}`
+              : `Valider ${n} sur ${lignes.length}`}
         </button>
       </div>
       {ouverte && (

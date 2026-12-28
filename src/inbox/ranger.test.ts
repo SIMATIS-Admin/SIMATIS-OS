@@ -224,6 +224,27 @@ describe('Inbox : ranger et remettre', () => {
     expect((await remet({ lot })).faits).toEqual([]);
   });
 
+  it('rend à une entrée en attente sa date de retour et sa proposition', async () => {
+    const retour = new Date(Date.now() + 24 * HEURE);
+    const [classee, passee] = [await deposer(mandat), await deposer(mandat)];
+    await range([{ id: classee, rangement: 'attente', jusqua: retour }]);
+    const { lot } = await range([{ id: classee, rangement: 'sans_suite' }]);
+    expect((await remet({ lot })).faits).toEqual([classee]);
+    expect(await lire(classee)).toMatchObject({
+      statut: 'a_traiter',
+      revientLe: retour.toISOString(),
+    });
+    // Revenue d'attente, puis gardée dans la liste : la proposition écartée revient aussi.
+    await t.owner.pool.query(
+      "update sujets set revient_le = now() - interval '1 hour' where id = $1",
+      [passee],
+    );
+    await proposer(mandat, [{ id: passee, decision: 'classer', raison: 'Ancien' }]);
+    const garde = await range([{ id: passee, rangement: 'garder' }]);
+    await remet({ lot: garde.lot });
+    expect((await lire(passee))?.tri).toMatchObject({ decision: 'classer', raison: 'Ancien' });
+  });
+
   it('garde une tâche modifiée depuis, et la compte', async () => {
     const id = await deposer(mandat);
     const { lot } = await range([{ id, rangement: 'tache' }]);

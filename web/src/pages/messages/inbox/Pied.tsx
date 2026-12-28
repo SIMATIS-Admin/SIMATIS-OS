@@ -6,7 +6,7 @@ import { DemandeEntree, type TexteOuvert } from './Demande.js';
 import type { Gestes } from './gestes.js';
 import { sansDouble } from './Ligne.js';
 import { Claude } from './Rangement.js';
-import { nommee, qui } from './regles.js';
+import { nommee, qui, type DecisionRangeable } from './regles.js';
 import type { Assistant } from './useAssistant.js';
 import type { Entrees } from './useEntrees.js';
 
@@ -15,6 +15,8 @@ export type Decision = Pick<Entrees, 'agir' | 'noter' | 'relire'> & {
   slug: string;
   s: SujetVue;
   suivante: SujetVue | undefined;
+  // Ce que Claude proposait d'en faire quand elle s'est ouverte.
+  offre: DecisionRangeable | null;
   gestes: Gestes;
   assistant: Assistant;
   // Fait le geste et ouvre l'entrée suivante. `attendre` : seulement une fois le serveur d'accord,

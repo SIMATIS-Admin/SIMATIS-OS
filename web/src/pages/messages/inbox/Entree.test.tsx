@@ -236,6 +236,56 @@ describe('Inbox : l’entrée ouverte', () => {
     expect(await lue('Première')).toBeTruthy();
   });
 
+  it('retrouve l’entrée annulée même si on en ouvre une autre aussitôt', async () => {
+    const [a, b, c] = trois();
+    const s = serveur([a!, { ...b!, jamaisOuverte: true }, { ...c!, jamaisOuverte: true }]);
+    // Une lecture lente : l'ouverture de l'entrée suivante tombe pendant celle de l'annulation.
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const r = await s.fetch(url, init);
+      if (url.includes('/inbox?')) await new Promise((k) => setTimeout(k, 150));
+      return r;
+    });
+    history.replaceState(null, '', '#/simatis/messages/entree/a');
+    render(<EcranEssai />);
+    fireEvent.click(bouton('Classer sans suite', await lue('Première')));
+    await lue('Deuxième');
+    const annuler = await screen.findByRole('button', { name: 'Annuler' });
+    const lues = s.vers('/inbox?').length;
+    fireEvent.click(annuler);
+    await waitFor(() => expect(s.vers('/inbox?').length).toBeGreaterThan(lues));
+    fireEvent.click(bouton('Entrée suivante'));
+    await lue('Troisième');
+    fireEvent.click(screen.getByRole('link', { name: 'Retour à la liste' }));
+    await screen.findByRole('link', { name: /Première/ });
+  });
+
+  it('décide de l’entrée ouverte pendant que l’envoi de la précédente se termine', async () => {
+    const [a, b] = trois();
+    const s = ouvrir(
+      [
+        {
+          ...a!,
+          type: 'mail_a_repondre',
+          origine: 'partenaire',
+          partage: { chemin: 'q1' },
+          reponsePreparee: { objet: 'Re : x', texte: 'Oui.', lienBrouillon: null, prepareeLe: '' },
+        },
+        b!,
+      ],
+      'a',
+    );
+    let finir = () => {};
+    s.autres.set('/repondre', () => new Promise((r) => (finir = () => r({}))));
+    fireEvent.click(bouton('Envoyer la réponse', await lue('Première')));
+    await waitFor(() => expect(s.vers('/repondre')).toHaveLength(1));
+    expect(bouton('Envoyer la réponse').hasAttribute('disabled')).toBe(true);
+    fireEvent.click(bouton('Entrée suivante'));
+    fireEvent.click(bouton('Classer sans suite', await lue('Deuxième')));
+    await waitFor(() => expect(s.vers('/ranger')).toHaveLength(1));
+    finir();
+    expect(await screen.findByText('Camille : réponse envoyée.')).toBeTruthy();
+  });
+
   it('dit qu’une entrée n’est plus à décider quand elle a disparu', async () => {
     ouvrir([entree({ id: 'a' })], 'inconnue');
     expect(

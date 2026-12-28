@@ -3,17 +3,17 @@ import { CompteRendu, SuiteVisio } from './CompteRendu.js';
 import { MenuTache } from './MenusInbox.js';
 import { DejaFait, Dehors, lienWeb, Pied, Principal, useDecision } from './Pied.js';
 import { Proposition } from './Proposition.js';
-import { pourQuand, proposition, RANGEMENTS } from './regles.js';
+import { pourQuand, RANGEMENTS, type DecisionRangeable } from './regles.js';
 import { LivreBlanc, ReponseLinkedIn, ReponseMail, ReponsePartenaire } from './Reponse.js';
 import { Reunion } from './Reunion.js';
 
 // Ce qu'il y a à faire d'une entrée, selon sa nature, et le bouton qui la décide.
 export function Contenu() {
-  const { s } = useDecision();
+  const { s, offre } = useDecision();
   const { slug } = s.instance;
   const lien = lienWeb(s.lien);
   if (s.proposition) return <Proposition p={s.proposition} />;
-  if (proposition(s)) return <PropositionDeRangement />;
+  if (offre) return <PropositionDeRangement p={offre} />;
   if (s.type === 'compte_rendu') {
     const dossier = s.compteRenduPrepare?.dossier;
     if (dossier) return <SuiteVisio dossier={dossier} />;
@@ -63,9 +63,8 @@ function EnTache({ principal = false }: { principal?: boolean }) {
 }
 
 // Claude pense qu'elle n'attend plus de réponse : le pilote l'accepte, ou la garde.
-function PropositionDeRangement() {
+function PropositionDeRangement({ p }: { p: DecisionRangeable }) {
   const { s, gestes, decider, occupe, maintenant } = useDecision();
-  const p = proposition(s)!;
   const { icone, nom } = RANGEMENTS[p];
   const date = s.tri?.echeance ?? s.echeance;
   return (

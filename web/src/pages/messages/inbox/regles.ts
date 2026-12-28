@@ -73,10 +73,10 @@ export function nature(s: SujetVue): Nature {
 }
 
 const rangeable = (d: DecisionTri): d is DecisionRangeable => d in RANGEMENTS;
-// Ce que Claude propose de ranger. Une réponse déjà copiée par le pilote attend sa confirmation :
-// elle ne se range plus.
+// Ce que Claude propose de ranger. Ce que le pilote a commencé, réponse copiée ou texte en cours, ne
+// se range plus sans lui.
 export const proposition = (s: SujetVue): DecisionRangeable | null =>
-  s.type !== 'a_valider' && !s.reponseCopieeLe && s.tri && rangeable(s.tri.decision)
+  s.type !== 'a_valider' && !s.reponseCopieeLe && !s.brouillon && s.tri && rangeable(s.tri.decision)
     ? s.tri.decision
     : null;
 

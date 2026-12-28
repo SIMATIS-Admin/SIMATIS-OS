@@ -9,7 +9,7 @@ export type Fait = {
   annuler?: () => Promise<Fait | void>;
 };
 
-const DUREE = 8_000;
+const DUREE = 10_000;
 
 // Ce qui vient d'être fait, avec de quoi revenir dessus.
 export function Annonce({

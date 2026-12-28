@@ -125,6 +125,9 @@ export function Entree({
     return f ? f() !== false : false;
   });
 
+  // Ce que Claude propose entre-temps attend la prochaine ouverture : rien ne bouge sous la frappe.
+  const offerte = useRef(proposition(s) !== null);
+  const offre = offerte.current ? proposition(s) : null;
   const rangeable = s.type !== 'a_valider';
   const g = genre(s);
   const attend = enAttente(s, maintenant);
@@ -138,6 +141,7 @@ export function Entree({
     slug,
     s,
     suivante,
+    offre,
     gestes,
     assistant,
     agir,
@@ -156,7 +160,11 @@ export function Entree({
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
-            if (!e.repeat) principal();
+            if (e.repeat || !(e.target instanceof Element)) return;
+            // Dans un formulaire ou un menu, c'est lui qu'on valide, pas l'entrée.
+            const formulaire = e.target.closest('form');
+            if (formulaire) formulaire.requestSubmit();
+            else if (!e.target.closest('.mails-menu')) principal();
           } else if (
             e.key === 'Escape' &&
             !e.defaultPrevented &&
@@ -376,7 +384,7 @@ export function Entree({
               <p className="inbox-resume">{s.resume}</p>
             )}
             <Origine />
-            <Contenu key={`${s.type}${proposition(s) ?? ''}`} />
+            <Contenu key={`${s.type}${offre ?? ''}`} />
           </article>
         </div>
       </section>

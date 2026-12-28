@@ -99,7 +99,9 @@ export function Entrees({
   if (trouvee) gardee.current = trouvee;
   const ouverte = trouvee ?? (gardee.current?.id === entree ? gardee.current : null);
   const [partie, setPartie] = useState<string | null>(null);
-  const [occupe, setOccupe] = useState(false);
+  const [envois, setEnvois] = useState<ReadonlySet<string>>(new Set());
+  // Son envoi est en route ; les autres entrées se décident pendant ce temps.
+  const occupe = entree !== undefined && envois.has(entree);
 
   // La revue : les entrées dans l'ordre où elles étaient. Ce qui est décidé se lit dans la liste, une
   // annulation compte donc de nouveau comme à faire.
@@ -148,12 +150,15 @@ export function Entrees({
       void geste().finally(() => setPartie((p) => (p === id ? null : p)));
       return;
     }
-    setOccupe(true);
+    const id = entree!;
+    const enRoute = (oui: boolean) =>
+      setEnvois((e) => new Set(oui ? [...e, id] : [...e].filter((x) => x !== id)));
+    enRoute(true);
     void geste()
       .then((fait) => {
         if (fait && present.current.entree === entree) avancer();
       })
-      .finally(() => setOccupe(false));
+      .finally(() => enRoute(false));
   };
   /* ---------- Ajouter ---------- */
   const [aCorriger, setACorriger] = useState<string | null>(null);
