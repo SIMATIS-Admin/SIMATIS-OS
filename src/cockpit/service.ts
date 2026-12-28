@@ -1,11 +1,12 @@
 // Assemblage du cockpit de Mon activité : lit les sources (agenda, tâches et sujets du périmètre,
 // publications, objectif, mesures), place le programme du jour et l'enregistre. L'agenda Google
 // n'est jamais écrit : seule la lecture des événements (`rendezVous`) y touche.
-import { and, eq, gte, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
 import type { GoogleOptions } from '../connecteurs/google/google.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
+import { devis } from '../conversion/schema.js';
 import { opportunites, taches } from '../crm/schema.js';
 import { updateTache } from '../crm/taches.js';
 import type { Database, Executor, Tx } from '../db.js';
@@ -17,10 +18,12 @@ import { instances, type Instance } from '../instances/schema.js';
 import { listInstances, perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { marketingPublications } from '../marketing/schema.js';
+import { mailsARepondre } from '../messages/lecture.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import { prospectionBrouillons, prospectionCampagnes } from '../prospection/schema.js';
 import { relancesDeLEspace } from '../routines/relances-cockpit.js';
 import { agendaDuPilote } from './agenda-pilote.js';
+import { compterEntrees, type AttenteCockpit, type EntreeOuverte } from './attente.js';
 import { classerEvenement, estJourOff, HORIZON_JOURS, prochainJourTravaille } from './agenda.js';
 import { ecrireJour, lireJour, type JourCockpit } from './jours.js';
 import { affairesRecurrentes, compterEntonnoir, quotaSalesnav, rythmeReel } from './mesures.js';
@@ -86,8 +89,8 @@ export type SelectionDuJour = {
   enCours: (Candidat & { depuis: string }) | null;
   // Les plus récents d'abord.
   faits: ElementFait[];
-  // Rendez-vous et créneaux réservés du jour, dans l'ordre.
-  agenda: { titre: string; debut: string; fin: string; reserve: boolean }[];
+  // Rendez-vous et créneaux réservés du jour, dans l'ordre. Un rendez-vous mène à sa fiche.
+  agenda: { titre: string; debut: string; fin: string; reserve: boolean; lien: string | null }[];
   heures: { debut: string; fin: string };
   off: boolean;
   // Jour ouvré vers lequel « reporter » envoie une tâche (jours off sautés).
@@ -98,6 +101,7 @@ export type SelectionDuJour = {
 
 export type JourDuCockpit = {
   selection: SelectionDuJour;
+  attente: AttenteCockpit;
   programme: Programme;
   presence: Presence;
   agenda: 'ok' | 'non_configure' | 'erreur';
@@ -155,11 +159,23 @@ const campagneARelire = sql<string | null>`(
   limit 1
 )`;
 
+// Le devis que le pilote est en train d'écrire pour l'affaire de la tâche.
+const devisEnBrouillon = sql<string | null>`(
+  select ${devis.id}
+  from ${devis}
+  where ${devis.opportuniteId} = ${taches.opportuniteId}
+    and ${devis.instanceId} = ${currentInstance}
+    and ${devis.statut} = 'brouillon'
+  order by ${devis.createdAt} desc
+  limit 1
+)`;
+
 async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string) {
   const debutJour = zoned(jour, '00:00', FUSEAU);
   const finJour = zoned(decaler(jour, 1), '00:00', FUSEAU);
   const lignesTaches: TacheCandidate[] = [];
   const lignesSujets: (EntreesProgramme['sujets'][number] & { echeance: Date | null })[] = [];
+  const entrees: EntreeOuverte[] = [];
   const faits: ElementFait[] = [];
   const relances: SelectionDuJour['relances'] = {};
   for (const instance of liste) {
@@ -183,6 +199,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           notes: taches.notes,
           personneId: sql<string | null>`coalesce(${taches.contactId}, ${opportunites.contactId})`,
           campagneId: campagneARelire,
+          devisId: devisEnBrouillon,
         })
         .from(taches)
         .leftJoin(
@@ -200,16 +217,17 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           ),
         );
       const s = await tx
-        .select({ id: sujets.id, titre: sujets.titre, echeance: sujets.echeance })
+        .select({
+          id: sujets.id,
+          titre: sujets.titre,
+          echeance: sujets.echeance,
+          type: sujets.type,
+          origine: sujets.origine,
+          proposee: sql<boolean>`coalesce(${sujets.tri}->>'etat' = 'propose', false)`,
+        })
         .from(sujets)
-        .where(
-          and(
-            eq(sujets.instanceId, currentInstance),
-            aDecider,
-            // Une proposition se valide ou s'écarte dans l'Inbox : elle n'a pas de case à cocher.
-            ne(sujets.type, 'a_valider'),
-          ),
-        );
+        .where(and(eq(sujets.instanceId, currentInstance), aDecider));
+      entrees.push(...s);
       const tachesFaites = await tx
         .select({ id: taches.id, titre: taches.titre, faitAt: taches.faitAt })
         .from(taches)
@@ -260,10 +278,15 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           ...(missionIndicateurId ? { mission: true } : {}),
         })),
       );
-      lignesSujets.push(...s.map((x) => ({ ...x, slug: instance.slug })));
+      lignesSujets.push(
+        ...s
+          // Une proposition se valide ou s'écarte dans l'Inbox : elle n'a pas de case à cocher.
+          .filter((x) => x.type !== 'a_valider')
+          .map(({ id, titre, echeance }) => ({ id, titre, echeance, slug: instance.slug })),
+      );
     });
   }
-  return { taches: lignesTaches, sujets: lignesSujets, faits, relances };
+  return { taches: lignesTaches, sujets: lignesSujets, entrees, faits, relances };
 }
 
 // Le temps prévu et réalisé de la semaine et du mois du jour, par espace du périmètre. Une seule
@@ -428,6 +451,10 @@ async function assembler(
   });
 
   const travail = await travailDuPerimetre(db, liste, jour);
+  const attente: AttenteCockpit = {
+    inbox: compterEntrees(travail.entrees),
+    mails: await withInstance(db, propre.id, (tx) => mailsARepondre(tx, maintenant)),
+  };
   const entrees: EntreesProgramme = {
     jour,
     maintenant,
@@ -455,6 +482,10 @@ async function assembler(
       debut: e.debut.toISOString(),
       fin: e.fin.toISOString(),
       reserve: genre === 'reserve',
+      lien:
+        genre === 'reserve'
+          ? null
+          : `#/${lecture.espaces.get(e.id) ?? propre.slug}/fiche/rdv/${encodeURIComponent(e.id)}`,
     })),
     heures: {
       debut: zoned(jour, objectif.heures.debut, FUSEAU).toISOString(),
@@ -505,6 +536,7 @@ async function assembler(
   return {
     entrees,
     selection,
+    attente,
     mandatChoisi,
     presence,
     agenda: lecture.etat,
@@ -532,6 +564,7 @@ const reponse = (
   ligne: JourCockpit | null,
 ): JourDuCockpit => ({
   selection: a.selection(ligne),
+  attente: a.attente,
   programme,
   presence: a.presence,
   agenda: a.agenda,

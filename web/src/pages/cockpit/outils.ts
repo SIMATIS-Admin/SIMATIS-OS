@@ -13,6 +13,14 @@ export const duree = (minutes: number) => {
   return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
 };
 
+// Un temps estimé ou restant n'est pas connu à la minute : au-delà de vingt, il se dit par cinq,
+// vers le bas pour ne pas promettre trop.
+export const arrondir = (minutes: number) => (minutes < 20 ? minutes : Math.floor(minutes / 5) * 5);
+
+// « 10 min » ou « 1 h 10 » ne se coupe pas en fin de ligne.
+export const insecable = (texte: string) =>
+  texte.replace(/(\d) (?=(?:h|min|minutes?)\b)/g, '$1\u00a0').replace(/(\sh) (?=\d)/g, '$1\u00a0');
+
 // « 14 h 30 », « 9 h » : l'heure de Paris, quel que soit le fuseau du navigateur.
 export const heureLisible = (instant: string | number) => {
   const [h, m] = new Intl.DateTimeFormat('fr-FR', {
@@ -25,4 +33,11 @@ export const heureLisible = (instant: string | number) => {
     .filter((p) => p.type === 'hour' || p.type === 'minute')
     .map((p) => p.value);
   return `${Number(h)} h${m === '00' ? '' : ` ${m}`}`;
+};
+
+// Pourquoi l'OS n'a pas répondu, en mots de pilote. Le code et l'adresse restent dans la console.
+export const raisonDe = (e: unknown) => {
+  if (e instanceof TypeError) return "L'OS ne répond pas : vérifiez votre connexion.";
+  const texte = e instanceof Error ? e.message : String(e);
+  return /^Erreur \d+ sur /.test(texte) ? "L'OS a rencontré une erreur." : texte;
 };

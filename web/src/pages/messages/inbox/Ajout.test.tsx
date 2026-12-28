@@ -179,6 +179,44 @@ describe('Inbox : ajouter une entrée', () => {
     expect(s.vers('/ajouter')).toHaveLength(1);
   });
 
+  it('une lecture ratée ne perd pas l’entrée confiée à Claude', async () => {
+    const s = ouvrir();
+    await aller();
+    ecrire('Un devis pour les Ateliers');
+    s.enPanne = true;
+    localStorage.setItem(
+      'simatis.inbox.ajout.simatis',
+      JSON.stringify({ id: 'x1', espace: 'simatis' }),
+    );
+    cleanup();
+    render(<EcranEssai />);
+    await waitFor(() => expect(s.vers('/echanges/x1').length).toBeGreaterThan(0));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    s.enPanne = false;
+    act(revenir);
+    expect(await screen.findByText(/^Ajoutée, rattachée à Ateliers Fictifs/)).toBeTruthy();
+    expect(localStorage.getItem('simatis.inbox.ajout.simatis')).toBeNull();
+  });
+
+  it('cesse de suivre une demande que le serveur ne connaît plus', async () => {
+    const s = serveur([]);
+    localStorage.setItem(
+      'simatis.inbox.ajout.simatis',
+      JSON.stringify({ id: 'x1', espace: 'simatis' }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) =>
+        url.includes('/echanges')
+          ? Promise.resolve(Response.json({ error: 'Échange introuvable.' }, { status: 404 }))
+          : s.fetch(url, init),
+      ),
+    );
+    history.replaceState(null, '', '#/simatis/messages/onglet/inbox');
+    render(<EcranEssai />);
+    await waitFor(() => expect(localStorage.getItem('simatis.inbox.ajout.simatis')).toBeNull());
+  });
+
   it('Claude arrêté : « tel quel » reste, et l’écran dit pourquoi', async () => {
     ouvrir(undefined, [], { etat: 'eveille', claude: 'deconnecte' });
     const a = await aller();

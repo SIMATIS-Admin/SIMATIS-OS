@@ -17,6 +17,7 @@ const tache = (id: string, t: Partial<TacheCandidate> = {}): TacheCandidate => (
   entrepriseId: null,
   personneId: null,
   campagneId: null,
+  devisId: null,
   relance: null,
   notes: null,
   ...t,
@@ -100,6 +101,77 @@ describe('trierCandidats', () => {
       ['autre', 30, true],
       ['saisie', 45, false],
       ['s', 5, true],
+    ]);
+  });
+
+  it('relire un mail déjà rédigé prend moins de temps que l’écrire, sauf durée saisie', () => {
+    const mail = { type: 'email' as const, personneId: 'p' };
+    const r = trier({
+      taches: [
+        tache('a-ecrire', mail),
+        tache('attendue', { ...mail, relance: 'attendue' }),
+        tache('prete', { ...mail, relance: 'prete' }),
+        tache('campagne', { ...mail, campagneId: 'k' }),
+        tache('saisie', { ...mail, relance: 'prete', dureeMinutes: 15 }),
+      ],
+    });
+    expect(Object.fromEntries(r.map((c) => [c.sourceId, c.minutes]))).toEqual({
+      'a-ecrire': 5,
+      attendue: 5,
+      prete: 2,
+      campagne: 2,
+      saisie: 15,
+    });
+  });
+
+  it('un appel lié à une personne s’ouvre sur sa fiche d’appel, pas une mission', () => {
+    const appel = { type: 'appel' as const, personneId: 'p' };
+    const r = trier({
+      taches: [
+        tache('appel', appel),
+        tache('sans-personne', { type: 'appel' }),
+        tache('mission', { ...appel, mission: true }),
+        tache('autre', { personneId: 'p' }),
+      ],
+    });
+    expect(r.filter((c) => c.appel).map((c) => [c.sourceId, c.personne])).toEqual([['appel', 'p']]);
+  });
+
+  it('un mail à heure fixée garde sa ligne, mais s’écrit sur place', () => {
+    const mail = {
+      type: 'email' as const,
+      personneId: 'p',
+      avecHeure: true,
+      echeance: new Date(`${JOUR}T14:00:00Z`),
+    };
+    const r = trier({
+      taches: [
+        tache('mail', mail),
+        tache('sans-personne', { ...mail, personneId: null }),
+        tache('campagne', { ...mail, campagneId: 'k' }),
+        tache('mission', { ...mail, mission: true }),
+        tache('appel', { ...mail, type: 'appel' }),
+      ],
+    });
+    expect(r.every((c) => c.urgence === 'heure' && !c.mail)).toBe(true);
+    expect(r.filter((c) => c.ecrire).map((c) => [c.sourceId, c.personne])).toEqual([['mail', 'p']]);
+  });
+
+  it('une tâche de devis ouvre le devis en brouillon de l’affaire', () => {
+    const devis = { opportuniteId: 'o1', devisId: 'd1', slug: 'mandat' };
+    const r = trier({
+      taches: [
+        tache('devis', { ...devis, titre: 'Finir le devis' }),
+        tache('proposition', { ...devis, titre: 'Envoyer la PROPOSITION' }),
+        tache('autre', { ...devis, titre: 'Préparer la visite' }),
+        tache('sans-brouillon', { opportuniteId: 'o1', titre: 'Finir le devis' }),
+      ],
+    });
+    expect(r.map((c) => c.ecran)).toEqual([
+      '#/mandat/devis/ouvrir/d1',
+      '#/mandat/devis/ouvrir/d1',
+      undefined,
+      undefined,
     ]);
   });
 

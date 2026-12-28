@@ -61,7 +61,7 @@ export function Corriger({
       aria-label="Corriger cette entrée"
       onSubmit={(e) => {
         e.preventDefault();
-        if (titre.trim()) void enregistrer();
+        if (titre.trim() && !occupe) void enregistrer();
       }}
     >
       <Champ nom="Titre">

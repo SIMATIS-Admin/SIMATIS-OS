@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ajouterDepuisEchange,
+  ApiError,
   ajouterSujet,
   annulerEchange,
   fetchEchange,
@@ -101,8 +102,11 @@ export function useAjout(
         if (e.erreur) suivre(null);
       }
     } catch (e) {
-      setErreur(dire(e));
-      suivre(null);
+      // Une coupure passe, et Claude travaille toujours : seul un refus met fin au suivi.
+      if (e instanceof ApiError && e.status < 500) {
+        setErreur(dire(e));
+        suivre(null);
+      }
     } finally {
       enLecture.current = false;
     }

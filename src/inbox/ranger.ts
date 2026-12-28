@@ -116,7 +116,7 @@ function triRendu(s: Sujet, parLot: boolean, maintenant: Date): TriSujet | null 
   if (!parLot) return s.statut === 'a_traiter' ? s.tri : choixDuPilote();
   const proposeLe = maintenant.toISOString();
   if (s.tri?.etat === 'acquitte') return { ...s.tri, etat: 'propose', proposeLe };
-  const gardee = s.statut === 'a_traiter' && s.revientLe === null;
+  const gardee = s.statut === 'a_traiter' && !enAttente(s);
   if (gardee && s.tri?.etat === 'ecarte' && s.tri.avant !== undefined)
     return s.tri.avant && { ...s.tri.avant, proposeLe };
   return s.tri;
@@ -152,7 +152,10 @@ export async function remettre(
       await tx
         .update(sujets)
         .set({
-          ...(ouverte ? { revientLe: null, lot: null } : rouvert(maintenant)),
+          ...(ouverte
+            ? { revientLe: null, lot: null }
+            : // Décidée depuis « En attente », elle y retourne avec sa date.
+              { ...rouvert(maintenant), revientLe: parLot && enAttente(s) ? s.revientLe : null }),
           tri: triRendu(s, parLot, maintenant),
           tacheId: null,
         })

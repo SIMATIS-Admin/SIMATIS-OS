@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DossierRdv, PropositionItem, SujetVue } from '../../../api.js';
 import { EcranEssai } from './EcranEssai.js';
-import { entree, serveur } from './essais.js';
+import { entree, revenir, serveur } from './essais.js';
 
 const contact = { id: 'k1', nom: 'Camille Exemple' };
 const preparee = (x: Partial<NonNullable<SujetVue['reponsePreparee']>> = {}) => ({
@@ -13,6 +13,19 @@ const preparee = (x: Partial<NonNullable<SujetVue['reponsePreparee']>> = {}) => 
   prepareeLe: '2027-01-05T08:00:00.000Z',
   ...x,
 });
+const aRepondre: Partial<SujetVue> = {
+  type: 'mail_a_repondre',
+  origine: 'linkedin',
+  lien: 'https://www.linkedin.example/fil',
+  reponsePreparee: preparee(),
+};
+const aClasser: SujetVue['tri'] = {
+  decision: 'classer',
+  raison: 'Information',
+  echeance: null,
+  doublonDe: null,
+};
+const pause = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
 const copier = vi.fn<(t: string) => Promise<void>>();
 const ouvrirPage = vi.fn();
 
@@ -399,6 +412,75 @@ describe('Inbox : ce que montre chaque nature', () => {
     await waitFor(() => expect(s.ouvertes[0]?.brouillon).toBe('Ma version'), { timeout: 6000 });
     await waitFor(() => expect(screen.queryByText(/pas encore gardé/)).toBeNull());
   }, 12_000);
+
+  it('ne remplace pas un texte en cours par ce que Claude propose de ranger', async () => {
+    const s = await ouvrir(aRepondre, entree({ id: 'b', titre: 'La suivante' }));
+    const zone = texte('Votre réponse');
+    zone.focus();
+    fireEvent.change(zone, { target: { value: 'Bonjour, j' } });
+    s.ouvertes = s.ouvertes.map((e) => (e.id === 'a' ? { ...e, tri: aClasser } : e));
+    act(revenir);
+    await pause(100);
+    expect(texte('Votre réponse')).toBe(zone);
+    expect(document.activeElement).toBe(zone);
+    // Le texte gardé, l'entrée n'est plus proposée au rangement.
+    await waitFor(() => expect(s.ouvertes[0]?.brouillon).toBe('Bonjour, j'));
+    fireEvent.click(screen.getByRole('link', { name: 'Retour à la liste' }));
+    await screen.findByRole('link', { name: /Celle-ci/ });
+    expect(screen.queryByText(/Claude propose d’en ranger/)).toBeNull();
+  });
+
+  it('⌘ Entrée n’envoie pas la réponse depuis un formulaire de l’entrée', async () => {
+    const s = await ouvrir(
+      { ...aRepondre, origine: 'partenaire', partage: { chemin: 'q1' } },
+      entree({ id: 'b', titre: 'La suivante' }),
+    );
+    s.autres.set('/repondre', () => ({}));
+    const valider = (champ: HTMLElement) =>
+      fireEvent.keyDown(champ, { key: 'Enter', metaKey: true });
+    fireEvent.click(bouton('Autres actions'));
+    fireEvent.click(bouton('Corriger le titre, la nature ou le client'));
+    const formulaire = screen.getByRole('group', { name: 'Corriger cette entrée' });
+    const titre = within(formulaire).getByLabelText('Titre');
+    fireEvent.change(titre, { target: { value: 'Nouveau titre' } });
+    valider(titre);
+    await screen.findByRole('region', { name: 'Nouveau titre' });
+    fireEvent.click(bouton('En faire une tâche'));
+    valider(screen.getByLabelText('Tâche pour Camille Exemple'));
+    expect(await partie(s, '/ranger')).toMatchObject({ lignes: [{ id: 'a', rangement: 'tache' }] });
+    expect(s.vers('/repondre')).toEqual([]);
+  });
+
+  it('garde le texte écrit pendant une coupure, même en changeant d’entrée', async () => {
+    const s = await ouvrir(aRepondre, entree({ id: 'b', titre: 'La suivante' }));
+    s.enPanne = true;
+    fireEvent.change(texte('Votre réponse'), { target: { value: 'Ma version longue' } });
+    fireEvent.click(bouton('Entrée suivante'));
+    await screen.findByRole('region', { name: 'La suivante' });
+    expect((await screen.findByRole('alert')).textContent).toContain('Camille Exemple');
+    fireEvent.click(bouton('Entrée précédente'));
+    await screen.findByRole('region', { name: 'Celle-ci' });
+    expect(texte('Votre réponse').value).toBe('Ma version longue');
+    fireEvent.click(bouton('Entrée suivante'));
+    await screen.findByRole('region', { name: 'La suivante' });
+    s.enPanne = false;
+    await waitFor(() => expect(s.ouvertes[0]?.brouillon).toBe('Ma version longue'), {
+      timeout: 9_000,
+    });
+  }, 15_000);
+
+  it('n’envoie pas l’ancien texte pendant que Claude le réécrit', async () => {
+    const s = await ouvrir({ ...aRepondre, origine: 'partenaire', partage: { chemin: 'q1' } });
+    const demandeLe = new Date().toISOString();
+    s.autres.set('/inbox/assistant', () => ({
+      messages: [],
+      enCours: { demandeLe, ids: ['a'], mode: 'entree' },
+    }));
+    expect(bouton('Envoyer la réponse').hasAttribute('disabled')).toBe(false);
+    fireEvent.click(bouton('Plus court'));
+    await screen.findByRole('button', { name: 'Ne plus attendre' });
+    expect(bouton('Envoyer la réponse').hasAttribute('disabled')).toBe(true);
+  });
 
   it('montre le message d’origine en entier', async () => {
     const long = `Début. ${'Une phrase de plus. '.repeat(60)}Fin du message.`;

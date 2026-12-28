@@ -1,6 +1,6 @@
 // L'agenda tel que le cockpit le compte : Google, plus les rendez-vous créés dans l'OS que Google
 // n'a pas reçus (copie refusée, simulation, agenda non connecté). Le jour et la semaine lisent ici.
-import { and, eq, gt, like, lt, ne } from 'drizzle-orm';
+import { and, eq, gt, inArray, like, lt, ne } from 'drizzle-orm';
 import type { Evenement } from '../connecteurs/google/google.js';
 import { rendezVous as tableRendezVous } from '../crm/schema.js';
 import type { Executor } from '../db.js';
@@ -19,13 +19,20 @@ export async function agendaDuPilote(
   deps: CockpitDeps,
   debut: Date,
   fin: Date,
-): Promise<Pick<Awaited<ReturnType<typeof rendezVous>>, 'rdv' | 'etat'>> {
+): Promise<
+  Pick<Awaited<ReturnType<typeof rendezVous>>, 'rdv' | 'etat'> & {
+    // Espace de chaque rendez-vous créé dans l'OS : sa fiche ne s'ouvre que là.
+    espaces: Map<string, string>;
+  }
+> {
   const { rdv, etat } = await rendezVous(propre, agenda, deps, debut, fin, {
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
     tempsDuPilote: true,
   });
   // La copie Google porte l'identifiant de l'OS : déplacée à la main, c'est son heure qui compte.
   const connus = new Set(rdv.map((e) => e.id));
+  const copies = [...connus].filter((id) => id.startsWith('os:'));
+  const espaces = new Map<string, string>();
   const deLOs: Evenement[] = [];
   for (const instance of perimetre)
     await withInstance(db, instance.id, async (tx) => {
@@ -43,8 +50,20 @@ export async function agendaDuPilote(
             lt(tableRendezVous.debut, fin),
           ),
         );
+      if (copies.length > 0)
+        for (const { eventId } of await tx
+          .select({ eventId: tableRendezVous.eventId })
+          .from(tableRendezVous)
+          .where(
+            and(
+              eq(tableRendezVous.instanceId, currentInstance),
+              inArray(tableRendezVous.eventId, copies),
+            ),
+          ))
+          espaces.set(eventId, instance.slug);
       for (const l of lignes)
-        if (l.debut && l.fin && !connus.has(l.eventId))
+        if (l.debut && l.fin && !connus.has(l.eventId)) {
+          espaces.set(l.eventId, instance.slug);
           deLOs.push({
             id: l.eventId,
             titre: l.titre,
@@ -57,6 +76,11 @@ export async function agendaDuPilote(
             couleur: null,
             lien: null,
           });
+        }
     });
-  return { rdv: [...rdv, ...deLOs].sort((a, b) => a.debut.getTime() - b.debut.getTime()), etat };
+  return {
+    rdv: [...rdv, ...deLOs].sort((a, b) => a.debut.getTime() - b.debut.getTime()),
+    etat,
+    espaces,
+  };
 }

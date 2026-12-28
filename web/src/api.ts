@@ -4923,6 +4923,10 @@ export type CandidatCockpit = {
   fiche?: string;
   // Tâche « Confier une mission » : le bouton qui l'envoie à l'équipe du client s'y affiche.
   mission?: boolean;
+  // Appel à une personne connue : sa fiche d'appel s'ouvre sur place.
+  appel?: true;
+  // Mail à heure fixée : il garde sa ligne, et s'écrit sur place.
+  ecrire?: true;
   // Mail que l'écran regroupe avec ceux du même espace ; « autre » : aucune personne liée ;
   // « campagne » : déjà rédigé, à relire dans `campagne` ; « prete » : préparé par la routine de
   // relance, à relire ; « attendue » : elle le préparera.
@@ -4937,7 +4941,30 @@ export type FaitCockpit = Pick<
   CandidatCockpit,
   'id' | 'genre' | 'sourceId' | 'espace' | 'titre'
 > & { faitAt: string };
-export type CreneauCockpit = { titre: string; debut: string; fin: string; reserve: boolean };
+export type CreneauCockpit = {
+  titre: string;
+  debut: string;
+  fin: string;
+  reserve: boolean;
+  // Fiche du rendez-vous ; null pour un créneau réservé.
+  lien: string | null;
+};
+// Miroir de src/cockpit/attente.ts : ce qui attend une décision hors des tâches.
+export type NatureEntree =
+  | 'visio'
+  | 'linkedin'
+  | 'test'
+  | 'mail_a_repondre'
+  | 'devis'
+  | 'diagnostic'
+  | 'compte_rendu'
+  | 'brouillon_non_envoye'
+  | 'a_valider'
+  | 'autre';
+export type AttenteCockpit = {
+  inbox: { n: number; natures: Partial<Record<NatureEntree, number>>; proposees: number };
+  mails: { n: number; noms: string[] };
+};
 export type SelectionCockpit = {
   // Déjà triés par le serveur : l'écran y prend ce qui tient dans le temps choisi.
   candidats: CandidatCockpit[];
@@ -5001,6 +5028,7 @@ export type MissionConfieeCockpit = { mission: string; etat: string; titre: stri
 export type JourCockpit = {
   programme: { espaceDuJour: string };
   selection: SelectionCockpit;
+  attente: AttenteCockpit;
   presence: { slug: string | null; inconnus: string[]; autres: string[] };
   agenda: 'ok' | 'non_configure' | 'erreur';
   ouJenSuis: {

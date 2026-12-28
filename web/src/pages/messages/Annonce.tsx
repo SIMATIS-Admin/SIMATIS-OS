@@ -13,7 +13,7 @@ export type Fait = {
   tenir?: boolean;
 };
 
-const DUREE = 8_000;
+const DUREE = 10_000;
 
 // Ce qui vient d'être fait, avec de quoi revenir dessus.
 export function Annonce({

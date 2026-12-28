@@ -93,6 +93,7 @@ describe('Inbox : ce qui est déjà fait', () => {
         issue: 'reponse',
         origine: 'messagerie',
         conversation: 'c1',
+        recuLe: a(5, 9),
         brouillon: 'Bonjour Camille, c’est noté.',
         reponsePreparee: {
           objet: null,
@@ -148,12 +149,12 @@ describe('Inbox : ce qui est déjà fait', () => {
     expect(await ligne('Classée')).toBeTruthy();
   });
 
-  it('dit qu’une tâche déjà partie dans le CRM y reste', async () => {
+  it('dit qu’une tâche changée ou partie dans le CRM y reste', async () => {
     const s = ouvrir([close({ id: 'z', titre: 'En tâche', statut: 'tache', tacheId: 't' })]);
     s.autres.set('/inbox/remettre', () => ({ faits: ['z'], refuses: [], tachesGardees: 1 }));
     fireEvent.click(bouton('Remettre à décider', await deplier('En tâche')));
     expect((await screen.findByRole('alert')).textContent).toBe(
-      '1 tâche déjà partie dans le CRM y reste.',
+      '1 tâche reste : elle a été changée depuis, ou envoyée dans le CRM.',
     );
   });
 

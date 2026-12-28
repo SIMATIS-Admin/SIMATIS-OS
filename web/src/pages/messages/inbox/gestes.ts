@@ -95,7 +95,7 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
   const reste = (r: Awaited<ReturnType<typeof remettreSujets>>, visees: SujetVue[]) =>
     r.tachesGardees > 0
       ? {
-          refus: `${pluriel(r.tachesGardees, 'tâche déjà partie dans le CRM y reste', 'tâches déjà parties dans le CRM y restent')}.`,
+          refus: `${pluriel(r.tachesGardees, 'tâche reste : elle a', 'tâches restent : elles ont')} été changée${s1(r.tachesGardees)} depuis, ou envoyée${s1(r.tachesGardees)} dans le CRM.`,
         }
       : refus(r, visees);
   const remettre = (lot: string) => async (): Promise<Fait> => {
@@ -227,7 +227,6 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
       const visees = trouver(ids);
       const tard = visees.filter((s) => apresPromesse(iso, s.echeance));
       const quand = quandRevient(iso, maintenant);
-      const avant = visees.length === 1 ? visees[0]!.revientLe : null;
       return agir({
         visees,
         montrer: avec(ids, { revientLe: iso }),
@@ -242,10 +241,20 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
                   ? `${n} entrées reviennent ${quand}${tard.length ? `, dont ${tard.length} après la date promise` : ''}.`
                   : `${enTete(nommee(visees[0]!))} : revient ${quand}${tard[0]?.echeance ? `, après la date promise (${jourDit(tard[0].echeance, maintenant)})` : ''}.`,
             ...refus(r, entrees ?? []),
-            annuler: async () => {
-              const encore = avant && Date.parse(avant) > Date.now() ? avant : null;
-              await attendreSujets(slug, r.faits, encore);
-            },
+            ...(n === 0
+              ? {}
+              : {
+                  // Chacune retrouve la date qu'elle avait, si elle est encore à venir.
+                  annuler: async () => {
+                    const parDate = new Map<string | null, string[]>();
+                    for (const s of visees.filter((x) => r.faits.includes(x.id))) {
+                      const date = enAttente(s) ? s.revientLe : null;
+                      parDate.set(date, [...(parDate.get(date) ?? []), s.id]);
+                    }
+                    for (const [date, siennes] of parDate)
+                      await attendreSujets(slug, siennes, date);
+                  },
+                }),
           };
         },
       });

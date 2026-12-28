@@ -64,8 +64,8 @@ const copier = async (texte: string) => navigator.clipboard.writeText(texte);
 /* ---------- LinkedIn ---------- */
 
 export function ReponseLinkedIn() {
-  const { s, noter, agir, decider, gestes } = useDecision();
-  const { texte, ecrire, etat, modifie } = useBrouillon(s, s.reponsePreparee?.texte ?? '', noter);
+  const { s, agir, decider, gestes } = useDecision();
+  const { texte, ecrire, etat, modifie } = useBrouillon(s.reponsePreparee?.texte ?? '');
   const [alerte, setAlerte] = useState<string | null>(null);
   const [lancee, setLancee] = useState(false);
   const lien = lienWeb(s.lien);
@@ -156,8 +156,9 @@ const objetDeReponse = (titre: string) =>
   `Re : ${titre.replace(/^((Répondre à|Lire le message de) \S+|.+ demande) : /, '')}`;
 
 export function ReponsePartenaire() {
-  const { s, noter } = useDecision();
-  const { texte, ecrire, etat, modifie } = useBrouillon(s, s.reponsePreparee?.texte ?? '', noter);
+  const { s, assistant } = useDecision();
+  const { texte, ecrire, etat, modifie } = useBrouillon(s.reponsePreparee?.texte ?? '');
+  const reecrit = assistant.enCours(s.id) === 'ici';
   const [objet, setObjet] = useState(s.reponsePreparee?.objet ?? objetDeReponse(s.titre));
   const envoyer = useEnvoi();
   const id = useId();
@@ -188,7 +189,7 @@ export function ReponsePartenaire() {
       <Pied texte={{ lu: texte, ecrire }}>
         <Principal
           icone="send"
-          disabled={!texte.trim() || !objet.trim()}
+          disabled={!texte.trim() || !objet.trim() || reecrit}
           onClick={() =>
             envoyer(
               () => repondreSujet(s.instance.slug, s.id, { sujet: objet.trim(), corps: texte }),
@@ -225,10 +226,10 @@ function useCampagne(): ReponseCampagne | null {
 }
 
 export function ReponseMail() {
-  const { s, noter, occupe } = useDecision();
+  const { s, occupe } = useDecision();
   const prete = s.reponsePreparee;
   const brouillon = lienWeb(prete?.lienBrouillon ?? null);
-  const { texte, ecrire, etat, modifie } = useBrouillon(s, prete?.texte ?? '', noter);
+  const { texte, ecrire, etat, modifie } = useBrouillon(prete?.texte ?? '');
   const [alerte, setAlerte] = useState<string | null>(null);
   const [copie, setCopie] = useState(false);
   const [redige, setRedige] = useState(false);

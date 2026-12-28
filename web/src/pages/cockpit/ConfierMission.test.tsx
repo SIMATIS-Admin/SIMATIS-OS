@@ -45,6 +45,7 @@ const dans = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOS
 
 const jour = (elements: CandidatCockpit[], modif: Partial<JourCockpit> = {}): JourCockpit => ({
   programme: { espaceDuJour: 'simatis' },
+  attente: { inbox: { n: 0, natures: {}, proposees: 0 }, mails: { n: 0, noms: [] } },
   selection: {
     candidats: elements,
     enCours: null,
@@ -88,13 +89,7 @@ const brouillon = (
 });
 
 const Ecran = () => (
-  <Aujourdhui
-    slug="simatis"
-    inbox={{ nom: 'Inbox', etat: 'rien à traiter' }}
-    onInbox={() => undefined}
-    aConfirmer={0}
-    rubriques={[]}
-  />
+  <Aujourdhui slug="simatis" dansBoite="dans l’Inbox" aConfirmer={0} rubriques={[]} />
 );
 const ouvrirMissions = async () => {
   await screen.findByRole('region', { name: /^À faire/ });

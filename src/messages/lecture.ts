@@ -468,3 +468,22 @@ export async function imagesIntegrees(
     }),
   };
 }
+
+const NOMS_MAX = 3;
+
+// Pour le Cockpit : combien de conversations attendent une réponse, et de qui, la plus récente
+// d'abord.
+export async function mailsARepondre(
+  tx: Tx,
+  maintenant: Date,
+): Promise<{ n: number; noms: string[] }> {
+  const lignes = await tx
+    .select({ interlocuteurs: mailConversations.interlocuteurs })
+    .from(mailConversations)
+    .where(and(deLInstance, attend(maintenant)))
+    .orderBy(desc(mailConversations.dernierAt), desc(mailConversations.id));
+  const noms = lignes.flatMap(({ interlocuteurs: [premier] }) =>
+    premier ? [premier.nom || premier.adresse] : [],
+  );
+  return { n: lignes.length, noms: [...new Set(noms)].slice(0, NOMS_MAX) };
+}
