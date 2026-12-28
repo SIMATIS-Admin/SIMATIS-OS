@@ -93,6 +93,7 @@ describe('Inbox : ce qui est déjà fait', () => {
         issue: 'reponse',
         origine: 'messagerie',
         conversation: 'c1',
+        recuLe: a(5, 9),
         brouillon: 'Bonjour Camille, c’est noté.',
         reponsePreparee: {
           objet: null,
