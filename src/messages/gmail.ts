@@ -4,13 +4,14 @@ import { GoogleError } from '../connecteurs/google/oauth.js';
 import type { SyncCtx } from '../connexions/types.js';
 import { lireAdresses, decoderEnTete } from './en-tetes.js';
 import {
-  IMAGES_AFFICHABLES,
-  SourceIndisponible,
-  type Emplacement,
-  type MessageLu,
-  type PieceLue,
-  type SourceMail,
-} from './types.js';
+  corpsDe,
+  decoderTexte,
+  nettoyerExtrait,
+  piecesDe,
+  piecesLues,
+  type Partie,
+} from './mime.js';
+import { SourceIndisponible, type Emplacement, type MessageLu, type SourceMail } from './types.js';
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const EN_PARALLELE = 8;
@@ -84,62 +85,15 @@ async function parLots<T, R>(liste: T[], faire: (x: T) => Promise<R>): Promise<R
 const enTete = (headers: EnTetes | undefined, nom: string): string | null =>
   headers?.find((h) => h.name.toLowerCase() === nom)?.value.trim() || null;
 
-const echapper = (texte: string) =>
-  texte.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-// L'extrait de Gmail est échappé, et souvent rempli de caractères invisibles par les lettres.
-const nettoyerExtrait = (extrait: string) =>
-  extrait
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/\u00ad|\u034f|[\u200b-\u200f]|\u2060|\ufeff/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-function decoderTexte(octets: Buffer, headers: EnTetes | undefined): string {
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(octets);
-  } catch {
-    const jeu = /charset="?([^\s";]+)/i.exec(enTete(headers, 'content-type') ?? '')?.[1];
-    try {
-      return new TextDecoder(jeu ?? 'windows-1252').decode(octets);
-    } catch {
-      return octets.toString('latin1');
-    }
-  }
-}
-
-const cidDe = (p: Part) => enTete(p.headers, 'content-id')?.replace(/^<|>$/g, '') ?? null;
-// Gmail donne un Content-ID à toutes ses pièces, PDF compris : seule compte l'image que le texte cite.
-function placee({ type, cid }: PieceLue, html: string | null): boolean {
-  if (!cid || !IMAGES_AFFICHABLES.includes(type.toLowerCase())) return false;
-  const cites = html?.toLowerCase() ?? '';
-  return [cid, encodeURIComponent(cid.toWellFormed())].some((c) =>
-    cites.includes(`cid:${c.toLowerCase()}`),
-  );
-}
-const estPiece = (p: Part) =>
-  !!p.filename || ((p.mimeType ?? '').startsWith('image/') && cidDe(p) !== null);
-
-// Une pièce peut être un mail transféré, qui a ses propres parties : on n'y descend pas.
-function pieces(p: Part): { lue: PieceLue; corps: Part['body'] }[] {
-  if (!estPiece(p)) return p.parts?.flatMap(pieces) ?? [];
-  return [
-    {
-      lue: {
-        cle: p.partId ?? '',
-        nom: p.filename || 'image',
-        type: p.mimeType ?? 'application/octet-stream',
-        taille: p.body?.size ?? 0,
-        cid: cidDe(p),
-      },
-      corps: p.body,
-    },
-  ];
-}
+const partie = (p: Part): Partie => ({
+  cle: p.partId ?? '',
+  type: p.mimeType ?? 'application/octet-stream',
+  nom: p.filename ?? '',
+  cid: enTete(p.headers, 'content-id')?.replace(/^<|>$/g, '') ?? null,
+  taille: p.body?.size ?? 0,
+  parties: (p.parts ?? []).map(partie),
+});
+const toutes = (p: Part): Part[] => [p, ...(p.parts ?? []).flatMap(toutes)];
 
 export function sourceGmail(
   ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
@@ -175,39 +129,23 @@ export function sourceGmail(
     return Buffer.from(data ?? '', 'base64url');
   };
 
-  type Corps = { texte: string | null; html: string | null };
-  async function corpsDe(cle: string, p: Part): Promise<Corps> {
-    if (estPiece(p)) return { texte: null, html: null };
-    const type = p.mimeType ?? '';
-    if (type === 'text/plain' || type === 'text/html') {
-      const lu = decoderTexte(await octets(cle, p.body), p.headers);
-      return type === 'text/html' ? { texte: null, html: lu } : { texte: lu, html: null };
-    }
-    if (!type.startsWith('multipart/')) return { texte: null, html: null };
-    const enfants: Corps[] = [];
-    for (const enfant of p.parts ?? []) enfants.push(await corpsDe(cle, enfant));
-    // Versions d'un même contenu : la dernière est la plus riche. Sinon, des morceaux à la suite.
-    if (type === 'multipart/alternative')
-      return {
-        texte: enfants.findLast((c) => c.texte !== null)?.texte ?? null,
-        html: enfants.findLast((c) => c.html !== null)?.html ?? null,
-      };
-    const textes = enfants.flatMap((c) => (c.texte === null ? [] : [c.texte]));
-    const html = enfants.some((c) => c.html !== null)
-      ? enfants
-          .flatMap((c) => c.html ?? (c.texte === null ? [] : `<pre>${echapper(c.texte)}</pre>`))
-          .join('\n')
-      : null;
-    return { texte: textes.length > 0 ? textes.join('\n') : null, html };
-  }
-
   async function convertir(m: MessageGmail): Promise<MessageLu> {
     const h = m.payload?.headers;
     const recuLe = new Date(Number(m.internalDate));
     if (Number.isNaN(recuLe.getTime())) throw new Error('Date de réception illisible');
     const labels = m.labelIds ?? [];
     const de = enTete(h, 'from');
-    const corps = m.payload ? await corpsDe(m.id, m.payload) : { texte: null, html: null };
+    const parts = m.payload ? toutes(m.payload) : [];
+    const mail = m.payload && partie(m.payload);
+    const corps = mail
+      ? await corpsDe(mail, async ({ cle }) => {
+          const p = parts.find((x) => (x.partId ?? '') === cle);
+          return decoderTexte(
+            await octets(m.id, p?.body),
+            /charset="?([^\s";]+)/i.exec(enTete(p?.headers, 'content-type') ?? '')?.[1],
+          );
+        })
+      : { texte: null, html: null };
     return {
       cle: m.id,
       cleFil: m.threadId ?? m.id,
@@ -228,9 +166,7 @@ export function sourceGmail(
       suivi: labels.includes('STARRED'),
       emplacements: EMPLACEMENTS.filter(([l]) => labels.includes(l)).map(([, e]) => e),
       libelles: labels.filter((l) => !SYSTEME.test(l)),
-      pieces: (m.payload ? pieces(m.payload) : []).map(({ lue }) =>
-        placee(lue, corps.html) ? lue : { ...lue, cid: null },
-      ),
+      pieces: mail ? piecesLues(mail, corps.html) : [],
     };
   }
 
@@ -258,6 +194,7 @@ export function sourceGmail(
   }
 
   return {
+    fournisseur: 'gmail',
     async profil() {
       const p = await get<{ emailAddress?: string; messagesTotal?: number; historyId?: string }>(
         '/profile',
@@ -378,11 +315,13 @@ export function sourceGmail(
     // Google ne garantit stable que le numéro de partie : l'identifiant de la pièce se relit.
     async pieces(cleMessage, cles) {
       const m = await lireBrut(cleMessage);
-      const voulues = m?.payload ? pieces(m.payload).filter((p) => cles.includes(p.lue.cle)) : [];
+      if (!m?.payload) return new Map();
+      const parts = toutes(m.payload);
+      const voulues = piecesDe(partie(m.payload)).filter((p) => cles.includes(p.cle));
       return new Map(
-        await parLots(voulues, async (p): Promise<[string, Buffer]> => [
-          p.lue.cle,
-          await octets(cleMessage, p.corps),
+        await parLots(voulues, async ({ cle }): Promise<[string, Buffer]> => [
+          cle,
+          await octets(cleMessage, parts.find((x) => (x.partId ?? '') === cle)?.body),
         ]),
       );
     },

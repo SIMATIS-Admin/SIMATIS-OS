@@ -4,7 +4,13 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
-import { rangerLibelles, rangerMessages, recalculer, retirerMessages } from './copie.js';
+import {
+  rangerEtats,
+  rangerLibelles,
+  rangerMessages,
+  recalculer,
+  retirerMessages,
+} from './copie.js';
 import { mailBoites, mailLibelles, mailMessages, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
@@ -18,6 +24,9 @@ const REESSAYER = 60 * MINUTE;
 const RELIRE_LIBELLES = 60 * MINUTE;
 // Relire une boîte déjà copiée donne des pages sans rien de neuf : on en saute plusieurs d'un coup.
 const PAGES_PAR_PASSAGE = 10;
+const ETATS_PAR_LOT = 500;
+const AUTRE_FOURNISSEUR =
+  'Cette copie vient d’un autre fournisseur que la messagerie branchée dans Paramètres > Connexions.';
 const ATTENTES = [1, 2, 4, 8, 16, 30];
 // `curseur` : null avant la première page, puis la page suivante, puis ceci.
 const FIN = 'fin';
@@ -38,14 +47,19 @@ export async function boiteDe(tx: Tx): Promise<Boite | null> {
   return boite ?? null;
 }
 
-export async function creerBoite(db: Database, instance: Instance, adresse: string): Promise<void> {
+export async function creerBoite(
+  db: Database,
+  instance: Instance,
+  adresse: string,
+  fournisseur: Boite['fournisseur'] = 'gmail',
+): Promise<void> {
   if (instance.type !== 'propre')
     throw new EspaceSansBoite('Les mails ne se copient que dans Mon activité.');
   const voulue = adresse.toLowerCase();
   await withInstance(db, instance.id, async (tx) => {
     await tx
       .insert(mailBoites)
-      .values({ instanceId: instance.id, adresse: voulue })
+      .values({ instanceId: instance.id, adresse: voulue, fournisseur })
       .onConflictDoNothing();
     const boite = await boiteDe(tx);
     if (boite && boite.adresse !== voulue)
@@ -93,15 +107,20 @@ async function unPassage(
     const [libelles, alias] = [await source.libelles(), await source.alias()];
     await ecrire(async (tx, b) => {
       await rangerLibelles(tx, b, libelles);
-      await maj(tx, { alias, libellesAt: maintenant });
+      await maj(tx, { ...(alias ? { alias } : {}), libellesAt: maintenant });
     });
   };
 
+  if (source.fournisseur !== boite.fournisseur) {
+    await ecrire((tx) => maj(tx, { erreur: AUTRE_FOURNISSEUR, aReconnecter: true }));
+    return;
+  }
+  const parPassage = source.lot ?? LOT;
   const profil = await source.profil();
   if (profil.adresse !== boite.adresse) {
     await ecrire((tx) =>
       maj(tx, {
-        erreur: `Google est connecté à un autre compte. Reconnectez ${boite.adresse} dans Paramètres > Connexions.`,
+        erreur: `La messagerie branchée est celle d’un autre compte. Reconnectez ${boite.adresse} dans Paramètres > Connexions.`,
         aReconnecter: true,
       }),
     );
@@ -121,9 +140,25 @@ async function unPassage(
     misDeCote: [],
   };
   const changements = boite.repere === null ? null : await source.changements(boite.repere);
+  // Un mail déjà copié qu'on a lu ou rangé ailleurs : son contenu n'a pas bougé, inutile de le relire.
+  const dejaRanges = new Set<string>();
+  if (changements && source.etats)
+    for (let i = 0; i < changements.touches.length; i += ETATS_PAR_LOT) {
+      const cles = changements.touches.slice(i, i + ETATS_PAR_LOT);
+      const connus = await ecrire((tx, b) =>
+        tx
+          .select({ cle: mailMessages.cle })
+          .from(mailMessages)
+          .where(and(eq(mailMessages.boiteId, b.id), inArray(mailMessages.cle, cles))),
+      );
+      const etats = await source.etats(connus.map((c) => c.cle));
+      await ecrire(async (tx, b) => recalculer(tx, b, await rangerEtats(tx, b, etats, maintenant)));
+      for (const e of etats) dejaRanges.add(e.cle);
+    }
   await ecrire(async (tx, b) => {
     if (!changements) return maj(tx, { ...recommencer, total: profil.total });
-    const { touches, supprimes, repere } = changements;
+    const { supprimes, repere } = changements;
+    const touches = changements.touches.filter((c) => !dejaRanges.has(c));
     const sortis = new Set([...touches, ...supprimes]);
     await recalculer(tx, b, await retirerMessages(tx, b, supprimes));
     const misDeCote = b.misDeCote.filter((c) => !supprimes.includes(c));
@@ -146,7 +181,7 @@ async function unPassage(
     page < PAGES_PAR_PASSAGE &&
     !etat.copieFinieAt &&
     etat.curseur !== FIN &&
-    etat.aLire.length < LOT;
+    etat.aLire.length < parPassage;
     page += 1
   ) {
     const liste = await source.lister(etat.curseur).catch((erreur: unknown) => ({ erreur }));
@@ -179,7 +214,7 @@ async function unPassage(
 
   const memeMinute = etat.lotAt && maintenant.getTime() - etat.lotAt.getTime() < FENETRE;
   const dejaLu = memeMinute ? etat.lotTaille : 0;
-  const lot = etat.aLire.slice(0, Math.max(0, LOT - dejaLu));
+  const lot = etat.aLire.slice(0, Math.max(0, parPassage - dejaLu));
   if (lot.length > 0) {
     await ecrire((tx) =>
       maj(tx, {

@@ -10,12 +10,20 @@ import {
   chercher,
   enTexte,
   normaliser,
+  rangerEtats,
   rangerLibelles,
   rangerMessages,
   recalculer,
   retirerMessages,
 } from './copie.js';
-import { mailBoites, mailConversations, mailMessages, type Boite } from './schema.js';
+import {
+  mailBoites,
+  mailConversations,
+  mailLibelles,
+  mailMessageLibelles,
+  mailMessages,
+  type Boite,
+} from './schema.js';
 import type { MessageLu } from './types.js';
 
 const MOI = 'moi@exemple.example';
@@ -344,5 +352,160 @@ describe('Copie de la boîte mail', () => {
       `select viewname from pg_views where schemaname = 'public' and definition like '%mail\\_%'`,
     );
     expect(rows).toEqual([]);
+  });
+
+  describe('chez un fournisseur sans conversations ni libellés', () => {
+    const id = (cle: string) => `<${cle}@acme.example>`;
+    const nu = (cle: string, plus: Partial<MessageLu> = {}) =>
+      message(cle, { cleFil: null, libellesQuittes: [], ...plus });
+    const fils = async () => {
+      const lignes = await dans(siege, (tx) =>
+        tx
+          .select({ cle: mailMessages.cle, fil: mailMessages.conversationId })
+          .from(mailMessages)
+          .orderBy(mailMessages.cle),
+      );
+      const noms = [...new Set(lignes.map((l) => l.fil))];
+      return Object.fromEntries(lignes.map((l) => [l.cle, noms.indexOf(l.fil)]));
+    };
+    const libellesDe = async (cle: string) =>
+      (
+        await dans(siege, (tx) =>
+          tx
+            .select({ nom: mailLibelles.nom })
+            .from(mailMessageLibelles)
+            .innerJoin(mailLibelles, eq(mailLibelles.id, mailMessageLibelles.libelleId))
+            .innerJoin(mailMessages, eq(mailMessages.id, mailMessageLibelles.messageId))
+            .where(eq(mailMessages.cle, cle))
+            .orderBy(mailLibelles.nom),
+        )
+      ).map((l) => l.nom);
+
+    it('retrouve la conversation d’une réponse par ce qu’elle cite', async () => {
+      await ranger([nu('a'), nu('b', { enReponseA: id('a') })]);
+      await ranger([nu('c', { references: [id('a'), id('b')] }), nu('z')]);
+      expect(await fils()).toEqual({ a: 0, b: 0, c: 0, z: 1 });
+    });
+
+    it('rassemble des réponses arrivées avant le mail auquel elles répondent', async () => {
+      await ranger([nu('d', { enReponseA: id('b') }), nu('c', { enReponseA: id('a') })]);
+      expect(await fils()).toEqual({ c: 0, d: 1 });
+      await dans(siege, (tx) =>
+        tx
+          .update(mailConversations)
+          .set({ sansReponseAt: jour(5) })
+          .where(eq(mailConversations.cleFil, 'd')),
+      );
+      await ranger([nu('b', { enReponseA: id('a') })]);
+      expect(await fils()).toEqual({ b: 0, c: 0, d: 0 });
+      // Le choix fait sur une des deux conversations reste.
+      expect((await seule()).sansReponseAt).toEqual(jour(5));
+      await ranger([nu('a')]);
+      expect(await fils()).toEqual({ a: 0, b: 0, c: 0, d: 0 });
+      expect(await seule()).toMatchObject({ nbMessages: 4 });
+    });
+
+    it('ne change pas de conversation quand un mail est relu', async () => {
+      await ranger([nu('a'), nu('b', { enReponseA: id('a') })]);
+      const [avant] = await conversations();
+      await ranger([nu('a', { lu: true }), nu('b', { enReponseA: id('a'), lu: true })]);
+      expect(await seule()).toMatchObject({ id: avant!.id, nonLus: 0 });
+    });
+
+    it('rejoint une conversation copiée de Gmail', async () => {
+      await ranger([message('g1', { cleFil: 'fil-gmail', messageId: id('g1') })]);
+      await ranger([nu('n1', { enReponseA: id('g1') })]);
+      expect(await seule()).toMatchObject({ cleFil: 'fil-gmail', nbMessages: 2 });
+    });
+
+    it('ajoute et retire les libellés des dossiers sans toucher aux autres', async () => {
+      const [acme, perso] = await dans(siege, (tx) =>
+        tx
+          .insert(mailLibelles)
+          .values(
+            ['Acme', 'Perso'].map((nom) => ({
+              instanceId: siege.id,
+              boiteId: boite.id,
+              cle: nom,
+              nom,
+            })),
+          )
+          .returning(),
+      );
+      await ranger([nu('a', { libelles: ['Acme'] })]);
+      await dans(siege, async (tx) => {
+        const [m] = await tx.select().from(mailMessages);
+        await tx
+          .insert(mailMessageLibelles)
+          .values({ instanceId: siege.id, messageId: m!.id, libelleId: perso!.id });
+      });
+      await ranger([nu('a', { libelles: ['Acme'] })]);
+      expect(await libellesDe('a')).toEqual(['Acme', 'Perso']);
+      await dans(siege, async (tx) => {
+        const touchees = await rangerEtats(
+          tx,
+          boite,
+          [
+            {
+              cle: 'a',
+              lu: true,
+              suivi: true,
+              emplacements: ['corbeille'],
+              libelles: [],
+              libellesQuittes: ['Acme'],
+            },
+          ],
+          jour(9),
+        );
+        await recalculer(tx, boite, touchees);
+      });
+      expect(await libellesDe('a')).toEqual(['Perso']);
+      expect(await seule()).toMatchObject({
+        corbeille: true,
+        suivi: true,
+        nonLus: 0,
+        enBoite: false,
+      });
+      expect(acme!.nom).toBe('Acme');
+    });
+
+    it('laisse l’OS avoir raison tant que son classement n’est pas chez le fournisseur', async () => {
+      await ranger([nu('a')]);
+      await dans(siege, (tx) =>
+        tx.update(mailMessages).set({ emplacements: [], lu: true, aPousserAt: jour(3) }),
+      );
+      await ranger([nu('a', { extrait: 'relu', lu: false })]);
+      const etat = {
+        cle: 'a',
+        lu: false,
+        suivi: true,
+        emplacements: ['boite' as const],
+        libelles: [],
+        libellesQuittes: [],
+      };
+      await dans(siege, (tx) => rangerEtats(tx, boite, [etat], jour(9)));
+      const [m] = await dans(siege, (tx) => tx.select().from(mailMessages));
+      expect(m).toMatchObject({ extrait: 'relu', emplacements: [], lu: true, suivi: false });
+    });
+
+    it('garde les libellés que le fournisseur n’a pas, avec leur couleur', async () => {
+      const lire = () =>
+        dans(siege, (tx) => tx.select().from(mailLibelles).orderBy(mailLibelles.nom));
+      const lui = { ...boite, fournisseur: 'infomaniak' as const };
+      await dans(siege, (tx) =>
+        rangerLibelles(tx, lui, [{ cle: 'Acme', nom: 'Acme', fond: '#16a765', encre: '#ffffff' }]),
+      );
+      await dans(siege, (tx) =>
+        rangerLibelles(tx, lui, [
+          { cle: 'Acme', nom: 'Acme', fond: null, encre: null },
+          { cle: 'Neuf', nom: 'Neuf', fond: null, encre: null },
+        ]),
+      );
+      await dans(siege, (tx) => rangerLibelles(tx, lui, []));
+      expect((await lire()).map((l) => [l.nom, l.fond])).toEqual([
+        ['Acme', '#16a765'],
+        ['Neuf', null],
+      ]);
+    });
   });
 });

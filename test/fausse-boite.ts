@@ -2,6 +2,7 @@ import { SourceIndisponible, type MessageLu, type SourceMail } from '../src/mess
 
 // Boîte mail en mémoire pour les tests : ce que Gmail répondrait, avec ses pannes.
 export class FausseBoite implements SourceMail {
+  fournisseur: SourceMail['fournisseur'] = 'gmail';
   adresse = 'moi@exemple.example';
   messages = new Map<string, MessageLu>();
   libellesDeLaBoite: Awaited<ReturnType<SourceMail['libelles']>> = [];

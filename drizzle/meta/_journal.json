@@ -1072,6 +1072,13 @@
       "when": 1798470356046,
       "tag": "0152_uneven_sunset_bain",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798473577441,
+      "tag": "0153_soft_solo",
+      "breakpoints": true
     }
   ]
 }

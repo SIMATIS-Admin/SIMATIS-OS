@@ -31,6 +31,8 @@ import { echangesAjout, inboxAssistant, reunionsWispr, sujets } from '../inbox/s
 import {
   mailBoites,
   mailConversations,
+  mailDossiers,
+  mailExemplaires,
   mailLibelles,
   mailMessageLibelles,
   mailMessages,
@@ -165,6 +167,8 @@ export const METIER_TABLES = [
   mailMessages,
   mailConversations,
   mailLibelles,
+  mailExemplaires,
+  mailDossiers,
   mailBoites,
   enregistrementsVisio,
   morceauxVisio,
