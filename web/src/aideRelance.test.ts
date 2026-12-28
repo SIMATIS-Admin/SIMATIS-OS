@@ -270,6 +270,15 @@ describe('textes préparés', () => {
     expect(suitesProposees('appel', 'absent')[0]?.libelle).toBe('Rappeler dans 2 jours');
     expect(suitesProposees('mail').at(-1)?.canal).toBeNull();
   });
+
+  it('un mail resté sans réponse se relance par mail 14 jours après', () => {
+    const suite = suitesProposees('mail').find((s) => s.canal === 'email');
+    expect(suite).toEqual({
+      libelle: 'Relancer par mail dans 14 jours',
+      canal: 'email',
+      jours: 14,
+    });
+  });
 });
 
 describe('tri des tâches anciennes', () => {
