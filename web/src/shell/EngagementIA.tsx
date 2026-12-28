@@ -1,21 +1,17 @@
 import { useEffect, useState } from 'react';
 import { fetchOptions, saveOptions, type Options } from '../api.js';
 import claudeMark from '../assets/claude-mark.svg';
-import openaiMark from '../assets/openai-mark.svg';
 
-type Cle = 'claudeEngage' | 'chatgptEngage';
+type Cle = 'claudeEngage';
 
-const IA: { cle: Cle; nom: string; marque: string; classe: 'claude' | 'chatgpt' }[] = [
+const IA: { cle: Cle; nom: string; marque: string; classe: 'claude' }[] = [
   { cle: 'claudeEngage', nom: 'Claude', marque: claudeMark, classe: 'claude' },
-  { cle: 'chatgptEngage', nom: 'ChatGPT', marque: openaiMark, classe: 'chatgpt' },
 ];
 
-// Chaque IA s'engage ou se met de côté indépendamment (coupe la consommation quand le pilote est absent).
-// Les tâches restent attribuées : Codex fait les recherches, Claude le reste.
+// L'IA s'engage ou se met de côté (coupe la consommation quand le pilote est absent).
 export function EngagementIA() {
   const [engage, setEngage] = useState<Record<Cle, boolean>>({
     claudeEngage: true,
-    chatgptEngage: true,
   });
   useEffect(() => {
     void fetchOptions().then(
@@ -23,7 +19,6 @@ export function EngagementIA() {
         o &&
         setEngage({
           claudeEngage: o.claudeEngage !== false,
-          chatgptEngage: o.chatgptEngage !== false,
         }),
       () => undefined,
     );

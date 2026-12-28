@@ -95,8 +95,8 @@ export function RechercheProspects({
         ].join('\n');
         ids = (
           await creerImportBase(slug, {
-            nomFichier: 'Recherche Codex.csv',
-            provenance: 'Recherche Codex',
+            nomFichier: 'Recherche IA.csv',
+            provenance: 'Recherche IA',
             texte,
           })
         ).map((i) => i.id);
@@ -270,7 +270,7 @@ export function RechercheProspects({
       {erreurSuivi && <p role="alert">{erreurSuivi}</p>}
       {occupe && (
         <p role="status">
-          {contacts === null ? 'Codex recherche les contacts…' : 'Ajout en cours…'}
+          {contacts === null ? 'L’IA recherche les contacts…' : 'Ajout en cours…'}
         </p>
       )}
       {contacts !== null && (

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ErreurIA, type ClientIA, type DemandeIA } from './client.js';
 
+// Recherches en attente de l'exécuteur du Mac, quel que soit le moteur (le nom date de Codex).
 export function fileCodex() {
   const travaux = new Map<
     string,
@@ -12,7 +13,7 @@ export function fileCodex() {
         const id = randomUUID();
         const delai = setTimeout(() => {
           travaux.delete(id);
-          reject(new ErreurIA('Le programme Codex local n’a pas répondu.', true));
+          reject(new ErreurIA('L’exécuteur du Mac n’a pas répondu.', true));
         }, 600_000);
         travaux.set(id, {
           demande,
@@ -21,7 +22,7 @@ export function fileCodex() {
             clearTimeout(delai);
             travaux.delete(id);
             if (ok) resolve({ json: resultat, jetons: 0 });
-            else reject(new ErreurIA('La recherche Codex a échoué sur le Mac.', true));
+            else reject(new ErreurIA('La recherche a échoué sur le Mac.', true));
           },
         });
       });
@@ -44,13 +45,13 @@ export function fileCodex() {
   };
 }
 
-// Codex fait les recherches : sans ChatGPT engagé, la demande échoue tout de suite et l'erreur arrive au journal.
-export function exigerChatgptEngage(client: ClientIA, engage: () => Promise<boolean>): ClientIA {
+// Claude fait les recherches : s'il n'est pas engagé, la demande échoue tout de suite et l'erreur arrive au journal.
+export function exigerClaudeEngage(client: ClientIA, engage: () => Promise<boolean>): ClientIA {
   return {
     async demander(demande) {
       if (!(await engage()))
         throw new ErreurIA(
-          'ChatGPT n’est pas engagé : la recherche ne peut pas démarrer. Engagez-le en haut de la fenêtre.',
+          'Claude n’est pas engagé : la recherche ne peut pas démarrer. Engagez-le en haut de la fenêtre.',
           true,
         );
       return client.demander(demande);
