@@ -1,0 +1,67 @@
+/* Les mails qui attendent leur départ : au-dessus de la page et des fenêtres, sans la masquer. */
+.departs {
+  position: fixed;
+  right: 16px;
+  bottom: 64px;
+  z-index: 45;
+  display: grid;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Le message du dernier geste occupe la même place : les départs montent d'un cran. */
+body:has(.aj-message.visible) .departs {
+  bottom: 128px;
+}
+/* Un mail s'écrit dans ce coin : ses boutons restent libres. */
+@media (min-width: 1280px) {
+  body:has(.mails-fenetre) .departs {
+    right: auto;
+    left: 280px;
+    width: 340px;
+  }
+}
+.departs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  min-height: 48px;
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--white);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.departs li > span {
+  flex: 1 1 180px;
+  overflow-wrap: anywhere;
+}
+/* Pas parti, ou pas sûr : l'encart change de couleur. */
+.departs .souci {
+  background: var(--amber-bg);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+.departs .souci button:focus-visible {
+  outline-color: var(--ink);
+}
+.departs button {
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.departs button:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 3px;
+}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
@@ -20,6 +20,8 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../api.js', () => api);
 
+import { DELAI, oublierTout, programmer } from '../departs.js';
+import type { Relance } from '../envoiRelance.js';
 import { AideRelance } from './AideRelance.js';
 
 const opp = (id: number, extra: Record<string, unknown> = {}) => ({
@@ -101,6 +103,8 @@ describe('AideRelance', () => {
   });
   afterEach(() => {
     cleanup();
+    oublierTout();
+    vi.useRealTimers();
     vi.resetAllMocks();
   });
 
@@ -179,8 +183,8 @@ describe('AideRelance', () => {
     render(<AideRelance slug="simatis" />);
     fireEvent.click(await screen.findByRole('button', { name: /Retard Fictif/ }));
     const choix = await screen.findByLabelText<HTMLSelectElement>('Ensuite :');
-    expect(choix.value).toBe('0');
-    fireEvent.change(choix, { target: { value: '1' } });
+    expect(choix.value).toBe('Relancer par téléphone dans 5 jours');
+    fireEvent.change(choix, { target: { value: 'Relancer par mail dans 14 jours' } });
     fireEvent.click(screen.getByRole('button', { name: 'Mail envoyé' }));
     await waitFor(() =>
       expect(api.createTache).toHaveBeenCalledWith(
@@ -275,6 +279,43 @@ describe('AideRelance', () => {
       );
     expect(await screen.findByText('Séquence terminée')).toBeTruthy();
     expect(screen.getByText(/5 action\(s\) passées en revue/)).toBeTruthy();
+  });
+
+  it('un mail en partance ailleurs quitte la liste ; refusé, il y revient', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.envoyerMailRelanceProspection.mockRejectedValue(
+      Object.assign(new Error('refusé'), { status: 400 }),
+    );
+    render(<AideRelance slug="simatis" />);
+    await screen.findByText('Retard Fictif');
+    act(() =>
+      programmer({
+        id: 'simatis:t1',
+        nom: 'Dana',
+        relance: { espace: 'simatis', tacheIds: ['t1'] } as Relance,
+        adresse: '',
+      }),
+    );
+    expect(screen.queryByText('Retard Fictif')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(DELAI));
+    expect(screen.getByText('Retard Fictif')).toBeTruthy();
+  });
+
+  it('un envoi incertain ne se propose pas une seconde fois', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.envoyerMailRelanceProspection.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<AideRelance slug="simatis" />);
+    await screen.findByText('Retard Fictif');
+    act(() =>
+      programmer({
+        id: 'simatis:t1',
+        nom: 'Dana',
+        relance: { espace: 'simatis', tacheIds: ['t1'] } as Relance,
+        adresse: '',
+      }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(DELAI));
+    expect(screen.queryByText('Retard Fictif')).toBeNull();
   });
 
   it("n'offre pas de séquence quand il n'y a rien à faire", async () => {
@@ -508,11 +549,52 @@ describe('AideRelance', () => {
       expect(await within(volet).findByText(/Envoi simulé/)).toBeTruthy();
       expect(api.marquerTacheFaite).not.toHaveBeenCalled();
 
-      api.envoyerMailRelanceProspection.mockRejectedValueOnce(new Error('refusé'));
+      api.envoyerMailRelanceProspection.mockRejectedValueOnce(
+        Object.assign(new Error('refusé'), { status: 400 }),
+      );
       fireEvent.click(within(volet).getByRole('button', { name: /Envoyer le mail/ }));
       // Le motif du serveur est dit : Marc sait quoi corriger avant de réessayer.
       expect(await within(volet).findByText(/L’envoi a échoué.*refusé/)).toBeTruthy();
       expect(api.marquerTacheFaite).not.toHaveBeenCalled();
+      expect(within(volet).getByText(/Action 1 sur/)).toBeTruthy();
+    });
+
+    it('fermer pendant l’envoi attend sa réponse', async () => {
+      let finir: (r: unknown) => void = () => undefined;
+      api.envoyerMailRelanceProspection.mockReturnValueOnce(new Promise((r) => (finir = r)));
+      const volet = await lancer();
+      fireEvent.click(within(volet).getByRole('button', { name: /Envoyer le mail/ }));
+      fireEvent.click(within(volet).getByRole('button', { name: /^Fermer/ }));
+      expect(within(volet).getByText(/Envoi en cours, encore un instant/)).toBeTruthy();
+      finir({ simulation: false });
+      expect(await screen.findByText(/Action 2 sur/)).toBeTruthy();
+    });
+
+    it('mail parti, tâche impossible à cocher : « Continuer » la décale de 7 jours', async () => {
+      api.marquerTacheFaite.mockRejectedValue(new Error('CRM en lecture seule'));
+      const volet = await lancer();
+      fireEvent.click(within(volet).getByRole('button', { name: /Envoyer le mail/ }));
+      fireEvent.click(await within(volet).findByRole('button', { name: 'Continuer' }));
+      expect(await screen.findByText(/Action 2 sur/)).toBeTruthy();
+      expect(api.updateTache).toHaveBeenCalledWith(
+        'simatis',
+        't1',
+        expect.objectContaining({ localSeul: true }),
+      );
+    });
+
+    it('un conseil de ne pas relancer garde la jauge de la séquence', async () => {
+      api.fetchBrouillonsPrepares.mockResolvedValue([
+        {
+          id: 'p1',
+          type: 'relance.ecartee',
+          statut: 'proposee',
+          contenu: { contactId: 'c1', tacheIds: ['t1'], raison: 'x', suite: { action: 'clore' } },
+        },
+      ]);
+      const volet = await lancer();
+      expect(within(volet).getByText('Ne pas relancer Dana Imaginaire')).toBeTruthy();
+      expect(within(volet).getByRole('progressbar')).toBeTruthy();
       expect(within(volet).getByText(/Action 1 sur/)).toBeTruthy();
     });
 

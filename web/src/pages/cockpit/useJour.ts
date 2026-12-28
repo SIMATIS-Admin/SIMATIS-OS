@@ -29,7 +29,7 @@ export function useJour(slug: string, onDisparu: () => void) {
   // affiche le bon jour au matin.
   const jour = jourParis(new Date(maintenant).toISOString());
   // Le jour lu reste avec ses données : passé minuit, celles de la veille ne valent plus.
-  const [lu, setLu] = useState<{ jour: string; donnees: JourCockpit } | null>(null);
+  const [lu, setLu] = useState<{ jour: string; donnees: JourCockpit; le: number } | null>(null);
   const donnees = lu?.jour === jour ? lu.donnees : null;
   const [erreur, setErreur] = useState<string | null>(null);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
@@ -49,10 +49,11 @@ export function useJour(slug: string, onDisparu: () => void) {
   }, []);
   const relire = useCallback(async () => {
     const numero = ++lecture.current;
+    const le = Date.now();
     try {
       const recu = await fetchJourCockpit(slug, jour);
       if (numero !== lecture.current) return;
-      setLu({ jour, donnees: recu });
+      setLu({ jour, donnees: recu, le });
       setErreur(null);
     } catch (e) {
       if (numero !== lecture.current) return;
@@ -130,9 +131,9 @@ export function useJour(slug: string, onDisparu: () => void) {
     maintenant,
     jour,
     donnees,
+    luLe: lu?.le ?? 0,
     erreur,
     erreurAction,
-    setErreurAction,
     message,
     setMessageTenu,
     attente,
