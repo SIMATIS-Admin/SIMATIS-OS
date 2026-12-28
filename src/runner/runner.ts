@@ -259,19 +259,19 @@ export const OUTILS_RELANCE = [
 async function methodeRelance(
   d: Demande,
   cerveau: string | undefined,
-  lire: (skill: string) => Promise<string> = lireSkill,
+  lire: (skill: string, cerveau?: string) => Promise<string> = lireSkill,
 ): Promise<string> {
   if (!d.methode) return '';
   try {
     if (!cerveau) throw new Error('Second cerveau absent');
-    const [skill, reference] = await Promise.all([
-      lire('relancer-par-mail-simatis'),
+    const textes = await Promise.all([
+      lire('relancer-par-mail-simatis', cerveau),
+      lire('naturelle', cerveau),
       readFile(path.join(cerveau, METHODE_MAIL), 'utf8'),
     ]);
     return [
       "Méthode de rédaction du pilote, pour les règles d'arrêt, l'angle et le texte des mails. Les étapes, les outils et les créneaux restent ceux de la routine.",
-      skill,
-      reference,
+      ...textes,
     ].join('\n\n');
   } catch {
     return 'La méthode de rédaction du pilote est inaccessible sur ce poste : applique la skill seule et signale-le dans le rapport.';
@@ -322,11 +322,16 @@ const NOM_MOTEUR: Record<MoteurIA, string> = { claude: 'Claude', codex: 'Codex' 
 const claudeConnecte = (opts: RunnerOptions) => () =>
   opts.connecte ? opts.connecte() : claudeEstConnecte(lireStatutClaude(opts.claude));
 
-// Texte d'une skill du poste (dossier du pilote, ou skills synchronisées de son compte claude.ai).
-async function lireSkill(nom: string): Promise<string> {
+// Texte d'une skill du poste (dossier du pilote, ou skills synchronisées de son compte claude.ai). Le
+// compte les range parfois ailleurs : l'original du second cerveau prend alors le relais.
+async function lireSkill(nom: string, cerveau?: string): Promise<string> {
   const racine = path.join(homedir(), '.claude', 'skills');
   const comptes = await sousDossiers(path.join(racine, 'synced'));
-  for (const dossier of [racine, ...comptes.map((c) => path.join(racine, 'synced', c))]) {
+  for (const dossier of [
+    racine,
+    ...comptes.map((c) => path.join(racine, 'synced', c)),
+    ...(cerveau ? [path.join(cerveau, 'skills')] : []),
+  ]) {
     const texte = await readFile(path.join(dossier, nom, 'SKILL.md'), 'utf8').catch(() => null);
     if (texte?.trim()) return texte;
   }
@@ -1095,7 +1100,7 @@ const SKILLS_MAIL = ['prospecter-par-mail-simatis', 'relancer-par-mail-simatis']
 async function chargerMethodesCampagne(cerveau?: string) {
   if (!cerveau) throw new Error('Second Cerveau non configuré pour la rédaction.');
   const skills = await Promise.all(
-    SKILLS_MAIL.map(async (nom) => `Skill ${nom} :\n${await lireSkill(nom)}`),
+    SKILLS_MAIL.map(async (nom) => `Skill ${nom} :\n${await lireSkill(nom, cerveau)}`),
   );
   const references = await Promise.all(
     ['REGLES-IA.md', METHODE_MAIL, 'brain/methodes/test-vma.md'].map((fichier) =>

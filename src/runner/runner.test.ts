@@ -160,8 +160,26 @@ describe('argumentsClaude', () => {
         (await argumentsClaude(relance(methode), 'config.json', dossier, lire)).args[1] ?? '';
       expect(await texte(true, cerveau)).toContain('Méthode fictive du pilote.');
       expect(await texte(true, cerveau)).toContain('Skill fictive relancer-par-mail-simatis.');
+      expect(await texte(true, cerveau)).toContain('Skill fictive naturelle.');
       expect(await texte(false, cerveau)).not.toContain('Méthode fictive');
       expect(await texte(true)).toContain('inaccessible sur ce poste');
+    });
+
+    it('une skill absente du poste se lit dans le second cerveau', async () => {
+      const maison = await mkdtemp(path.join(tmpdir(), 'maison-fictive-'));
+      vi.stubEnv('HOME', maison);
+      try {
+        for (const nom of ['relancer-par-mail-simatis', 'naturelle']) {
+          await mkdir(path.join(cerveau, 'skills', nom), { recursive: true });
+          await writeFile(path.join(cerveau, 'skills', nom, 'SKILL.md'), `Original de ${nom}.`);
+        }
+        const { args } = await argumentsClaude(relance(true), 'config.json', cerveau);
+        expect(args[1]).toContain('Original de relancer-par-mail-simatis.');
+        expect(args[1]).toContain('Original de naturelle.');
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(maison, { recursive: true, force: true });
+      }
     });
 
     it('confiée à Codex : mêmes outils, même méthode, sans shell', async () => {
