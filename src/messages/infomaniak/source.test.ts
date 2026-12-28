@@ -5,6 +5,7 @@ import { BOITE, startImap, type TestImap } from '../../../test/imap.js';
 import { withInstance } from '../../db/context.js';
 import type { Instance } from '../../instances/schema.js';
 import { createInstance } from '../../instances/service.js';
+import { appliquer, type Geste } from '../gestes.js';
 import { creerBoite, passer } from '../passage.js';
 import {
   mailBoites,
@@ -395,5 +396,145 @@ describe('La boîte Infomaniak dans la copie', () => {
     // Tel que joint, sans changer son encodage.
     expect([...contenu('notes.csv')]).toEqual([...Buffer.from('prénom', 'latin1')]);
     expect(contenu('Sujet interne.eml').toString()).toContain('Bonjour interne');
+  });
+
+  describe('Reporter les rangements', () => {
+    const reporter = (jusqua = new Date(H + 365 * 24 * 3_600_000)) =>
+      sourceInfomaniak({ instance: siege, secrets: secrets() }, t.app.db).pousser!(jusqua);
+    const geste = async (ids: string[], g: Geste) => {
+      const tous = await mails();
+      const conversations = [...new Set(ids.map((id) => tous[id]!.conversationId))];
+      n += 1;
+      return dans((tx) => appliquer(tx, conversations, g, new Date(H + n * 60_000)));
+    };
+    // Ce que le serveur contient vraiment, dossier par dossier.
+    const serveur = async () => {
+      const vus: Record<string, string[]> = {};
+      const chemins = (await imap.avec((client) => client.list())).map((d) => d.path);
+      for (const chemin of chemins) {
+        const la = await dansDossier(chemin, (client) =>
+          client.fetchAll('1:*', { uid: true, envelope: true, flags: true }),
+        );
+        if (la.length > 0)
+          vus[chemin] = la
+            .map(
+              (m) =>
+                /<(.*)@/.exec(m.envelope?.messageId ?? '')![1]! +
+                (m.flags?.has('\\Seen') ? ' lu' : '') +
+                (m.flags?.has('\\Flagged') ? ' suivi' : ''),
+            )
+            .sort();
+      }
+      return vus;
+    };
+    const enAttente = async () =>
+      Object.entries(await mails())
+        .filter(([, m]) => m.aPousserAt)
+        .map(([id]) => id);
+
+    it('range, jette, marque et suit chez Infomaniak, sans que l’OS se reprenne lui-même', async () => {
+      const m = brut('a');
+      await imap.deposer('INBOX', m, jour(1));
+      await imap.deposer('Clients.Acme', m, jour(1));
+      for (const id of ['b', 'c', 'd']) await imap.deposer('INBOX', brut(id), jour(2));
+      await passe();
+      await geste(['a', 'b'], { geste: 'archiver' });
+      await geste(['b'], { geste: 'lu' });
+      await geste(['c'], { geste: 'corbeille' });
+      await geste(['d'], { geste: 'suivre' });
+      const voulu = await vue();
+      await reporter();
+      expect(await serveur()).toEqual({
+        'Clients.Acme': ['a'],
+        Archive: ['a', 'b lu'],
+        Trash: ['c'],
+        INBOX: ['d suivi'],
+      });
+      expect(await enAttente()).toEqual([]);
+      await passe();
+      await passe({ minutes: 16 });
+      expect(await vue()).toEqual(voulu);
+      expect(voulu).toEqual({ a: '#Clients/Acme', b: 'lu', c: 'corbeille', d: 'boite' });
+    });
+
+    it('ressort un mail de la corbeille quand trois exemplaires y sont', async () => {
+      const m = brut('a');
+      for (const d of ['INBOX', 'Perso', 'Clients']) await imap.deposer(d, m, jour(1));
+      await passe();
+      await geste(['a'], { geste: 'corbeille' });
+      await reporter();
+      expect(await serveur()).toEqual({ Trash: ['a', 'a', 'a'] });
+      await passe();
+      expect(await vue()).toEqual({ a: 'corbeille #Clients #Perso' });
+      await geste(['a'], { geste: 'restaurer' });
+      await reporter();
+      expect(await serveur()).toEqual({ INBOX: ['a'], Trash: ['a', 'a'] });
+      await passe();
+      expect(await vue()).toEqual({ a: 'boite #Clients #Perso' });
+    });
+
+    it('crée le dossier qui manque', async () => {
+      await imap.avec((client) => client.mailboxRename('Archive', 'Vieux'));
+      await imap.deposer('INBOX', brut('a'), jour(1));
+      await passe();
+      await geste(['a'], { geste: 'archiver' });
+      await reporter();
+      expect(await serveur()).toEqual({ Archives: ['a'] });
+      await passe();
+      expect(await vue()).toEqual({ a: '' });
+    });
+
+    it('garde pour plus tard ce qui n’a pas pu être reporté', async () => {
+      await imap.deposer('INBOX', brut('a'), jour(1));
+      await imap.deposer('INBOX', brut('b'), jour(2));
+      await passe();
+      await geste(['a', 'b'], { geste: 'archiver' });
+      const coupe = sourceInfomaniak(
+        { instance: siege, secrets: { ...secrets(), IMAP_PORT: '1' } },
+        t.app.db,
+      );
+      await expect(coupe.pousser!(new Date(H * 2))).rejects.toThrow('Infomaniak ne répond pas.');
+      expect(await enAttente()).toEqual(['a', 'b']);
+      // Déplacé entre-temps depuis le téléphone : l'OS le retrouve d'abord, puis son geste l'emporte.
+      await deplacer('a', 'INBOX', 'Perso');
+      await reporter();
+      expect(await enAttente()).toEqual(['a']);
+      expect(await serveur()).toEqual({ Archive: ['b'], Perso: ['a'] });
+      await passe();
+      await reporter();
+      expect(await enAttente()).toEqual([]);
+      expect(await serveur()).toEqual({ Archive: ['a', 'b'] });
+      await passe();
+      expect(await vue()).toEqual({ a: '', b: '' });
+    });
+
+    it('ne touche à rien dans un dossier renuméroté', async () => {
+      await imap.deposer('Perso', brut('a'), jour(1));
+      await passe();
+      await geste(['a'], { geste: 'corbeille' });
+      await imap.avec((c) => c.mailboxRename('Perso', 'Ancien-2'));
+      await vider('Ancien-2');
+      await new Promise((suite) => setTimeout(suite, 1100));
+      await imap.avec((c) => c.mailboxCreate('Perso'));
+      // Un autre mail porte maintenant le numéro de celui que Marc a jeté.
+      await imap.deposer('Perso', brut('innocent'), jour(3));
+      await reporter();
+      expect(await serveur()).toEqual({ Perso: ['innocent'] });
+      expect(await enAttente()).toEqual(['a']);
+    });
+
+    it('ne reporte pas un geste plus récent, ni celui qui arrive pendant le report', async () => {
+      await imap.deposer('INBOX', brut('a'), jour(1));
+      await passe();
+      await geste(['a'], { geste: 'archiver' });
+      await reporter(new Date(H));
+      expect(await serveur()).toEqual({ INBOX: ['a'] });
+      const report = reporter();
+      await geste(['a'], { geste: 'corbeille' });
+      await report;
+      await reporter();
+      expect(await enAttente()).toEqual([]);
+      expect(await serveur()).toEqual({ Trash: ['a'] });
+    });
   });
 });

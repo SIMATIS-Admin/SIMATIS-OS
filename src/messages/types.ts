@@ -65,6 +65,9 @@ export type SourceMail = {
   ): Promise<{ touches: string[]; supprimes: string[]; repere: string } | null>;
   // État de mails déjà copiés, sans relire leur contenu.
   etats?(cles: string[]): Promise<EtatLu[]>;
+  // Reporte dans la boîte ce qui a été classé dans l'OS jusqu'à cette date. Absent : ce fournisseur ne
+  // laisse pas l'OS ranger. À n'appeler que si les écritures réelles sont ouvertes.
+  pousser?(avant: Date): Promise<void>;
   // Pièces d'un message, par clé. Une pièce qui n'existe plus manque dans la réponse.
   pieces(cleMessage: string, cles: string[]): Promise<Map<string, Buffer>>;
 };

@@ -34,7 +34,10 @@ const DE_GMAIL: [RegExp, UsageDossier][] = [
   [/brouillon|draft/i, 'brouillons'],
 ];
 
-export function lireDossier(d: ListResponse): { nom: string; usage: UsageDossier } {
+export function lireDossier(d: Pick<ListResponse, 'path' | 'delimiter' | 'specialUse'>): {
+  nom: string;
+  usage: UsageDossier;
+} {
   const parties = d.path.split(d.delimiter || '/');
   const nom = (/^inbox$/i.test(parties[0] ?? '') && parties.length > 1 ? parties.slice(1) : parties)
     .join('/')

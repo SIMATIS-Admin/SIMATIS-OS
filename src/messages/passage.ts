@@ -78,7 +78,7 @@ export async function effacerBoite(db: Database, instance: Instance): Promise<vo
 
 // Le message d'une erreur de base cite les valeurs écrites, donc du contenu de mail : on n'en garde
 // que le type et le code.
-function technique(erreur: unknown): string {
+export function technique(erreur: unknown): string {
   const e = erreur as { name?: string; code?: unknown; cause?: { code?: unknown } } | null;
   const code = e?.code ?? e?.cause?.code;
   return `${e?.name ?? 'Erreur'}${typeof code === 'string' ? ` ${code}` : ''}`;
@@ -303,6 +303,24 @@ async function unPassage(
 }
 
 const enCours = new Map<string, Promise<string | null>>();
+const reports = new Map<string, Promise<void>>();
+
+// Un passage compare la boîte à ce que l'OS en sait, un report change les deux : jamais en même temps.
+// Rend false si la boîte est occupée.
+export async function entreDeuxPassages(
+  boiteId: string,
+  faire: () => Promise<void>,
+): Promise<boolean> {
+  if (enCours.has(boiteId) || reports.has(boiteId)) return false;
+  const report = faire();
+  reports.set(boiteId, report);
+  try {
+    await report;
+  } finally {
+    reports.delete(boiteId);
+  }
+  return true;
+}
 
 // Un passage : ce qui a changé, puis un lot de la première copie. Rend le problème rencontré, sans
 // contenu de mail, ou null. La boîte garde l'erreur à afficher et l'heure du prochain essai.
@@ -319,27 +337,31 @@ export async function passer(
   if (deja) return deja;
   if (!toutDeSuite && boite.prochainEssaiAt && boite.prochainEssaiAt > maintenant) return null;
 
-  const passage = unPassage(db, instance, boite, source, maintenant).then(
-    () => null,
-    async (erreur: unknown) => {
-      if (erreur instanceof CopieEffacee) return null;
-      const connue = erreur instanceof SourceIndisponible;
-      const attente = ATTENTES[Math.min(boite.echecs, ATTENTES.length - 1)]!;
-      await withInstance(db, instance.id, (tx) =>
-        tx
-          .update(mailBoites)
-          .set({
-            echecs: boite.echecs + 1,
-            prochainEssaiAt: new Date(maintenant.getTime() + attente * MINUTE),
-            erreur: connue ? erreur.message : 'La copie a rencontré un problème.',
-            aReconnecter: connue && erreur.aReconnecter,
-            updatedAt: maintenant,
-          })
-          .where(deLaBoite(boite.id)),
-      );
-      return connue ? erreur.message : technique(erreur);
-    },
-  );
+  const report = reports.get(boite.id) ?? Promise.resolve();
+  const passage = report
+    .catch(() => undefined)
+    .then(() => unPassage(db, instance, boite, source, maintenant))
+    .then(
+      () => null,
+      async (erreur: unknown) => {
+        if (erreur instanceof CopieEffacee) return null;
+        const connue = erreur instanceof SourceIndisponible;
+        const attente = ATTENTES[Math.min(boite.echecs, ATTENTES.length - 1)]!;
+        await withInstance(db, instance.id, (tx) =>
+          tx
+            .update(mailBoites)
+            .set({
+              echecs: boite.echecs + 1,
+              prochainEssaiAt: new Date(maintenant.getTime() + attente * MINUTE),
+              erreur: connue ? erreur.message : 'La copie a rencontré un problème.',
+              aReconnecter: connue && erreur.aReconnecter,
+              updatedAt: maintenant,
+            })
+            .where(deLaBoite(boite.id)),
+        );
+        return connue ? erreur.message : technique(erreur);
+      },
+    );
   enCours.set(boite.id, passage);
   try {
     return await passage;

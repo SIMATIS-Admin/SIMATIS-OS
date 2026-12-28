@@ -1,0 +1,223 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setupTestApp, type TestApp } from '../../test/database.js';
+import { FausseBoite } from '../../test/fausse-boite.js';
+import { messageFictif } from '../../test/message-fictif.js';
+import { withInstance } from '../db/context.js';
+import type { Instance } from '../instances/schema.js';
+import { createInstance } from '../instances/service.js';
+import { rangerMessages, recalculer } from './copie.js';
+import { registerGestesRoutes } from './gestes.routes.js';
+import { boiteDe, creerBoite, passer } from './passage.js';
+import { tournerReports } from './reporter.js';
+import { registerMessagesRoutes, type EtatBoite } from './routes.js';
+import { SourceIndisponible } from './types.js';
+
+const MOI = 'moi@exemple.example';
+const MINUTE = 60_000;
+
+describe('Gestes : routes et report', () => {
+  let t: TestApp;
+  let app: FastifyInstance;
+  let siege: Instance;
+  let source: FausseBoite & { pousser?: (avant: Date) => Promise<void> };
+  let reports: Date[];
+
+  const dans = <T>(fn: Parameters<typeof withInstance<T>>[2]) =>
+    withInstance(t.app.db, siege.id, fn);
+  const boite = async (fournisseur: 'gmail' | 'infomaniak') => {
+    await t.owner.pool.query('delete from mail_boites');
+    await creerBoite(t.app.db, siege, MOI, fournisseur);
+    await dans(async (tx) => {
+      const b = (await boiteDe(tx))!;
+      const lus = ['a', 'b'].map((c) => messageFictif(c, { objet: c, recuLe: new Date() }));
+      await recalculer(tx, b, await rangerMessages(tx, b, lus, new Date()));
+    });
+  };
+  const ids = async () =>
+    (
+      await t.owner.pool.query<{ id: string }>('select id from mail_conversations order by objet')
+    ).rows.map((r) => r.id);
+  const poster = (suite: string, payload: object, slug = 'siege') =>
+    app.inject({ method: 'POST', url: `/api/i/${slug}/mails/${suite}`, payload });
+  const enBoite = async () =>
+    (
+      await t.owner.pool.query<{ objet: string }>(
+        'select objet from mail_conversations where en_boite order by objet',
+      )
+    ).rows.map((r) => r.objet);
+  const tourner = (dansCombien = MINUTE, realWrites = true) =>
+    tournerReports(
+      t.app.db,
+      { ouvrir: () => Promise.resolve(source), realWrites },
+      (p) => void problemes.push(p),
+      new Date(Date.now() + dansCombien),
+    );
+  let problemes: string[];
+  const ecritures = (ouvertes: boolean) =>
+    t.owner.pool.query('update instances set config = jsonb_build_object($1::text, $2::boolean)', [
+      'ecrituresReelles',
+      ouvertes,
+    ]);
+
+  beforeAll(async () => {
+    t = await setupTestApp();
+    siege = await createInstance(t.owner.db, { slug: 'siege', nom: 'Siège', type: 'propre' });
+    await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
+    app = Fastify();
+    registerGestesRoutes(app, { db: t.app.db });
+    registerMessagesRoutes(app, {
+      db: t.app.db,
+      ouvrir: () => Promise.resolve(source),
+      realWrites: true,
+    });
+  });
+  beforeEach(async () => {
+    problemes = [];
+    reports = [];
+    source = new FausseBoite();
+    source.fournisseur = 'infomaniak';
+    source.pousser = (avant) => {
+      reports.push(avant);
+      return Promise.resolve();
+    };
+    await ecritures(true);
+    await boite('infomaniak');
+  });
+  afterAll(async () => {
+    await app.close();
+    await t.drop();
+  });
+
+  it('classe un lot, puis l’annule une seule fois', async () => {
+    const r = await poster('gestes', { ids: await ids(), geste: 'archiver' });
+    expect(r.statusCode, r.body).toBe(200);
+    const { lot, faits } = r.json<{ lot: string; faits: number }>();
+    expect(faits).toBe(2);
+    expect(await enBoite()).toEqual([]);
+    expect((await poster('gestes/annuler', { lot })).statusCode).toBe(204);
+    expect(await enBoite()).toEqual(['a', 'b']);
+    expect((await poster('gestes/annuler', { lot })).statusCode).toBe(410);
+  });
+
+  it('ne laisse pas un autre espace classer ni annuler', async () => {
+    const tous = await ids();
+    expect((await poster('gestes', { ids: tous, geste: 'archiver' }, 'autre')).statusCode).toBe(
+      404,
+    );
+    const { lot } = (await poster('gestes', { ids: tous, geste: 'archiver' })).json<{
+      lot: string;
+    }>();
+    expect((await poster('gestes/annuler', { lot }, 'autre')).statusCode).toBe(410);
+    expect(await enBoite()).toEqual([]);
+  });
+
+  it('refuse une demande mal formée ou une date passée', async () => {
+    const [id] = await ids();
+    const demandes = [
+      { ids: [], geste: 'archiver' },
+      { ids: [id], geste: 'effacer' },
+      { ids: Array.from({ length: 201 }, () => id), geste: 'archiver' },
+      { ids: [id], geste: 'attente' },
+      { ids: [id], geste: 'attente', jusqua: new Date(Date.now() - MINUTE).toISOString() },
+      { ids: [id], geste: 'libeller', ajouter: [], retirer: [] },
+    ];
+    for (const d of demandes)
+      expect((await poster('gestes', d)).statusCode, JSON.stringify(d)).toBe(400);
+  });
+
+  it('sur Gmail, ne permet que la mise en attente', async () => {
+    await boite('gmail');
+    const tous = await ids();
+    const refus = await poster('gestes', { ids: tous, geste: 'archiver' });
+    expect(refus.statusCode).toBe(409);
+    expect(refus.json()).toEqual({ error: 'Disponible quand votre boîte sera chez Infomaniak.' });
+    const jusqua = new Date(Date.now() + MINUTE).toISOString();
+    expect((await poster('gestes', { ids: tous, geste: 'attente', jusqua })).statusCode).toBe(200);
+    const etat = async () =>
+      (await app.inject({ url: '/api/i/siege/mails/etat' })).json<EtatBoite & { etat: 'copie' }>();
+    expect((await etat()).classement).toEqual({
+      possible: false,
+      raison: 'Disponible quand votre boîte sera chez Infomaniak.',
+      enAttente: 0,
+    });
+    await tourner();
+    expect(reports).toEqual([]);
+  });
+
+  it('ne note au journal ni objet ni adresse', async () => {
+    const depuis = new Date();
+    await poster('gestes', { ids: await ids(), geste: 'corbeille' });
+    await poster('gestes', { ids: await ids(), geste: 'lu' });
+    const { rows } = await t.owner.pool.query<{ action: string; details: object }>(
+      'select action, details from journal where at >= $1',
+      [depuis],
+    );
+    expect(rows).toEqual([{ action: 'Mails : 2 conversation(s), corbeille', details: {} }]);
+  });
+
+  it('laisse passer le temps d’annuler, puis reporte', async () => {
+    await tourner();
+    expect(reports).toEqual([]);
+    await poster('gestes', { ids: await ids(), geste: 'archiver' });
+    await tourner(5000);
+    expect(reports).toEqual([]);
+    await tourner(11_000);
+    expect(reports).toHaveLength(1);
+  });
+
+  it('ne reporte rien tant que les écritures réelles sont coupées, et le dit', async () => {
+    await poster('gestes', { ids: await ids(), geste: 'archiver' });
+    await t.owner.pool.query(
+      "update mail_messages set a_pousser_at = now() - interval '5 minutes'",
+    );
+    await tourner(MINUTE, false);
+    await ecritures(false);
+    await tourner();
+    expect(reports).toEqual([]);
+    const { classement } = (await app.inject({ url: '/api/i/siege/mails/etat' })).json<
+      EtatBoite & { etat: 'copie' }
+    >();
+    expect(classement).toMatchObject({ possible: true, enAttente: 2 });
+    expect(classement.raison).toMatch(/coupées/);
+  });
+
+  it('espace ses essais quand Infomaniak ne répond pas', async () => {
+    await poster('gestes', { ids: await ids(), geste: 'archiver' });
+    let essais = 0;
+    source.pousser = () => {
+      essais += 1;
+      return Promise.reject(new SourceIndisponible('Infomaniak ne répond pas.', false));
+    };
+    for (const dansCombien of [20_000, 25_000, 30_000, 90_000, 95_000]) await tourner(dansCombien);
+    expect(essais).toBe(2);
+    // La panne se dit déjà à l'écran : le journal du serveur ne la répète pas.
+    expect(problemes).toEqual([]);
+  });
+
+  it('ne reporte pas pendant un passage, et fait attendre le passage pendant un report', async () => {
+    await poster('gestes', { ids: await ids(), geste: 'archiver' });
+    const ordre: string[] = [];
+    let finir!: () => void;
+    source.avantLecture = () => Promise.resolve();
+    const profil = source.profil.bind(source);
+    source.profil = () => {
+      ordre.push('passage');
+      return profil();
+    };
+    source.pousser = async () => {
+      ordre.push('report');
+      await new Promise<void>((ok) => (finir = ok));
+      ordre.push('report fini');
+    };
+    const report = tourner();
+    await expect.poll(() => ordre).toEqual(['report']);
+    const passage = passer(t.app.db, siege, source, new Date(), { toutDeSuite: true });
+    await new Promise((ok) => setTimeout(ok, 100));
+    await tourner();
+    expect(ordre).toEqual(['report']);
+    finir();
+    await Promise.all([report, passage]);
+    expect(ordre).toEqual(['report', 'report fini', 'passage']);
+  });
+});

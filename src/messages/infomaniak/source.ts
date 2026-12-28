@@ -28,6 +28,7 @@ import {
   type UsageDossier,
 } from '../types.js';
 import { dateDe, relever, type Dans } from './miroir.js';
+import { pousser } from './pousser.js';
 
 const PAR_PAGE = 100;
 const DEBUT = 'debut';
@@ -421,6 +422,10 @@ export function sourceInfomaniak(
         supprimes: rows.filter((r) => !r.la && r.version <= depuis).map((r) => r.cle),
         repere: String(Math.max(depuis, ...rows.map((r) => r.version))),
       };
+    },
+
+    async pousser(avant) {
+      await pousser(avec, { boite: await maBoite(), dans, avant });
     },
 
     async pieces(cleMessage, cles) {

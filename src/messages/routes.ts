@@ -23,11 +23,12 @@ import {
   type VueMails,
 } from './lecture.js';
 import { AutreBoite, boiteDe, creerBoite, effacerBoite, passer } from './passage.js';
+import { classementDe, type Classement } from './reporter.js';
 import { mailMessages } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
 export type OuvrirBoite = (instance: Instance) => Promise<SourceMail>;
-export type MessagesDeps = { db: Database; ouvrir: OuvrirBoite };
+export type MessagesDeps = { db: Database; ouvrir: OuvrirBoite; realWrites: boolean };
 
 export type EtatBoite =
   // Pas l'espace de Marc, ou aucune boîte branchée.
@@ -44,6 +45,7 @@ export type EtatBoite =
       releveLe: string | null;
       erreur: string | null;
       aReconnecter: boolean;
+      classement: Classement;
     };
 
 async function messagerieBranchee(tx: Tx): Promise<SourceMail['fournisseur'] | null> {
@@ -76,10 +78,15 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       .select({ n: sql<number>`count(*)::int` })
       .from(mailMessages)
       .where(and(eq(mailMessages.instanceId, currentInstance), eq(mailMessages.boiteId, boite.id)));
-    return { boite, copies: compte?.n ?? 0, branchee: (await messagerieBranchee(tx)) !== null };
+    return {
+      boite,
+      copies: compte?.n ?? 0,
+      branchee: (await messagerieBranchee(tx)) !== null,
+      classement: await classementDe(tx, instance, boite, deps.realWrites),
+    };
   });
   if (copie) {
-    const { boite, copies, branchee } = copie;
+    const { boite, copies, branchee, classement } = copie;
     return {
       etat: boite.copieFinieAt ? 'a_jour' : 'copie',
       adresse: boite.adresse,
@@ -89,6 +96,7 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       releveLe: boite.releveAt?.toISOString() ?? null,
       erreur: boite.erreur,
       aReconnecter: boite.aReconnecter || !branchee,
+      classement,
     };
   }
   try {

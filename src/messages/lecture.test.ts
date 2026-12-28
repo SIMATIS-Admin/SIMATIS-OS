@@ -79,7 +79,11 @@ describe('Lecture des mails', () => {
     autre = await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
     secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-lecture-mails-'));
     app = Fastify();
-    registerMessagesRoutes(app, { db: t.app.db, ouvrir: () => Promise.resolve(source) });
+    registerMessagesRoutes(app, {
+      db: t.app.db,
+      ouvrir: () => Promise.resolve(source),
+      realWrites: true,
+    });
   });
   beforeEach(async () => {
     await t.owner.pool.query('delete from mail_boites');
