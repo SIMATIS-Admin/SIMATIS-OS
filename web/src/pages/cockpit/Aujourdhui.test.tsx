@@ -55,6 +55,7 @@ const jour = (
   modif: Partial<JourCockpit> = {},
 ): JourCockpit => ({
   programme: { espaceDuJour: 'simatis' },
+  attente: { inbox: { n: 0, natures: {}, proposees: 0 }, mails: { n: 0, noms: [] } },
   selection: {
     candidats: [],
     enCours: null,
@@ -86,27 +87,52 @@ const jour = (
   missions: [],
   ...modif,
 });
-const RDV = { titre: 'Point fictif', debut: a('09:50'), fin: a('10:30'), reserve: false };
+const bilan = (b: Partial<BilanRoutines> = {}): BilanRoutines => ({
+  jour: JOUR,
+  poste: { etat: 'eveille', claude: 'ok' },
+  blocage: null,
+  enAttente: 0,
+  echecs: [],
+  espaces: [],
+  ...b,
+});
+const RDV = {
+  titre: 'V - Nordalis x Marc - Diagnostic',
+  debut: a('09:50'),
+  fin: a('10:30'),
+  reserve: false,
+  lien: '#/mandat-a/fiche/rdv/e1',
+};
 
-const onInbox = vi.fn();
+const ecran = (aConfirmer = 0) => (
+  <Aujourdhui
+    slug="simatis"
+    dansBoite="dans l’Inbox"
+    aConfirmer={aConfirmer}
+    rubriques={[{ id: 'relances', titre: 'Relances', contenu: <p>Relances du jour</p> }]}
+  />
+);
 const afficher = async (j: JourCockpit = jour(), aConfirmer = 0) => {
   api.fetchJourCockpit.mockResolvedValue(j);
-  render(
-    <Aujourdhui
-      slug="simatis"
-      inbox={{ nom: 'Inbox', etat: '3 à traiter' }}
-      onInbox={onInbox}
-      aConfirmer={aConfirmer}
-      rubriques={[{ id: 'relances', titre: 'Relances', contenu: <p>Relances du jour</p> }]}
-    />,
-  );
-  await screen.findByRole('region', { name: /^À faire/ });
+  render(ecran(aConfirmer));
+  await screen.findByRole('region', { name: 'Ma journée' });
 };
-const aFaire = () => screen.getByRole('region', { name: /^À faire/ });
+const afficherConge = async (selection: Partial<SelectionCockpit>) => {
+  api.fetchJourCockpit.mockResolvedValue(
+    jour({ off: true, ...selection }, { semaineAValider: '2027-01-18' }),
+  );
+  render(ecran());
+  await screen.findByText("Vous êtes en congé aujourd'hui");
+};
+const phrase = () =>
+  screen.getByRole('heading', { level: 2 }).textContent.replaceAll('\u00a0', ' ');
+const aValider = () => screen.getByRole('region', { name: 'À valider' });
+const aFaire = () => screen.getByRole('region', { name: 'À faire vous-même' });
 const enCours = () => screen.getByRole('region', { name: 'En cours' });
 const titres = () =>
   [...aFaire().querySelectorAll('.aj-carte:not(.secondaire) .aj-titre')].map((t) => t.textContent);
 const bouton = (name: string | RegExp) => screen.getByRole('button', { name });
+const visible = () => act(() => void document.dispatchEvent(new Event('visibilitychange')));
 
 describe('Aujourdhui', () => {
   beforeEach(() => {
@@ -117,50 +143,112 @@ describe('Aujourdhui', () => {
     vi.useRealTimers();
     vi.resetAllMocks();
     location.hash = '';
+    sessionStorage.clear();
   });
 
-  it('présélectionne le temps jusqu’au prochain rendez-vous et n’y met que ce qui tient', async () => {
-    await afficher(
-      jour({
-        agenda: [{ ...RDV, titre: 'B - Marc', debut: a('08:00'), reserve: true }, RDV],
-        candidats: [carte('1', { minutes: 30 }), carte('2', { minutes: 45 }), carte('3')],
-      }),
-    );
+  it('dit le temps devant soi, et « Commencer » ouvre ce qu’il annonce', async () => {
+    const devis = carte('1', { titre: 'Finir le devis', ecran: '#/mandat-a/devis/ouvrir/d1' });
+    await afficher(jour({ agenda: [RDV], candidats: [devis] }));
     expect(api.fetchJourCockpit).toHaveBeenCalledWith('simatis', JOUR);
-    expect(bouton("Jusqu'à 10 h 50 (50 min)").getAttribute('aria-pressed')).toBe('true');
-    expect(titres()).toEqual(['Tâche 1', 'Tâche 3']);
-    expect(bouton('Plus tard (1)').getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(bouton('15 min'));
-    expect(titres()).toEqual(['Tâche 3']);
-    expect(bouton(/^Prochain rendez-vous à 10 h 50/).textContent).toContain('Point fictif');
-  });
-
-  it('pendant un rendez-vous, le dit et compte à partir de sa fin', async () => {
-    vi.setSystemTime(new Date(a('10:00')));
-    await afficher(jour({ agenda: [RDV], candidats: [carte('1')] }));
-    expect(bouton(/^En ce moment, jusqu'à 11 h 30/)).toBeTruthy();
-    expect(screen.getByText('Après le rendez-vous, à 11 h 30')).toBeTruthy();
-    expect(bouton("Jusqu'à 18 h (6 h 30)")).toBeTruthy();
-  });
-
-  it('« Commencer » met la carte en cours sans changer d’écran ; un double clic compte une fois', async () => {
-    const c = carte('1', { fiche: '#/mandat-a/fiche/contact/c1', espace: 'mandat-a' });
-    await afficher(jour({ candidats: [c] }));
+    expect(phrase()).toBe('50 minutes devant vous avant Nordalis');
+    expect(screen.getByText('Commencez par « Finir le devis », 15 min environ.')).toBeTruthy();
     api.mettreEnCours.mockResolvedValue({});
-    api.fetchJourCockpit.mockResolvedValue(jour({ enCours: { ...c, depuis: a('09:00') } }));
-    fireEvent.click(bouton('Commencer : Tâche 1'));
-    fireEvent.click(bouton('Commencer : Tâche 1'));
-    expect(await within(enCours()).findByText('Commencé à 10 h, 15 min prévues')).toBeTruthy();
-    expect(api.mettreEnCours).toHaveBeenCalledTimes(1);
+    fireEvent.click(bouton('Commencer'));
+    await waitFor(() => expect(location.hash).toBe('#/mandat-a/devis/ouvrir/d1'));
     expect(api.mettreEnCours).toHaveBeenCalledWith('simatis', JOUR, 'tache:1');
-    expect(within(enCours()).getByText('Mandat Alpha')).toBeTruthy();
+  });
+
+  it('un lot préparé passe avant les tâches ; en rendez-vous, c’est la fiche', async () => {
+    const attente = {
+      inbox: { n: 2, natures: { linkedin: 2 }, proposees: 0 },
+      mails: { n: 0, noms: [] },
+    };
+    await afficher(jour({ agenda: [RDV], candidats: [carte('1')] }, { attente }));
+    expect(screen.getByRole('link', { name: 'Commencer' }).getAttribute('href')).toBe(
+      '#/simatis/messages/onglet/inbox',
+    );
+    // Un seul bouton plein sur l'écran.
+    expect(document.querySelectorAll('.btn.go, .btn.primary')).toHaveLength(1);
+    vi.setSystemTime(new Date(a('10:00')));
+    visible();
+    await waitFor(() => expect(phrase()).toBe("Nordalis, jusqu'à 11 h 30"));
     expect(screen.getByRole('link', { name: 'Ouvrir la fiche' }).getAttribute('href')).toBe(
+      '#/mandat-a/fiche/rdv/e1',
+    );
+  });
+
+  describe('« Commencer » ouvre l’objet de la tâche', () => {
+    const seance = {
+      id: 'seance:simatis:mails',
+      sourceId: 'mails',
+      genre: 'seance',
+      titre: 'Tâche 1',
+      objectif: 12,
+      ecran: '#/simatis/prospection',
+    } as const;
+    it.each([
+      ['une séance', seance, 'Ouvrir la prospection', '#/simatis/prospection'],
+      [
+        'une affaire avec un devis en brouillon',
+        { ecran: '#/mandat-a/devis/ouvrir/d1', fiche: '#/mandat-a/fiche/contact/c1' },
+        'Commencer',
+        '#/mandat-a/devis/ouvrir/d1',
+      ],
+      [
+        'une tâche liée',
+        { fiche: '#/mandat-a/fiche/contact/c1' },
+        'Commencer',
+        '#/mandat-a/fiche/contact/c1',
+      ],
+      ['une tâche sans lien', { note: 'Voir le dossier' }, 'Commencer', ''],
+    ])('%s ; un double clic compte une fois', async (_, c, texte, adresse) => {
+      await afficher(jour({ candidats: [carte('1', c)] }));
+      api.mettreEnCours.mockResolvedValue({});
+      const geste = bouton(`${texte} : Tâche 1`);
+      fireEvent.click(geste);
+      fireEvent.click(geste);
+      await waitFor(() => expect(location.hash).toBe(adresse));
+      await waitFor(() => expect(api.fetchJourCockpit).toHaveBeenCalledTimes(2));
+      expect(api.mettreEnCours).toHaveBeenCalledTimes(1);
+    });
+
+    it('refusée, elle reste là et l’écran le dit', async () => {
+      await afficher(jour({ candidats: [carte('1', { fiche: '#/mandat-a/fiche/contact/c1' })] }));
+      api.mettreEnCours.mockRejectedValue(new Error('réseau coupé'));
+      fireEvent.click(bouton('Commencer : Tâche 1'));
+      expect((await screen.findByRole('alert')).textContent).toBe('réseau coupé');
+      expect(location.hash).toBe('');
+    });
+  });
+
+  it('le bandeau « En cours » : reprendre, terminer, mettre en pause', async () => {
+    const c = carte('1', {
+      espace: 'mandat-a',
+      fiche: '#/mandat-a/fiche/contact/c1',
+      note: '<p>Voir le dossier</p>',
+    });
+    await afficher(jour({ enCours: { ...c, depuis: a('08:40') }, candidats: [carte('2')] }));
+    const bandeau = within(enCours());
+    expect(bandeau.getByText('En cours depuis 9 h 40, Mandat Alpha')).toBeTruthy();
+    expect(bandeau.getByText('Voir le dossier')).toBeTruthy();
+    expect(bandeau.getByRole('link', { name: 'Reprendre' }).getAttribute('href')).toBe(
       '#/mandat-a/fiche/contact/c1',
     );
-    expect(location.hash).toBe('');
+    expect(screen.queryByRole('button', { name: 'Commencer' })).toBeNull();
+    api.mettreEnCours.mockResolvedValue({});
+    fireEvent.click(bandeau.getByRole('button', { name: 'Mettre en pause' }));
+    await waitFor(() => expect(api.mettreEnCours).toHaveBeenCalledWith('simatis', JOUR, null));
+    expect(await screen.findByText('Remise à faire : Tâche 1')).toBeTruthy();
+    await waitFor(() => expect(enCours().getAttribute('aria-busy')).toBe('false'));
+    api.marquerTacheFaite.mockResolvedValue({ tache: {}, simulation: false });
+    api.fetchJourCockpit.mockResolvedValue(jour());
+    fireEvent.click(bandeau.getByRole('button', { name: 'Terminé' }));
+    expect(await screen.findByText('Terminé : Tâche 1')).toBeTruthy();
+    expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', '1');
+    expect(screen.queryByRole('region', { name: 'En cours' })).toBeNull();
   });
 
-  it('commencer une autre carte remet la première à faire, le dit, et s’annule', async () => {
+  it('commencer une autre tâche remet la première à faire, le dit, et s’annule', async () => {
     await afficher(
       jour({ candidats: [carte('2')], enCours: { ...carte('1'), depuis: a('08:55') } }),
     );
@@ -173,21 +261,241 @@ describe('Aujourdhui', () => {
     );
   });
 
-  it('une séance s’ouvre dans son écran et passe en cours', async () => {
-    const seance = carte('mails', {
-      id: 'seance:simatis:mails',
-      genre: 'seance',
-      titre: 'Mails de prospection',
-      objectif: 12,
-      ecran: '#/simatis/prospection',
-    });
+  it('une entrée de l’Inbox encore en cours y ramène, et se coche par son circuit', async () => {
+    const sujet = carte('s1', { id: 'sujet:s1', genre: 'sujet', espace: 'mandat-a' });
+    const seance = carte('mails', { id: 'seance:simatis:mails', genre: 'seance', titre: 'Mails' });
+    await afficher(
+      jour({ enCours: { ...sujet, depuis: a('08:40') }, candidats: [seance, { ...sujet }] }),
+    );
+    expect(screen.getByRole('link', { name: 'Reprendre' }).getAttribute('href')).toBe(
+      '#/simatis/messages/onglet/inbox',
+    );
+    // Les entrées de l'Inbox ont leur lot : elles ne sont plus dans la liste.
+    expect(titres()).toEqual(['Mails']);
+    fireEvent.click(within(enCours()).getByRole('button', { name: 'Terminé' }));
+    await waitFor(() => expect(api.marquerSujetTraite).toHaveBeenCalledWith('mandat-a', 's1'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Mails' }));
+    await waitFor(() =>
+      expect(api.marquerSeance).toHaveBeenCalledWith('simatis', JOUR, 'mails', true),
+    );
+  });
+
+  it('cinq tâches au plus, le reste sous « Plus tard », quel que soit le temps restant', async () => {
+    const candidats = Array.from({ length: 7 }, (_, n) => carte(`${n}`, { minutes: 120 }));
+    await afficher(jour({ agenda: [RDV], candidats }));
+    expect(titres()).toHaveLength(5);
+    const plusTard = bouton('Plus tard (2)');
+    expect(plusTard.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(plusTard);
+    expect(bouton('Commencer : Tâche 6')).toBeTruthy();
+  });
+
+  it('une séance dit son objectif et ne se reporte pas', async () => {
+    const seance = carte('mails', { genre: 'seance', titre: 'Mails', objectif: 12 });
     await afficher(jour({ candidats: [seance] }));
     expect(screen.getByText('12 mails')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Reporter/ })).toBeNull();
-    api.mettreEnCours.mockResolvedValue({});
-    fireEvent.click(bouton('Ouvrir la prospection : Mails de prospection'));
-    await waitFor(() => expect(location.hash).toBe('#/simatis/prospection'));
-    expect(api.mettreEnCours).toHaveBeenCalledWith('simatis', JOUR, 'seance:simatis:mails');
+  });
+
+  describe('À valider', () => {
+    const attente = {
+      inbox: { n: 3, natures: { compte_rendu: 2, linkedin: 1 }, proposees: 0 },
+      mails: { n: 1, noms: ['Camille Exemple'] },
+    };
+    it('chaque lot mène là où il se traite', async () => {
+      await afficher(jour({}, { attente }));
+      const liens = within(aValider()).getAllByRole('link');
+      expect(liens.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+        ['1 mail à répondreCamille Exemple5 min', '#/simatis/messages/onglet/mails'],
+        [
+          '3 entrées dans l’Inbox2 comptes rendus à écrire et 1 message LinkedIn15 min',
+          '#/simatis/messages/onglet/inbox',
+        ],
+      ]);
+    });
+
+    it('un lot vidé reste en vert, même en revenant sur l’écran ; pas le lendemain', async () => {
+      // Un jour que les autres tests n'ont pas rempli.
+      vi.setSystemTime(new Date('2027-01-20T09:00:00Z'));
+      await afficher(jour({}, { attente }));
+      cleanup();
+      await afficher(jour({}, { attente: { ...attente, mails: { n: 0, noms: [] } } }));
+      expect(within(aValider()).getByText('Mails à jour')).toBeTruthy();
+      expect(within(aValider()).getAllByRole('link')).toHaveLength(1);
+      cleanup();
+      await afficher(jour());
+      expect(within(aValider()).getByText('Tout est validé')).toBeTruthy();
+      expect(within(aValider()).getByText('Mails à jour, Inbox à jour.')).toBeTruthy();
+      cleanup();
+      vi.setSystemTime(new Date('2027-01-21T09:00:00Z'));
+      await afficher(jour());
+      expect(within(aValider()).getByText('Rien à valider pour le moment.')).toBeTruthy();
+    });
+  });
+
+  describe('Ma journée et le cap', () => {
+    it('la frise mène à la fiche, et dit le temps libre ou réservé', async () => {
+      await afficher(
+        jour({
+          agenda: [
+            { ...RDV, titre: 'Point passé', debut: a('08:00'), fin: a('08:30') },
+            RDV,
+            {
+              titre: 'B - Marc',
+              debut: a('10:30'),
+              fin: a('17:00'),
+              reserve: true,
+              lien: null,
+            },
+          ],
+        }),
+      );
+      const frise = within(screen.getByRole('region', { name: 'Ma journée' }));
+      expect(frise.getAllByRole('listitem').map((l) => l.textContent)).toEqual([
+        '9 hPoint passé',
+        '10 hmaintenant',
+        '50 min libres',
+        '10 h 50NordalisDiagnostic, 40 min',
+        '11 h 306 h 30 réservées',
+      ]);
+      expect(frise.getAllByRole('link')).toHaveLength(2);
+    });
+
+    it('sans rendez-vous ou sans agenda, le dit simplement', async () => {
+      await afficher();
+      expect(screen.getByText('Aucun rendez-vous.')).toBeTruthy();
+      cleanup();
+      // Un créneau réservé n'est pas un rendez-vous, mais il se voit, avec son heure.
+      const reserve = { ...RDV, debut: a('10:00'), fin: a('12:00'), reserve: true, lien: null };
+      await afficher(jour({ agenda: [reserve] }));
+      const frise = within(screen.getByRole('region', { name: 'Ma journée' }));
+      expect(frise.getAllByRole('listitem').map((l) => l.textContent)).toContain(
+        '11 h2 h réservées',
+      );
+      cleanup();
+      await afficher(jour({}, { agenda: 'erreur' }));
+      expect(screen.getByText("L'agenda n'a pas pu être lu.")).toBeTruthy();
+      expect(phrase()).toBe('Votre journée');
+    });
+
+    it('le cap : rendez-vous obtenus sur le rythme, ou un objectif à définir', async () => {
+      await afficher();
+      fireEvent.click(bouton('Définir le cap'));
+      expect(screen.getByRole('dialog', { name: 'Cap du mois' })).toBeTruthy();
+      cleanup();
+      const base = jour().ouJenSuis;
+      const parSemaine = { contact: 40, reponse: 8, rdv: 2.4, proposition: 1, signe: 0.3 };
+      await afficher(
+        jour(
+          {},
+          {
+            ouJenSuis: {
+              ...base,
+              objectifMensuel: 1000,
+              reel: { ...base.reel, rdv: 1 },
+              rythme: {
+                mandatsNecessaires: 4,
+                manque: 2,
+                signaturesParMois: 1,
+                entretien: false,
+                parSemaine,
+              },
+            },
+          },
+        ),
+      );
+      expect(bouton(/^Rendez-vous obtenus.*1 sur 3/)).toBeTruthy();
+    });
+  });
+
+  it('congé : aucune liste, aucune semaine réclamée ; reporter, ou travailler quand même', async () => {
+    const sujet = carte('s', { id: 'sujet:s', genre: 'sujet', titre: 'Sujet' });
+    await afficherConge({ candidats: [carte('1'), carte('2'), sujet] });
+    expect(phrase()).toBe("Vous êtes en congé aujourd'hui");
+    expect(screen.getByText('2 tâches attendent votre retour.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'À faire vous-même' })).toBeNull();
+    expect(screen.queryByText(/à valider/)).toBeNull();
+    api.reporterTachesDuJour.mockResolvedValue({});
+    fireEvent.click(bouton('Reporter les 2 tâches à jeudi'));
+    expect(await screen.findByText('2 tâches reportées à jeudi')).toBeTruthy();
+    expect(api.reporterTachesDuJour.mock.calls[0]?.[2]).toHaveLength(2);
+    fireEvent.click(bouton('Travailler quand même'));
+    expect(titres()).toHaveLength(2);
+    // Revenu d'une fiche, le pilote retrouve sa journée de travail.
+    cleanup();
+    await afficher(jour({ off: true, candidats: [carte('1')] }));
+    expect(titres()).toHaveLength(1);
+    cleanup();
+    sessionStorage.clear();
+    await afficherConge({});
+    expect(screen.getByText('Rien ne vous est demandé.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Reporter/ })).toBeNull();
+  });
+
+  it('congé : la tâche en cours reste à portée, les rendez-vous à confirmer attendent', async () => {
+    api.fetchJourCockpit.mockResolvedValue(
+      jour({ off: true, enCours: { ...carte('1'), depuis: a('08:40') } }),
+    );
+    render(ecran(2));
+    await screen.findByText("Vous êtes en congé aujourd'hui");
+    expect(within(enCours()).getByRole('button', { name: 'Terminé' })).toBeTruthy();
+    expect(screen.queryByText('Rien ne vous est demandé.')).toBeNull();
+    expect(screen.queryByText('2 rendez-vous à confirmer')).toBeNull();
+  });
+
+  it('réponse tardive : ne ramène pas le pilote parti sur un autre écran', async () => {
+    await afficher(jour({ candidats: [carte('1', { fiche: '#/mandat-a/fiche/contact/c1' })] }));
+    let repondre = () => {};
+    api.mettreEnCours.mockReturnValue(new Promise<void>((ok) => (repondre = ok)));
+    fireEvent.click(bouton('Commencer : Tâche 1'));
+    location.hash = '#/simatis/messages';
+    await act(async () => {
+      repondre();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(api.fetchJourCockpit).toHaveBeenCalledTimes(2));
+    expect(location.hash).toBe('#/simatis/messages');
+  });
+
+  it('terminé : le nombre de choses faites, et le prochain jour travaillé', async () => {
+    const faits = [{ ...carte('f1'), faitAt: a('08:30') }];
+    const suivant = jour({
+      agenda: [{ ...RDV, debut: '2027-01-14T09:00:00.000Z', fin: '2027-01-14T10:00:00.000Z' }],
+      candidats: [carte('1'), carte('2'), carte('s', { genre: 'sujet' })],
+    });
+    api.fetchJourCockpit.mockImplementation((_: string, j: string) =>
+      Promise.resolve(j === JOUR ? jour({ faits }) : suivant),
+    );
+    render(ecran());
+    expect(await screen.findByText("C'est terminé pour aujourd'hui")).toBeTruthy();
+    expect(screen.getByText('Une chose faite.')).toBeTruthy();
+    const apercu = within(await screen.findByRole('region', { name: 'Jeudi 14 janvier' }));
+    expect(apercu.getByText('Nordalis à 10 h')).toBeTruthy();
+    expect(apercu.getByText('2 tâches prévues')).toBeTruthy();
+    expect(api.fetchJourCockpit).toHaveBeenCalledWith('simatis', '2027-01-14');
+    // Un agenda illisible n'est pas une journée vide.
+    cleanup();
+    api.fetchJourCockpit.mockImplementation((_: string, j: string) =>
+      Promise.resolve(j === JOUR ? jour({ faits }) : jour({}, { agenda: 'erreur' })),
+    );
+    render(ecran());
+    const illisible = within(await screen.findByRole('region', { name: 'Jeudi 14 janvier' }));
+    expect(illisible.getByText('Aucune tâche prévue')).toBeTruthy();
+    expect(illisible.queryByText('Aucun rendez-vous')).toBeNull();
+    // Ajouter reste possible.
+    expect(
+      screen.getByRole('textbox', { name: "Ajouter une tâche pour aujourd'hui" }),
+    ).toBeTruthy();
+  });
+
+  it('« Fait aujourd’hui » se déplie', async () => {
+    const faits = Array.from({ length: 7 }, (_, i) => ({ ...carte(`f${i}`), faitAt: a('08:30') }));
+    await afficher(jour({ faits, candidats: [carte('1')] }));
+    expect(screen.queryByText('Tâche f0')).toBeNull();
+    const deplier = bouton("Fait aujourd'hui (7)");
+    fireEvent.click(deplier);
+    expect(deplier.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Tâche f6')).toBeTruthy();
   });
 
   it('« Terminé » coche dans l’espace de la tâche, et s’annule', async () => {
@@ -199,7 +507,7 @@ describe('Aujourdhui', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Tâche 1' }));
     expect(await screen.findByText('Terminé : Tâche 1')).toBeTruthy();
     expect(api.marquerTacheFaite).toHaveBeenCalledWith('mandat-a', '1');
-    expect(screen.getByText("Tout est fait pour aujourd'hui.")).toBeTruthy();
+    expect(phrase()).toBe("Rien ne vous attend aujourd'hui");
     fireEvent.click(bouton('Annuler'));
     await waitFor(() =>
       expect(api.updateTache).toHaveBeenCalledWith('mandat-a', '1', { fait: false }),
@@ -229,28 +537,14 @@ describe('Aujourdhui', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Simulation : rien écrit.');
   });
 
-  it('coche un sujet et une séance par leur propre circuit', async () => {
-    await afficher(
-      jour({
-        candidats: [
-          carte('s1', { id: 'sujet:s1', genre: 'sujet', titre: 'Sujet', espace: 'mandat-a' }),
-          carte('mails', { id: 'seance:simatis:mails', genre: 'seance', titre: 'Mails' }),
-        ],
-      }),
-    );
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Sujet' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Mails' }));
-    await waitFor(() =>
-      expect(api.marquerSeance).toHaveBeenCalledWith('simatis', JOUR, 'mails', true),
-    );
-    expect(api.marquerSujetTraite).toHaveBeenCalledWith('mandat-a', 's1');
-  });
-
   it('reporte au jour annoncé, et l’annulation rend la date d’origine', async () => {
     await afficher(jour({ candidats: [carte('1', { espace: 'mandat-a' })] }));
     api.reporterTachesDuJour.mockResolvedValue({});
     api.annulerReportDuJour.mockResolvedValue({});
-    fireEvent.click(bouton('Reporter à jeudi : Tâche 1'));
+    const reporter = bouton('Reporter à jeudi : Tâche 1');
+    // Le verbe se lit : au téléphone, aucune infobulle ne le donne.
+    expect(reporter.textContent).toBe('Reporter à jeudi');
+    fireEvent.click(reporter);
     expect(await screen.findByText('Reporté à jeudi : Tâche 1')).toBeTruthy();
     expect(api.reporterTachesDuJour).toHaveBeenCalledWith('simatis', JOUR, [
       { slug: 'mandat-a', id: '1' },
@@ -303,6 +597,20 @@ describe('Aujourdhui', () => {
       }),
     );
     await waitFor(() => expect(champ.value).toBe(''));
+    // Derrière cinq autres, elle est repliée : le message dit qu'elle existe.
+    expect(screen.getByText("Ajoutée pour aujourd'hui : Appeler le garage")).toBeTruthy();
+  });
+
+  it('le message d’un report en nombre laisse le temps de l’annuler', async () => {
+    vi.useFakeTimers({ now: new Date(a('09:00')), shouldAdvanceTime: true });
+    await afficherConge({ candidats: [carte('1'), carte('2')] });
+    api.reporterTachesDuJour.mockResolvedValue({});
+    fireEvent.click(bouton('Reporter les 2 tâches à jeudi'));
+    await screen.findByText('2 tâches reportées à jeudi');
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(bouton('Annuler')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
   });
 
   it('une tâche ajoutée reste une chose à faire, même si son titre parle de réunion', async () => {
@@ -326,7 +634,9 @@ describe('Aujourdhui', () => {
     caseUne.focus();
     fireEvent.click(caseUne);
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^À faire/ })),
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'À faire vous-même' }),
+      ),
     );
   });
 
@@ -339,7 +649,7 @@ describe('Aujourdhui', () => {
     await afficher(jour({ candidats: [carte('1')] }));
     let repondre: (j: JourCockpit) => void = () => undefined;
     api.fetchJourCockpit.mockReturnValueOnce(new Promise((r) => (repondre = r)));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    visible();
     api.marquerTacheFaite.mockResolvedValue({ tache: {}, simulation: false });
     api.fetchJourCockpit.mockResolvedValue(jour());
     fireEvent.click(screen.getByRole('checkbox', { name: 'Fait : Tâche 1' }));
@@ -355,84 +665,14 @@ describe('Aujourdhui', () => {
   it('une mise à jour en échec se signale ; un nouveau jour ne montre jamais celui d’hier', async () => {
     await afficher(jour({ candidats: [carte('1')] }));
     api.fetchJourCockpit.mockRejectedValue(new Error('réseau coupé'));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(await screen.findByText(/pas pu se mettre à jour : réseau coupé/)).toBeTruthy();
+    visible();
+    expect(await screen.findByText("L'écran n'est plus à jour. réseau coupé")).toBeTruthy();
     expect(titres()).toEqual(['Tâche 1']);
     vi.setSystemTime(new Date('2027-01-13T07:00:00Z'));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(await screen.findByText(/Programme du jour indisponible : réseau coupé/)).toBeTruthy();
+    visible();
+    expect(await screen.findByText('réseau coupé')).toBeTruthy();
     expect(screen.queryByText('Tâche 1')).toBeNull();
     expect(api.fetchJourCockpit).toHaveBeenLastCalledWith('simatis', '2027-01-13');
-  });
-
-  it('la borne suit l’horloge : un rendez-vous commencé devient « En ce moment »', async () => {
-    await afficher(jour({ agenda: [RDV], candidats: [carte('1')] }));
-    vi.setSystemTime(new Date(a('10:00')));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(
-      await screen.findByRole('button', { name: /^En ce moment, jusqu'à 11 h 30/ }),
-    ).toBeTruthy();
-  });
-
-  it('relit le jour quand l’Inbox a servi, et prévient quand un sujet est coché ici', async () => {
-    const sujet = carte('s', { id: 'sujet:s', genre: 'sujet', titre: 'Sujet' });
-    api.fetchJourCockpit.mockResolvedValue(jour({ candidats: [sujet] }));
-    const onSujet = vi.fn();
-    const ecran = (version: number) => (
-      <Aujourdhui
-        slug="simatis"
-        inbox={{ nom: 'Inbox', etat: '1 à traiter' }}
-        onInbox={onInbox}
-        onSujet={onSujet}
-        version={version}
-        aConfirmer={0}
-        rubriques={[]}
-      />
-    );
-    const { rerender } = render(ecran(0));
-    api.marquerSujetTraite.mockResolvedValue({});
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Fait : Sujet' }));
-    await waitFor(() => expect(onSujet).toHaveBeenCalledTimes(1));
-    await screen.findByText('Terminé : Sujet');
-    api.fetchJourCockpit.mockResolvedValue(jour());
-    rerender(ecran(1));
-    await waitFor(() => expect(titres()).toEqual([]));
-  });
-
-  it('signale une urgence écartée, et « Plus tard » s’ouvre quand rien ne tient', async () => {
-    await afficher(
-      jour({ agenda: [RDV], candidats: [carte('1', { minutes: 120, urgence: 'retard' })] }),
-    );
-    expect(screen.getByText('Rien ne tient dans ce temps.')).toBeTruthy();
-    expect(screen.getByText('Urgent, mais ne tient pas ici : Tâche 1 (2 h)')).toBeTruthy();
-    expect(bouton('Plus tard (1)').getAttribute('aria-expanded')).toBe('true');
-    expect(bouton('Commencer : Tâche 1')).toBeTruthy();
-  });
-
-  it('jour off : ne propose rien, reporte les seules tâches, ou laisse travailler', async () => {
-    const sujet = carte('s', { id: 'sujet:s', genre: 'sujet', titre: 'Sujet' });
-    await afficher(jour({ off: true, candidats: [carte('1'), carte('2'), sujet] }));
-    expect(aFaire().textContent).toContain("Rien n'est prévu aujourd'hui. 2 tâches attendent.");
-    expect(titres()).toEqual([]);
-    expect(screen.queryByText("J'ai devant moi")).toBeNull();
-    api.reporterTachesDuJour.mockResolvedValue({});
-    fireEvent.click(bouton('Reporter à jeudi'));
-    expect(await screen.findByText('2 tâches reportées à jeudi')).toBeTruthy();
-    expect(api.reporterTachesDuJour.mock.calls[0]?.[2]).toHaveLength(2);
-    fireEvent.click(bouton('Travailler quand même'));
-    expect(titres()).toHaveLength(3);
-  });
-
-  it('montre les cinq derniers faits, puis tous', async () => {
-    const faits = Array.from({ length: 7 }, (_, i) => ({
-      ...carte(`f${i}`),
-      faitAt: a('08:30'),
-    }));
-    await afficher(jour({ faits }));
-    const colonne = screen.getByRole('region', { name: 'Fait 7' });
-    expect(within(colonne).getAllByRole('listitem')).toHaveLength(5);
-    fireEvent.click(within(colonne).getByRole('button', { name: 'Tout voir (7)' }));
-    expect(within(colonne).getAllByRole('listitem')).toHaveLength(7);
   });
 
   it('une seule ligne d’alerte, la plus importante, et le reste derrière un bouton', async () => {
@@ -449,7 +689,7 @@ describe('Aujourdhui', () => {
     );
     expect(screen.getByText(/^Agenda indisponible :/)).toBeTruthy();
     expect(screen.queryByText('2 rendez-vous à confirmer')).toBeNull();
-    fireEvent.click(bouton('et 3 autres'));
+    fireEvent.click(bouton('et 3 autres alertes'));
     const fenetre = screen.getByRole('dialog', { name: 'À régler' });
     expect(within(fenetre).getAllByRole('listitem')).toHaveLength(4);
     expect(
@@ -458,15 +698,6 @@ describe('Aujourdhui', () => {
   });
 
   describe('routines bloquées', () => {
-    const bilan = (b: Partial<BilanRoutines> = {}): BilanRoutines => ({
-      jour: JOUR,
-      poste: { etat: 'eveille', claude: 'ok' },
-      blocage: null,
-      enAttente: 0,
-      echecs: [],
-      espaces: [],
-      ...b,
-    });
     const echec = (routine: string, espace: string) => ({
       slug: 'mandat-a',
       espace,
@@ -483,7 +714,9 @@ describe('Aujourdhui', () => {
       expect(
         await screen.findByText('Claude est déconnecté depuis 6 h 10 : 4 routines attendent.'),
       ).toBeTruthy();
-      expect(screen.queryByText(/^Agenda indisponible :/)).toBeNull();
+      // Elle a sa place à part ; les autres gardent leur ligne.
+      expect(document.querySelector('.aj-alerte.rouge')?.textContent).toContain('Claude');
+      expect(screen.getByText(/^Agenda indisponible :/)).toBeTruthy();
       fireEvent.click(bouton('Reconnecter Claude'));
       expect(await screen.findByText(/^La page de connexion s’ouvre sur le Mac/)).toBeTruthy();
       expect(api.reconnecterClaude).toHaveBeenCalledWith('simatis');
@@ -586,20 +819,11 @@ describe('Aujourdhui', () => {
     });
   });
 
-  it('programme indisponible : « Réessayer » relit, l’Inbox et « Plus » restent ouverts', async () => {
+  it('programme indisponible : « Réessayer » relit, « Plus » reste ouvert', async () => {
     api.fetchJourCockpit.mockRejectedValueOnce(new Error('panne fictive'));
-    render(
-      <Aujourdhui
-        slug="simatis"
-        inbox={{ nom: 'Inbox', etat: '3 à traiter' }}
-        onInbox={onInbox}
-        aConfirmer={0}
-        rubriques={[{ id: 'relances', titre: 'Relances', contenu: <p>Relances du jour</p> }]}
-      />,
-    );
+    render(ecran());
     expect(await screen.findByText(/panne fictive/)).toBeTruthy();
-    fireEvent.click(bouton('Inbox 3 à traiter'));
-    expect(onInbox).toHaveBeenCalled();
+    expect(phrase()).toBe("Votre journée n'a pas pu s'afficher");
     fireEvent.click(bouton('Plus'));
     fireEvent.click(bouton('Relances'));
     expect(screen.getByText('Relances du jour')).toBeTruthy();
@@ -637,7 +861,7 @@ describe('Aujourdhui', () => {
   });
 
   it('choisit le mandat du jour, ou rend la main à l’agenda', async () => {
-    await afficher();
+    await afficher(jour({ candidats: [carte('1')] }));
     api.choisirMandatDuJour.mockResolvedValue({});
     fireEvent.click(bouton('Plus'));
     fireEvent.click(bouton('Mandat du jour'));
@@ -655,7 +879,7 @@ describe('Aujourdhui', () => {
   it('relit le jour au retour sur l’onglet', async () => {
     await afficher();
     api.fetchJourCockpit.mockResolvedValue(jour({ candidats: [carte('neuve')] }));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    visible();
     await waitFor(() => expect(titres()).toEqual(['Tâche neuve']));
   });
 
@@ -748,11 +972,103 @@ describe('Aujourdhui', () => {
           personne: undefined,
         });
       await afficher(jour({ candidats: [mail('m1'), mail('m2')] }));
-      expect(titres()).toEqual(['Relire 2 relances de campagne']);
-      fireEvent.click(bouton('Ouvrir la campagne : Relire 2 relances de campagne, Mandat Alpha'));
-      expect(location.hash).toBe('#/mandat-a/prospection/ouvrir/k1');
-      expect(screen.queryByRole('dialog')).toBeNull();
-      location.hash = '';
+      expect(titres()).toEqual([]);
+      expect(
+        within(aValider())
+          .getByRole('link', { name: /^2 relances de campagne à relire/ })
+          .getAttribute('href'),
+      ).toBe('#/mandat-a/prospection/ouvrir/k1');
+    });
+
+    it('un appel ouvre la fiche d’appel sur place, sans passer en cours', async () => {
+      const contact = { ...tache('m1').contact, telephone: '0600000000' };
+      api.fetchTaches.mockResolvedValue({
+        enRetard: [{ ...tache('m1'), type: 'appel', canal: 'appel', contact }],
+        taches: [],
+      });
+      const appel = relance('m1', { mail: undefined, appel: true, titre: 'Appeler Camille' });
+      await afficher(jour({ candidats: [appel, carte('2')] }));
+      fireEvent.click(bouton('Commencer : Appeler Camille'));
+      expect(await screen.findByText("Objectif de l'appel")).toBeTruthy();
+      expect(api.mettreEnCours).not.toHaveBeenCalled();
+    });
+
+    // Deux tâches pour la même personne : un seul mail, qui coche les deux.
+    const memePersonne = () => {
+      const { contact } = tache('m1');
+      api.fetchTaches.mockResolvedValue({
+        enRetard: [tache('m1'), { ...tache('m2'), contact }],
+        taches: [],
+      });
+    };
+    const envoyer = async () => {
+      await screen.findByText(/Action 1 sur 1/);
+      expect(api.mettreEnCours).not.toHaveBeenCalled();
+      fireEvent.click(bouton(/Envoyer le mail/));
+      await screen.findByRole('dialog', { name: 'Séquence terminée' });
+      expect(api.marquerTacheFaite.mock.calls).toEqual(
+        expect.arrayContaining([
+          ['mandat-a', 'm1'],
+          ['mandat-a', 'm2'],
+        ]),
+      );
+    };
+
+    it('un mail seul s’ouvre comme les autres, avec toutes les tâches de la personne', async () => {
+      memePersonne();
+      await afficher(jour({ candidats: [relance('m1'), relance('m2', { personne: 'm1' })] }));
+      fireEvent.click(bouton(/^Voir le détail/));
+      fireEvent.click(bouton('Commencer : Relancer m1'));
+      await envoyer();
+    });
+
+    it.each([
+      ['« Reprendre »', 'Reprendre'],
+      ['le lot', /^1 relance à relire/],
+    ])('%s n’oublie pas la tâche déjà en cours pour la même personne', async (_, nom) => {
+      memePersonne();
+      const prete = (id: string) => relance(id, { mail: 'prete', personne: 'm1' });
+      await afficher(
+        jour({ enCours: { ...prete('m1'), depuis: a('08:40') }, candidats: [prete('m2')] }),
+      );
+      fireEvent.click(bouton(nom));
+      await envoyer();
+    });
+
+    it.each([
+      ['à heure fixée', { mail: undefined, ecrire: true, urgence: 'heure' }],
+      ['que Claude doit encore préparer', { mail: 'attendue' }],
+    ] as const)('un mail %s s’écrit aussi sur place', async (_, c) => {
+      await afficher(
+        jour({
+          candidats: [relance('m1', { ...c, fiche: '#/mandat-a/fiche/contact/m1' })],
+          relances: { 'mandat-a': { max: 8, preparation: 'demandee' } },
+        }),
+      );
+      const liste = screen.queryByRole('button', { name: /^Voir la liste/ });
+      if (liste) fireEvent.click(liste);
+      fireEvent.click(bouton('Commencer : Relancer m1'));
+      await screen.findByText(/Action 1 sur 1/);
+      expect(api.mettreEnCours).not.toHaveBeenCalled();
+    });
+
+    it('un lot sur plusieurs espaces : chaque mail se lit et s’écrit dans le sien', async () => {
+      const mienne = { ...tache('m9'), instance: { slug: 'simatis', nom: 'Mon activité' } };
+      api.fetchTaches.mockImplementation((espace: string) =>
+        Promise.resolve({ enRetard: [espace === 'simatis' ? mienne : tache('m1')], taches: [] }),
+      );
+      const prete = (id: string, espace: string) => relance(id, { mail: 'prete', espace });
+      await afficher(jour({ candidats: [prete('m9', 'simatis'), prete('m1', 'mandat-a')] }));
+      fireEvent.click(bouton(/^2 relances à relire/));
+      await screen.findByText(/Action 1 sur 2/);
+      fireEvent.click(bouton('+3 jours'));
+      await screen.findByText(/Action 2 sur 2/);
+      fireEvent.click(bouton('+3 jours'));
+      await screen.findByRole('dialog', { name: 'Séquence terminée' });
+      expect(api.updateTache.mock.calls.map((c) => c.slice(0, 2) as unknown)).toEqual([
+        ['simatis', 'm9'],
+        ['mandat-a', 'm1'],
+      ]);
     });
 
     describe('préparées par Claude', () => {
@@ -781,28 +1097,24 @@ describe('Aujourdhui', () => {
         await afficher(
           jour({ candidats: [prete('m1'), prete('m2')], relances: { 'mandat-a': routine } }),
         );
-        fireEvent.click(bouton('Relire : Relire 2 relances préparées, Mandat Alpha'));
+        fireEvent.click(bouton(/^2 relances à relire/));
         await screen.findByText(/Action 1 sur 2/);
       };
 
-      it('celles que Claude préparera attendent dans « Plus tard », sans prendre de temps', async () => {
-        const attendue = (id: string) => relance(id, { mail: 'attendue' });
+      const attendue = (id: string) => relance(id, { mail: 'attendue' });
+      it('celles que Claude préparera se disent sous les lots, et se lancent d’un clic', async () => {
         await afficher(
           jour({
-            candidats: [
-              relance('m0', { mail: 'prete' }),
-              attendue('m1'),
-              attendue('m2'),
-              carte('1'),
-            ],
+            candidats: [relance('m0', { mail: 'prete' }), attendue('m1'), attendue('m2')],
             relances: { 'mandat-a': routine },
           }),
         );
-        expect(titres()).toEqual(['Relire 1 relance préparée', 'Tâche 1']);
-        expect(within(aFaire()).getByText('environ 20 min')).toBeTruthy();
-        fireEvent.click(bouton('Plus tard (1)'));
-        expect(screen.getByText('2 relances à préparer')).toBeTruthy();
-        expect(screen.getByText('Claude en prépare 8 à la fois')).toBeTruthy();
+        expect(titres()).toEqual([]);
+        expect(
+          screen.getByText('Claude doit encore préparer 2 relances pour Mandat Alpha.'),
+        ).toBeTruthy();
+        fireEvent.click(bouton('Voir la liste : Mandat Alpha'));
+        expect(screen.getByRole('checkbox', { name: 'Fait : Relancer m1' })).toBeTruthy();
         api.lancerRoutine.mockResolvedValue({});
         api.fetchJourCockpit.mockResolvedValue(
           jour({
@@ -810,33 +1122,55 @@ describe('Aujourdhui', () => {
             relances: { 'mandat-a': { max: 8, preparation: 'demandee' } },
           }),
         );
-        fireEvent.click(bouton('Préparer maintenant : 2 relances à préparer, Mandat Alpha'));
+        fireEvent.click(bouton('Préparer maintenant : Mandat Alpha'));
         await waitFor(() =>
           expect(api.lancerRoutine).toHaveBeenCalledWith('mandat-a', 'quotidienne'),
         );
-        expect(await screen.findByText('Claude va bientôt les préparer')).toBeTruthy();
+        expect(
+          await screen.findByText('Claude va bientôt préparer 2 relances pour Mandat Alpha.'),
+        ).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Préparer maintenant/ })).toBeNull();
+      });
+
+      it('ne promet pas « bientôt » quand le Mac dort', async () => {
+        api.fetchBilanRoutines.mockResolvedValue(
+          bilan({ blocage: { type: 'mac', depuis: null }, enAttente: 1 }),
+        );
+        await afficher(
+          jour({
+            candidats: [attendue('m1')],
+            relances: { 'mandat-a': { max: 8, preparation: 'demandee' } },
+          }),
+        );
+        expect(
+          await screen.findByText(
+            'Claude préparera 1 relance pour Mandat Alpha dès que le Mac sera réveillé.',
+          ),
+        ).toBeTruthy();
       });
 
       it('ne dit que Claude y travaille que lorsqu’il a commencé', async () => {
         await afficher(
           jour({
-            candidats: [relance('m1', { mail: 'attendue' })],
+            candidats: [attendue('m1')],
             relances: { 'mandat-a': { max: 8, preparation: 'en_cours' } },
           }),
         );
-        expect(screen.getByText('Claude les prépare en ce moment')).toBeTruthy();
+        expect(
+          screen.getByText('Claude prépare 1 relance pour Mandat Alpha en ce moment.'),
+        ).toBeTruthy();
       });
 
       it('le lot plein, il faut d’abord le relire', async () => {
         await afficher(
           jour({
-            candidats: [relance('m0', { mail: 'prete' }), relance('m1', { mail: 'attendue' })],
+            candidats: [relance('m0', { mail: 'prete' }), attendue('m1')],
             relances: { 'mandat-a': { max: 1, preparation: null } },
           }),
         );
-        fireEvent.click(bouton('Plus tard (1)'));
-        expect(screen.getByText(/relisez d’abord celles qui sont prêtes/)).toBeTruthy();
+        expect(
+          screen.getByText('1 autre relance pour Mandat Alpha, dès que celles-ci seront relues.'),
+        ).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Préparer maintenant/ })).toBeNull();
       });
 
@@ -894,7 +1228,7 @@ describe('Aujourdhui', () => {
         await afficher(
           jour({ candidats: [prete('m1'), prete('m2')], relances: { 'mandat-a': routine } }),
         );
-        fireEvent.click(bouton('Relire : Relire 1 relance préparée, Mandat Alpha'));
+        fireEvent.click(bouton(/^1 relance à relire/));
         await screen.findByText(/Action 1 sur 1/);
         fireEvent.click(bouton(/Envoyer le mail/));
         await screen.findByRole('dialog', { name: 'Séquence terminée' });
