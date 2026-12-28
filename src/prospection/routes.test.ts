@@ -7,6 +7,8 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
 import { contacts, entreprises, taches } from '../crm/schema.js';
 import { configureConnexion, registerConnector } from '../connexions/service.js';
+import { EnvoiRefuse } from '../connecteurs/envoi-refuse.js';
+import { GoogleError } from '../connecteurs/google/oauth.js';
 import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
 import { prospectionOccurrences } from './schema.js';
@@ -21,10 +23,12 @@ const png = Buffer.concat([
   Buffer.alloc(16),
 ]);
 // Boîte mail fictive : en simulation, rien n'est créé (écritures réelles fermées).
+const simuler = () => Promise.resolve({ simulation: true });
+let ecrire: () => Promise<{ simulation: boolean }> = simuler;
 registerConnector({
   fournisseur: 'boite-test',
   sync: () => Promise.resolve({ lus: 0, crees: 0, maj: 0, erreurs: [] }),
-  write: () => Promise.resolve({ simulation: true }),
+  write: () => ecrire(),
 });
 const image = { typeMime: 'image/png', imageBase64: png.toString('base64') };
 
@@ -70,6 +74,60 @@ describe('Routes de la prospection', () => {
       (await app.inject({ method: 'GET', url: base })).json<{ envoiPossible: boolean }>()
         .envoiPossible,
     ).toBe(false);
+  });
+
+  // L'écran dit « pas parti » sur un refus net, et demande de vérifier pour tout le reste.
+  it('mail de relance : un refus se distingue d’une panne en cours d’envoi', async () => {
+    const envoyer = async (e: Error) => {
+      ecrire = () => Promise.reject(e);
+      const r = await app.inject({
+        method: 'POST',
+        url: `${base}/mail-relance`,
+        payload: {
+          to: 'ariane@exemple.test',
+          objet: 'Suite',
+          corps: 'Bonjour',
+          signatureId: null,
+          mode: 'envoi',
+        },
+      });
+      ecrire = simuler;
+      return [r.statusCode, r.json<{ error: string }>().error];
+    };
+    expect(await envoyer(new GoogleError('Google 400 : adresse invalide', 400))).toEqual([
+      424,
+      'Google 400 : adresse invalide',
+    ]);
+    for (const suite of ['corriger', 'reessayer'] as const)
+      expect(await envoyer(new EnvoiRefuse('Serveur muet.', suite))).toEqual([
+        424,
+        'Serveur muet.',
+      ]);
+    for (const e of [
+      new EnvoiRefuse('Coupé pendant l’envoi.', 'verifier'),
+      new GoogleError('Google 503', 503),
+      new GoogleError('Google 408', 408),
+      new Error('coupure'),
+    ])
+      expect((await envoyer(e))[0]).toBeGreaterThanOrEqual(500);
+  });
+
+  it('mail de relance : sans messagerie, l’espace le dit au lieu de laisser un doute', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: `${autre}/mail-relance`,
+      payload: {
+        to: 'ariane@exemple.test',
+        objet: 'Suite',
+        corps: 'Bonjour',
+        signatureId: null,
+        mode: 'envoi',
+      },
+    });
+    expect(r.statusCode).toBe(409);
+    expect(r.json<{ error: string }>().error).toBe(
+      'Connexion messagerie absente ou sans écriture pour Autre',
+    );
   });
 
   it('règle les délais de la séquence puis les relit, par espace, 400 si invalides', async () => {

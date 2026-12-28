@@ -8,12 +8,10 @@ import { arrondir, duree } from './outils.js';
 export function AValider({
   lots,
   finis,
-  onLot,
   children,
 }: {
   lots: Lot[];
   finis: string[];
-  onLot: (l: Lot) => void;
   // Ce que Claude doit encore préparer.
   children: ReactNode;
 }) {
@@ -51,15 +49,9 @@ export function AValider({
             );
             return (
               <li key={l.id}>
-                {l.lien ? (
-                  <a className="aj-lot" href={l.lien}>
-                    {contenu}
-                  </a>
-                ) : (
-                  <button type="button" className="aj-lot" onClick={() => onLot(l)}>
-                    {contenu}
-                  </button>
-                )}
+                <a className="aj-lot" href={l.lien}>
+                  {contenu}
+                </a>
               </li>
             );
           })}

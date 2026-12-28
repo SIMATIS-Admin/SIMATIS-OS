@@ -18,6 +18,12 @@ const ouvrir = (entrees: SujetVue[], id?: string) => {
 const bouton = (nom: string | RegExp, dans: HTMLElement = document.body) =>
   within(dans).getByRole('button', { name: nom });
 const lue = (titre: string) => screen.findByRole('region', { name: titre });
+// L'écran n'écoute le clavier qu'une fois le curseur posé, un instant après l'affichage.
+const prete = async (titre: string) => {
+  const e = await lue(titre);
+  const h = within(e).getByRole('heading', { name: titre });
+  await waitFor(() => expect(document.activeElement).toBe(h));
+};
 const touche = (key: string, sur: Element = document.activeElement ?? document.body) =>
   fireEvent.keyDown(sur, { key });
 const trois = () => [
@@ -191,15 +197,15 @@ describe('Inbox : l’entrée ouverte', () => {
 
   it('se conduit au clavier, sans rien ranger quand une touche reste enfoncée', async () => {
     const s = ouvrir(trois(), 'a');
-    await lue('Première');
+    await prete('Première');
     touche('j');
-    await lue('Deuxième');
+    await prete('Deuxième');
     touche('k');
-    await lue('Première');
+    await prete('Première');
     fireEvent.keyDown(document.body, { key: 'e', repeat: true });
     expect(s.vers('/ranger')).toEqual([]);
     touche('e');
-    await lue('Deuxième');
+    await prete('Deuxième');
     await waitFor(() => expect(s.vers('/ranger')).toHaveLength(1));
     touche('u');
     await screen.findByRole('link', { name: /Deuxième/ });

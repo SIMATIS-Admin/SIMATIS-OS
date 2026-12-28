@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  createTache,
   decider,
   envoyerMailRelanceProspection,
   fetchFiche,
   fetchMailsFiche,
   fetchProspection,
-  marquerTacheFaite,
-  updateTache,
   type Evenement,
   type FicheDetail,
   type KindFiche,
@@ -19,20 +16,22 @@ import {
   decoderEntites,
   ficheAppel,
   htmlEnTexte,
+  pointsAVerifier,
   redigerMail,
   suitesProposees,
   tachesReglees,
   type ActionRelance,
+  type Suite,
 } from '../aideRelance.js';
+import {
+  A_VERIFIER,
+  cloreRelance,
+  decalerRelance,
+  envoyerRelance,
+  type Relance,
+} from '../envoiRelance.js';
 import { Chronologie, Faits } from './AideRelanceSituation.js';
 import { Fenetre } from './Fenetre.js';
-
-export const dansJours = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  d.setHours(9, 0, 0, 0);
-  return d;
-};
 
 const situer = (action: ActionRelance, sequence: EtapeSequence | undefined) =>
   [
@@ -43,6 +42,27 @@ const situer = (action: ActionRelance, sequence: EtapeSequence | undefined) =>
   ]
     .filter(Boolean)
     .join(' · ');
+
+// Une fenêtre s'annonce par l'entreprise et la place dans la file ; la page montre déjà la file, son
+// titre dit le geste.
+const entete = (
+  action: ActionRelance,
+  sequence: EtapeSequence | undefined,
+  geste: string,
+  page: boolean,
+) =>
+  page
+    ? {
+        titre: geste,
+        sousTitre: [action.contact ? action.entreprise : null, action.instance?.nom, action.etape]
+          .filter(Boolean)
+          .join(' · '),
+      }
+    : { titre: action.entreprise, sousTitre: situer(action, sequence) };
+
+// Dans la page, la ligne d'envoi porte aussi le nom du destinataire : la suite s'y dit en peu de mots.
+const suiteCourte = ({ canal, jours, libelle }: Suite) =>
+  canal ? `${canal === 'appel' ? 'appel' : 'mail'} dans ${jours} jours` : libelle;
 
 function Jauge({ n, total }: EtapeSequence) {
   return (
@@ -71,6 +91,8 @@ function ConseilRelance({
   action,
   conseil,
   sequence,
+  cadre: Cadre = Fenetre,
+  verrou = false,
   onFermer,
   onRelancer,
   onFait,
@@ -79,10 +101,14 @@ function ConseilRelance({
   action: ActionRelance;
   conseil: PropositionItem;
   sequence?: EtapeSequence | undefined;
+  cadre?: typeof Fenetre | undefined;
+  verrou?: boolean | undefined;
   onFermer: () => void;
   onRelancer: () => void;
   onFait: (jours: number, simulation: boolean, ecartee: true) => void;
 }) {
+  const page = Cadre !== Fenetre;
+  const geste = `Ne pas relancer ${action.contact ?? action.entreprise}`;
   const [enCours, setEnCours] = useState(false);
   // Un refus est définitif : le serveur ne rejoue pas une décision déjà prise.
   const [erreur, setErreur] = useState<string | null>(null);
@@ -132,9 +158,8 @@ function ConseilRelance({
   };
 
   return (
-    <Fenetre
-      titre={action.entreprise}
-      sousTitre={situer(action, sequence)}
+    <Cadre
+      {...entete(action, sequence, geste, page)}
       tiroir={!sequence}
       onFermer={onFermer}
       pied={
@@ -143,7 +168,7 @@ function ConseilRelance({
             <button
               className="btn primary aide-grand"
               type="button"
-              disabled={enCours || erreur !== null}
+              disabled={enCours || erreur !== null || verrou}
               onClick={() => void accepter()}
             >
               {date ? `Reporter au ${date}` : `Clore ${taches}`}
@@ -167,10 +192,10 @@ function ConseilRelance({
         </div>
       }
     >
-      {sequence && <Jauge {...sequence} />}
+      {sequence && !page && <Jauge {...sequence} />}
       <section className="aide-mission" aria-label="Le conseil de Claude">
         <span className="aide-mission-etiquette">Conseil de Claude</span>
-        <p className="aide-mission-titre">Ne pas relancer {action.contact ?? action.entreprise}</p>
+        {!page && <p className="aide-mission-titre">{geste}</p>}
         <p className="aide-mission-pourquoi">{raison}</p>
       </section>
       {erreur && (
@@ -178,13 +203,24 @@ function ConseilRelance({
           {erreur}
         </p>
       )}
-    </Fenetre>
+    </Cadre>
   );
 }
 
+// Le temps de voir que la feuille a changé, avant de pouvoir agir dessus.
+export const VERROU = 1_000;
+
 // Une action de relance : le conseil de Claude d'abord s'il y en a un, sinon le mail ou l'appel.
 export function VoletRelance(props: Parameters<typeof VoletAction>[0]) {
-  const [malgreTout, setMalgreTout] = useState(false);
+  // Un texte déjà commencé : le pilote avait choisi d'écrire quand même.
+  const [malgreTout, setMalgreTout] = useState(props.saisie !== undefined);
+  // La feuille change sans changer de personne : l'écran qui la verrouille ne le voit pas.
+  const [neuve, setNeuve] = useState(false);
+  useEffect(() => {
+    if (!neuve) return;
+    const id = setTimeout(() => setNeuve(false), VERROU);
+    return () => clearTimeout(id);
+  }, [neuve]);
   const { prepare } = props;
   if (prepare?.type === 'relance.ecartee' && !malgreTout)
     return (
@@ -193,17 +229,31 @@ export function VoletRelance(props: Parameters<typeof VoletAction>[0]) {
         action={props.action}
         conseil={prepare}
         sequence={props.sequence}
+        cadre={props.cadre}
+        verrou={props.verrou}
         onFermer={props.onFermer}
-        onRelancer={() => setMalgreTout(true)}
+        onRelancer={() => {
+          setMalgreTout(true);
+          setNeuve(props.cadre !== undefined);
+        }}
         onFait={props.onFait}
       />
     );
-  return <VoletAction {...props} />;
+  return <VoletAction {...props} verrou={props.verrou || neuve} />;
 }
 
 // L'action ouverte : le mail préparé ou la fiche d'appel, avec ce qu'on peut en faire. Seul, c'est
 // un tiroir ; dans la séquence, c'est une fenêtre qui avance d'une action à la suivante.
 export type EtapeSequence = { n: number; total: number; onPasser: () => void };
+// Ce que le pilote a tapé ou choisi : l'écran qui ouvre la feuille peut le garder pour plus tard.
+export type Saisie = {
+  // null : le texte préparé, tel quel.
+  objet: string | null;
+  corps: string | null;
+  suite: Suite | null;
+  signature: string | null;
+  canal: 'mail' | 'appel' | null;
+};
 
 function VoletAction({
   slug,
@@ -211,6 +261,13 @@ function VoletAction({
   prepare,
   sequence,
   ecarter = true,
+  cadre: Cadre = Fenetre,
+  saisie,
+  avis = '',
+  occupe = false,
+  verrou = false,
+  onSaisie,
+  onEnvoyer,
   onFermer,
   onMasquer,
   onFait,
@@ -221,6 +278,20 @@ function VoletAction({
   prepare: PropositionItem | null;
   sequence?: EtapeSequence;
   ecarter?: boolean;
+  // Ce qui entoure la feuille : une fenêtre, ou la page qui l'accueille.
+  cadre?: typeof Fenetre;
+  saisie?: Saisie | undefined;
+  // Pourquoi la feuille revient, après un envoi refusé.
+  avis?: string;
+  // Un geste de l'écran est en route.
+  occupe?: boolean;
+  // Les gestes restent fermés un instant quand la feuille change : un double-clic ne touche pas la
+  // personne suivante.
+  verrou?: boolean;
+  // null : la feuille est restée telle que l'OS ou Claude l'a préparée.
+  onSaisie?: (s: Saisie | null) => void;
+  // L'écran se charge du départ ; sans lui, la feuille envoie tout de suite.
+  onEnvoyer?: (r: Relance) => void;
   onFermer: () => void;
   onMasquer: (jours: number, pourToujours: boolean) => void;
   // `simulation` : fait dans l'OS, mais HubSpot n'a pas été modifié. `ecartee` : relance reportée ou
@@ -229,6 +300,7 @@ function VoletAction({
 }) {
   // Une action d'un autre mandat s'écrit dans ce mandat, jamais dans l'espace affiché.
   const espace = action.instance?.slug ?? slug;
+  const page = Cadre !== Fenetre;
   const brouillon = useMemo(() => redigerMail(action), [action]);
   const fiche = useMemo(() => ficheAppel(action), [action]);
   // Marc relance malgré le conseil : il n'y a pas de texte préparé, mais le conseil reste à clore.
@@ -239,26 +311,30 @@ function VoletAction({
     [redige],
   );
   const raison = typeof redige?.contenu.raison === 'string' ? redige.contenu.raison : null;
-  const aVerifier = [redige?.contenu.controles]
-    .flat()
-    .filter((x): x is string => typeof x === 'string' && x.trim() !== '');
+  const conseil =
+    page && prepare?.type === 'relance.ecartee' ? (prepare.contenu.raison as string) : null;
+  const aVerifier = pointsAVerifier(prepare);
   const tacheIds = tachesReglees(action, prepare);
   // Le texte de la routine, quand il existe, est le point de départ : Marc peut le reprendre.
-  const [objet, setObjet] = useState(redige ? objetPrepare : brouillon.objet);
-  const [corps, setCorps] = useState(redige ? textePrepare : brouillon.corps);
+  const depart = redige ? { objet: objetPrepare, corps: textePrepare } : brouillon;
+  const [objet, setObjet] = useState(saisie?.objet ?? depart.objet);
+  const [corps, setCorps] = useState(saisie?.corps ?? depart.corps);
   const [resultat, setResultat] = useState('joint');
   const [suites, setSuites] = useState<ReturnType<typeof suitesProposees> | null>(null);
   const [choix, setChoix] = useState(0);
   // Suite planifiée après un mail envoyé : la première par défaut, au choix de Marc.
-  const [suiteMail, setSuiteMail] = useState(0);
-  const [message, setMessage] = useState('');
-  const [enCours, setEnCours] = useState(false);
+  const [suiteChoisie, setSuiteChoisie] = useState(saisie?.suite ?? null);
+  const [message, setMessage] = useState(avis);
+  const [envoiEnCours, setEnCours] = useState(false);
+  const enCours = envoiEnCours || occupe;
   const [cree, setCree] = useState(false);
   // Le mail est parti : si la suite échoue, le bouton d'envoi ne doit pas le faire partir deux fois.
   const [parti, setParti] = useState(false);
   const [bloque, setBloque] = useState(false);
   const [signatures, setSignatures] = useState<SignatureProspection[]>([]);
-  const [signatureId, setSignatureId] = useState('');
+  // Sans choix du pilote, la signature par défaut.
+  const [signature, setSignature] = useState(saisie?.signature ?? null);
+  const signatureId = signature ?? signatures.find((x) => x.defaut)?.id ?? '';
   const [historique, setHistorique] = useState<Evenement[] | 'chargement' | 'indisponible'>(
     'chargement',
   );
@@ -266,7 +342,26 @@ function VoletAction({
     { cible: FicheDetail | null; contact: FicheDetail | null } | 'chargement' | 'indisponible'
   >('chargement');
   const [complets, setComplets] = useState<Record<string, string>>({});
-  const [canalChoisi, setCanalChoisi] = useState<'mail' | 'appel' | null>(null);
+  const [canalChoisi, setCanalChoisi] = useState<'mail' | 'appel' | null>(saisie?.canal ?? null);
+  useEffect(() => {
+    const intacte =
+      objet === depart.objet &&
+      corps === depart.corps &&
+      suiteChoisie === null &&
+      signature === null &&
+      canalChoisi === null;
+    onSaisie?.(
+      intacte
+        ? null
+        : {
+            objet: objet === depart.objet ? null : objet,
+            corps: corps === depart.corps ? null : corps,
+            suite: suiteChoisie,
+            signature,
+            canal: canalChoisi,
+          },
+    );
+  }, [objet, corps, suiteChoisie, signature, canalChoisi]);
 
   const cible: { kind: KindFiche; id: string } | null = action.contactId
     ? { kind: 'contact', id: action.contactId }
@@ -317,7 +412,13 @@ function VoletAction({
   // Marc choisit ; par défaut, le canal que l'OS propose.
   const canal: 'mail' | 'appel' = !telephone ? 'mail' : (canalChoisi ?? action.canal);
   const mail = canal === 'mail';
-  const suitesMail = suitesProposees('mail', undefined, !!telephone);
+  // Un appel déjà choisi reste au choix, même si la fiche et son numéro tardent.
+  const suitesMail = suitesProposees(
+    'mail',
+    undefined,
+    !!telephone || suiteChoisie?.canal === 'appel',
+  );
+  const suiteMail = suitesMail.find((x) => x.libelle === suiteChoisie?.libelle) ?? suitesMail[0];
 
   // Les signatures sont celles des campagnes ; la signature par défaut est déjà choisie.
   useEffect(() => {
@@ -328,7 +429,6 @@ function VoletAction({
         const v = await fetchProspection(espace);
         if (!actif) return;
         setSignatures(v.signatures);
-        setSignatureId(v.signatures.find((x) => x.defaut)?.id ?? '');
       } catch {
         // Sans signature disponible, le mail part sans : le choix « Sans signature » reste valable.
       }
@@ -391,49 +491,63 @@ function VoletAction({
   const objetFinal = objet;
   const corpsFinal = corps;
 
-  // Un mail d'une action : brouillon ou envoi direct, avec la signature choisie. Le brouillon préparé
-  // par la routine est écarté une fois le mail parti ou déposé, pour ne pas rester en double dans l'Inbox.
-  const ecrireMail = async (mode: 'brouillon' | 'envoi') => {
-    if (!email) return;
+  const relance: Relance = {
+    espace,
+    to: email ?? '',
+    objet,
+    corps,
+    signatureId: signatureId || null,
+    fil: fil ?? null,
+    propositionId: prepare?.id ?? null,
+    tacheIds,
+    suite: suiteMail ?? { libelle: 'Aucune suite', canal: null, jours: 0 },
+    action,
+  };
+  // Envoyé : l'action est faite, la suite choisie est planifiée et on passe à la suivante.
+  const envoyer = async () => {
+    setEnCours(true);
+    setMessage('');
+    const r = await envoyerRelance(relance);
+    if (r.etat === 'parti') return onFait(relance.suite.jours, r.simulation);
+    if (r.etat === 'ferme')
+      setMessage(
+        'Envoi simulé : les écritures réelles sont fermées, rien n’est parti. L’action reste à faire.',
+      );
+    if (r.etat === 'refuse') setMessage(`L’envoi a échoué, rien n’a été clôturé. ${r.motif}`);
+    if (r.etat === 'incertain') setMessage(A_VERIFIER);
+    if (r.etat === 'sans_suite') {
+      setParti(true);
+      signalerSansSuite(r.motif);
+    }
+    setEnCours(false);
+  };
+  // Le brouillon préparé par la routine est écarté une fois le mail déposé dans la messagerie, pour
+  // ne pas rester en double dans l'Inbox.
+  const deposer = async () => {
     setEnCours(true);
     setMessage('');
     try {
       const r = await envoyerMailRelanceProspection(espace, {
-        to: email,
+        to: relance.to,
         objet,
         corps,
-        signatureId: signatureId || null,
-        mode,
+        signatureId: relance.signatureId,
+        mode: 'brouillon',
         ...(fil ? { threadId: fil } : {}),
       });
-      if (r.simulation) {
-        setMessage(
-          mode === 'envoi'
-            ? 'Envoi simulé : les écritures réelles sont fermées, rien n’est parti. L’action reste à faire.'
-            : 'Brouillon simulé : l’écriture réelle dans la messagerie est fermée.',
-        );
-        setEnCours(false);
-        return;
-      }
-      if (prepare) await decider(espace, prepare.id, 'ecarter').catch(() => undefined);
-      if (mode === 'brouillon') {
+      if (r.simulation)
+        setMessage('Brouillon simulé : l’écriture réelle dans la messagerie est fermée.');
+      else {
+        if (prepare) await decider(espace, prepare.id, 'ecarter').catch(() => undefined);
         setCree(true);
         setMessage('Brouillon créé dans votre messagerie : relisez-le et envoyez-le.');
-        setEnCours(false);
-        return;
       }
-      // Envoyé : l'action est faite, la suite choisie est planifiée et on passe à la suivante.
-      setParti(true);
-      await cloturer(suitesMail[suiteMail], true);
     } catch (e) {
-      const motif = e instanceof Error ? e.message : String(e);
       setMessage(
-        mode === 'envoi'
-          ? `L’envoi a échoué, rien n’a été clôturé. ${motif}`
-          : `La création du brouillon a échoué. ${motif}`,
+        `La création du brouillon a échoué. ${e instanceof Error ? e.message : String(e)}`,
       );
-      setEnCours(false);
     }
+    setEnCours(false);
   };
 
   const copier = async () => {
@@ -445,54 +559,28 @@ function VoletAction({
     }
   };
 
-  // L'action est faite : tâches closes, suite planifiée dans l'OS (jamais dans le CRM).
-  const cloturer = async (
-    suite: ReturnType<typeof suitesProposees>[number] | undefined,
-    mailParti = parti,
-  ) => {
+  const signalerSansSuite = (motif: string) => {
+    setBloque(true);
+    setMessage(
+      `Le mail est bien parti, mais la suite n’a pas pu être enregistrée (${motif}). Réessayez avec « Mail envoyé », ou continuez : la tâche reviendra dans 7 jours.`,
+    );
+  };
+  const cloturer = async (suite: Suite | undefined) => {
     if (!suite) return;
     setEnCours(true);
-    let simulation = false;
     try {
-      for (const id of tacheIds) {
-        const r = await marquerTacheFaite(espace, id);
-        if ((r as { simulation?: boolean } | null)?.simulation === true) simulation = true;
-      }
-      if (suite.canal)
-        await createTache(espace, {
-          titre: `${suite.canal === 'appel' ? 'Rappeler' : 'Relancer par mail'} ${action.entreprise}`,
-          type: suite.canal,
-          echeance: dansJours(suite.jours).toISOString(),
-          contactId: action.contactId,
-          entrepriseId: action.entrepriseId,
-          opportuniteId: action.opportuniteId,
-          hubspot: false,
-        });
-      // Écrit ailleurs ou appelé : le texte préparé ne doit pas revenir plus tard. Après un envoi,
-      // il est déjà écarté.
-      if (prepare && !mailParti)
-        await decider(espace, prepare.id, 'ecarter').catch(() => undefined);
+      const { simulation } = await cloreRelance({ ...relance, suite }, { mailParti: parti });
       onFait(suite.jours, simulation);
     } catch (e) {
-      setBloque(mailParti);
-      setMessage(
-        mailParti
-          ? `Le mail est bien parti, mais la suite n’a pas pu être enregistrée (${e instanceof Error ? e.message : String(e)}). Réessayez avec « Mail envoyé », ou continuez : la tâche reviendra dans 7 jours.`
-          : "L'enregistrement a échoué. Réessayez.",
-      );
+      if (parti) signalerSansSuite(e instanceof Error ? e.message : String(e));
+      else setMessage("L'enregistrement a échoué. Réessayez.");
       setEnCours(false);
     }
   };
-  // Le CRM refuse de cocher la tâche, mais le mail est parti : on la décale dans l'OS seul, pour que
-  // ce contact ne soit pas proposé de nouveau tout de suite.
   const continuer = async () => {
     setEnCours(true);
     try {
-      for (const id of tacheIds)
-        await updateTache(espace, id, {
-          echeance: dansJours(7).toISOString(),
-          localSeul: true,
-        });
+      await decalerRelance(relance);
       onFait(7);
     } catch {
       setMessage('Le mail est bien parti, mais la tâche n’a pas pu être décalée. Réessayez.');
@@ -503,13 +591,19 @@ function VoletAction({
 
   // Le brouillon de la routine peut arriver après l'ouverture : il remplace alors le texte de départ.
   useEffect(() => {
-    if (!redige) return;
+    if (!redige || saisie) return;
     setObjet(objetPrepare);
     setCorps(textePrepare);
   }, [redige?.id]);
 
-  const verbe = mail ? 'Écrire à' : 'Appeler';
-  const cibleNom = action.contact ?? action.entreprise;
+  const nom = action.contact ?? action.entreprise;
+  const geste = `${mail ? 'Écrire à' : 'Appeler'} ${nom}`;
+  // Le départ est différé : un mail vide se signale maintenant, pas trente secondes plus tard.
+  const programmer = () => {
+    if (!objet.trim()) setMessage("L'objet du mail est vide.");
+    else if (!corps.trim()) setMessage('Le texte du mail est vide.');
+    else onEnvoyer?.(relance);
+  };
 
   const enveloppe = (
     <svg className="aide-avion" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -525,9 +619,8 @@ function VoletAction({
   );
 
   return (
-    <Fenetre
-      titre={action.entreprise}
-      sousTitre={situer(action, sequence)}
+    <Cadre
+      {...entete(action, sequence, geste, page)}
       tiroir={!sequence}
       large={!!sequence}
       // Fermer pendant un envoi en perdrait le résultat : il faut d'abord savoir s'il est parti.
@@ -563,12 +656,16 @@ function VoletAction({
                     </label>
                     <select
                       id="aide-suite-mail"
-                      value={suiteMail}
-                      onChange={(e) => setSuiteMail(Number(e.target.value))}
+                      value={suiteMail?.libelle}
+                      onChange={(e) =>
+                        setSuiteChoisie(
+                          suitesMail.find((x) => x.libelle === e.target.value) ?? null,
+                        )
+                      }
                     >
-                      {suitesMail.map((x, i) => (
-                        <option key={x.libelle} value={i}>
-                          {x.libelle}
+                      {suitesMail.map((x) => (
+                        <option key={x.libelle} value={x.libelle}>
+                          {page ? suiteCourte(x) : x.libelle}
                         </option>
                       ))}
                     </select>
@@ -578,7 +675,7 @@ function VoletAction({
                       <select
                         aria-label="Signature"
                         value={signatureId}
-                        onChange={(e) => setSignatureId(e.target.value)}
+                        onChange={(e) => setSignature(e.target.value)}
                       >
                         <option value="">Sans signature</option>
                         {signatures.map((x) => (
@@ -590,12 +687,12 @@ function VoletAction({
                       <button
                         className="btn primary aide-grand"
                         type="button"
-                        onClick={() => void ecrireMail('envoi')}
-                        disabled={enCours || parti}
+                        onClick={() => (onEnvoyer ? programmer() : void envoyer())}
+                        disabled={enCours || parti || verrou}
                         title={`Envoie ce mail à ${email}${signatureId ? ' avec la signature choisie' : ''}, clôt l'action et passe à la suivante.`}
                       >
                         {enveloppe}
-                        Envoyer le mail
+                        {page ? `Envoyer à ${nom}` : 'Envoyer le mail'}
                       </button>
                     </span>
                   )}
@@ -604,6 +701,7 @@ function VoletAction({
                 <button
                   className="btn primary aide-grand"
                   type="button"
+                  disabled={verrou}
                   onClick={() => setSuites(suitesProposees(canal, resultat, !!telephone))}
                 >
                   Appel passé
@@ -615,7 +713,7 @@ function VoletAction({
               <button
                 className="btn sm ghost"
                 type="button"
-                disabled={enCours}
+                disabled={enCours || verrou}
                 onClick={() => onMasquer(1, false)}
               >
                 Demain
@@ -623,7 +721,7 @@ function VoletAction({
               <button
                 className="btn sm ghost"
                 type="button"
-                disabled={enCours}
+                disabled={enCours || verrou}
                 onClick={() => onMasquer(3, false)}
               >
                 +3 jours
@@ -631,7 +729,7 @@ function VoletAction({
               <button
                 className="btn sm ghost"
                 type="button"
-                disabled={enCours}
+                disabled={enCours || verrou}
                 onClick={() => onMasquer(7, false)}
               >
                 +7 jours
@@ -639,13 +737,13 @@ function VoletAction({
               <span className="aide-ecart" />
               {mail && (
                 <button
-                  className="btn sm"
+                  className={page ? 'btn sm ghost' : 'btn sm'}
                   type="button"
-                  disabled={enCours}
-                  onClick={() => void cloturer(suitesMail[suiteMail])}
+                  disabled={enCours || verrou}
+                  onClick={() => void cloturer(suiteMail)}
                   title="Vous l'avez déjà envoyé vous-même : l'action est clôturée et on passe à la suivante."
                 >
-                  Mail envoyé
+                  {page ? 'Déjà envoyé' : 'Mail envoyé'}
                 </button>
               )}
               {bloque && (
@@ -660,7 +758,7 @@ function VoletAction({
               )}
               {sequence && (
                 <button
-                  className="btn sm ghost"
+                  className={page ? 'btn sm' : 'btn sm ghost'}
                   type="button"
                   disabled={enCours}
                   onClick={sequence.onPasser}
@@ -684,13 +782,18 @@ function VoletAction({
         )
       }
     >
-      {sequence && <Jauge {...sequence} />}
+      {sequence && !page && <Jauge {...sequence} />}
       <section className="aide-mission" aria-label="L'action">
-        <span className="aide-mission-etiquette">À faire</span>
-        <p className="aide-mission-titre">
-          {verbe} {cibleNom}
-        </p>
+        {!page && (
+          <>
+            <span className="aide-mission-etiquette">À faire</span>
+            <p className="aide-mission-titre">{geste}</p>
+          </>
+        )}
         {raison && <p className="aide-mission-pourquoi">{raison}</p>}
+        {conseil && (
+          <p className="aide-mission-pourquoi">Claude conseille de ne pas relancer. {conseil}</p>
+        )}
         {aVerifier.length > 0 && (
           <ul className="aide-mission-verifier" aria-label="À vérifier avant d’envoyer">
             {aVerifier.map((x) => (
@@ -789,7 +892,7 @@ function VoletAction({
                   <button
                     className="btn sm ghost"
                     type="button"
-                    onClick={() => void ecrireMail('brouillon')}
+                    onClick={() => void deposer()}
                     disabled={enCours || cree}
                   >
                     Créer le brouillon Gmail
@@ -907,6 +1010,6 @@ function VoletAction({
           )}
         </section>
       </div>
-    </Fenetre>
+    </Cadre>
   );
 }
