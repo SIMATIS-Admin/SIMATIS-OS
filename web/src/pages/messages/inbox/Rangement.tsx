@@ -2,11 +2,12 @@ import { useState, type ReactNode } from 'react';
 import type { ChangementAssistant, SujetVue } from '../../../api.js';
 import claudeMark from '../../../assets/claude-mark.svg';
 import { Icon } from '../../../icons.js';
+import { Case } from '../Boutons.js';
 import { Choix, Menu } from '../Menu.js';
 import { adresseEntree } from '../onglets.js';
 import { enTete } from '../textes.js';
 import { bilan, proposees, type Gestes, type LigneProposee } from './gestes.js';
-import { Case, Quoi, Qui } from './Ligne.js';
+import { Quoi, Qui } from './Ligne.js';
 import { ChoixJour } from './MenusInbox.js';
 import {
   echeanceDuJour,

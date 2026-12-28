@@ -22,14 +22,14 @@ const SIMPLES = [
   'ne_plus_suivre',
 ] as const;
 const NOMS: Partial<Record<string, string>> = {
-  archiver: 'archivées',
-  boite: 'remises dans la boîte',
-  corbeille: 'corbeille',
-  restaurer: 'sorties de la corbeille',
-  spam: 'indésirables',
-  pas_spam: 'sorties des indésirables',
+  archiver: 'archivés',
+  boite: 'remis dans la boîte',
+  corbeille: 'mis à la corbeille',
+  restaurer: 'sortis de la corbeille',
+  spam: 'signalés comme indésirables',
+  pas_spam: 'sortis des indésirables',
   libeller: 'libellés',
-  attente: 'mise en attente',
+  attente: 'mis en attente',
 };
 const libelles = z.array(z.uuid()).max(100).default([]);
 const demandeSchema = z.object({ ids: z.array(z.uuid()).min(1).max(CONVERSATIONS_MAX) }).and(
@@ -80,11 +80,12 @@ export function registerGestesRoutes(app: FastifyInstance, { db }: { db: Databas
         const boite = await boiteDe(tx);
         if (boite?.fournisseur === 'gmail' && geste.geste !== 'attente') return 'gmail';
         const fait = await appliquer(tx, ids, geste, new Date());
-        const nom = NOMS[geste.geste];
-        if (nom && fait.conversations.length > 0)
+        const n = fait.conversations.length;
+        const nom = NOMS['jusqua' in geste && !geste.jusqua ? 'boite' : geste.geste];
+        if (nom && n > 0)
           await logEvent(tx, {
             acteur: 'pilote',
-            action: `Mails : ${fait.conversations.length} conversation(s), ${nom}`,
+            action: `Mails ${nom} : ${n} conversation${n > 1 ? 's' : ''}`,
           });
         return fait;
       });

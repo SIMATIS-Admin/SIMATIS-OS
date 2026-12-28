@@ -1,5 +1,6 @@
 import type { SignatureProspection } from '../../api.js';
 import type { Envois } from './redaction/useEnvois.js';
+import type { Gestes } from './useGestes.js';
 import type {
   BoiteCopiee,
   ColonneMails,
@@ -23,6 +24,9 @@ export const ligneMail = (id: string, plus: Partial<LigneMail> = {}): LigneMail 
   nonLu: false,
   suivi: false,
   enBoite: true,
+  spam: false,
+  corbeille: false,
+  attente: null,
   pieces: false,
   libelles: [],
   ...plus,
@@ -50,11 +54,13 @@ export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   releveLe: new Date().toISOString(),
   erreur: null,
   aReconnecter: false,
+  classement: { possible: true, raison: null, enAttente: 0 },
   ...plus,
 });
 export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => ({
   nonLus: 0,
   suivis: 0,
+  attente: 0,
   brouillons: 0,
   libelles: [],
   ...plus,
@@ -119,6 +125,14 @@ export const signatureMail = (
   ...plus,
 });
 const rien = () => undefined;
+export const gestesMail = (plus: Partial<Gestes> = {}): Gestes => ({
+  fait: null,
+  le: { current: 0 },
+  faire: () => Promise.resolve(true),
+  revenir: () => Promise.resolve(),
+  fini: rien,
+  ...plus,
+});
 export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
   signatures: [],
   setSignatures: rien,
@@ -130,6 +144,7 @@ export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
   reprise: null,
   repris: rien,
   fait: null,
+  le: { current: 0 },
   nouveau: () => Promise.resolve(),
   reprendre: rien,
   partie: rien,

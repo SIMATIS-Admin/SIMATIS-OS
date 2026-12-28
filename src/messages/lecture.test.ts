@@ -329,6 +329,12 @@ describe('Lecture des mails', () => {
       ],
     });
     expect(vue.lien).toBe('https://mail.google.com/mail/?authuser=moi%40exemple.example#all/f');
+    // Infomaniak n'a pas d'adresse à ouvrir : tout se fait ici.
+    await t.owner.pool.query("update mail_boites set fournisseur = 'infomaniak'");
+    const chez = await dans(async (tx) =>
+      conversation(tx, await idDe('Étude du site'), MAINTENANT),
+    );
+    expect(chez!.lien).toBeNull();
   });
 
   it('relie d’office un libellé au nom exact d’une seule entreprise, à son arrivée', async () => {

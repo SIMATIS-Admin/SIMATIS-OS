@@ -10,6 +10,7 @@ import {
   marquerSansReponse,
   type Adresse,
   type ConversationMail,
+  type GesteMail,
   type LibelleMail,
   type LigneMail,
   type MessageMail,
@@ -18,7 +19,10 @@ import {
 } from '../../messages.js';
 import { CorpsHtml, CorpsTexte } from './Corps.js';
 import { Etiquette } from './Etiquette.js';
-import { Silhouettes } from './Liste.js';
+import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
+import { effet, enAttente, quitte } from './gestesMails.js';
+import { quandRevient } from './inbox/regles.js';
+import { Silhouettes, Suivi } from './Liste.js';
 import { adresseMail } from './onglets.js';
 import { Ecrit } from './redaction/Ecrit.js';
 import { Redaction } from './redaction/Redaction.js';
@@ -26,6 +30,7 @@ import { seModifie, type Envois } from './redaction/useEnvois.js';
 import { sansContenu } from './redaction/useRedaction.js';
 import { aUnRetard, Volet } from './Volet.js';
 import { useFiche, useVolet } from './useFiche.js';
+import type { Gestes } from './useGestes.js';
 import { useTouches } from './useTouches.js';
 import { imagesDistantes, initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
 
@@ -41,6 +46,10 @@ type Props = {
   tour: number;
   retour: string;
   envois: Envois;
+  gestes: Gestes;
+  // La boîte se classe d'ici.
+  possible: boolean;
+  onAide: () => void;
   onSuivante: () => void;
   onChange: () => void;
 };
@@ -57,6 +66,9 @@ export function Lecture({
   tour,
   retour,
   envois,
+  gestes,
+  possible,
+  onAide,
   onSuivante,
   onChange,
 }: Props) {
@@ -113,6 +125,11 @@ export function Lecture({
   }, [affichee]);
 
   const rang = ordre.findIndex((l) => l.id === id);
+  // Lue, elle peut quitter la liste des non lus : ses voisines restent les mêmes.
+  const dernierRang = useRef(-1);
+  if (rang >= 0) dernierRang.current = rang;
+  const precedente = ordre[(rang >= 0 ? rang : dernierRang.current) - 1];
+  const suivante = rang >= 0 ? ordre[rang + 1] : ordre[dernierRang.current];
   const presqueAuBout = encore && rang >= 0 && rang >= ordre.length - AVANCE;
   useEffect(() => {
     if (presqueAuBout) onSuivante();
@@ -133,6 +150,37 @@ export function Lecture({
   const aller = (l: LigneMail | undefined) => {
     if (l) location.hash = adresseMail(slug, l.id);
   };
+  /* ---------- Classer ---------- */
+  const barre = useRef<HTMLDivElement>(null);
+  const { faire } = gestes;
+  const classer = useCallback(
+    (ligne: LigneMail, geste: GesteMail, muet?: boolean) => {
+      // Une relecture déjà partie montrerait encore l'ancien état.
+      jeton.current += 1;
+      setLue((l) => l && { ...l, ligne: effet(l.ligne, geste) });
+      void faire([ligne], geste, muet).then((tenu) => {
+        if (!tenu) void charger();
+      });
+    },
+    [faire, charger],
+  );
+  const marquee = useRef('');
+  const ranger = (geste: GesteMail) => {
+    if (!lue) return;
+    // Déjà vue sous ses yeux : l'afficher encore un instant ne la relit pas.
+    if (geste.geste === 'non_lu') marquee.current = lue.ligne.dernierLe;
+    classer(lue.ligne, geste);
+    if (geste.geste === 'non_lu' || (quitte(geste) && !suivante)) location.hash = retour;
+    else if (quitte(geste)) aller(suivante);
+  };
+  // Lue dès qu'elle s'affiche, une fois par dernier mail : « non lu » demandé ensuite reste.
+  const aMarquer = possible && lue?.ligne.nonLu ? lue.ligne : null;
+  useEffect(() => {
+    if (!aMarquer || marquee.current === aMarquer.dernierLe) return;
+    marquee.current = aMarquer.dernierLe;
+    classer(aMarquer, { geste: 'lu' }, true);
+  }, [aMarquer, classer]);
+
   /* ---------- Écrire ---------- */
   const { reprise, repris, jete } = envois;
   const redactions = lue?.redactions.filter((r) => !jete(r)) ?? [];
@@ -197,7 +245,19 @@ export function Lecture({
       return true;
     }
     if (touche === 'j' || touche === 'k') {
-      if (rang >= 0) aller(ordre[rang + (touche === 'j' ? 1 : -1)]);
+      aller(touche === 'j' ? suivante : precedente);
+      return true;
+    }
+    if (touche === 'b' || touche === 'l') {
+      const menu = barre.current?.querySelector<HTMLElement>(
+        `[data-touche="${touche.toUpperCase()}"]`,
+      );
+      menu?.click();
+      return Boolean(menu);
+    }
+    const geste = lue && gesteDeLaTouche(touche, [lue.ligne], possible);
+    if (geste) {
+      ranger(geste);
       return true;
     }
     if (touche !== 'u' && touche !== 'Escape') return false;
@@ -208,7 +268,7 @@ export function Lecture({
   });
 
   const outils = (
-    <div className="mails-outils">
+    <div className="mails-outils" ref={barre}>
       <a
         className="mails-bouton"
         href={retour}
@@ -217,6 +277,12 @@ export function Lecture({
       >
         <Icon name="left" />
       </a>
+      {lue && !echec && (
+        <>
+          <GestesMail lignes={[lue.ligne]} libelles={libelles} possible={possible} faire={ranger} />
+          <AutresGestes lignes={[lue.ligne]} possible={possible} faire={ranger} onAide={onAide} />
+        </>
+      )}
       <span className="mails-pousse" />
       {rang >= 0 && (
         <span className="mails-rang">
@@ -226,21 +292,21 @@ export function Lecture({
       )}
       <button
         type="button"
-        className="mails-bouton"
+        className="mails-bouton mails-voisine"
         aria-label="Conversation précédente"
-        title="Conversation précédente"
-        disabled={rang <= 0}
-        onClick={() => aller(ordre[rang - 1])}
+        title="Conversation précédente (K)"
+        disabled={!precedente}
+        onClick={() => aller(precedente)}
       >
         <Icon name="avant" />
       </button>
       <button
         type="button"
-        className="mails-bouton"
+        className="mails-bouton mails-voisine"
         aria-label="Conversation suivante"
-        title="Conversation suivante"
-        disabled={rang < 0 || rang >= ordre.length - 1}
-        onClick={() => aller(ordre[rang + 1])}
+        title="Conversation suivante (J)"
+        disabled={!suivante}
+        onClick={() => aller(suivante)}
       >
         <Icon name="apres" />
       </button>
@@ -255,7 +321,7 @@ export function Lecture({
           onClick={() => montrer(!volet)}
         >
           <Icon name="personne" />
-          Fiche
+          <span>Fiche</span>
           {enRetard && <i aria-hidden="true" />}
         </button>
       )}
@@ -274,7 +340,7 @@ export function Lecture({
           </h2>
           <p>
             {echec === 'absente'
-              ? 'Elle a été supprimée dans Gmail depuis la dernière copie.'
+              ? 'Elle a été supprimée depuis la dernière copie.'
               : 'Le serveur de l’OS n’a pas répondu.'}
           </p>
           {echec === 'absente' ? (
@@ -316,6 +382,7 @@ export function Lecture({
     </button>
   );
   const attend = lue.attendReponse && !retiree;
+  const maintenant = new Date();
   return (
     <>
       <section className="mails-lecture" aria-label={objetDe(ligne)}>
@@ -326,13 +393,14 @@ export function Lecture({
               <h2 ref={titre} tabIndex={-1}>
                 {objetDe(ligne)}
               </h2>
-              {ligne.suivi && (
-                <span className="mails-suivi">
-                  <Icon name="star" />
-                  <span className="sr-only">Suivi</span>
-                </span>
-              )}
+              <Suivi l={ligne} possible={possible} faire={ranger} />
               <p>
+                {enAttente(ligne, maintenant) && (
+                  <span className="mails-note attente">
+                    <Icon name="clock" />
+                    En attente, revient {quandRevient(ligne.attente!, maintenant)}
+                  </span>
+                )}
                 {libelles
                   .filter((l) => ligne.libelles.includes(l.id))
                   .map((l) => (
@@ -406,7 +474,7 @@ export function Lecture({
                   {bouton('transferer', 'Transférer', 'transferer', 'F')}
                 </>
               )}
-              {messages.some((m) => m.brouillon) && (
+              {lien && messages.some((m) => m.brouillon) && (
                 <a className="btn" href={lien} target="_blank" rel="noopener noreferrer">
                   Finir le brouillon dans Gmail
                   <Icon name="external" />
@@ -544,7 +612,7 @@ function Message({
             <p className="mails-images">Les images jointes au texte ne se chargent pas.</p>
           )}
           {m.tronque && (
-            <p className="mails-images">Ce mail est très long, la fin se lit dans Gmail.</p>
+            <p className="mails-images">Ce mail est très long : la fin n’est pas copiée ici.</p>
           )}
           {pieces.length > 0 && (
             <ul className="mails-pieces" aria-label="Pièces jointes">

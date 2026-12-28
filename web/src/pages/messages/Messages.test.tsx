@@ -57,7 +57,7 @@ describe('Messages', () => {
     vi.mocked(fetchColonneMails).mockReset().mockResolvedValue(colonneMails());
     vi.mocked(fetchPageMails)
       .mockReset()
-      .mockResolvedValue({ aRepondre: [], lignes: [], suite: null });
+      .mockResolvedValue({ revenues: [], aRepondre: [], lignes: [], suite: null });
     vi.mocked(actualiserBoite).mockReset().mockResolvedValue(boiteCopiee());
     vi.mocked(effacerBoite).mockReset().mockResolvedValue({});
   });
@@ -166,7 +166,7 @@ describe('Messages', () => {
       const { unmount } = render(ecran({ onglet: 'mails' }));
       fireEvent.click(await menu(/^À jour/));
       const liste = () => document.querySelector('.aj-plus-liste')?.textContent;
-      expect(liste()).toContain('2 mails non copiés, à lire dans Gmail. L’OS réessaie seul.');
+      expect(liste()).toContain('2 mails non copiés. L’OS réessaie seul.');
       unmount();
       copiee({ nonCopies: 0 });
       render(ecran({ onglet: 'mails' }));
@@ -227,7 +227,7 @@ describe('Messages', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Arrêter et effacer la copie' }));
       const fenetre = within(await screen.findByRole('dialog', { name: 'Effacer la copie ?' }));
       expect(
-        fenetre.getByText('La copie sera effacée de l’OS. Vos mails restent dans Gmail.'),
+        fenetre.getByText('La copie sera effacée de l’OS. Vos mails restent dans votre boîte.'),
       ).toBeTruthy();
       expect(effacerBoite).not.toHaveBeenCalled();
       vi.mocked(fetchEtatBoite).mockResolvedValue({ etat: 'a_copier', adresse: null });

@@ -48,7 +48,12 @@ const ouvrir = (adresse: string, entrees: SujetVue[], libelles: LibelleMail[] = 
   s.autres.set('/mails/etat', () => boiteCopiee());
   s.autres.set('/mails/colonne', () => colonneMails({ libelles }));
   s.autres.set('/mails/conversations/', () => conversationMail());
-  s.autres.set('/mails?', () => ({ aRepondre: [], lignes: [ligneMail('a')], suite: null }));
+  s.autres.set('/mails?', () => ({
+    revenues: [],
+    aRepondre: [],
+    lignes: [ligneMail('a')],
+    suite: null,
+  }));
   s.autres.set('/routines/bilan', () => ({ poste: { etat: 'eveille', claude: 'ok' } }));
   vi.stubGlobal('fetch', vi.fn(s.fetch));
   location.hash = `#/simatis/messages/${adresse}`;

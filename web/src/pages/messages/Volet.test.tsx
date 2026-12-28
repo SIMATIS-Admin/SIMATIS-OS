@@ -28,7 +28,7 @@ import {
   type FicheDetail,
 } from '../../api.js';
 import { choisirContact, fetchConversation, type ContactConversation } from '../../messages.js';
-import { conversationMail, libelleMail, ligneMail, envoisMail } from './essais.js';
+import { conversationMail, libelleMail, ligneMail, envoisMail, gestesMail } from './essais.js';
 import { Lecture } from './Lecture.js';
 
 const JOUR = 86_400_000;
@@ -93,6 +93,9 @@ const ecran = (tour = 0) => (
     tour={tour}
     retour="#/demo/messages/onglet/mails"
     envois={envoisMail()}
+    gestes={gestesMail()}
+    possible={false}
+    onAide={() => undefined}
     onSuivante={() => undefined}
     onChange={() => undefined}
   />

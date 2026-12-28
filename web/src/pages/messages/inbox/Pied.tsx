@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SimulationTache, SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
+import { sansDouble } from '../Boutons.js';
 import { enTete } from '../textes.js';
 import { DemandeEntree, type TexteOuvert } from './Demande.js';
 import type { Gestes } from './gestes.js';
-import { sansDouble } from './Ligne.js';
 import { Claude } from './Rangement.js';
 import { nommee, qui, type DecisionRangeable } from './regles.js';
 import type { Assistant } from './useAssistant.js';

@@ -3,11 +3,14 @@ import { Icon } from '../../icons.js';
 import { Modal } from '../Overlay.js';
 import { Annonce } from './Annonce.js';
 import type { BoiteCopiee, FiltreMails, VueMails } from '../../messages.js';
+import { raccourcis } from './GestesMail.js';
+import { Raccourcis } from './Raccourcis.js';
+import { useGestes } from './useGestes.js';
 import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
 import { Lecture } from './Lecture.js';
 import { Liste, Silhouettes } from './Liste.js';
 import { adresseMails } from './onglets.js';
-import { nombre, quandLong } from './textes.js';
+import { nombre, pluriel, quandLong } from './textes.js';
 import { estCopiee } from './copie.js';
 import { Fenetre } from './redaction/Fenetre.js';
 import { useEnvois } from './redaction/useEnvois.js';
@@ -56,10 +59,18 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const copiee = estCopiee(etat);
   const pages = usePages(slug, demande, copiee, boite.tour);
   const envois = useEnvois(slug, boite, copiee);
+  const gestes = useGestes(slug, boite, pages.couvrir);
   const [signatures, setSignatures] = useState(false);
+  const [aide, setAide] = useState(false);
   useTouches(copiee, (touche) => {
-    if (touche !== 'c' && touche !== 'z') return false;
     if (touche === 'c') void envois.nouveau();
+    else if (touche === '?') setAide(true);
+    else if (touche !== 'z') return false;
+    else if (
+      gestes.fait?.annuler &&
+      (!envois.fait?.annuler || gestes.le.current > envois.le.current)
+    )
+      void gestes.revenir();
     else envois.revenir();
     return true;
   });
@@ -91,6 +102,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   if (etat.etat === 'a_copier') return <ACopier adresse={etat.adresse} copier={boite.copier} />;
 
   const libelles = colonne?.libelles ?? [];
+  const { possible } = etat.classement;
   const titre = liste.q
     ? `Recherche : ${liste.q}`
     : liste.vue.startsWith('l:')
@@ -131,6 +143,9 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         ecrits={envois.ecrits}
         onReprendre={envois.reprendre}
         onEcrire={() => void envois.nouveau()}
+        gestes={gestes}
+        possible={possible}
+        onAide={() => setAide(true)}
         ouverte={conversation}
         bandeaux={
           <>
@@ -155,6 +170,9 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           tour={boite.tour}
           retour={adresseMails(slug, liste)}
           envois={envois}
+          gestes={gestes}
+          possible={possible}
+          onAide={() => setAide(true)}
           onSuivante={pages.suivante}
           onChange={() => void boite.actualiser()}
         />
@@ -179,7 +197,11 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           </div>
         </Modal>
       )}
-      <Annonce fait={envois.fait} onAnnuler={envois.revenir} onFini={envois.fini} />
+      {aide && <Raccourcis touches={raccourcis(possible)} onFermer={() => setAide(false)} />}
+      <div className="mails-annonces">
+        <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={gestes.fini} />
+        <Annonce fait={envois.fait} onAnnuler={envois.revenir} onFini={envois.fini} />
+      </div>
     </div>
   );
 }
@@ -201,7 +223,7 @@ function ACopier({ adresse, copier }: { adresse: string | null; copier: Boite['c
     <div className="messages-vide">
       <h2>Votre boîte n’est pas encore dans l’OS</h2>
       <p>
-        L’OS en garde une copie, reliée à vos clients. Rien ne change dans Gmail.
+        L’OS en garde une copie, reliée à vos clients. Rien ne change dans votre boîte.
         {adresse && (
           <>
             <br />
@@ -260,9 +282,10 @@ function Bandeaux({ slug, etat }: { slug: string; etat: BoiteCopiee }) {
     setVu(true);
   };
   const panne = etat.erreur !== null || etat.aReconnecter;
+  const { possible, raison, enAttente } = etat.classement;
   return (
     <>
-      {!vu && (
+      {!possible && !vu && (
         <Bandeau
           action={
             <button type="button" className="btn sm" onClick={compris}>
@@ -270,8 +293,16 @@ function Bandeaux({ slug, etat }: { slug: string; etat: BoiteCopiee }) {
             </button>
           }
         >
-          Vous écrivez et répondez d’ici. Archiver, classer et marquer comme lu arrivent avec
-          Infomaniak : en attendant, cela se fait dans Gmail.
+          Vous écrivez, répondez et mettez en attente d’ici. Archiver, supprimer et classer arrivent
+          avec Infomaniak : en attendant, cela se fait dans Gmail.
+        </Bandeau>
+      )}
+      {possible && raison && <Bandeau>{raison}</Bandeau>}
+      {possible && !raison && enAttente > 0 && !panne && (
+        <Bandeau>
+          {pluriel(enAttente, 'mail classé', 'mails classés')} ici{' '}
+          {enAttente > 1 ? 'ne le sont' : 'ne l’est'} pas encore dans votre boîte. L’OS réessaie
+          tout seul.
         </Bandeau>
       )}
       {panne && (

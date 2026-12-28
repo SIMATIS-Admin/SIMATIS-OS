@@ -69,7 +69,7 @@ const ouvrir = async (p: Props = {}) => {
   return rendu;
 };
 const bouton = (nom: string | RegExp) => screen.getByRole('button', { name: nom });
-const annonce = () => document.querySelector('.mails-annonce')?.textContent;
+const annonce = () => document.querySelector('.mails-annonces')?.textContent;
 const fenetre = () => screen.queryByRole('region', { name: 'Nouveau mail' });
 
 describe('Écrire depuis les Mails', () => {
@@ -81,7 +81,7 @@ describe('Écrire depuis les Mails', () => {
     vi.mocked(fetchColonneMails).mockReset().mockResolvedValue(colonneMails());
     vi.mocked(fetchPageMails)
       .mockReset()
-      .mockResolvedValue({ aRepondre: [], lignes: [ligneMail('b')], suite: null });
+      .mockResolvedValue({ revenues: [], aRepondre: [], lignes: [ligneMail('b')], suite: null });
     vi.mocked(fetchRedactions).mockReset().mockResolvedValue([]);
     vi.mocked(fetchRedaction).mockReset();
     vi.mocked(annulerEnvoi).mockReset();

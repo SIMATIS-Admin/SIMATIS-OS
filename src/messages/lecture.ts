@@ -86,7 +86,8 @@ export type ConversationVue = {
   ligne: LigneMail;
   messages: MessageVue[];
   attendReponse: boolean;
-  lien: string;
+  // Vers Gmail, tant que la boîte y est.
+  lien: string | null;
   contact: ContactConversation;
   // Ses derniers échanges, hors celui-ci.
   autres: LigneMail[];
@@ -339,6 +340,7 @@ export async function conversation(
     .select({
       adresse: mailBoites.adresse,
       alias: mailBoites.alias,
+      fournisseur: mailBoites.fournisseur,
       cleFil: mailConversations.cleFil,
       choisi: mailConversations.contactId,
       attendReponse: sql<boolean>`(${attend(maintenant)})`,
@@ -417,7 +419,7 @@ export async function conversation(
         })),
     })),
     attendReponse: boite.attendReponse,
-    lien: lienGmail(boite.adresse, boite.cleFil),
+    lien: boite.fournisseur === 'gmail' ? lienGmail(boite.adresse, boite.cleFil) : null,
     contact,
     autres: contact.etat === 'connu' ? await autresMails(tx, id, contact.id) : [],
     redactions: await redactionsDe(tx, id),

@@ -3,7 +3,15 @@ import { request } from './api.js';
 // Copie de la boîte mail (src/messages). Mêmes formes que côté serveur.
 export type Adresse = { nom: string | null; adresse: string };
 export type VueMails =
-  'boite' | 'suivis' | 'envoyes' | 'brouillons' | 'tous' | 'spam' | 'corbeille' | `l:${string}`;
+  | 'boite'
+  | 'suivis'
+  | 'attente'
+  | 'envoyes'
+  | 'brouillons'
+  | 'tous'
+  | 'spam'
+  | 'corbeille'
+  | `l:${string}`;
 export type FiltreMails = 'tous' | 'nonlus' | 'pj';
 export type LigneMail = {
   id: string;
@@ -17,10 +25,36 @@ export type LigneMail = {
   nonLu: boolean;
   suivi: boolean;
   enBoite: boolean;
+  spam: boolean;
+  corbeille: boolean;
+  // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
+  attente: string | null;
   pieces: boolean;
   libelles: string[];
 };
-export type PageMails = { aRepondre: LigneMail[]; lignes: LigneMail[]; suite: string | null };
+export type PageMails = {
+  revenues: LigneMail[];
+  aRepondre: LigneMail[];
+  lignes: LigneMail[];
+  suite: string | null;
+};
+export type GesteMail =
+  | {
+      geste:
+        | 'archiver'
+        | 'boite'
+        | 'corbeille'
+        | 'restaurer'
+        | 'spam'
+        | 'pas_spam'
+        | 'lu'
+        | 'non_lu'
+        | 'suivre'
+        | 'ne_plus_suivre';
+    }
+  | { geste: 'libeller'; ajouter: string[]; retirer: string[] }
+  // null : la ramène tout de suite.
+  | { geste: 'attente'; jusqua: string | null };
 export type MessageMail = {
   id: string;
   de: Adresse | null;
@@ -39,7 +73,8 @@ export type ConversationMail = {
   ligne: LigneMail;
   messages: MessageMail[];
   attendReponse: boolean;
-  lien: string;
+  // Vers Gmail, tant que la boîte y est.
+  lien: string | null;
   contact: ContactConversation;
   // Ses derniers échanges, hors celui-ci.
   autres: LigneMail[];
@@ -90,6 +125,7 @@ export type LibelleMail = {
 export type ColonneMails = {
   nonLus: number;
   suivis: number;
+  attente: number;
   // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
   libelles: LibelleMail[];
@@ -106,6 +142,9 @@ export type EtatBoite =
       releveLe: string | null;
       erreur: string | null;
       aReconnecter: boolean;
+      // Archiver, jeter, libeller. `raison` : pourquoi non, ou pourquoi pas encore chez le
+      // fournisseur ; `enAttente` : les mails qu'il n'a pas encore reçus.
+      classement: { possible: boolean; raison: string | null; enAttente: number };
     };
 export type BoiteCopiee = Extract<EtatBoite, { copies: number }>;
 
@@ -129,6 +168,21 @@ export const fetchPageMails = (
   for (const [cle, valeur] of Object.entries(o)) if (valeur) params.set(cle, valeur);
   return request<PageMails>(mails(slug, `?${params.toString()}`));
 };
+
+// Classe des conversations entières, 200 à la fois. `lot` : de quoi annuler, pendant dix minutes.
+export const GESTES_MAX = 200;
+export const classerMails = (slug: string, ids: string[], geste: GesteMail) =>
+  request<{ lot: string; faits: number }>(mails(slug, '/gestes'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ids, ...geste }),
+  });
+export const annulerGeste = (slug: string, lot: string) =>
+  request<object>(mails(slug, '/gestes/annuler'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ lot }),
+  });
 
 const conversation = (slug: string, id: string) =>
   mails(slug, `/conversations/${encodeURIComponent(id)}`);

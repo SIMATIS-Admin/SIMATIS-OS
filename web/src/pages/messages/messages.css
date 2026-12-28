@@ -484,9 +484,33 @@
   height: 46px;
   border-bottom: 1px solid var(--line-2);
 }
+/* Une conversation : case, étoile, ce qu'elle dit ; ses gestes par-dessus la date, au survol. */
+.mails-conv {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 14px;
+  /* Maj + clic prend une suite de lignes, pas leur texte. */
+  user-select: none;
+}
+.main .mails-conv > a {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+.mails-conv > .inbox-rapides {
+  top: 4px;
+  right: 10px;
+}
+.mails-conv > .mails-suivi {
+  flex: none;
+  place-items: center;
+  width: 34px;
+}
 .main .mails-ligne a {
   display: grid;
-  grid-template-columns: 18px 172px minmax(0, 1fr) auto 72px;
+  grid-template-columns: 172px minmax(0, 1fr) auto 72px;
   align-items: center;
   gap: 14px;
   height: 100%;
@@ -561,6 +585,16 @@
 .mails-note.etroit {
   display: none;
 }
+.mails-note.attente {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--amber);
+}
+.mails-note.attente svg {
+  width: 15px;
+  height: 15px;
+}
 .mails-etiquette {
   max-width: 160px;
   padding: 1px 7px;
@@ -610,8 +644,8 @@
   color: var(--ink);
   font-size: 14px;
 }
-.mails-bandeau:last-of-type {
-  margin-bottom: 12px;
+.mails-bandeau + .mails-zone {
+  margin-top: 12px;
 }
 .mails-bandeau > div {
   flex: 1;
@@ -692,6 +726,9 @@
 }
 .mails-fil > header .mails-suivi {
   padding-top: 6px;
+}
+.main .mails-fil > header .inbox-etoile {
+  margin-top: -3px;
 }
 .mails-fil > header p {
   display: flex;
@@ -1053,7 +1090,7 @@
 
 @media (max-width: 1320px) {
   .main .mails-ligne a {
-    grid-template-columns: 18px 150px minmax(0, 1fr) auto 72px;
+    grid-template-columns: 150px minmax(0, 1fr) auto 72px;
   }
   .mails-ligne .mails-etiquette ~ .mails-etiquette,
   .mails-note.large {
@@ -1165,11 +1202,37 @@
     -webkit-line-clamp: 2;
     white-space: normal;
   }
-  .mails-suivi {
-    grid-row: 2;
-    grid-column: 2;
-    align-self: end;
-    justify-self: end;
+  .mails-conv > .mails-suivi {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 44px;
+    height: 44px;
+  }
+  .main .mails-conv > a {
+    padding: 11px 14px 11px 6px;
+  }
+  .mails-conv .mails-quoi {
+    grid-column: 1 / -1;
+    padding-right: 34px;
+  }
+  /* La place manque : on range d'ici, on passe d'un mail à l'autre par la liste. */
+  .main .mails-voisine,
+  .mails-liste:not(.inbox-liste) > .mails-outils > .inbox-case,
+  .mails-liste:not(.inbox-liste) .inbox-compte > span,
+  .mails-fiche > span {
+    display: none;
+  }
+  .mails-lecture > .mails-outils,
+  .mails-liste:not(.inbox-liste) > .mails-outils:has(> .inbox-compte) {
+    gap: 0;
+    padding: 0 8px;
+  }
+  .main .mails-lecture .mails-fiche {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
   }
   .mails-marques {
     grid-column: 1 / -1;
@@ -1743,9 +1806,9 @@
   color: var(--red);
   font-weight: 600;
 }
-.main .mails-ligne > button {
+.main .mails-ecrite > button {
   display: grid;
-  grid-template-columns: 18px 172px minmax(0, 1fr) auto 72px;
+  grid-template-columns: 50px 172px minmax(0, 1fr) auto 72px;
   align-items: center;
   gap: 14px;
   width: 100%;
@@ -1758,10 +1821,10 @@
   text-align: left;
   cursor: pointer;
 }
-.main .mails-ligne > button:hover {
+.main .mails-ecrite > button:hover {
   background: var(--surface-hover);
 }
-.main .mails-ligne > button:focus-visible {
+.main .mails-ecrite > button:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: -3px;
 }
@@ -1778,7 +1841,8 @@
     background: var(--navy-3);
     color: #fff;
   }
-  .mails > .mails-annonce {
+  .mails > .mails-annonces {
+    right: auto;
     left: 16px;
     width: min(320px, calc(100% - 32px));
   }
@@ -1809,7 +1873,8 @@
   /* En dessous de 16 px, iOS agrandit la page à la saisie. */
   .mails-ecrit,
   .main .mails-dest input,
-  .mails-lien-form input {
+  .mails-lien-form input,
+  .mails-libelles .input {
     font-size: 16px;
   }
   .main .mails-dest-un button {
@@ -1830,7 +1895,7 @@
     width: 100%;
     padding: 0 0 4px 58px;
   }
-  .main .mails-ligne > button {
+  .main .mails-ecrite > button {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 10px;
     padding: 11px 14px;

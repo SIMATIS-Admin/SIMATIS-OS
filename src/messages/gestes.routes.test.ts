@@ -156,7 +156,7 @@ describe('Gestes : routes et report', () => {
       "select action, details from journal where at > coalesce($1, '-infinity')::timestamptz",
       [avant[0]?.at],
     );
-    expect(rows).toEqual([{ action: 'Mails : 2 conversation(s), corbeille', details: {} }]);
+    expect(rows).toEqual([{ action: 'Mails mis à la corbeille : 2 conversations', details: {} }]);
   });
 
   it('laisse passer le temps d’annuler, puis reporte', async () => {

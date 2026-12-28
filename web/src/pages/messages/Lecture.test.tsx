@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../messages.js', () => ({
+  GESTES_MAX: 200,
   fetchConversation: vi.fn(),
   marquerSansReponse: vi.fn(),
   fetchImagesMail: vi.fn(),
@@ -29,6 +30,7 @@ import {
 import {
   conversationMail as conversation,
   envoisMail,
+  gestesMail,
   libelleMail,
   ligneMail,
   messageMail,
@@ -48,6 +50,9 @@ const ecran = (p: Props = {}) => (
     tour={0}
     retour="#/demo/messages/onglet/mails?vue=suivis"
     envois={envoisMail()}
+    gestes={gestesMail()}
+    possible
+    onAide={() => undefined}
     onSuivante={() => undefined}
     onChange={() => undefined}
     {...p}
@@ -352,11 +357,117 @@ describe('Lecture d’une conversation', () => {
     );
     render(ecran());
     expect(
-      await screen.findByText('Ce mail est très long, la fin se lit dans Gmail.'),
+      await screen.findByText('Ce mail est très long : la fin n’est pas copiée ici.'),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: /Paul Fictif/ }).textContent).toContain(
       'paul@acme.example, à moi, copie à Léa Fictive',
     );
+  });
+
+  describe('classer', () => {
+    const faire = vi.fn(() => Promise.resolve(true));
+    const gestes = gestesMail({ faire });
+    const b = ligneMail('b', { objet: 'Étude du site' });
+    const barre = () => within(document.querySelector<HTMLElement>('.mails-outils')!);
+    const presser = (nom: string) => fireEvent.click(barre().getByRole('button', { name: nom }));
+    const demandes = () =>
+      vi
+        .mocked(faire)
+        .mock.calls.map((x: unknown[]) => [
+          (x[0] as { id: string }[]).map((l) => l.id),
+          x[1],
+          x[2],
+        ]);
+    const ouvrir = async (p: Props = {}) => {
+      const rendu = render(ecran({ gestes, ...p }));
+      await screen.findByRole('heading', { name: 'Étude du site' });
+      return rendu;
+    };
+    beforeEach(() => faire.mockClear().mockResolvedValue(true));
+
+    it('ouvrir un mail le marque lu, une seule fois et sans rien dire', async () => {
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ ligne: { ...b, nonLu: true } }),
+      );
+      const { rerender } = await ouvrir();
+      expect(demandes()).toEqual([[['b'], { geste: 'lu' }, true]]);
+      // Relue avant que le serveur ne l'ait noté : on ne redemande pas.
+      rerender(ecran({ gestes, tour: 1 }));
+      await waitFor(() => expect(fetchConversation).toHaveBeenCalledTimes(2));
+      expect(faire).toHaveBeenCalledTimes(1);
+      // Un nouveau mail arrive sous les yeux : lui aussi est lu.
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ ligne: { ...b, nonLu: true, dernierLe: '2026-12-02T09:00:00.000Z' } }),
+      );
+      rerender(ecran({ gestes, tour: 2 }));
+      await waitFor(() => expect(faire).toHaveBeenCalledTimes(2));
+    });
+
+    it('sur Gmail, ne marque rien et n’offre que l’attente', async () => {
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ ligne: { ...b, nonLu: true, suivi: true } }),
+      );
+      await ouvrir({ possible: false });
+      expect(faire).not.toHaveBeenCalled();
+      expect(barre().queryByRole('button', { name: 'Archiver' })).toBeNull();
+      expect(barre().getByRole('button', { name: 'Mettre en attente' })).toBeTruthy();
+      expect(screen.getByText('Suivi')).toBeTruthy();
+    });
+
+    it.each([
+      ['Archiver', { geste: 'archiver' }],
+      ['Mettre à la corbeille', { geste: 'corbeille' }],
+    ])('%s passe à la conversation suivante', async (nom, geste) => {
+      await ouvrir();
+      presser(nom);
+      expect(demandes()).toEqual([[['b'], geste, undefined]]);
+      expect(location.hash).toBe('#/demo/messages/mail/c');
+    });
+
+    it('la dernière rangée ramène à la liste, comme « non lu »', async () => {
+      const { unmount } = await ouvrir({ ordre: [ligneMail('a'), ligneMail('b')] });
+      fireEvent.keyDown(document.body, { key: 'e' });
+      expect(location.hash).toBe('#/demo/messages/onglet/mails?vue=suivis');
+      unmount();
+      location.hash = '#/demo/messages/mail/b';
+      await ouvrir();
+      fireEvent.keyDown(document.body, { key: 'U', shiftKey: true });
+      expect(demandes().at(-1)).toEqual([['b'], { geste: 'non_lu' }, undefined]);
+      expect(location.hash).toBe('#/demo/messages/onglet/mails?vue=suivis');
+    });
+
+    it('suit et pose un libellé sans quitter la conversation, et se corrige si c’est refusé', async () => {
+      const libelles = [libelleMail('l1', 'Banque')];
+      await ouvrir({ libelles });
+      fireEvent.click(screen.getByRole('button', { name: 'Suivre' }));
+      expect(screen.getByRole('button', { name: 'Ne plus suivre' })).toBeTruthy();
+      fireEvent.keyDown(document.body, { key: 'l' });
+      faire.mockResolvedValue(false);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Banque' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
+      expect(document.querySelector('.mails-fil .mails-etiquette')?.textContent).toBe('Banque');
+      expect(location.hash).toBe('#/demo/messages/mail/b');
+      await waitFor(() => expect(document.querySelector('.mails-fil .mails-etiquette')).toBeNull());
+    });
+
+    it('sortie de la liste par sa lecture, elle garde sa place entre ses voisines', async () => {
+      const { rerender } = await ouvrir();
+      rerender(ecran({ gestes, ordre: [ligneMail('a'), ligneMail('c')] }));
+      fireEvent.keyDown(document.body, { key: 'j' });
+      expect(location.hash).toBe('#/demo/messages/mail/c');
+      fireEvent.click(screen.getByRole('button', { name: 'Conversation précédente' }));
+      expect(location.hash).toBe('#/demo/messages/mail/a');
+    });
+
+    it('dit quand revient une conversation en attente', async () => {
+      const attente = new Date(Date.now() + 86_400_000).toISOString();
+      vi.mocked(fetchConversation).mockResolvedValue(conversation({ ligne: { ...b, attente } }));
+      await ouvrir();
+      expect(screen.getByText(/^En attente, revient demain/)).toBeTruthy();
+      presser('Remettre dans la boîte de réception');
+      expect(demandes()).toEqual([[['b'], { geste: 'boite' }, undefined]]);
+      expect(screen.queryByText(/^En attente/)).toBeNull();
+    });
   });
 
   it('retire de « À répondre », puis annule', async () => {

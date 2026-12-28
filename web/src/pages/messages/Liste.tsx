@@ -7,11 +7,23 @@ import {
   type RefObject,
 } from 'react';
 import { Icon } from '../../icons.js';
-import type { FiltreMails, LibelleMail, LigneMail, RedactionMail } from '../../messages.js';
+import type {
+  FiltreMails,
+  GesteMail,
+  LibelleMail,
+  LigneMail,
+  RedactionMail,
+} from '../../messages.js';
+import { Bouton, Case, sansDouble } from './Boutons.js';
 import { Etiquette } from './Etiquette.js';
+import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
+import { actions, enAttente, quitte } from './gestesMails.js';
+import { jourDit, retours } from './inbox/regles.js';
 import { adresseMail } from './onglets.js';
 import { estDouteux, estProgramme } from './redaction/useEnvois.js';
-import { interlocuteur, nomDe, objetDe, pluriel, quandCourt, quandLong } from './textes.js';
+import { interlocuteur, nombre, nomDe, objetDe, pluriel, quandCourt, quandLong } from './textes.js';
+import type { Gestes } from './useGestes.js';
+import { useGlisser } from './useGlisser.js';
 import type { DemandeListe, Pages } from './usePages.js';
 import { useTouches } from './useTouches.js';
 
@@ -26,32 +38,53 @@ function Ligne({
   slug,
   l,
   libelles,
+  tous,
   archive,
   commencee,
+  possible,
+  coche,
+  onCocher,
+  faire,
 }: {
   slug: string;
   l: LigneMail;
+  // Ceux à montrer, et tous ceux de la boîte.
   libelles: LibelleMail[];
+  tous: LibelleMail[];
   archive: boolean;
   // Une réponse écrite dans l'OS attend dans cette conversation.
   commencee: boolean;
+  possible: boolean;
+  coche: boolean;
+  onCocher: (suite: boolean) => void;
+  faire: (geste: GesteMail) => void;
 }) {
+  const maintenant = new Date();
+  const permises = actions([l], possible, maintenant);
+  const demain = () => {
+    const retour = retours(maintenant).find((r) => r.nom === 'Demain');
+    if (retour) faire({ geste: 'attente', jusqua: retour.date.toISOString() });
+  };
+  const glisse = useGlisser(
+    permises.includes('archiver') ? () => faire({ geste: 'archiver' }) : null,
+    permises.includes('attente') ? demain : null,
+  );
   // Le client compte plus que le reste.
   const vues = [...libelles]
     .sort((a, b) => Number(!a.entreprise) - Number(!b.entreprise))
     .slice(0, 2);
-  const tous = libelles.map((x) => x.nom).join(', ');
+  const noms = libelles.map((x) => x.nom).join(', ');
   return (
-    <li data-ligne={l.id} className={l.nonLu ? 'mails-ligne non-lu' : 'mails-ligne'}>
+    <li
+      data-ligne={l.id}
+      data-droite="Archiver"
+      data-gauche="Demain"
+      className={`mails-ligne mails-conv${l.nonLu ? ' non-lu' : ''}${coche ? ' choisie' : ''}`}
+      {...glisse}
+    >
+      <Case nom={`Sélectionner : ${objetDe(l)}`} coche={coche} onChange={onCocher} />
+      <Suivi l={l} possible={possible} faire={faire} />
       <a href={adresseMail(slug, l.id)} data-mail={l.id}>
-        <span className="mails-suivi">
-          {l.suivi && (
-            <>
-              <Icon name="star" />
-              <span className="sr-only">Suivi, </span>
-            </>
-          )}
-        </span>
         <span className="mails-qui">
           <span>{interlocuteur(l)}</span>
           {l.nbMessages > 1 && (
@@ -66,17 +99,24 @@ function Ligne({
         </span>
         <span className="mails-marques">
           {commencee && <span className="mails-note commencee">Brouillon</span>}
-          {archive && !l.enBoite && <span className="mails-note">Archivé</span>}
+          {enAttente(l, maintenant) ? (
+            <span className="mails-note attente">
+              <Icon name="clock" />
+              Revient {jourDit(l.attente!, maintenant)}
+            </span>
+          ) : (
+            archive && !l.enBoite && <span className="mails-note">Archivé</span>
+          )}
           {vues.map((x) => (
             <Etiquette key={x.id} libelle={x} />
           ))}
           {libelles.length > 2 && (
-            <span className="mails-note large" title={tous}>
+            <span className="mails-note large" title={noms}>
               +{libelles.length - 2}
             </span>
           )}
           {libelles.length > 1 && (
-            <span className="mails-note etroit" title={tous}>
+            <span className="mails-note etroit" title={noms}>
               +{libelles.length - 1}
             </span>
           )}
@@ -89,9 +129,42 @@ function Ligne({
         </span>
         <time dateTime={l.dernierLe}>{quandCourt(l.dernierLe)}</time>
       </a>
+      <span className="inbox-rapides" onClickCapture={sansDouble}>
+        <GestesMail lignes={[l]} libelles={tous} possible={possible} faire={faire} droite />
+      </span>
     </li>
   );
 }
+
+// L'étoile de Gmail. Sur une boîte qui ne se classe pas d'ici, elle se montre seulement.
+export const Suivi = ({
+  l,
+  possible,
+  faire,
+}: {
+  l: LigneMail;
+  possible: boolean;
+  faire: (geste: GesteMail) => void;
+}) =>
+  possible ? (
+    <Bouton
+      icone="star"
+      nom={l.suivi ? 'Ne plus suivre' : 'Suivre'}
+      touche="S"
+      actif={l.suivi}
+      classe="inbox-etoile"
+      onClick={() => faire({ geste: l.suivi ? 'ne_plus_suivre' : 'suivre' })}
+    />
+  ) : (
+    <span className="mails-suivi">
+      {l.suivi && (
+        <>
+          <Icon name="star" />
+          <span className="sr-only">Suivi</span>
+        </>
+      )}
+    </span>
+  );
 
 // Un mail écrit dans l'OS et pas encore parti.
 function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => void }) {
@@ -99,7 +172,7 @@ function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => 
   const programme = estProgramme(r);
   const quand = programme ? r.envoyerLe! : r.modifieLe;
   return (
-    <li className="mails-ligne">
+    <li className="mails-ligne mails-ecrite">
       <button type="button" data-mail={`ecrit-${r.id}`} onClick={onReprendre}>
         <span className="mails-suivi" />
         <span className="mails-qui">
@@ -140,6 +213,10 @@ type Props = {
   ecrits: RedactionMail[];
   onReprendre: (r: RedactionMail) => void;
   onEcrire: () => void;
+  gestes: Gestes;
+  // La boîte se classe d'ici.
+  possible: boolean;
+  onAide: () => void;
   // Conversation affichée à la place de la liste, qui garde alors ses pages et sa hauteur.
   ouverte?: string;
   bandeaux?: ReactNode;
@@ -159,6 +236,9 @@ export function Liste({
   ecrits,
   onReprendre,
   onEcrire,
+  gestes,
+  possible,
+  onAide,
   ouverte,
   bandeaux,
   boutonColonne,
@@ -170,9 +250,11 @@ export function Liste({
   const { page, ordre, suivante } = pages;
   const cache = ouverte !== undefined;
   const defile = useRef<HTMLDivElement>(null);
+  const barre = useRef<HTMLDivElement>(null);
   const haut = useRef(0);
   const ancre = useRef<{ id: string; ecart: number } | null>(null);
-  const focus = useRef<string | null>(null);
+  // Ligne désignée, et son rang : si elle quitte la liste, celle qui prend sa place la remplace.
+  const designee = useRef<{ id: string; rang: number } | null>(null);
   const [descendu, setDescendu] = useState(false);
   // Date du mail le plus récent la dernière fois que le haut de la liste était à l'écran.
   const [vuJusqua, setVuJusqua] = useState<string | null>(null);
@@ -183,10 +265,38 @@ export function Liste({
       ? ordre.filter((l) => l.dernierLe > vuJusqua && !l.dernierDeMoi).length
       : 0;
 
-  const lien = (id: string) =>
-    [...(defile.current?.querySelectorAll<HTMLElement>('[data-mail]') ?? [])].find(
-      (a) => a.dataset.mail === id,
+  /* ---------- Choisir plusieurs conversations ---------- */
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+  const derniere = useRef<string | null>(null);
+  const vider = () => setSelection(new Set());
+  // Ce qui a quitté la liste ne compte plus, même coché avant.
+  const choisies = ordre.filter((l) => selection.has(l.id));
+  const n = choisies.length;
+  const toutes = n > 0 && n === ordre.length;
+  const choisirTout = () => setSelection(new Set(ordre.map((l) => l.id)));
+  const cocher = (id: string, suite: boolean) => {
+    const ids = ordre.map((l) => l.id);
+    const [de = -1, a = 0] = [ids.indexOf(derniere.current ?? ''), ids.indexOf(id)].sort(
+      (x, y) => x - y,
     );
+    const touches = suite && de >= 0 ? ids.slice(de, a + 1) : [id];
+    derniere.current = id;
+    setSelection((avant) => {
+      const apres = new Set(avant);
+      for (const x of touches)
+        if (avant.has(id)) apres.delete(x);
+        else apres.add(x);
+      return apres;
+    });
+  };
+  const faire = (surQuoi: LigneMail[], geste: GesteMail) => {
+    // Le choix est réglé : il ne doit pas revenir avec les conversations si l'on annule.
+    if (surQuoi === choisies && quitte(geste)) vider();
+    void gestes.faire(surQuoi, geste);
+  };
+
+  const liens = () => [...(defile.current?.querySelectorAll<HTMLElement>('[data-mail]') ?? [])];
+  const lien = (id: string) => liens().find((a) => a.dataset.mail === id);
   const noter = () => {
     const d = defile.current;
     if (!d) return;
@@ -205,9 +315,10 @@ export function Liste({
   useLayoutEffect(() => {
     // Un autre dossier s'ouvre par le haut.
     ancre.current = null;
-    focus.current = null;
+    designee.current = null;
     haut.current = 0;
     setVuJusqua(null);
+    vider();
     if (defile.current) defile.current.scrollTop = 0;
   }, [cle]);
 
@@ -220,8 +331,9 @@ export function Liste({
       a &&
       [...d.querySelectorAll<HTMLElement>('[data-ligne]')].find((l) => l.dataset.ligne === a.id);
     if (ligne) d.scrollTop = ligne.offsetTop - a.ecart;
-    if (focus.current && document.activeElement === document.body)
-      lien(focus.current)?.focus({ preventScroll: true });
+    const x = designee.current;
+    if (x && document.activeElement === document.body)
+      (lien(x.id) ?? liens()[x.rang] ?? liens().at(-1))?.focus({ preventScroll: true });
     noter();
   }, [page, cache]);
 
@@ -229,33 +341,59 @@ export function Liste({
     if (!descendu && plusRecent) setVuJusqua(plusRecent);
   }, [descendu, plusRecent]);
 
-  // De retour d'une conversation : même hauteur, même ligne.
+  // De retour d'une conversation : même hauteur, même ligne, ou celle qui a pris sa place.
   const avant = useRef<string | undefined>(undefined);
+  const rangOuverte = useRef(0);
+  const rang = ordre.findIndex((l) => l.id === ouverte);
+  if (rang >= 0) rangOuverte.current = rang;
   useLayoutEffect(() => {
     const quittee = avant.current;
     avant.current = ouverte;
     if (ouverte !== undefined || quittee === undefined) return;
     if (defile.current) defile.current.scrollTop = haut.current;
-    const cible = lien(quittee);
+    const cible = lien(quittee) ?? liens()[rangOuverte.current] ?? liens().at(-1);
     cible?.focus({ preventScroll: true });
     cible?.scrollIntoView?.({ block: 'nearest' });
   }, [ouverte]);
 
   useTouches(!cache, (touche) => {
-    const liens = [...(defile.current?.querySelectorAll<HTMLElement>('[data-mail]') ?? [])];
-    const ici = liens.indexOf(document.activeElement as HTMLElement);
+    const tous = liens();
+    const li = document.activeElement?.closest('li');
+    const ici = tous.findIndex((a) => li?.contains(a));
+    const l = ordre.find((x) => x.id === tous[ici]?.dataset.mail);
     if (touche === 'o') {
-      liens[ici]?.click();
+      tous[ici]?.click();
       return ici >= 0;
     }
-    if (touche !== 'j' && touche !== 'k') return false;
-    // Sans ligne désignée, on part de la première visible.
-    const depart = Math.max(
-      0,
-      liens.findIndex((l) => l.dataset.mail === ancre.current?.id),
-    );
-    liens[ici < 0 ? depart : ici + (touche === 'j' ? 1 : -1)]?.focus();
-    return true;
+    if (touche === 'x') {
+      if (l) cocher(l.id, false);
+      return l !== undefined;
+    }
+    if (touche === 'Escape') {
+      vider();
+      return n > 0;
+    }
+    if (touche === 'b' || touche === 'l') {
+      // Le même menu que la souris : dans la barre s'il y a un choix, sinon sur la ligne.
+      const bouton = (n > 0 ? barre.current : l && li)?.querySelector<HTMLElement>(
+        `[data-touche="${touche.toUpperCase()}"]`,
+      );
+      bouton?.click();
+      return Boolean(bouton);
+    }
+    if (touche === 'j' || touche === 'k') {
+      // Sans ligne désignée, on part de la première visible.
+      const depart = Math.max(
+        0,
+        tous.findIndex((a) => a.dataset.mail === ancre.current?.id),
+      );
+      tous[ici < 0 ? depart : ici + (touche === 'j' ? 1 : -1)]?.focus();
+      return true;
+    }
+    const surQuoi = n > 0 ? choisies : l ? [l] : [];
+    const geste = gesteDeLaTouche(touche, surQuoi, possible);
+    if (geste) faire(surQuoi, geste);
+    return geste !== null;
   });
 
   const enCours = new Set(ecrits.map((r) => r.conversation));
@@ -280,6 +418,11 @@ export function Liste({
           key={l.id}
           slug={slug}
           l={l}
+          tous={libelles}
+          possible={possible}
+          coche={selection.has(l.id)}
+          onCocher={(suite) => cocher(l.id, suite)}
+          faire={(geste) => faire([l], geste)}
           commencee={enCours.has(l.id)}
           archive={q !== '' || vue === 'tous' || vue.startsWith('l:')}
           libelles={libelles.filter((x) => l.libelles.includes(x.id) && `l:${x.id}` !== vue)}
@@ -290,41 +433,81 @@ export function Liste({
 
   return (
     <section className="mails-liste" aria-label={titre} hidden={cache}>
-      <div className="mails-outils">
-        <h2 className="mails-titre">{titre}</h2>
-        <button
-          ref={boutonColonne}
-          type="button"
-          className="mails-changer"
-          aria-label={`${titre}, changer de dossier`}
-          aria-expanded={colonneOuverte}
-          aria-controls="mails-colonne"
-          onClick={onColonne}
-        >
-          <span>{titre}</span>
-          <Icon name="down" />
-        </button>
-        <span className="mails-pousse" />
-        <button
-          type="button"
-          className="mails-bouton mails-nouveau"
-          aria-label="Nouveau mail"
-          title="Nouveau mail (C)"
-          onClick={onEcrire}
-        >
-          <Icon name="edit" />
-        </button>
-        {FILTRES.map((f) => (
-          <button
-            key={f.filtre}
-            type="button"
-            className={`mails-filtre ${f.filtre}`}
-            aria-pressed={filtre === f.filtre}
-            onClick={() => onFiltre(filtre === f.filtre ? 'tous' : f.filtre)}
-          >
-            {f.nom}
-          </button>
-        ))}
+      <div className="mails-outils" ref={barre}>
+        {ordre.length > 0 && (
+          <Case
+            nom={toutes ? 'Tout désélectionner' : 'Tout sélectionner'}
+            coche={toutes}
+            partiel={n > 0 && !toutes}
+            onChange={() => (toutes ? vider() : choisirTout())}
+          />
+        )}
+        {n > 0 ? (
+          <>
+            <h2 className="sr-only">{titre}</h2>
+            <b className="inbox-compte" role="status">
+              {nombre(n)} <span>{n > 1 ? 'conversations' : 'conversation'}</span>
+            </b>
+            <GestesMail
+              lignes={choisies}
+              libelles={libelles}
+              possible={possible}
+              faire={(geste) => faire(choisies, geste)}
+            />
+            <AutresGestes
+              lignes={choisies}
+              possible={possible}
+              faire={(geste) => faire(choisies, geste)}
+              onAide={onAide}
+            />
+            <span className="mails-pousse" />
+            <Bouton icone="x" nom="Annuler la sélection" onClick={vider} />
+          </>
+        ) : (
+          <>
+            <h2 className="mails-titre">{titre}</h2>
+            <button
+              ref={boutonColonne}
+              type="button"
+              className="mails-changer"
+              aria-label={`${titre}, changer de dossier`}
+              aria-expanded={colonneOuverte}
+              aria-controls="mails-colonne"
+              onClick={onColonne}
+            >
+              <span>{titre}</span>
+              <Icon name="down" />
+            </button>
+            <span className="mails-pousse" />
+            <button
+              type="button"
+              className="mails-bouton mails-nouveau"
+              aria-label="Nouveau mail"
+              title="Nouveau mail (C)"
+              onClick={onEcrire}
+            >
+              <Icon name="edit" />
+            </button>
+            {FILTRES.map((f) => (
+              <button
+                key={f.filtre}
+                type="button"
+                className={`mails-filtre ${f.filtre}`}
+                aria-pressed={filtre === f.filtre}
+                onClick={() => onFiltre(filtre === f.filtre ? 'tous' : f.filtre)}
+              >
+                {f.nom}
+              </button>
+            ))}
+            <AutresGestes
+              lignes={[]}
+              possible={possible}
+              faire={() => undefined}
+              onAide={onAide}
+              onTout={ordre.length > 0 ? choisirTout : undefined}
+            />
+          </>
+        )}
       </div>
       {bandeaux}
       <div className="mails-zone">
@@ -350,10 +533,8 @@ export function Liste({
           className="mails-defile"
           onScroll={noter}
           onFocus={(ev) => {
-            focus.current = (ev.target as HTMLElement).dataset.mail ?? null;
-          }}
-          onBlur={() => {
-            focus.current = null;
+            const a = ev.target.closest('li')?.querySelector<HTMLElement>('[data-mail]');
+            designee.current = a ? { id: a.dataset.mail!, rang: liens().indexOf(a) } : null;
           }}
         >
           {!page && !pages.echec && <Silhouettes />}
@@ -372,8 +553,16 @@ export function Liste({
           )}
           {groupe('Programmés', aFinir.filter(estProgramme))}
           {aFinir.length > 0 && page && page.lignes.length > 0 && <h3>Dans votre boîte</h3>}
-          {page && ordre.length + aFinir.length === 0 && (
+          {page && !page.suite && ordre.length + aFinir.length === 0 && (
             <Vide demande={demande} enCopie={enCopie} />
+          )}
+          {page && page.revenues.length > 0 && (
+            <>
+              <h3>
+                De retour <span>{page.revenues.length}</span>
+              </h3>
+              {lignes(page.revenues)}
+            </>
           )}
           {page && page.aRepondre.length > 0 && (
             <>
@@ -381,8 +570,10 @@ export function Liste({
                 À répondre <span>{page.aRepondre.length}</span>
               </h3>
               {lignes(page.aRepondre)}
-              {page.lignes.length > 0 && <h3>Le reste</h3>}
             </>
+          )}
+          {page && page.revenues.length + page.aRepondre.length > 0 && page.lignes.length > 0 && (
+            <h3>Le reste</h3>
           )}
           {page && page.lignes.length > 0 && lignes(page.lignes)}
           {page?.suite && (
@@ -438,7 +629,12 @@ function Vide({
           ? ['Votre boîte est vide', 'Tout est lu et classé. Les nouveaux mails arriveront ici.']
           : vue === 'brouillons'
             ? ['Aucun brouillon', 'Un mail commencé et pas envoyé se retrouve ici.']
-            : ['Rien ici', 'Aucune conversation dans cette vue pour l’instant.'];
+            : vue === 'attente'
+              ? [
+                  'Rien en attente',
+                  'Une conversation mise en attente quitte la boîte, puis revient en tête à la date choisie.',
+                ]
+              : ['Rien ici', 'Aucune conversation dans cette vue pour l’instant.'];
   return (
     <div className="messages-vide">
       <h2>{titre}</h2>

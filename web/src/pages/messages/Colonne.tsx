@@ -7,14 +7,16 @@ import { nombre, teinteLibelle } from './textes.js';
 export const DOSSIERS: { vue: VueMails; icone: string; nom: string }[] = [
   { vue: 'boite', icone: 'inbox', nom: 'Boîte de réception' },
   { vue: 'suivis', icone: 'star', nom: 'Suivis' },
+  { vue: 'attente', icone: 'clock', nom: 'En attente' },
   { vue: 'envoyes', icone: 'send', nom: 'Envoyés' },
   { vue: 'brouillons', icone: 'edit', nom: 'Brouillons' },
   { vue: 'tous', icone: 'list', nom: 'Tous les mails' },
   { vue: 'spam', icone: 'indesirable', nom: 'Indésirables' },
   { vue: 'corbeille', icone: 'trash', nom: 'Corbeille' },
 ];
-const TOUJOURS = 4;
+const TOUJOURS = 5;
 
+export const nomEntier = (nom: string) => nom.split('/').join(' / ');
 export const dernierSegment = (nom: string) => nom.split('/').at(-1)?.trim() || nom;
 
 type Props = {
@@ -58,7 +60,7 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSig
     </a>
   );
   const dossier = ({ vue: v, icone, nom }: (typeof DOSSIERS)[number]) => {
-    const total = v === 'suivis' ? colonne?.suivis : v === 'brouillons' ? colonne?.brouillons : 0;
+    const total = v === 'suivis' || v === 'attente' || v === 'brouillons' ? colonne?.[v] : 0;
     return v === 'boite'
       ? lien(v, nom, <Icon name={icone} />, colonne?.nonLus)
       : lien(v, nom, <Icon name={icone} />, total, true);
@@ -118,7 +120,7 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSig
       {groupe(
         'Libellés',
         libelles.filter((l) => !l.entreprise),
-        (nom) => nom.split('/').join(' / '),
+        nomEntier,
       )}
       <div className="mails-autres">
         {deplie && autres.map(dossier)}
