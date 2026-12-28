@@ -387,10 +387,15 @@ describe('Lecteur Gmail', () => {
     const s = sourceGmail(ctx, g);
     const { lus } = await s.lire(['m1']);
     expect(lus[0]?.pieces[0]?.cle).toBe('1');
-    expect((await s.piece('m1', '1'))?.toString()).toBe('%PDF');
-    expect((await s.piece('m1', '2'))?.toString()).toBe('a;b');
-    expect(await s.piece('m1', '9')).toBeNull();
-    expect(await s.piece('disparu', '1')).toBeNull();
+    const avant = g.appels.length;
+    const lues = await s.pieces('m1', ['1', '2', '9']);
+    expect([...lues].map(([cle, octets]) => [cle, octets.toString()])).toEqual([
+      ['1', '%PDF'],
+      ['2', 'a;b'],
+    ]);
+    // Le message ne se relit qu'une fois, quel que soit le nombre de pièces.
+    expect(g.appels.length - avant).toBe(2);
+    expect((await s.pieces('disparu', ['1'])).size).toBe(0);
   });
 
   it('ne fait que des lectures', async () => {
@@ -411,9 +416,63 @@ describe('Lecteur Gmail', () => {
     await s.lister(null);
     await s.changements('1');
     await s.lire(['m1']);
-    await s.piece('m1', '0');
+    await s.pieces('m1', ['0']);
     expect(g.appels.length).toBeGreaterThanOrEqual(8);
     expect(g.appels.every((a) => a.methode === 'GET' && a.url.startsWith(API))).toBe(true);
+  });
+
+  it('ne cache que les images placées dans le texte', async () => {
+    const jointe = (partId: string, mimeType: string, filename: string, id: string) => ({
+      partId,
+      mimeType,
+      filename,
+      headers: [h('Content-ID', `<${id}>`), h('X-Attachment-Id', id)],
+      body: { attachmentId: `jetable-${partId}`, size: 9 },
+    });
+    const { pieces } = await unSeul(
+      simple('m1', {
+        payload: {
+          mimeType: 'multipart/mixed',
+          headers: [],
+          parts: [
+            {
+              partId: '0',
+              mimeType: 'text/html',
+              body: { data: b64('<img src="CID:logo@x"><img src="cid:a%2Bb"><img src="cid:s">') },
+            },
+            jointe('1', 'image/png', 'logo.png', 'logo@x'),
+            jointe('2', 'image/jpeg', 'photo.jpg', 'a+b'),
+            // Gmail donne un identifiant à toutes ses pièces jointes.
+            jointe('3', 'application/pdf', 'devis.pdf', 'f_abc'),
+            jointe('4', 'image/png', 'plan.png', 'f_def'),
+            // Jamais affiché dans le texte : il resterait introuvable.
+            jointe('5', 'image/svg+xml', 'schema.svg', 's'),
+          ],
+        },
+      }),
+    );
+    expect(pieces.map((p) => [p.nom, p.cid])).toEqual([
+      ['logo.png', 'logo@x'],
+      ['photo.jpg', 'a+b'],
+      ['devis.pdf', null],
+      ['plan.png', null],
+      ['schema.svg', null],
+    ]);
+  });
+
+  it('reprend la tranche quand Google ne reconnaît plus une page', async () => {
+    const g = fauxGoogle((c, params) =>
+      c !== '/messages'
+        ? undefined
+        : params.has('pageToken')
+          ? refus(400, 'Invalid pageToken')
+          : { messages: [{ id: 'm1' }], nextPageToken: 'neuve' },
+    );
+    const perime = JSON.stringify({ tranche: 1, page: 'perimee' });
+    expect(await sourceGmail(ctx, g).lister(perime)).toEqual({
+      cles: ['m1'],
+      suivant: JSON.stringify({ tranche: 1, page: 'neuve' }),
+    });
   });
 
   it('distingue une panne passagère d’une reconnexion à faire', async () => {

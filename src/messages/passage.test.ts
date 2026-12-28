@@ -7,7 +7,7 @@ import { fabrique } from '../../test/transfert.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { creerBoite, effacerBoite, passer, tournerCopies } from './passage.js';
+import { AutreBoite, creerBoite, effacerBoite, passer, tournerCopies } from './passage.js';
 import { mailBoites, mailConversations, mailMessages } from './schema.js';
 import { SourceIndisponible } from './types.js';
 
@@ -122,8 +122,92 @@ describe('Passages de la copie', () => {
     expect(await cles()).toHaveLength(59);
     await passe();
     expect(await cles()).toHaveLength(69);
-    expect(await boite()).toMatchObject({ aLire: [], erreur: null });
+    expect(await boite()).toMatchObject({ aLire: [], erreur: null, misDeCote: ['m069'] });
     expect((await boite()).copieFinieAt).not.toBeNull();
+  });
+
+  it('réessaie toutes les heures ce qui a été mis de côté', async () => {
+    remplir(3);
+    source.illisibles.add('m001');
+    await passe();
+    n = 59;
+    await passe();
+    expect(source.lectures.flat().filter((c) => c === 'm001')).toHaveLength(1);
+    await passe();
+    expect(source.lectures.at(-1)).toEqual(['m001']);
+    expect((await boite()).misDeCote).toEqual(['m001']);
+    // Google sait enfin le lire.
+    source.illisibles.clear();
+    n = 121;
+    await passe();
+    expect(await cles()).toEqual(['m000', 'm001', 'm002']);
+    expect((await boite()).misDeCote).toEqual([]);
+  });
+
+  it('oublie ce qui était de côté et n’existe plus', async () => {
+    remplir(2);
+    source.illisibles.add('m001');
+    await passe();
+    source.supprimer('m001');
+    await passe();
+    expect((await boite()).misDeCote).toEqual([]);
+  });
+
+  it('ne lit pas plus d’un lot par minute, même en actualisant sans arrêt', async () => {
+    remplir(200);
+    const lire = (s: number) =>
+      passer(t.app.db, siege, source, new Date(H + s * 1000), { toutDeSuite: true });
+    await lire(0);
+    for (const s of [10, 20, 30]) await lire(s);
+    expect(source.lectures.flat()).toHaveLength(60);
+    // La minuterie n'est pas à la milliseconde près.
+    await lire(59.9);
+    expect(source.lectures.flat()).toHaveLength(120);
+  });
+
+  it('actualiser lit ce qui vient d’arriver, dans la limite de la minute', async () => {
+    remplir(5);
+    await passe();
+    source.recevoir(messageFictif('nouveau', { recuLe: minute(0) }));
+    await passer(t.app.db, siege, source, new Date(H + 5000), { toutDeSuite: true });
+    expect(await cles()).toContain('nouveau');
+  });
+
+  it('lit les nouveaux mails même quand la liste des anciens est refusée', async () => {
+    remplir(150);
+    await passe();
+    const lister = vi
+      .spyOn(source, 'lister')
+      .mockRejectedValue(new SourceIndisponible('Gmail ne répond pas.', false, 500));
+    source.recevoir(messageFictif('nouveau', { recuLe: minute(0) }));
+    expect(await passe()).toBe('Gmail ne répond pas.');
+    expect(await cles()).toContain('nouveau');
+    lister.mockRestore();
+    n += 5;
+    await passe();
+    expect(await cles()).toHaveLength(151);
+  });
+
+  it('ne supprime pas un mail oublié par la liste, seulement s’il n’existe plus', async () => {
+    remplir(3);
+    await passe();
+    source.repereExpire = true;
+    vi.spyOn(source, 'lister').mockResolvedValue({ cles: ['m002'], suivant: null });
+    source.messages.delete('m000');
+    await passe();
+    await passe();
+    expect(await cles()).toEqual(['m001', 'm002']);
+    expect((await boite()).copieFinieAt).not.toBeNull();
+  });
+
+  it('ne copie qu’une boîte par espace', async () => {
+    await creerBoite(t.app.db, siege, MOI.toUpperCase());
+    await expect(creerBoite(t.app.db, siege, 'autre@exemple.example')).rejects.toThrow(
+      new AutreBoite(
+        `L’OS copie déjà la boîte ${MOI}. Effacez cette copie avant d’en commencer une autre.`,
+      ),
+    );
+    expect(await dans((tx) => tx.select().from(mailBoites))).toHaveLength(1);
   });
 
   it('met de côté le seul message impossible à écrire', async () => {
@@ -131,7 +215,7 @@ describe('Passages de la copie', () => {
     source.recevoir(messageFictif('impossible', { recuLe: new Date(NaN) }));
     await passe();
     expect(await cles()).toHaveLength(10);
-    expect(await boite()).toMatchObject({ aLire: [], erreur: null });
+    expect(await boite()).toMatchObject({ aLire: [], erreur: null, misDeCote: ['impossible'] });
   });
 
   it('garde un message déjà copié devenu illisible, même quand tout est relu', async () => {

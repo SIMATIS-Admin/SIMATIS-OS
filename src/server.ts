@@ -132,7 +132,7 @@ try {
     onError: (err, slug) => app.log.warn({ err, slug }, 'linkedin pass failed'),
   });
   stopCopieMails = startCopieMails(db, {
-    ouvrir: ouvrirBoite({ db, secretsDir: config.secretsDir }),
+    ouvrir: ouvrirBoite(db, config.secretsDir),
     onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail copy pass failed'),
   });
   if (config.relaisUrl) {

@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  copierBoite,
+  fetchColonneMails,
+  fetchEtatBoite,
+  type BoiteCopiee,
+  type ColonneMails,
+  type EtatBoite,
+} from '../../messages.js';
+
+const MINUTE = 60_000;
+// Juste après la demande de copie, les premiers mails arrivent en quelques secondes.
+const PREMIERS_MAILS = 5_000;
+
+export const estCopiee = (e: EtatBoite | null): e is BoiteCopiee =>
+  e?.etat === 'copie' || e?.etat === 'a_jour';
+
+export type Boite = {
+  etat: EtatBoite | null;
+  colonne: ColonneMails | null;
+  echec: boolean;
+  // Augmente à chaque actualisation : la liste et la conversation ouverte se relisent alors.
+  tour: number;
+  actualiser: () => Promise<void>;
+  copier: () => Promise<void>;
+};
+
+// État de la copie et compteurs, relus chaque minute tant que la page est visible.
+export function useBoite(slug: string, actif: boolean): Boite {
+  const [etat, setEtat] = useState<EtatBoite | null>(null);
+  const [colonne, setColonne] = useState<ColonneMails | null>(null);
+  const [echec, setEchec] = useState(false);
+  const [tour, setTour] = useState(0);
+  const monte = useRef(true);
+
+  const actualiser = useCallback(async () => {
+    try {
+      const e = await fetchEtatBoite(slug);
+      const c = estCopiee(e) ? await fetchColonneMails(slug) : null;
+      if (!monte.current) return;
+      setEtat(e);
+      setColonne(c);
+      setEchec(false);
+      setTour((n) => n + 1);
+    } catch {
+      // Ce qui est déjà affiché reste ; l'écran ne le signale que s'il n'a encore rien.
+      if (monte.current) setEchec(true);
+    }
+  }, [slug]);
+  const copier = useCallback(async () => {
+    const e = await copierBoite(slug);
+    if (monte.current) setEtat(e);
+  }, [slug]);
+
+  useEffect(() => {
+    monte.current = true;
+    if (actif) void actualiser();
+    return () => {
+      monte.current = false;
+    };
+  }, [actif, actualiser]);
+
+  const rapide = estCopiee(etat) && etat.copies === 0 && !etat.erreur;
+  useEffect(() => {
+    if (!actif) return;
+    const siVisible = () => {
+      if (document.visibilityState === 'visible') void actualiser();
+    };
+    const minuteur = window.setInterval(siVisible, rapide ? PREMIERS_MAILS : MINUTE);
+    document.addEventListener('visibilitychange', siVisible);
+    return () => {
+      window.clearInterval(minuteur);
+      document.removeEventListener('visibilitychange', siVisible);
+    };
+  }, [actif, actualiser, rapide]);
+
+  return { etat, colonne, echec, tour, actualiser, copier };
+}

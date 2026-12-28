@@ -4,6 +4,7 @@ import { GoogleError } from '../connecteurs/google/oauth.js';
 import type { SyncCtx } from '../connexions/types.js';
 import { lireAdresses, decoderEnTete } from './en-tetes.js';
 import {
+  IMAGES_AFFICHABLES,
   SourceIndisponible,
   type Emplacement,
   type MessageLu,
@@ -112,6 +113,14 @@ function decoderTexte(octets: Buffer, headers: EnTetes | undefined): string {
 }
 
 const cidDe = (p: Part) => enTete(p.headers, 'content-id')?.replace(/^<|>$/g, '') ?? null;
+// Gmail donne un Content-ID à toutes ses pièces, PDF compris : seule compte l'image que le texte cite.
+function placee({ type, cid }: PieceLue, html: string | null): boolean {
+  if (!cid || !IMAGES_AFFICHABLES.includes(type.toLowerCase())) return false;
+  const cites = html?.toLowerCase() ?? '';
+  return [cid, encodeURIComponent(cid.toWellFormed())].some((c) =>
+    cites.includes(`cid:${c.toLowerCase()}`),
+  );
+}
 const estPiece = (p: Part) =>
   !!p.filename || ((p.mimeType ?? '').startsWith('image/') && cidDe(p) !== null);
 
@@ -134,7 +143,7 @@ function pieces(p: Part): { lue: PieceLue; corps: Part['body'] }[] {
 
 export function sourceGmail(
   ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
-  options: GoogleOptions = {},
+  { pauseMs = 500, ...options }: GoogleOptions & { pauseMs?: number } = {},
 ): SourceMail {
   const api = googleApi(ctx, options);
   const get = async <T>(chemin: string): Promise<T> => {
@@ -218,7 +227,9 @@ export function sourceGmail(
       suivi: labels.includes('STARRED'),
       emplacements: EMPLACEMENTS.filter(([l]) => labels.includes(l)).map(([, e]) => e),
       libelles: labels.filter((l) => !SYSTEME.test(l)),
-      pieces: m.payload ? pieces(m.payload).map((p) => p.lue) : [],
+      pieces: (m.payload ? pieces(m.payload) : []).map(({ lue }) =>
+        placee(lue, corps.html) ? lue : { ...lue, cid: null },
+      ),
     };
   }
 
@@ -235,7 +246,9 @@ export function sourceGmail(
         if (!(erreur instanceof SourceIndisponible)) return { cle, illisible: true };
         // Un seul message peut être refusé par Google : on réessaie, puis on le laisse de côté.
         if (erreur.aReconnecter || (erreur.statut !== 500 && erreur.statut !== 400)) throw erreur;
-        return dernier ? { cle, illisible: true, panne: erreur } : essayer(true);
+        if (dernier) return { cle, illisible: true, panne: erreur };
+        await new Promise((suite) => setTimeout(suite, pauseMs));
+        return essayer(true);
       }
     };
     return essayer(false);
@@ -286,15 +299,23 @@ export function sourceGmail(
       const { tranche, page } = curseur
         ? (JSON.parse(curseur) as { tranche: number; page: string | null })
         : { tranche: 0, page: null };
-      const params = new URLSearchParams({
-        q: TRANCHES[tranche] ?? '',
-        maxResults: '100',
-        includeSpamTrash: 'true',
-        ...(page ? { pageToken: page } : {}),
+      const lirePage = (pageToken: string | null) => {
+        const params = new URLSearchParams({
+          q: TRANCHES[tranche] ?? '',
+          maxResults: '100',
+          includeSpamTrash: 'true',
+          ...(pageToken ? { pageToken } : {}),
+        });
+        return get<{ messages?: { id: string }[]; nextPageToken?: string }>(
+          `/messages?${params.toString()}`,
+        );
+      };
+      // Une page que Google ne reconnaît plus : on reprend sa tranche, ce qui est copié sera sauté.
+      const r = await lirePage(page).catch((erreur: unknown) => {
+        if (page && erreur instanceof SourceIndisponible && erreur.statut === 400)
+          return lirePage(null);
+        throw erreur;
       });
-      const r = await get<{ messages?: { id: string }[]; nextPageToken?: string }>(
-        `/messages?${params.toString()}`,
-      );
       const suivant = r.nextPageToken
         ? { tranche, page: r.nextPageToken }
         : tranche + 1 < TRANCHES.length
@@ -352,10 +373,15 @@ export function sourceGmail(
       };
     },
     // Google ne garantit stable que le numéro de partie : l'identifiant de la pièce se relit.
-    async piece(cleMessage, clePiece) {
+    async pieces(cleMessage, cles) {
       const m = await lireBrut(cleMessage);
-      const piece = m?.payload && pieces(m.payload).find((p) => p.lue.cle === clePiece);
-      return piece ? octets(cleMessage, piece.corps) : null;
+      const voulues = m?.payload ? pieces(m.payload).filter((p) => cles.includes(p.lue.cle)) : [];
+      return new Map(
+        await parLots(voulues, async (p): Promise<[string, Buffer]> => [
+          p.lue.cle,
+          await octets(cleMessage, p.corps),
+        ]),
+      );
     },
   };
 }
