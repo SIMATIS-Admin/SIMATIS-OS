@@ -73,6 +73,7 @@ export type EtatBoite =
       etat: 'copie' | 'a_jour';
       adresse: string;
       copies: number;
+      nonCopies: number;
       total: number;
       releveLe: string | null;
       erreur: string | null;
@@ -105,11 +106,12 @@ const conversation = (slug: string, id: string) =>
   mails(slug, `/conversations/${encodeURIComponent(id)}`);
 export const fetchConversation = (slug: string, id: string) =>
   request<ConversationMail>(conversation(slug, id));
-export const marquerSansReponse = (slug: string, id: string, oui: boolean) =>
+// `vuJusqua` : date du dernier mail vu, ou null pour annuler.
+export const marquerSansReponse = (slug: string, id: string, vuJusqua: string | null) =>
   request<object>(`${conversation(slug, id)}/sans-reponse`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ oui }),
+    body: JSON.stringify({ vuJusqua }),
   });
 // null : retour au choix automatique.
 export const choisirContact = (slug: string, id: string, contactId: string | null) =>

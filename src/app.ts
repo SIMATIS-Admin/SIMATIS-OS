@@ -3,7 +3,7 @@ import { tournerBrouillons } from './prospection/quotidienne.js';
 import { tournerAlertes } from './base-vivante/alerte-signaux.js';
 import { creerClientBodacc } from './signaux/bodacc.js';
 import { tournerRecherche } from './enrichissement/routine.js';
-import { exigerChatgptEngage, fileCodex } from './enrichissement/codex.js';
+import { exigerClaudeEngage, fileCodex } from './enrichissement/codex.js';
 import { getOptions } from './preferences/service.js';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type pg from 'pg';
@@ -80,6 +80,22 @@ export type AppDeps = {
   hotesAutorises?: string[];
 };
 
+// Ce qui est cherché dans l'OS (un nom, une phrase d'un mail) ne va pas dans le journal.
+function sansRecherches(logger: FastifyServerOptions['logger']): FastifyServerOptions['logger'] {
+  if (typeof logger !== 'object') return logger;
+  return {
+    ...logger,
+    serializers: {
+      req: (r) => ({
+        method: r.method,
+        url: r.url.split('?', 1)[0],
+        host: r.host,
+        remoteAddress: r.ip,
+      }),
+    },
+  };
+}
+
 export function buildApp({
   pool,
   db,
@@ -106,7 +122,7 @@ export function buildApp({
 }: AppDeps): FastifyInstance {
   // Les identifiants d'événements d'agenda issus d'une invitation (Teams, Outlook) dépassent 250
   // caractères : au-delà de la limite par défaut (100), la route répondait « introuvable ».
-  const app = Fastify({ logger, routerOptions: { maxParamLength: 600 } });
+  const app = Fastify({ logger: sansRecherches(logger), routerOptions: { maxParamLength: 600 } });
   registerOriginGuard(app, hotesAutorises);
   registerHealth(app, { pool, version, backupStatusFile });
   registerLimitesIARoutes(app, limitesIAFile);
@@ -118,9 +134,9 @@ export function buildApp({
   registerPassationRoutes(app, { db, vma });
   const codex = fileCodex();
   const engagement = () => getOptions(db, 'marc');
-  const codexEngage = exigerChatgptEngage(
+  const rechercheEngagee = exigerClaudeEngage(
     codex.client,
-    async () => (await engagement()).chatgptEngage,
+    async () => (await engagement()).claudeEngage,
   );
   let timerRecherche: ReturnType<typeof setInterval> | undefined;
   let rechercheEnCours = false;
@@ -128,7 +144,7 @@ export function buildApp({
     timerRecherche = setInterval(() => {
       if (rechercheEnCours) return;
       rechercheEnCours = true;
-      void tournerRecherche(db, codexEngage, new Date(), () => lireLimitesIA(limitesIAFile))
+      void tournerRecherche(db, rechercheEngagee, new Date(), () => lireLimitesIA(limitesIAFile))
         .catch((err: unknown) => app.log.error(err, 'Routine de recherche'))
         .finally(() => {
           rechercheEnCours = false;
@@ -279,7 +295,7 @@ export function buildApp({
   });
 
   registerEnrichissementRoutes(app, {
-    codex: codexEngage,
+    codex: rechercheEngagee,
     db,
     enrichissement,
     ...(clientIA ? { client: clientIA } : {}),

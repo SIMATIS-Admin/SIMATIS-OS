@@ -157,6 +157,19 @@ describe('Messages', () => {
       expect(await menu(/^Première copie en cours$/)).toBeTruthy();
     });
 
+    it('dit combien de mails manquent, et que l’OS réessaie', async () => {
+      copiee({ nonCopies: 2 });
+      const { unmount } = render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^À jour/));
+      const liste = () => document.querySelector('.aj-plus-liste')?.textContent;
+      expect(liste()).toContain('2 mails non copiés, à lire dans Gmail. L’OS réessaie seul.');
+      unmount();
+      copiee({ nonCopies: 0 });
+      render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^À jour/));
+      expect(liste()).not.toContain('non copié');
+    });
+
     it('ne se montre ni sur l’Inbox, ni sans copie', async () => {
       copiee();
       const { unmount } = render(ecran());

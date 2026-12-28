@@ -359,16 +359,17 @@ export function Console({ slug }: { slug: string }) {
     setCoupe(null);
   };
   const chargementLimites = !limites && !limitesEnPanne;
-  const fournisseurs =
-    limites?.fournisseurs ??
-    (['claude', 'chatgpt'] as const).map((id): FournisseurIA => ({
-      id,
-      nom: id === 'claude' ? 'Claude' : 'ChatGPT',
+  // L'OS n'emploie plus que Claude : la mesure de ChatGPT, encore relevée, ne s'affiche pas.
+  const fournisseurs: FournisseurIA[] = limites?.fournisseurs.filter((f) => f.id === 'claude') ?? [
+    {
+      id: 'claude',
+      nom: 'Claude',
       etat: limitesEnPanne ? 'erreur' : 'indisponible',
       plan: null,
       fenetre5h: null,
       hebdomadaire: null,
-    }));
+    },
+  ];
 
   return (
     <section className={`console ${ouverte ? 'ouverte' : ''}`} aria-label="Console de l'OS">
@@ -501,11 +502,9 @@ export function Console({ slug }: { slug: string }) {
                 key={fournisseur.id}
                 fournisseur={fournisseur}
                 maintenant={maintenant}
-                actualiseLe={fournisseur.id === 'chatgpt' ? limites?.actualiseLe : null}
+                actualiseLe={limites?.actualiseLe}
                 enCours={limitesEnCours}
-                onActualiser={
-                  fournisseur.id === 'chatgpt' ? () => void chargerLimites() : undefined
-                }
+                onActualiser={() => void chargerLimites()}
                 chargement={chargementLimites}
               />
             ),

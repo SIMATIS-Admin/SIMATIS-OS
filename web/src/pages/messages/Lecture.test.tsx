@@ -200,10 +200,11 @@ describe('Lecture d’une conversation', () => {
     render(ecran({ onChange }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pas de réponse à faire' }));
     await screen.findByText('Retiré de « À répondre ».');
-    expect(marquerSansReponse).toHaveBeenLastCalledWith('demo', 'b', true);
+    // La date du dernier mail affiché : celui qui arriverait entre-temps attend encore.
+    expect(marquerSansReponse).toHaveBeenLastCalledWith('demo', 'b', '2026-12-01T09:00:00.000Z');
     fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
     expect(await screen.findByRole('button', { name: 'Pas de réponse à faire' })).toBeTruthy();
-    expect(marquerSansReponse).toHaveBeenLastCalledWith('demo', 'b', false);
+    expect(marquerSansReponse).toHaveBeenLastCalledWith('demo', 'b', null);
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 

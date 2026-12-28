@@ -131,6 +131,36 @@ describe('Routes de la copie des mails', () => {
     expect(new Set(methodes)).toEqual(new Set(['GET']));
   });
 
+  it('refuse de mêler une seconde boîte à la première', async () => {
+    await brancher();
+    await appeler('POST', 'boite');
+    google = (c) =>
+      c === '/profile'
+        ? { emailAddress: 'autre@exemple.example', messagesTotal: 2, historyId: '7' }
+        : boiteGmail(c);
+    const r = await appeler('POST', 'boite');
+    expect(r.statusCode).toBe(409);
+    expect(r.json<{ error: string }>().error).toContain(MOI);
+    expect((await t.owner.pool.query('select adresse from mail_boites')).rows).toEqual([
+      { adresse: MOI },
+    ]);
+  });
+
+  it('dit combien de mails n’ont pas pu être copiés', async () => {
+    await brancher();
+    google = (c) => (c === '/messages/m2' ? new Response('{}', { status: 400 }) : boiteGmail(c));
+    await appeler('POST', 'boite');
+    await vi.waitFor(async () =>
+      expect(await etat()).toMatchObject({ etat: 'a_jour', copies: 1, nonCopies: 1 }),
+    );
+  });
+
+  it('n’écrit pas dans le journal ce qui est cherché', async () => {
+    await app.inject({ method: 'GET', url: '/api/i/siege/mails?q=confidentiel' });
+    expect(journal.join('')).toContain('/api/i/siege/mails');
+    expect(journal.join('')).not.toContain('confidentiel');
+  });
+
   it('propose encore de copier quand Google ne répond pas', async () => {
     await brancher();
     google = () => new Response('{}', { status: 503 });

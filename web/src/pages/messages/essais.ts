@@ -33,6 +33,7 @@ export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   etat: 'a_jour',
   adresse: 'moi@exemple.example',
   copies: 120,
+  nonCopies: 0,
   total: 120,
   releveLe: new Date().toISOString(),
   erreur: null,

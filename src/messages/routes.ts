@@ -21,7 +21,7 @@ import {
   sansReponse,
   type VueMails,
 } from './lecture.js';
-import { boiteDe, creerBoite, effacerBoite, passer } from './passage.js';
+import { AutreBoite, boiteDe, creerBoite, effacerBoite, passer } from './passage.js';
 import { mailMessages } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
@@ -37,6 +37,8 @@ export type EtatBoite =
       etat: 'copie' | 'a_jour';
       adresse: string;
       copies: number;
+      // Mails mis de côté, réessayés toutes les heures.
+      nonCopies: number;
       total: number;
       releveLe: string | null;
       erreur: string | null;
@@ -80,6 +82,7 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       etat: boite.copieFinieAt ? 'a_jour' : 'copie',
       adresse: boite.adresse,
       copies,
+      nonCopies: boite.misDeCote.length,
       total: boite.total,
       releveLe: boite.releveAt?.toISOString() ?? null,
       erreur: boite.erreur,
@@ -158,6 +161,7 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
       return rendu ?? reply.code(404).send({ error: 'Ce mail n’est plus dans votre boîte.' });
     });
   const refus = (reply: FastifyReply, erreur: unknown) => {
+    if (erreur instanceof AutreBoite) return reply.code(409).send({ error: erreur.message });
     if (!(erreur instanceof SourceIndisponible)) throw erreur;
     return reply.code(erreur.aReconnecter ? 409 : 502).send({ error: erreur.message });
   };
@@ -184,10 +188,10 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
   app.post<Element>(
     '/api/i/:slug/mails/conversations/:id/sans-reponse',
     surElement(async ({ instance, id, body, reply }) => {
-      const demande = z.object({ oui: z.boolean() }).safeParse(body);
+      const demande = z.object({ vuJusqua: z.iso.datetime().nullable() }).safeParse(body);
       if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
       const fait = await withInstance(db, instance.id, (tx) =>
-        sansReponse(tx, id, demande.data.oui),
+        sansReponse(tx, id, demande.data.vuJusqua ? new Date(demande.data.vuJusqua) : null),
       );
       return fait ? reply.code(204).send() : null;
     }),

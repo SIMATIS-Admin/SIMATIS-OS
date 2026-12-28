@@ -421,6 +421,60 @@ describe('Lecteur Gmail', () => {
     expect(g.appels.every((a) => a.methode === 'GET' && a.url.startsWith(API))).toBe(true);
   });
 
+  it('ne cache que les images placées dans le texte', async () => {
+    const jointe = (partId: string, mimeType: string, filename: string, id: string) => ({
+      partId,
+      mimeType,
+      filename,
+      headers: [h('Content-ID', `<${id}>`), h('X-Attachment-Id', id)],
+      body: { attachmentId: `jetable-${partId}`, size: 9 },
+    });
+    const { pieces } = await unSeul(
+      simple('m1', {
+        payload: {
+          mimeType: 'multipart/mixed',
+          headers: [],
+          parts: [
+            {
+              partId: '0',
+              mimeType: 'text/html',
+              body: { data: b64('<img src="CID:logo@x"><img src="cid:a%2Bb"><img src="cid:s">') },
+            },
+            jointe('1', 'image/png', 'logo.png', 'logo@x'),
+            jointe('2', 'image/jpeg', 'photo.jpg', 'a+b'),
+            // Gmail donne un identifiant à toutes ses pièces jointes.
+            jointe('3', 'application/pdf', 'devis.pdf', 'f_abc'),
+            jointe('4', 'image/png', 'plan.png', 'f_def'),
+            // Jamais affiché dans le texte : il resterait introuvable.
+            jointe('5', 'image/svg+xml', 'schema.svg', 's'),
+          ],
+        },
+      }),
+    );
+    expect(pieces.map((p) => [p.nom, p.cid])).toEqual([
+      ['logo.png', 'logo@x'],
+      ['photo.jpg', 'a+b'],
+      ['devis.pdf', null],
+      ['plan.png', null],
+      ['schema.svg', null],
+    ]);
+  });
+
+  it('reprend la tranche quand Google ne reconnaît plus une page', async () => {
+    const g = fauxGoogle((c, params) =>
+      c !== '/messages'
+        ? undefined
+        : params.has('pageToken')
+          ? refus(400, 'Invalid pageToken')
+          : { messages: [{ id: 'm1' }], nextPageToken: 'neuve' },
+    );
+    const perime = JSON.stringify({ tranche: 1, page: 'perimee' });
+    expect(await sourceGmail(ctx, g).lister(perime)).toEqual({
+      cles: ['m1'],
+      suivant: JSON.stringify({ tranche: 1, page: 'neuve' }),
+    });
+  });
+
   it('distingue une panne passagère d’une reconnexion à faire', async () => {
     const echec = async (g: ReturnType<typeof fauxGoogle>) => {
       const e: unknown = await sourceGmail(ctx, g)

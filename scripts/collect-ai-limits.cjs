@@ -42,7 +42,9 @@ const MOIS = new Map(
 );
 
 function dateClaude(texte, maintenant) {
-  const resultat = texte.match(/([A-Z][a-z]{2}) (\d{1,2}) at (\d{1,2})(?::(\d{2}))?(am|pm)/);
+  const resultat = texte.match(
+    /([A-Z][a-z]{2}) (\d{1,2})(?:, \d{4})? at (\d{1,2})(?::(\d{2}))?(am|pm)/,
+  );
   if (!resultat) throw new Error('Date de réinitialisation Claude illisible');
   const mois = MOIS.get(resultat[1]);
   if (mois === undefined) throw new Error('Mois de réinitialisation Claude illisible');
@@ -67,10 +69,12 @@ function dateClaude(texte, maintenant) {
   return date.toISOString();
 }
 
+// Claude Code ajoute parfois d'autres mesures entre le pourcentage et la date (« 24m of 5h ») : elles
+// sont sautées, sans quitter la ligne.
 function analyserUsageClaude(sortie, maintenant = new Date()) {
-  const session = sortie.match(/Current session:\s*([\d.]+)% used\s*·\s*resets (.+?) \(/);
+  const session = sortie.match(/Current session:\s*([\d.]+)% used\b.*?\bresets (.+?) \(/);
   const semaine = sortie.match(
-    /Current week \(all models\):\s*([\d.]+)% used\s*·\s*resets (.+?) \(/,
+    /Current week \(all models\):\s*([\d.]+)% used\b.*?\bresets (.+?) \(/,
   );
   if (!session || !semaine) throw new Error('Fenêtres Claude absentes');
   return {

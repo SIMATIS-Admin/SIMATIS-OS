@@ -1,10 +1,13 @@
 export type Adresse = { nom: string | null; adresse: string };
 export type Emplacement = 'boite' | 'envoyes' | 'brouillons' | 'spam' | 'corbeille';
+// Images qu'un navigateur affiche. Jamais de SVG : il peut porter un script.
+export const IMAGES_AFFICHABLES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 export type PieceLue = {
   cle: string;
   nom: string;
   type: string;
   taille: number;
+  // Seulement pour une image placée dans le texte : les autres pièces se listent sous le mail.
   cid: string | null;
 };
 export type MessageLu = {

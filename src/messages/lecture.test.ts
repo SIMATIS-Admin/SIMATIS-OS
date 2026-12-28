@@ -149,15 +149,25 @@ describe('Lecture des mails', () => {
     const lue = () => dans((tx) => conversation(tx, id, MAINTENANT));
     expect((await lue())?.attendReponse).toBe(true);
 
-    await dans((tx) => sansReponse(tx, id, true, ilYA(2)));
+    await dans((tx) => sansReponse(tx, id, ilYA(2)));
     expect((await page()).aRepondre).toEqual([]);
     expect(objets((await page()).lignes)).toEqual(['Devis']);
     expect((await lue())?.attendReponse).toBe(false);
 
-    await dans((tx) => sansReponse(tx, id, false, ilYA(2)));
+    await dans((tx) => sansReponse(tx, id, null));
     expect(objets((await page()).aRepondre)).toEqual(['Devis']);
 
-    await dans((tx) => sansReponse(tx, id, true, ilYA(2)));
+    await dans((tx) => sansReponse(tx, id, ilYA(2)));
+    await ranger([messageFictif('b', { cleFil: 'f', objet: 'Devis', recuLe: ilYA(1) })]);
+    expect(objets((await page()).aRepondre)).toEqual(['Devis']);
+  });
+
+  it('ne retire pas un mail arrivé pendant la lecture, et pas encore copié', async () => {
+    await ranger([messageFictif('a', { cleFil: 'f', objet: 'Devis', recuLe: ilYA(2) })]);
+    const id = await idDe('Devis');
+    const [vue] = (await page()).aRepondre;
+    // Le pilote décide maintenant, d'après ce qu'il voit ; une réponse était déjà en route.
+    await dans((tx) => sansReponse(tx, id, new Date(vue!.dernierLe)));
     await ranger([messageFictif('b', { cleFil: 'f', objet: 'Devis', recuLe: ilYA(1) })]);
     expect(objets((await page()).aRepondre)).toEqual(['Devis']);
   });
@@ -354,7 +364,7 @@ describe('Lecture des mails', () => {
       const vue = await appeler('GET', `/conversations/${ligne.id}`);
       expect(vue.json<ConversationVue>().messages).toHaveLength(1);
       const reponse = await appeler('POST', `/conversations/${ligne.id}/sans-reponse`, {
-        oui: true,
+        vuJusqua: ligne.dernierLe,
       });
       expect(reponse.statusCode).toBe(204);
       expect((await appeler('GET', '?vue=boite')).json<PageMails>().aRepondre).toEqual([]);
@@ -384,7 +394,7 @@ describe('Lecture des mails', () => {
       ];
       const codes = [
         await appeler('GET', `/conversations/${id}`, undefined, 'autre'),
-        await appeler('POST', `/conversations/${id}/sans-reponse`, { oui: true }, 'autre'),
+        await appeler('POST', `/conversations/${id}/sans-reponse`, { vuJusqua: null }, 'autre'),
         await appeler('GET', `/messages/${message}/images`, undefined, 'autre'),
         await appeler('GET', `/pieces/${laPiece}`, undefined, 'autre'),
         await appeler('PUT', `/libelles/${leLibelle}`, { entrepriseId: null }, 'autre'),

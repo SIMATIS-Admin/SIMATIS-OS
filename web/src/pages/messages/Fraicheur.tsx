@@ -53,6 +53,13 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
               <br />
             </span>
             {pluriel(etat.copies, 'mail copié', 'mails copiés')} depuis {etat.adresse}
+            {etat.nonCopies > 0 && (
+              <>
+                <br />
+                {pluriel(etat.nonCopies, 'mail non copié', 'mails non copiés')}, à lire dans Gmail.
+                L’OS réessaie seul.
+              </>
+            )}
           </p>
         }
         entrees={[{ titre: 'Arrêter et effacer la copie', agir: () => setEffacer(true) }]}

@@ -34,3 +34,29 @@ it('conserve un contact sourcé par un lien Markdown et rejette une source inval
   expect(contacts).toHaveLength(1);
   expect(contacts[0]?.source).toBe('https://atelier.example/equipe');
 });
+
+it('demande le nom de l’entreprise et la fonction seuls, pour des fiches propres et des doublons reconnus', async () => {
+  let schema: unknown;
+  await chercherProspects(
+    {
+      demander: (demande) => {
+        schema = demande.schema;
+        return Promise.resolve({ json: { contacts: [] }, jetons: 0 });
+      },
+    },
+    'Test fictif',
+    10,
+  );
+  expect(schema).toMatchObject({
+    properties: {
+      contacts: {
+        items: {
+          properties: {
+            entreprise: { description: expect.stringContaining('sans ville') as string },
+            fonction: { description: expect.stringContaining('seul') as string },
+          },
+        },
+      },
+    },
+  });
+});

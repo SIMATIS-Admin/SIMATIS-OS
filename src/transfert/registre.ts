@@ -17,6 +17,7 @@ import { devis } from '../conversion/schema.js';
 import { diagnosticProjets } from '../diagnostic/schema.js';
 import { baseVivante } from '../base-vivante/schema.js';
 import { echangesAjout, sujets } from '../inbox/schema.js';
+import { mailConversations, mailLibelles } from '../messages/schema.js';
 import { vmaTests } from '../vma/schema.js';
 import type { Ligne } from './acces.js';
 import type { TypeObjet } from './types.js';
@@ -186,6 +187,20 @@ export type Externe = {
   nullable: boolean;
 };
 export const EXTERNES: Externe[] = [
+  {
+    nom: 'libellé de mails',
+    table: mailLibelles,
+    colonne: 'entrepriseId',
+    vers: 'entreprise',
+    nullable: true,
+  },
+  {
+    nom: 'conversation de mails',
+    table: mailConversations,
+    colonne: 'contactId',
+    vers: 'contact',
+    nullable: true,
+  },
   { nom: 'devis', table: devis, colonne: 'opportuniteId', vers: 'affaire', nullable: false },
   {
     nom: 'projet de diagnostic',

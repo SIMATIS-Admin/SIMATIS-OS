@@ -18,7 +18,7 @@ it('laisse une recherche dépasser trois minutes puis libère la file à expirat
   try {
     const file = fileCodex();
     const reponse = file.client.demander({ consigne: 'Test fictif', entree: '', schema: {} });
-    const rejet = expect(reponse).rejects.toThrow('Le programme Codex local n’a pas répondu.');
+    const rejet = expect(reponse).rejects.toThrow('L’exécuteur du Mac n’a pas répondu.');
     await vi.advanceTimersByTimeAsync(180_000);
     expect(file.prendre()).not.toBeNull();
     await vi.advanceTimersByTimeAsync(420_000);
