@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -188,6 +189,8 @@ export const mailLibelles = pgTable(
     fond: text('fond'),
     encre: text('encre'),
     entrepriseId: uuid('entreprise_id').references(() => entreprises.id),
+    // Renommé dans l'OS, et pas encore son dossier chez le fournisseur.
+    aPousserAt: date('a_pousser_at'),
   },
   (t) => [
     uniqueIndex('mail_libelles_cle_idx').on(t.boiteId, t.cle),
@@ -212,6 +215,27 @@ export const mailMessageLibelles = pgTable(
   ],
 );
 
+// Ce qui classe un mail à son arrivée. Au moins un critère et une action.
+export const mailFiltres = pgTable(
+  'mail_filtres',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    // Une adresse, ou toute une société : « @acme.example ».
+    de: text('de'),
+    objet: text('objet'),
+    libelleId: uuid('libelle_id').references(() => mailLibelles.id, { onDelete: 'cascade' }),
+    horsBoite: boolean('hors_boite').notNull().default(false),
+  },
+  (t) => [
+    index('mail_filtres_libelle_idx').on(t.libelleId),
+    check('mail_filtres_critere', sql`${t.de} is not null or ${t.objet} is not null`),
+    check('mail_filtres_action', sql`${t.libelleId} is not null or ${t.horsBoite}`),
+    instanceIsolation('mail_filtres'),
+  ],
+);
+
 // Une boîte IMAP n'a ni libellés ni conversations, seulement des dossiers. Ce que l'OS sait de chacun.
 export const mailDossiers = pgTable(
   'mail_dossiers',
@@ -227,6 +251,8 @@ export const mailDossiers = pgTable(
     // Les numéros de ses mails ne valent que pour elle.
     uidValidite: text('uid_validite'),
     releveAt: date('releve_at'),
+    // Son libellé a été supprimé dans l'OS. Le dossier, lui, reste : il contient encore des mails.
+    oublie: boolean('oublie').notNull().default(false),
   },
   (t) => [
     uniqueIndex('mail_dossiers_chemin_idx').on(t.boiteId, t.chemin),

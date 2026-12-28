@@ -11,6 +11,7 @@ import {
   recalculer,
   retirerMessages,
 } from './copie.js';
+import { filtrerArrivees } from './filtres.js';
 import { mailBoites, mailLibelles, mailMessages, mailRedactions, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
@@ -245,7 +246,16 @@ async function unPassage(
     await ecrire(async (tx, b) => {
       const ranger = (messages: typeof lus) =>
         tx.transaction(async (essai) => {
-          await recalculer(essai, b, await rangerMessages(essai, b, messages, maintenant));
+          const cles = messages.map((m) => m.cle);
+          const connus = await essai
+            .select({ cle: mailMessages.cle })
+            .from(mailMessages)
+            .where(and(eq(mailMessages.boiteId, b.id), inArray(mailMessages.cle, cles)));
+          const touchees = await rangerMessages(essai, b, messages, maintenant);
+          const deja = new Set(connus.map((c) => c.cle));
+          const arrives = cles.filter((c) => !deja.has(c));
+          await filtrerArrivees(essai, b, arrives, maintenant);
+          await recalculer(essai, b, touchees);
         });
       const refuses: string[] = [];
       try {

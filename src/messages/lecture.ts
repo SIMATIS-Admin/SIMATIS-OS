@@ -475,26 +475,6 @@ export async function sansReponse(tx: Tx, id: string, vuJusqua: Date | null): Pr
   return faites.length > 0;
 }
 
-export async function relierLibelle(
-  tx: Tx,
-  id: string,
-  entrepriseId: string | null,
-): Promise<boolean> {
-  if (entrepriseId !== null) {
-    const connue = await tx
-      .select({ id: entreprises.id })
-      .from(entreprises)
-      .where(and(eq(entreprises.instanceId, currentInstance), eq(entreprises.id, entrepriseId)));
-    if (connue.length === 0) return false;
-  }
-  const faits = await tx
-    .update(mailLibelles)
-    .set({ entrepriseId, updatedAt: new Date() })
-    .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.id, id)))
-    .returning({ id: mailLibelles.id });
-  return faits.length > 0;
-}
-
 export type PieceADonner = { cleMessage: string; cle: string; nom: string };
 
 export async function pieceADonner(tx: Tx, id: string): Promise<PieceADonner | null> {

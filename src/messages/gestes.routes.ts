@@ -1,11 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../db.js';
 import { withInstance } from '../db/context.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
-import { appliquer, CONVERSATIONS_MAX, remettre, type Avant } from './gestes.js';
+import { supprimerFiltre } from './filtres.js';
+import { appliquer, CONVERSATIONS_MAX, remettre } from './gestes.js';
+import { registerLibellesRoutes } from './libelles.routes.js';
+import { creerLots } from './lots.js';
 import { boiteDe } from './passage.js';
 import { PAS_CHEZ_GMAIL } from './reporter.js';
 
@@ -49,12 +51,9 @@ const demandeSchema = z.object({ ids: z.array(z.uuid()).min(1).max(CONVERSATIONS
   ]),
 );
 
-const GARDER = 10 * 60_000;
-const LOTS_MAX = 100;
-
 export function registerGestesRoutes(app: FastifyInstance, { db }: { db: Database }): void {
-  // De quoi annuler, le temps que l'écran le propose. Perdu au redémarrage : le geste, lui, reste.
-  const lots = new Map<string, { instanceId: string; avant: Avant; jusqua: number }>();
+  const lots = creerLots();
+  registerLibellesRoutes(app, { db, lots });
   type Slug = { Params: { slug: string } };
   const surInstance =
     (
@@ -92,12 +91,7 @@ export function registerGestesRoutes(app: FastifyInstance, { db }: { db: Databas
       if (avant === 'gmail') return reply.code(409).send({ error: PAS_CHEZ_GMAIL });
       if (avant.conversations.length === 0)
         return reply.code(404).send({ error: 'Ces mails ne sont plus dans votre boîte.' });
-      const lot = randomUUID();
-      const maintenant = Date.now();
-      for (const [cle, l] of lots)
-        if (l.jusqua < maintenant || lots.size >= LOTS_MAX) lots.delete(cle);
-      lots.set(lot, { instanceId: instance.id, avant, jusqua: maintenant + GARDER });
-      return { lot, faits: avant.conversations.length };
+      return { lot: lots.garder(instance.id, { avant }), faits: avant.conversations.length };
     }),
   );
 
@@ -106,11 +100,12 @@ export function registerGestesRoutes(app: FastifyInstance, { db }: { db: Databas
     surInstance(async (instance, body, reply) => {
       const demande = z.object({ lot: z.uuid() }).safeParse(body);
       if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
-      const lot = lots.get(demande.data.lot);
-      if (!lot || lot.instanceId !== instance.id)
-        return reply.code(410).send({ error: 'Ce geste ne peut plus être annulé.' });
-      lots.delete(demande.data.lot);
-      await withInstance(db, instance.id, (tx) => remettre(tx, lot.avant, new Date()));
+      const lot = lots.prendre(instance.id, demande.data.lot);
+      if (!lot) return reply.code(410).send({ error: 'Ce geste ne peut plus être annulé.' });
+      await withInstance(db, instance.id, async (tx) => {
+        await remettre(tx, lot.avant, new Date());
+        if (lot.filtre) await supprimerFiltre(tx, lot.filtre);
+      });
       return reply.code(204).send();
     }),
   );

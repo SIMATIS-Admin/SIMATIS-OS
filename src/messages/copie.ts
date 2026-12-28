@@ -4,6 +4,7 @@ import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import {
   mailConversations,
+  mailDossiers,
   mailLibelles,
   mailMessageLibelles,
   mailMessages,
@@ -13,6 +14,8 @@ import {
 } from './schema.js';
 import type { Adresse, Emplacement, EtatLu, LibelleLu, MessageLu } from './types.js';
 
+// Clé d'un libellé créé dans l'OS, tant qu'aucun dossier ne lui correspond chez le fournisseur.
+export const SANS_DOSSIER = 'os:';
 const MAX_CORPS = 1_000_000;
 const MAX_RECHERCHE = 200_000;
 // Un index refuse les valeurs trop longues : 800 caractères tiennent même accentués.
@@ -350,7 +353,7 @@ export async function retirerMessages(tx: Tx, boite: Boite, cles: string[]): Pro
 
 // Un libellé porte souvent le nom d'un client, parfois rangé sous un autre (« Clients/Acme »). Deux
 // entreprises du même nom : aucune n'est choisie.
-async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | null> {
+export async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | null> {
   const parNom = new Map<string, string | null>();
   for (const e of await tx
     .select({ id: entreprises.id, nom: entreprises.nom })
@@ -362,6 +365,35 @@ async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | 
   return (libelle) => parNom.get(normaliser(libelle.split('/').at(-1) ?? '')) ?? null;
 }
 
+// Un libellé créé dans l'OS prend le dossier du même nom quand il apparaît. Un dossier dont le libellé
+// a été supprimé n'en redonne pas un.
+async function adopterDossiers(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<LibelleLu[]> {
+  const oublies = await tx
+    .select({ chemin: mailDossiers.chemin })
+    .from(mailDossiers)
+    .where(
+      and(
+        eq(mailDossiers.instanceId, currentInstance),
+        eq(mailDossiers.boiteId, boite.id),
+        eq(mailDossiers.oublie, true),
+      ),
+    );
+  const gardes = lus.filter((l) => !oublies.some((o) => o.chemin === l.cle));
+  const la = await tx
+    .select({ id: mailLibelles.id, cle: mailLibelles.cle, nom: mailLibelles.nom })
+    .from(mailLibelles)
+    .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.boiteId, boite.id)));
+  const connus = new Set(la.map((l) => l.cle));
+  for (const l of gardes) {
+    const sien = la.find(
+      (x) => x.cle.startsWith(SANS_DOSSIER) && x.nom.toLowerCase() === l.nom.toLowerCase(),
+    );
+    if (sien && !connus.has(l.cle))
+      await tx.update(mailLibelles).set({ cle: l.cle }).where(eq(mailLibelles.id, sien.id));
+  }
+  return gardes;
+}
+
 // Les libellés tels qu'ils sont chez Gmail : ceux qu'il n'a plus disparaissent. Chez Infomaniak, où un
 // dossier n'est qu'un reflet du libellé, l'OS garde les siens. Le lien à une entreprise reste toujours.
 export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<void> {
@@ -370,6 +402,7 @@ export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Pr
     eq(mailLibelles.boiteId, boite.id),
   );
   const aGarder = boite.fournisseur === 'infomaniak';
+  if (aGarder) lus = await adopterDossiers(tx, boite, lus);
   if (!aGarder)
     await tx.delete(mailLibelles).where(
       lus.length > 0

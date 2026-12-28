@@ -223,4 +223,131 @@ describe('Gestes : routes et report', () => {
     await Promise.all([report, passage]);
     expect(ordre).toEqual(['report', 'report fini', 'passage']);
   });
+
+  describe('Libellés et filtres', () => {
+    const appeler = (
+      method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+      suite: string,
+      payload?: object,
+      slug = 'siege',
+    ) =>
+      app.inject({
+        method,
+        url: `/api/i/${slug}/mails/${suite}`,
+        ...(payload ? { payload } : {}),
+      });
+    const creer = async (nom: string) => {
+      const r = await appeler('POST', 'libelles', { nom, fond: '#3f7cac' });
+      expect(r.statusCode, r.body).toBe(201);
+      return r.json<{ id: string }>().id;
+    };
+    const libelles = async () =>
+      (await appeler('GET', 'colonne')).json<{
+        libelles: { nom: string; conversations: number }[];
+      }>().libelles;
+
+    it('crée, renomme, reporte et supprime un libellé', async () => {
+      const id = await creer('Presse');
+      expect((await appeler('POST', 'libelles', { nom: 'presse' })).json()).toEqual({
+        error: 'Ce libellé existe déjà.',
+      });
+      expect((await appeler('PATCH', `libelles/${id}`, { nom: 'Journaux' })).statusCode).toBe(204);
+      expect(await libelles()).toMatchObject([{ nom: 'Journaux', fond: '#3f7cac' }]);
+      await tourner();
+      expect(reports).toHaveLength(1);
+      expect((await appeler('DELETE', `libelles/${id}`)).statusCode).toBe(204);
+      expect((await appeler('DELETE', `libelles/${id}`)).statusCode).toBe(404);
+      expect(await libelles()).toEqual([]);
+    });
+
+    it('filtre, classe aussi les mails déjà reçus, et annule les deux ensemble', async () => {
+      const libelleId = await creer('Presse');
+      const critere = { de: ' Paul@Acme.example ', objet: '' };
+      expect((await appeler('POST', 'filtres/essai', critere)).json()).toEqual({
+        conversations: 2,
+      });
+      const r = await appeler('POST', 'filtres', {
+        ...critere,
+        libelleId,
+        horsBoite: true,
+        dejaRecus: true,
+      });
+      expect(r.statusCode, r.body).toBe(201);
+      const { lot, faits } = r.json<{ lot: string; faits: number }>();
+      expect(faits).toBe(2);
+      expect(await enBoite()).toEqual([]);
+      expect(await libelles()).toMatchObject([{ conversations: 2 }]);
+      expect((await appeler('GET', 'filtres')).json()).toMatchObject([
+        { de: 'paul@acme.example', objet: null, horsBoite: true, libelle: { nom: 'Presse' } },
+      ]);
+      expect((await poster('gestes/annuler', { lot })).statusCode).toBe(204);
+      expect(await enBoite()).toEqual(['a', 'b']);
+      expect((await appeler('GET', 'filtres')).json()).toEqual([]);
+    });
+
+    it('refuse un filtre sans critère, sans effet, ou trop large', async () => {
+      const libelleId = await creer('Presse');
+      for (const corps of [
+        { de: '', objet: ' ', libelleId, horsBoite: true },
+        { de: 'paul@acme.example', objet: null, libelleId: null, horsBoite: false },
+        { de: 'paul', objet: null, libelleId, horsBoite: false },
+        { de: '@', objet: null, libelleId, horsBoite: false },
+        { de: null, objet: '!!', libelleId, horsBoite: false },
+      ])
+        expect([corps, (await appeler('POST', 'filtres', corps)).statusCode]).toEqual([corps, 400]);
+      expect((await appeler('GET', 'filtres')).json()).toEqual([]);
+    });
+
+    it('ne montre ni ne change rien d’un autre espace', async () => {
+      const id = await creer('Presse');
+      const filtre = { de: 'paul@acme.example', objet: null, libelleId: id, horsBoite: true };
+      const { id: f } = (await appeler('POST', 'filtres', filtre)).json<{ id: string }>();
+      expect((await appeler('GET', 'filtres', undefined, 'autre')).json()).toEqual([]);
+      const codes = [
+        await appeler('PATCH', `libelles/${id}`, { nom: 'Pris' }, 'autre'),
+        await appeler('DELETE', `libelles/${id}`, undefined, 'autre'),
+        await appeler('DELETE', `filtres/${f}`, undefined, 'autre'),
+        await appeler('POST', 'filtres', filtre, 'autre'),
+      ].map((r) => r.statusCode);
+      expect(codes).toEqual([404, 404, 404, 404]);
+    });
+
+    it('chez Gmail, ne laisse que relier à une entreprise', async () => {
+      const id = await creer('Presse');
+      await t.owner.pool.query("update mail_boites set fournisseur = 'gmail'");
+      const codes = [
+        await appeler('POST', 'libelles', { nom: 'Autre' }),
+        await appeler('PATCH', `libelles/${id}`, { nom: 'Autre' }),
+        await appeler('PATCH', `libelles/${id}`, { fond: '#000000' }),
+        await appeler('DELETE', `libelles/${id}`),
+        await appeler('POST', 'filtres', {
+          de: 'paul@acme.example',
+          objet: null,
+          libelleId: id,
+          horsBoite: false,
+        }),
+        await appeler('PATCH', `libelles/${id}`, { entrepriseId: null }),
+      ].map((r) => r.statusCode);
+      expect(codes).toEqual([409, 409, 409, 409, 409, 204]);
+    });
+
+    it('ne note au journal ni nom, ni adresse, ni objet', async () => {
+      const { rows: avant } = await t.owner.pool.query<{ at: string | null }>(
+        'select max(at)::text as at from journal',
+      );
+      const libelleId = await creer('Presse secrète');
+      const de = 'paul@acme.example';
+      await appeler('POST', 'filtres', { de, objet: 'Mot', libelleId, horsBoite: true });
+      await appeler('DELETE', `libelles/${libelleId}`);
+      const { rows } = await t.owner.pool.query<{ action: string }>(
+        "select action from journal where at > coalesce($1, '-infinity')::timestamptz order by at",
+        [avant[0]?.at],
+      );
+      expect(rows.map((r) => r.action)).toEqual([
+        'Mails : un libellé créé',
+        'Mails : un filtre créé',
+        'Mails : un libellé supprimé',
+      ]);
+    });
+  });
 });

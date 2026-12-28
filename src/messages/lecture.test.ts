@@ -15,13 +15,14 @@ import {
   colonne,
   conversation,
   pageMails,
-  relierLibelle,
   sansReponse,
   type Colonne,
   type ConversationVue,
   type PageMails,
   type VueMails,
 } from './lecture.js';
+import { registerGestesRoutes } from './gestes.routes.js';
+import { modifierLibelle } from './libelles.js';
 import { boiteDe, creerBoite } from './passage.js';
 import { registerMessagesRoutes } from './routes.js';
 import type { LibelleLu, MessageLu } from './types.js';
@@ -67,7 +68,7 @@ describe('Lecture des mails', () => {
     return rows[0]!.id;
   };
   const appeler = (
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PATCH',
     suite: string,
     payload?: object,
     slug = 'siege',
@@ -79,6 +80,7 @@ describe('Lecture des mails', () => {
     autre = await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
     secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-lecture-mails-'));
     app = Fastify();
+    registerGestesRoutes(app, { db: t.app.db });
     registerMessagesRoutes(app, {
       db: t.app.db,
       ouvrir: () => Promise.resolve(source),
@@ -363,7 +365,7 @@ describe('Lecture des mails', () => {
     ]);
     // Délié à la main, ou entreprise créée plus tard : la copie ne revient pas dessus.
     const id = (await dans((tx) => colonne(tx, MAINTENANT))).libelles[1]!.id;
-    await dans((tx) => relierLibelle(tx, id, null));
+    await dans((tx) => modifierLibelle(tx, id, { entrepriseId: null }));
     await f.entreprise(siege, 'Projets');
     await ranger([], libelles);
     expect((await liens()).map(([, e]) => e)).toEqual([null, null, null, null]);
@@ -413,9 +415,9 @@ describe('Lecture des mails', () => {
         await appeler('POST', `/conversations/${id}/sans-reponse`, { vuJusqua: null }, 'autre'),
         await appeler('GET', `/messages/${message}/images`, undefined, 'autre'),
         await appeler('GET', `/pieces/${laPiece}`, undefined, 'autre'),
-        await appeler('PUT', `/libelles/${leLibelle}`, { entrepriseId: null }, 'autre'),
+        await appeler('PATCH', `/libelles/${leLibelle}`, { entrepriseId: null }, 'autre'),
         // Un libellé d'ici ne se relie pas à une entreprise d'ailleurs.
-        await appeler('PUT', `/libelles/${leLibelle}`, { entrepriseId: ailleurs }),
+        await appeler('PATCH', `/libelles/${leLibelle}`, { entrepriseId: ailleurs }),
       ].map((r) => r.statusCode);
       expect(codes).toEqual([404, 404, 404, 404, 404, 404]);
       expect((await appeler('GET', '?vue=tous', undefined, 'autre')).json()).toEqual({
@@ -434,7 +436,7 @@ describe('Lecture des mails', () => {
       const acme = await fabrique(t).entreprise(siege, 'Acme');
       await ranger([], [libelle('L1', 'Projets')]);
       const { id } = (await dans((tx) => colonne(tx, MAINTENANT))).libelles[0]!;
-      expect((await appeler('PUT', `/libelles/${id}`, { entrepriseId: acme })).statusCode).toBe(
+      expect((await appeler('PATCH', `/libelles/${id}`, { entrepriseId: acme })).statusCode).toBe(
         204,
       );
       expect((await dans((tx) => colonne(tx, MAINTENANT))).libelles[0]!.entreprise).toEqual({

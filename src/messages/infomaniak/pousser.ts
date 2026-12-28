@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNotNull, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { ImapFlow } from 'imapflow';
 import type { Tx } from '../../db.js';
 import { currentInstance } from '../../db/columns.js';
@@ -24,6 +25,9 @@ const NOMS: Partial<Record<UsageDossier, string>> = {
   envoyes: 'Sent',
   brouillons: 'Drafts',
 };
+
+// Destination d'un mail quand son libellé n'a pas encore de dossier.
+const LIBELLE = 'libelle:';
 
 type Exemplaire = typeof mailExemplaires.$inferSelect;
 type Drapeau = { exemplaire: Exemplaire; nom: '\\Seen' | '\\Flagged'; pose: boolean };
@@ -68,7 +72,11 @@ export async function preparer(tx: Tx, boite: Boite, avant: Date): Promise<Trava
   const parChemin = new Map([...travail.dossiers.values()].map((d) => [d.chemin, d]));
   const libelles = Map.groupBy(
     await tx
-      .select({ messageId: mailMessageLibelles.messageId, cle: mailLibelles.cle })
+      .select({
+        messageId: mailMessageLibelles.messageId,
+        id: mailLibelles.id,
+        cle: mailLibelles.cle,
+      })
       .from(mailMessageLibelles)
       .innerJoin(mailLibelles, eq(mailLibelles.id, mailMessageLibelles.libelleId))
       .where(
@@ -112,9 +120,10 @@ export async function preparer(tx: Tx, boite: Boite, avant: Date): Promise<Trava
         travail.drapeaux.push({ exemplaire, nom: '\\Flagged', pose: m.suivi });
     }
     const parId = new Map(la.map((e) => [e.id, e]));
-    const dossiers = (libelles.get(m.id) ?? []).flatMap((l) => {
+    // Sans dossier, ou parti du serveur : il sera créé si un mail doit y aller.
+    const dossiers = (libelles.get(m.id) ?? []).map((l) => {
       const d = parChemin.get(l.cle);
-      return d?.usage === 'libelle' ? [d.id] : [];
+      return d?.usage === 'libelle' && d.uidValidite !== null ? d.id : `${LIBELLE}${l.id}`;
     });
     for (const { id, vers } of placer(
       { emplacements: m.emplacements, dossiers },
@@ -132,6 +141,8 @@ export async function pousser(
   ouvrir: <T>(fn: (client: ImapFlow) => Promise<T>) => Promise<T>,
   { boite, dans, avant }: { boite: Boite; dans: Dans; avant: Date },
 ): Promise<void> {
+  const aRenommer = await dans((tx) => libellesRenommes(tx, boite, avant));
+  if (aRenommer.length > 0) await ouvrir((client) => renommer(client, boite, dans, aRenommer));
   const travail = await dans((tx) => preparer(tx, boite, avant));
   if (travail.mails.length === 0) return;
   const rates = new Set(travail.mails.filter((m) => m.attend).map((m) => m.cle));
@@ -154,6 +165,98 @@ export async function pousser(
             ),
           );
   });
+}
+
+const separateurDe = (client: ImapFlow) => client.namespace?.delimiter || '/';
+
+// Le chemin d'un libellé sur ce serveur, qui sépare peut-être ses dossiers autrement que l'OS.
+function cheminDe(client: ImapFlow, nom: string): string {
+  const separateur = separateurDe(client);
+  const parties = nom.split('/').map((p) => p.replaceAll(separateur, '-'));
+  return (client.namespace?.prefix ?? '') + parties.join(separateur);
+}
+
+// Les parents d'abord : le serveur déplace avec eux les dossiers qu'ils contiennent.
+const libellesRenommes = (tx: Tx, boite: Boite, avant: Date) =>
+  tx
+    .select({ id: mailLibelles.id, nom: mailLibelles.nom })
+    .from(mailLibelles)
+    .where(libellesAReporter(boite, avant))
+    .orderBy(sql`length(${mailLibelles.nom})`);
+
+export const libellesAReporter = (boite: Boite, avant: Date) =>
+  and(
+    eq(mailLibelles.instanceId, currentInstance),
+    eq(mailLibelles.boiteId, boite.id),
+    isNotNull(mailLibelles.aPousserAt),
+    lte(mailLibelles.aPousserAt, avant),
+  );
+
+async function renommer(
+  client: ImapFlow,
+  boite: Boite,
+  dans: Dans,
+  libelles: { id: string; nom: string }[],
+): Promise<void> {
+  for (const { id, nom } of libelles) {
+    const [dossier] = await dans((tx) =>
+      tx
+        .select({ chemin: mailDossiers.chemin })
+        .from(mailLibelles)
+        .innerJoin(
+          mailDossiers,
+          and(eq(mailDossiers.boiteId, boite.id), eq(mailDossiers.chemin, mailLibelles.cle)),
+        )
+        .where(eq(mailLibelles.id, id)),
+    );
+    const vers = cheminDe(client, nom);
+    if (dossier && dossier.chemin !== vers) {
+      const fait = await client.mailboxRename(dossier.chemin, vers).catch((erreur: unknown) => {
+        // Refusé, sans doute parce qu'un dossier porte déjà ce nom : l'OS garde le sien.
+        if (!client.usable) throw erreur;
+        return null;
+      });
+      if (fait) await dans((tx) => suivreRenommage(tx, client, boite, dossier.chemin, vers));
+      if (fait) await client.mailboxSubscribe(vers).catch(() => undefined);
+    }
+    // Renommé encore entre-temps : ce sera au tour suivant.
+    await dans((tx) =>
+      tx
+        .update(mailLibelles)
+        .set({ aPousserAt: null })
+        .where(and(eq(mailLibelles.id, id), eq(mailLibelles.nom, nom))),
+    );
+  }
+}
+
+async function suivreRenommage(
+  tx: Tx,
+  client: ImapFlow,
+  boite: Boite,
+  de: string,
+  vers: string,
+): Promise<void> {
+  const separateur = separateurDe(client);
+  const dessous = (colonne: AnyPgColumn, chemin: string) =>
+    or(eq(colonne, chemin), sql`starts_with(${colonne}, ${chemin + separateur})`);
+  const deLaBoite = and(
+    eq(mailDossiers.instanceId, currentInstance),
+    eq(mailDossiers.boiteId, boite.id),
+  );
+  // Le souvenir d'un dossier qui a porté ce nom, et qui n'existe plus puisque le nom était libre.
+  await tx.delete(mailDossiers).where(and(deLaBoite, dessous(mailDossiers.chemin, vers)));
+  for (const d of await tx
+    .select({ id: mailDossiers.id, chemin: mailDossiers.chemin })
+    .from(mailDossiers)
+    .where(and(deLaBoite, dessous(mailDossiers.chemin, de)))) {
+    const chemin = vers + d.chemin.slice(de.length);
+    const { nom } = lireDossier({ path: chemin, delimiter: separateur });
+    await tx.update(mailDossiers).set({ chemin, nom }).where(eq(mailDossiers.id, d.id));
+    await tx
+      .update(mailLibelles)
+      .set({ cle: chemin })
+      .where(and(eq(mailLibelles.boiteId, boite.id), eq(mailLibelles.cle, d.chemin)));
+  }
 }
 
 // Ouvre un dossier et vérifie que ses numéros sont encore ceux que l'OS connaît : renuméroté, ils
@@ -239,7 +342,10 @@ async function deplacer(
       cibles.get(vers) ??
       dossiers.get(vers) ??
       [...dossiers.values()].filter((d) => d.usage === vers).sort((a, b) => rang(a) - rang(b))[0] ??
-      (await creer(client, boite, dans, vers as UsageDossier));
+      (vers.startsWith(LIBELLE)
+        ? await creerPourLibelle(client, boite, dans, vers.slice(LIBELLE.length))
+        : await creer(client, boite, dans, vers as UsageDossier)) ??
+      (await cible('archives'));
     cibles.set(vers, connue);
     return connue;
   };
@@ -308,21 +414,51 @@ async function creer(
   const nom = NOMS[usage];
   if (!nom) throw new SourceIndisponible('Un dossier manque chez Infomaniak.', false);
   const { path: chemin } = await client.mailboxCreate(nom);
-  const [cree] = await dans((tx) =>
+  return dans((tx) => noter(tx, client, boite, chemin, usage));
+}
+
+// null : le libellé n'existe plus, ou le serveur refuse son nom.
+async function creerPourLibelle(
+  client: ImapFlow,
+  boite: Boite,
+  dans: Dans,
+  id: string,
+): Promise<Dossier | null> {
+  const [libelle] = await dans((tx) =>
     tx
-      .insert(mailDossiers)
-      .values({
-        instanceId: currentInstance,
-        boiteId: boite.id,
-        chemin,
-        nom: lireDossier({ path: chemin, delimiter: '/' }).nom,
-        usage,
-      })
-      .onConflictDoUpdate({
-        target: [mailDossiers.boiteId, mailDossiers.chemin],
-        set: { usage },
-      })
-      .returning(),
+      .select({ nom: mailLibelles.nom })
+      .from(mailLibelles)
+      .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.id, id))),
   );
+  if (!libelle) return null;
+  const cree = await client
+    .mailboxCreate(cheminDe(client, libelle.nom))
+    .catch((erreur: unknown) => {
+      if (!client.usable) throw erreur;
+      return null;
+    });
+  if (!cree) return null;
+  return dans(async (tx) => {
+    await tx.update(mailLibelles).set({ cle: cree.path }).where(eq(mailLibelles.id, id));
+    return noter(tx, client, boite, cree.path, 'libelle');
+  });
+}
+
+async function noter(
+  tx: Tx,
+  client: ImapFlow,
+  boite: Boite,
+  chemin: string,
+  usage: UsageDossier,
+): Promise<Dossier> {
+  const { nom } = lireDossier({ path: chemin, delimiter: separateurDe(client) });
+  const [cree] = await tx
+    .insert(mailDossiers)
+    .values({ instanceId: currentInstance, boiteId: boite.id, chemin, nom, usage })
+    .onConflictDoUpdate({
+      target: [mailDossiers.boiteId, mailDossiers.chemin],
+      set: { usage, oublie: false },
+    })
+    .returning();
   return cree!;
 }

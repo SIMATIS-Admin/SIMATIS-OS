@@ -32,7 +32,7 @@ export type Geste =
 
 export const CONVERSATIONS_MAX = 200;
 
-type Etat = { lu: boolean; suivi: boolean; emplacements: Emplacement[]; libelles: string[] };
+export type Etat = { lu: boolean; suivi: boolean; emplacements: Emplacement[]; libelles: string[] };
 type Mail = Etat & {
   id: string;
   conversationId: string;
@@ -48,7 +48,7 @@ export type Avant = {
 };
 
 // La copie écrit sous le même verrou : sans lui, un mail lu juste avant le geste le déferait.
-async function verrouiller(tx: Tx): Promise<Boite | null> {
+export async function verrouiller(tx: Tx): Promise<Boite | null> {
   const [boite] = await tx
     .select()
     .from(mailBoites)
@@ -57,7 +57,7 @@ async function verrouiller(tx: Tx): Promise<Boite | null> {
   return boite ?? null;
 }
 
-async function lire(tx: Tx, boite: Boite, ou: ReturnType<typeof and>): Promise<Mail[]> {
+export async function lire(tx: Tx, boite: Boite, ou: ReturnType<typeof and>): Promise<Mail[]> {
   const lignes = await tx
     .select({
       id: mailMessages.id,
@@ -131,7 +131,7 @@ const etatDe = ({ lu, suivi, emplacements, libelles }: Etat): Etat => ({
 });
 const pareil = (a: Etat, b: Etat) => JSON.stringify(etatDe(a)) === JSON.stringify(etatDe(b));
 
-async function poser(
+export async function poser(
   tx: Tx,
   changes: { id: string; avant: Etat; apres: Etat }[],
   maintenant: Date,

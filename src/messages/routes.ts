@@ -18,7 +18,6 @@ import {
   imagesIntegrees,
   pageMails,
   pieceADonner,
-  relierLibelle,
   sansReponse,
   type VueMails,
 } from './lecture.js';
@@ -226,20 +225,6 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
       return fait
         ? reply.code(204).send()
         : reply.code(404).send({ error: 'Conversation ou contact introuvable' });
-    }),
-  );
-
-  app.put<Element>(
-    '/api/i/:slug/mails/libelles/:id',
-    surElement(async ({ instance, id, body, reply }) => {
-      const demande = z.object({ entrepriseId: z.uuid().nullable() }).safeParse(body);
-      if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
-      const fait = await withInstance(db, instance.id, (tx) =>
-        relierLibelle(tx, id, demande.data.entrepriseId),
-      );
-      return fait
-        ? reply.code(204).send()
-        : reply.code(404).send({ error: 'Libellé ou entreprise introuvable' });
     }),
   );
 

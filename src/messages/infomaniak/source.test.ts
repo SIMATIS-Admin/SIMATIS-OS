@@ -1,11 +1,13 @@
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ImapFlow } from 'imapflow';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupTestApp, type TestApp } from '../../../test/database.js';
 import { BOITE, startImap, type TestImap } from '../../../test/imap.js';
 import { withInstance } from '../../db/context.js';
 import type { Instance } from '../../instances/schema.js';
 import { createInstance } from '../../instances/service.js';
 import { appliquer, type Geste } from '../gestes.js';
+import { creerLibelle, modifierLibelle, supprimerLibelle } from '../libelles.js';
 import { creerBoite, passer } from '../passage.js';
 import {
   mailBoites,
@@ -521,6 +523,106 @@ describe('La boîte Infomaniak dans la copie', () => {
       await reporter();
       expect(await serveur()).toEqual({ Perso: ['innocent'] });
       expect(await enAttente()).toEqual(['a']);
+    });
+
+    describe('Libellés de l’OS', () => {
+      const creer = async (nom: string) =>
+        (await dans((tx) => creerLibelle(tx, { nom, fond: null }))).id;
+      const idDe = async (nom: string) =>
+        (await dans((tx) => tx.select().from(mailLibelles))).find((l) => l.nom === nom)!.id;
+      const cles = async () =>
+        Object.fromEntries(
+          (await dans((tx) => tx.select().from(mailLibelles))).map((l) => [l.nom, l.cle]),
+        );
+      const retoucher = (id: string, nom: string) =>
+        dans((tx) => modifierLibelle(tx, id, { nom }, new Date(H)));
+
+      it('ne crée le dossier d’un libellé que pour y ranger un mail', async () => {
+        await imap.deposer('INBOX', brut('a'), jour(1));
+        await passe();
+        const id = await creer('Clients/Zoé v1.2');
+        await geste(['a'], { geste: 'libeller', ajouter: [id], retirer: [] });
+        await reporter();
+        expect(await serveur()).toEqual({ INBOX: ['a'] });
+        await geste(['a'], { geste: 'archiver' });
+        await reporter();
+        // Le point séparerait deux dossiers sur ce serveur.
+        expect(await serveur()).toEqual({ 'Clients.Zoé v1-2': ['a'] });
+        await passe();
+        await passe({ minutes: 61 });
+        expect(await vue()).toEqual({ a: '#Clients/Zoé v1.2' });
+        expect((await cles())['Clients/Zoé v1.2']).toBe('Clients.Zoé v1-2');
+      });
+
+      it('renomme le dossier et ceux qu’il contient, mails compris', async () => {
+        await imap.avec(async (c) => {
+          for (const d of ['Projets', 'Projets.Site']) await c.mailboxCreate(d);
+        });
+        await imap.deposer('Projets', brut('a'), jour(1));
+        await imap.deposer('Projets.Site', brut('b'), jour(2));
+        await passe();
+        expect(await retoucher(await idDe('Projets'), 'Chantiers')).toBe(true);
+        await reporter();
+        expect(await serveur()).toEqual({ Chantiers: ['a'], 'Chantiers.Site': ['b'] });
+        await passe();
+        await passe({ minutes: 61 });
+        expect(await vue()).toEqual({ a: '#Chantiers', b: '#Chantiers/Site' });
+        expect(await cles()).toMatchObject({
+          Chantiers: 'Chantiers',
+          'Chantiers/Site': 'Chantiers.Site',
+        });
+        expect(await cles()).not.toHaveProperty('Projets');
+        // Rien d'autre à dire au serveur.
+        await geste(['a'], { geste: 'corbeille' });
+        await reporter();
+        expect(await serveur()).toEqual({ Trash: ['a'], 'Chantiers.Site': ['b'] });
+      });
+
+      it('garde le nom de l’OS quand le serveur refuse de renommer', async () => {
+        await imap.deposer('Perso', brut('a'), jour(1));
+        await passe();
+        const id = await idDe('Perso');
+        // Un dossier de ce nom vient d'être créé au téléphone.
+        await retoucher(id, 'Prive');
+        await imap.avec((c) => c.mailboxCreate('Prive'));
+        await reporter();
+        expect(await serveur()).toEqual({ Perso: ['a'] });
+        await passe({ minutes: 61 });
+        expect((await vue()).a).toBe('#Prive');
+      });
+
+      it('laisse le dossier d’un libellé supprimé, et le reprend s’il est recréé', async () => {
+        await imap.deposer('Perso', brut('a'), jour(1));
+        await passe();
+        const id = await idDe('Perso');
+        await dans((tx) => supprimerLibelle(tx, id));
+        await passe({ minutes: 61 });
+        expect(await vue()).toEqual({ a: '' });
+        await imap.deposer('Perso', brut('b'), jour(2));
+        await geste(['a'], { geste: 'lu' });
+        await reporter();
+        await passe();
+        expect(await serveur()).toEqual({ Perso: ['a lu', 'b'] });
+        expect(await vue()).toEqual({ a: 'lu', b: '' });
+        await creer('Perso');
+        await passe();
+        expect(await vue()).toEqual({ a: '#Perso lu', b: '#Perso' });
+      });
+
+      it('range un mail aux archives si son dossier ne peut pas être créé', async () => {
+        await imap.deposer('INBOX', brut('a'), jour(1));
+        await passe();
+        const id = await creer('x'.repeat(110));
+        await geste(['a'], { geste: 'libeller', ajouter: [id], retirer: [] });
+        await geste(['a'], { geste: 'archiver' });
+        const refus = vi
+          .spyOn(ImapFlow.prototype, 'mailboxCreate')
+          .mockRejectedValue(new Error('Refusé'));
+        await reporter();
+        refus.mockRestore();
+        expect(await serveur()).toEqual({ Archive: ['a'] });
+        expect(await enAttente()).toEqual([]);
+      });
     });
 
     it('ne reporte pas un geste plus récent, ni celui qui arrive pendant le report', async () => {

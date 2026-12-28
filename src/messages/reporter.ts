@@ -6,7 +6,8 @@ import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { canWriteReal } from '../propositions/service.js';
 import { boiteDe, entreDeuxPassages, technique } from './passage.js';
-import { mailMessages, type Boite } from './schema.js';
+import { libellesAReporter } from './infomaniak/pousser.js';
+import { mailLibelles, mailMessages, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
 export const PAS_CHEZ_GMAIL = 'Disponible quand votre boîte sera chez Infomaniak.';
@@ -72,7 +73,11 @@ export async function tournerReports(
     if (instance.type !== 'propre' || !canWriteReal(instance, deps.realWrites)) continue;
     const boite = await withInstance(db, instance.id, async (tx) => {
       const b = await boiteDe(tx);
-      return b && b.fournisseur !== 'gmail' && (await aReporter(tx, b, avant)) > 0 ? b : null;
+      if (!b || b.fournisseur === 'gmail') return null;
+      const aFaire =
+        (await aReporter(tx, b, avant)) +
+        (await tx.$count(mailLibelles, libellesAReporter(b, avant)));
+      return aFaire > 0 ? b : null;
     });
     if (!boite) continue;
     const panne = pannes.get(boite.id);

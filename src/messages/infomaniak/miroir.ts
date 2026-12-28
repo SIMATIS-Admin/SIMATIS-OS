@@ -251,7 +251,10 @@ export async function relever(client: ImapFlow, releve: Releve): Promise<boolean
         })
         .onConflictDoUpdate({
           target: [mailDossiers.boiteId, mailDossiers.chemin],
-          set: lireDossier(d),
+          set: {
+            ...lireDossier(d),
+            usage: sql`case when ${mailDossiers.oublie} then 'aucun' else excluded.usage end`,
+          },
         });
     const connus = await tx
       .select()
