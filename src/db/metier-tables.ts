@@ -27,7 +27,7 @@ import {
   gestionRevenus,
   gestionTvaMois,
 } from '../gestion/schema.js';
-import { echangesAjout, reunionsWispr, sujets } from '../inbox/schema.js';
+import { echangesAjout, inboxAssistant, reunionsWispr, sujets } from '../inbox/schema.js';
 import { enregistrementsVisio, morceauxVisio } from '../visio/schema.js';
 import {
   crmPartages,
@@ -139,6 +139,7 @@ export const METIER_TABLES = [
   baseImports,
   baseCorrespondances,
   echangesAjout,
+  inboxAssistant,
   relaisVus,
   relaisSorties,
   crmPartages,

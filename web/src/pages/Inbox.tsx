@@ -35,6 +35,7 @@ import {
 import { Icon } from '../icons.js';
 import { PastilleInstance } from './transfert/PastilleInstance.js';
 import { PropositionDetail } from './inbox/Proposition.js';
+import { Assistant } from './inbox/Assistant.js';
 import { BarreLot } from './inbox/BarreLot.js';
 import { PaquetsTri } from './inbox/Tri.js';
 import { CompteRendu } from './inbox/CompteRendu.js';
@@ -535,6 +536,12 @@ function Detail({
         {/* Le dossier d'un rendez-vous reprend le résumé en entier : l'extrait tronqué ferait doublon. */}
         {s.resume && !s.compteRenduPrepare?.dossier && (
           <p style={{ whiteSpace: 'pre-line' }}>{s.resume}</p>
+        )}
+        {s.contenu && (
+          <details className="inbox-contenu">
+            <summary>Lire le message entier</summary>
+            <pre className="reponse-texte">{s.contenu}</pre>
+          </details>
         )}
         {s.statut === 'a_traiter' && s.reunion && (
           <AttributionReunion
@@ -1395,6 +1402,25 @@ export function Inbox({
               </button>
             )}
           </p>
+        )}
+        {!pasAPas && (
+          <Assistant
+            slug={slug}
+            ids={
+              choisis.length
+                ? choisis
+                : visibles.flatMap((s) => (s.type === 'a_valider' ? [] : s.id))
+            }
+            selection={choisis.length > 0}
+            entree={
+              choisi && choisi.type !== 'a_valider' ? { id: choisi.id, titre: choisi.titre } : null
+            }
+            onApplique={(bilan, defaire) => {
+              apres(bilan);
+              setSelection(new Set());
+              setAnnulable(defaire.length ? defaire : null);
+            }}
+          />
         )}
         {detail()}
       </div>

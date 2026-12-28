@@ -69,6 +69,8 @@ export type SujetVue = {
   type: TypeSujet;
   titre: string;
   resume: string | null;
+  // Le message d'origine en entier, quand l'entrée le garde.
+  contenu: string | null;
   origine: OrigineSujet;
   messageALire: boolean;
   lien: string | null;
@@ -177,6 +179,7 @@ async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise
     type: s.type,
     titre: s.titre,
     resume: s.resume,
+    contenu: s.contenu,
     origine: s.origine,
     // LinkedIn : seul l'aperçu du mail est connu, le texte complet reste à lire sur LinkedIn.
     messageALire: s.origine === 'linkedin' && s.statut === 'a_traiter' && !s.texteLuAt,

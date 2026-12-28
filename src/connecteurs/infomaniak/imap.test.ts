@@ -219,6 +219,15 @@ describe('Infomaniak mailbox over IMAP', () => {
     expect(await boite().compte()).toBe(BOITE.user);
   });
 
+  it('reads the whole text of the last message received in a thread', async () => {
+    expect(await boite().texteFil?.('<m3@autre.example>')).toBe(
+      'Bonjour Marc, avez-vous une minute ?',
+    );
+    // Paul's thread: the pilot's own reply sits in Sent, the last received message is Paul's.
+    expect(await boite().texteFil?.('<m1@client.example>')).toMatch(/\S/);
+    expect(await boite().texteFil?.('<inconnu@nulle-part.example>')).toBeNull();
+  });
+
   it('lists the drafts waiting in the mailbox', async () => {
     const [b, ...autres] = await boite().brouillons();
     expect(autres).toEqual([]);

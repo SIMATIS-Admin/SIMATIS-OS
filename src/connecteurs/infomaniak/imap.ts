@@ -30,6 +30,8 @@ export const SERVEUR_INFOMANIAK = { host: 'mail.infomaniak.com', port: 993, secu
 const JOUR = 864e5;
 const MAX_EXTRAIT = 20_000;
 const MAX_CORPS = 200_000;
+// How far back a thread's last message is looked for: an Inbox entry rarely waits longer.
+const JOURS_FIL = 90;
 
 async function avecBoite<T>(
   secrets: Record<string, string>,
@@ -216,6 +218,37 @@ const references = (m: FetchMessageObject): string[] =>
   entetes(m)
     .filter((e) => e.name.toLowerCase() === 'references')
     .flatMap((e) => e.value.match(/<[^>\s]+>/g) ?? []);
+
+// Whole text of the last message received in a thread (its root's Message-ID, as filsRecents
+// names it). IMAP has no threads: recent inbox messages are matched by what they refer to.
+export async function texteDuFil(ctx: Ctx, threadId: string): Promise<string | null> {
+  return avecBoite(ctx.secrets, ctx.instance.nom, async (client) => {
+    const lus = await lire(
+      client,
+      'INBOX',
+      { since: new Date(Date.now() - JOURS_FIL * JOUR) },
+      { envelope: true, bodyStructure: true, headers: ['references'] },
+    );
+    const dernier = lus
+      .filter(
+        (m) =>
+          (m.envelope?.messageId ?? `${m.path}:${m.uid}`) === threadId ||
+          references(m).includes(threadId) ||
+          m.envelope?.inReplyTo === threadId,
+      )
+      .sort((a, b) => (dateDe(b)?.getTime() ?? 0) - (dateDe(a)?.getTime() ?? 0))[0];
+    if (!dernier) return null;
+    const brut = await dansDossier(client, dernier.path, () => texte(client, dernier, MAX_CORPS));
+    return (
+      brut
+        .replace(/\r/g, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim() || null
+    );
+  });
+}
 
 // Recent inbox threads, each reduced to its last message, sent ones included (who wrote last
 // decides "unanswered"). IMAP has no threads: messages are grouped by the root they refer to.

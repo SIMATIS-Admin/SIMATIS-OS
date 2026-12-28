@@ -32,6 +32,7 @@ const vue = (id: string, echeance: string | null, createdAt: string): SujetVue =
   type: 'autre',
   titre: id,
   resume: null,
+  contenu: null,
   origine: 'os',
   messageALire: false,
   lien: null,

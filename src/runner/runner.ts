@@ -1,5 +1,6 @@
 import { passerPreparations } from './devis-preparation.js';
 import { passerBrouillons } from './plan-brouillon.js';
+import { passerAssistantInbox } from './inbox-assistant.js';
 import { passerConversations } from './plan-conversation.js';
 import { claudeEstConnecte, lireStatutClaude, messageArret } from './arret.js';
 import { lancerDictee, passerDictees } from './dictee.js';
@@ -681,6 +682,16 @@ export async function tourConversationsPlan(opts: RunnerOptions): Promise<number
   const api = clientOs(opts);
   if (!(await moteurChoisi(api)).engage) return 0;
   return passerConversations(api, opts.claude, lancerClaudeTexte);
+}
+
+// Assistant de l'Inbox : une consigne sur un lot d'entrées, Claude propose, le pilote applique.
+export async function tourAssistantInbox(opts: RunnerOptions): Promise<number> {
+  const api = clientOs(opts);
+  if (!(await moteurChoisi(api)).engage) return 0;
+  // La voix de Marc vient de sa skill de rédaction, quand le poste l'a ; sans elle, Claude s'en passe.
+  return passerAssistantInbox(api, opts.claude, lancerClaudeTexte, Date.now, () =>
+    lireSkill('naturelle'),
+  );
 }
 
 // « Raccourcir », « Plus direct », « Autre proposition » sur une publication Marketing.
@@ -2558,6 +2569,19 @@ function main() {
       });
   };
   setInterval(passeConversation, 10_000);
+
+  // Le pilote attend la réponse à l'écran : boucle à part, jamais derrière une tâche longue.
+  let occupeAssistant = false;
+  const passeAssistant = () => {
+    if (occupeAssistant) return;
+    occupeAssistant = true;
+    tourAssistantInbox(opts)
+      .catch((err: unknown) => console.error('runner :', err instanceof Error ? err.message : err))
+      .finally(() => {
+        occupeAssistant = false;
+      });
+  };
+  setInterval(passeAssistant, 5_000);
 
   // Le pilote attend la retouche à l'écran.
   let occupeRetouche = false;

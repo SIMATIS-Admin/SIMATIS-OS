@@ -1295,6 +1295,113 @@ textarea.input {
   margin-right: 4px;
 }
 /* Packets of the sorting routine, above the list. */
+/* Assistant Claude de l'Inbox : consigne sur un lot, propositions à appliquer */
+.inbox-assistant {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+}
+.inbox-assistant-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inbox-assistant-titre {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+.inbox-assistant-titre::before {
+  content: '▾';
+  display: inline-block;
+  width: 16px;
+  color: var(--muted);
+}
+.inbox-assistant-titre[aria-expanded='false']::before {
+  content: '▸';
+}
+.inbox-assistant-corps {
+  margin-top: 6px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.inbox-assistant-marc {
+  background: var(--surface-2, #f3f4f6);
+  border-radius: 8px;
+  padding: 6px 12px;
+  margin: 8px 0;
+}
+.inbox-assistant-claude {
+  border-left: 3px solid var(--accent, #1f6f5c);
+  padding: 2px 12px;
+  margin: 8px 0;
+}
+.inbox-assistant-marc p,
+.inbox-assistant-claude p {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+.inbox-assistant-propositions ul {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.inbox-assistant-propositions li {
+  padding: 2px 0;
+}
+.inbox-assistant-propositions details {
+  margin-left: 22px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.inbox-assistant-propositions details ul {
+  list-style: disc;
+  padding-left: 16px;
+}
+.inbox-assistant-non {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.inbox-assistant-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.inbox-contenu {
+  margin: 8px 0;
+}
+.inbox-contenu summary {
+  cursor: pointer;
+  font-size: 0.9em;
+}
+.inbox-contenu .reponse-texte {
+  max-height: 420px;
+  overflow-y: auto;
+}
+.inbox-assistant-portee {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inbox-assistant-cible {
+  margin: 0;
+}
+.inbox-assistant-reponse {
+  margin: 4px 0 4px 22px;
+}
+.inbox-assistant-reponse .reponse-texte {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.inbox-assistant-erreur {
+  color: var(--amber, #8a5a00);
+}
+
 .inbox-tri {
   padding: 8px;
   border-bottom: 1px solid var(--line);

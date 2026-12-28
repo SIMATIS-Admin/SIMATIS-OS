@@ -493,6 +493,42 @@ async function messageAvecApi(
   };
 }
 
+// Text of the last message of a thread, whole: the Inbox keeps it so that a reply is written from
+// the message itself, not from Gmail's 200-character snippet. Plain text, else the HTML stripped.
+export async function texteDuFil(
+  ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
+  threadId: string,
+  options: GoogleOptions = {},
+): Promise<string | null> {
+  const api = googleApi(ctx, options);
+  const t = await api.request<{ messages?: { id: string }[] }>(
+    'GET',
+    `${GMAIL}/threads/${encodeURIComponent(threadId)}?format=minimal`,
+  );
+  const dernier = t.messages?.at(-1);
+  if (!dernier) return null;
+  const m = await messageAvecApi(api, dernier.id, true);
+  const texte =
+    m.corps ??
+    m.html
+      ?.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&quot;/g, '"');
+  return (
+    texte
+      ?.replace(/\r/g, '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim() || null
+  );
+}
+
 // Busy periods of the instance's calendars (to propose free slots, never to read the meetings).
 export async function freeBusy(
   ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
