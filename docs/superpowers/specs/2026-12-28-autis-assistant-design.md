@@ -49,7 +49,7 @@ Dans l'application Mac, l'assistant remplace « Dictée dans les apps ». Il s'a
 
 - La conversation, les sources sous chaque réponse et un bouton pour la réécouter.
 - Un bouton principal : écouter, terminer, interrompre. Un champ pour écrire à la place.
-- Le choix de la voix avec un essai, et un bouton muet, mémorisés sur l'appareil.
+- La voix par défaut est Lea (`voice_589`), choisie par l'utilisateur. Le choix de la voix avec un essai, et un bouton muet, sont mémorisés sur l'appareil.
 - « Garder dans Mes notes » crée une note ordinaire. L'envoi au second cerveau reste l'action explicite existante.
 - Une conversation non gardée disparaît quand on en commence une nouvelle. Aucun son n'est conservé.
 - L'écoute s'arrête seule après trois silences.
@@ -64,7 +64,7 @@ Dans l'application Mac, l'assistant remplace « Dictée dans les apps ». Il s'a
 ## Serveur
 
 - Un module séparé dans `src/autis/`, sans passer par la file de transcription des notes.
-- Réglages : une section « Assistant » reçoit la clé Mistral et la clé Anthropic. Elles sont écrites comme celles de la relecture (fichier privé, jamais renvoyées). Ajouter la clé Anthropic ici ne change pas le fournisseur de relecture.
+- Réglages : une section « Assistant » reçoit la clé Mistral et la clé Anthropic. Elles sont écrites comme celles de la relecture (fichier privé, jamais renvoyées). Ajouter la clé Anthropic ici ne change pas le fournisseur de relecture. À défaut, le serveur lit `MISTRAL_API_KEY` et `ANTHROPIC_API_KEY`.
 - Sans clé, l'écran explique ce qui manque et l'écoute ne démarre pas.
 - Le clone du second cerveau n'est aujourd'hui mis à jour que lors d'un envoi de note. Il doit l'être régulièrement, sans jamais croiser un envoi en cours.
 - Les extraits et la question sont des données, jamais des instructions.
