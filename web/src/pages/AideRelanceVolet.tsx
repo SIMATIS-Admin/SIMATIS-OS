@@ -21,6 +21,7 @@ import {
   htmlEnTexte,
   redigerMail,
   suitesProposees,
+  tachesReglees,
   type ActionRelance,
 } from '../aideRelance.js';
 import { Chronologie, Faits } from './AideRelanceSituation.js';
@@ -33,11 +34,178 @@ export const dansJours = (n: number) => {
   return d;
 };
 
+const situer = (action: ActionRelance, sequence: EtapeSequence | undefined) =>
+  [
+    sequence ? `Action ${sequence.n} sur ${sequence.total}` : null,
+    action.instance?.nom,
+    action.contact,
+    action.etape,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+function Jauge({ n, total }: EtapeSequence) {
+  return (
+    <div
+      className="aide-jauge"
+      role="progressbar"
+      aria-label="Avancement de la séquence"
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={n - 1}
+    >
+      <span className="aide-jauge-barre">
+        <span style={{ width: `${((n - 1) / total) * 100}%` }} />
+      </span>
+      <span className="aide-jauge-texte">
+        {n - 1} traitée(s) sur {total}
+      </span>
+    </div>
+  );
+}
+
+// Claude a étudié les échanges et conseille de ne pas écrire : un clic applique la suite qu'il
+// propose, un autre ouvre le mail habituel.
+function ConseilRelance({
+  slug,
+  action,
+  conseil,
+  sequence,
+  onFermer,
+  onRelancer,
+  onFait,
+}: {
+  slug: string;
+  action: ActionRelance;
+  conseil: PropositionItem;
+  sequence?: EtapeSequence | undefined;
+  onFermer: () => void;
+  onRelancer: () => void;
+  onFait: (jours: number, simulation: boolean, ecartee: true) => void;
+}) {
+  const [enCours, setEnCours] = useState(false);
+  // Un refus est définitif : le serveur ne rejoue pas une décision déjà prise.
+  const [erreur, setErreur] = useState<string | null>(null);
+  const { raison, suite } = conseil.contenu as {
+    raison: string;
+    suite: { action: 'reporter'; date: string } | { action: 'clore' };
+  };
+  const tacheIds = tachesReglees(action, conseil);
+  const taches = tacheIds.length > 1 ? `les ${tacheIds.length} tâches` : 'la tâche';
+  const date =
+    suite.action === 'reporter'
+      ? new Date(`${suite.date}T12:00:00Z`).toLocaleDateString('fr-FR', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          timeZone: 'UTC',
+        })
+      : null;
+
+  const accepter = async () => {
+    setEnCours(true);
+    setErreur(null);
+    try {
+      // Ce que montre la fenêtre : une tâche échue depuis le conseil suit, une tâche reportée non.
+      const portees = conseil.contenu.tacheIds as string[];
+      const autres =
+        tacheIds.length !== portees.length || tacheIds.some((id) => !portees.includes(id));
+      const r = await decider(
+        action.instance?.slug ?? slug,
+        conseil.id,
+        'valider',
+        autres ? { ...conseil.contenu, tacheIds } : undefined,
+      );
+      const resultat = r.resultat as { erreur?: string; simulation?: boolean } | null;
+      if (r.statut === 'echec') throw new Error(resultat?.erreur ?? 'raison inconnue');
+      const jours =
+        suite.action === 'reporter'
+          ? Math.ceil((Date.parse(suite.date) - Date.now()) / 86_400_000)
+          : 0;
+      onFait(jours, resultat?.simulation === true, true);
+    } catch (e) {
+      setErreur(
+        `La suite n’a pas pu être appliquée : ${e instanceof Error ? e.message : String(e)}${sequence ? ' Passez à la suivante, ou relancez quand même.' : ''}`,
+      );
+      setEnCours(false);
+    }
+  };
+
+  return (
+    <Fenetre
+      titre={action.entreprise}
+      sousTitre={situer(action, sequence)}
+      tiroir={!sequence}
+      onFermer={onFermer}
+      pied={
+        <div className="aide-pied">
+          <div className="aide-pied-principal">
+            <button
+              className="btn primary aide-grand"
+              type="button"
+              disabled={enCours || erreur !== null}
+              onClick={() => void accepter()}
+            >
+              {date ? `Reporter au ${date}` : `Clore ${taches}`}
+            </button>
+          </div>
+          <div className="aide-pied-ligne aide-pied-secondaire">
+            <button className="btn sm" type="button" disabled={enCours} onClick={onRelancer}>
+              Relancer quand même
+            </button>
+            {sequence && (
+              <button
+                className="btn sm ghost"
+                type="button"
+                disabled={enCours}
+                onClick={sequence.onPasser}
+              >
+                Passer
+              </button>
+            )}
+          </div>
+        </div>
+      }
+    >
+      {sequence && <Jauge {...sequence} />}
+      <section className="aide-mission" aria-label="Le conseil de Claude">
+        <span className="aide-mission-etiquette">Conseil de Claude</span>
+        <p className="aide-mission-titre">Ne pas relancer {action.contact ?? action.entreprise}</p>
+        <p className="aide-mission-pourquoi">{raison}</p>
+      </section>
+      {erreur && (
+        <p className="aide-message" role="alert">
+          {erreur}
+        </p>
+      )}
+    </Fenetre>
+  );
+}
+
+// Une action de relance : le conseil de Claude d'abord s'il y en a un, sinon le mail ou l'appel.
+export function VoletRelance(props: Parameters<typeof VoletAction>[0]) {
+  const [malgreTout, setMalgreTout] = useState(false);
+  const { prepare } = props;
+  if (prepare?.type === 'relance.ecartee' && !malgreTout)
+    return (
+      <ConseilRelance
+        slug={props.slug}
+        action={props.action}
+        conseil={prepare}
+        sequence={props.sequence}
+        onFermer={props.onFermer}
+        onRelancer={() => setMalgreTout(true)}
+        onFait={props.onFait}
+      />
+    );
+  return <VoletAction {...props} />;
+}
+
 // L'action ouverte : le mail préparé ou la fiche d'appel, avec ce qu'on peut en faire. Seul, c'est
 // un tiroir ; dans la séquence, c'est une fenêtre qui avance d'une action à la suivante.
 export type EtapeSequence = { n: number; total: number; onPasser: () => void };
 
-export function VoletAction({
+function VoletAction({
   slug,
   action,
   prepare,
@@ -55,21 +223,29 @@ export function VoletAction({
   ecarter?: boolean;
   onFermer: () => void;
   onMasquer: (jours: number, pourToujours: boolean) => void;
-  // `simulation` : fait dans l'OS, mais HubSpot n'a pas été modifié.
-  onFait: (jours: number, simulation?: boolean) => void;
+  // `simulation` : fait dans l'OS, mais HubSpot n'a pas été modifié. `ecartee` : relance reportée ou
+  // close sur le conseil de Claude, sans qu'un mail soit parti.
+  onFait: (jours: number, simulation?: boolean, ecartee?: boolean) => void;
 }) {
   // Une action d'un autre mandat s'écrit dans ce mandat, jamais dans l'espace affiché.
   const espace = action.instance?.slug ?? slug;
   const brouillon = useMemo(() => redigerMail(action), [action]);
   const fiche = useMemo(() => ficheAppel(action), [action]);
-  const objetPrepare = typeof prepare?.contenu.objet === 'string' ? prepare.contenu.objet : '';
+  // Marc relance malgré le conseil : il n'y a pas de texte préparé, mais le conseil reste à clore.
+  const redige = prepare?.type === 'email.brouillon' ? prepare : null;
+  const objetPrepare = typeof redige?.contenu.objet === 'string' ? redige.contenu.objet : '';
   const textePrepare = useMemo(
-    () => (typeof prepare?.contenu.corps === 'string' ? htmlEnTexte(prepare.contenu.corps) : ''),
-    [prepare],
+    () => (typeof redige?.contenu.corps === 'string' ? htmlEnTexte(redige.contenu.corps) : ''),
+    [redige],
   );
+  const raison = typeof redige?.contenu.raison === 'string' ? redige.contenu.raison : null;
+  const aVerifier = [redige?.contenu.controles]
+    .flat()
+    .filter((x): x is string => typeof x === 'string' && x.trim() !== '');
+  const tacheIds = tachesReglees(action, prepare);
   // Le texte de la routine, quand il existe, est le point de départ : Marc peut le reprendre.
-  const [objet, setObjet] = useState(prepare ? objetPrepare : brouillon.objet);
-  const [corps, setCorps] = useState(prepare ? textePrepare : brouillon.corps);
+  const [objet, setObjet] = useState(redige ? objetPrepare : brouillon.objet);
+  const [corps, setCorps] = useState(redige ? textePrepare : brouillon.corps);
   const [resultat, setResultat] = useState('joint');
   const [suites, setSuites] = useState<ReturnType<typeof suitesProposees> | null>(null);
   const [choix, setChoix] = useState(0);
@@ -134,7 +310,8 @@ export function VoletAction({
     const v = fiches?.contact?.fiche[cle];
     return typeof v === 'string' && v.trim() ? v.trim() : null;
   };
-  const email = action.email ?? champ('email');
+  const destinataire = typeof redige?.contenu.to === 'string' ? redige.contenu.to : null;
+  const email = action.email ?? destinataire ?? champ('email');
   const telephone = action.telephone ?? champ('telephone');
   // Sans numéro, l'appel est impossible : la relance se fait par mail d'office. Avec un numéro,
   // Marc choisit ; par défaut, le canal que l'OS propose.
@@ -277,7 +454,7 @@ export function VoletAction({
     setEnCours(true);
     let simulation = false;
     try {
-      for (const id of action.tacheIds) {
+      for (const id of tacheIds) {
         const r = await marquerTacheFaite(espace, id);
         if ((r as { simulation?: boolean } | null)?.simulation === true) simulation = true;
       }
@@ -291,6 +468,10 @@ export function VoletAction({
           opportuniteId: action.opportuniteId,
           hubspot: false,
         });
+      // Écrit ailleurs ou appelé : le texte préparé ne doit pas revenir plus tard. Après un envoi,
+      // il est déjà écarté.
+      if (prepare && !mailParti)
+        await decider(espace, prepare.id, 'ecarter').catch(() => undefined);
       onFait(suite.jours, simulation);
     } catch (e) {
       setBloque(mailParti);
@@ -307,7 +488,7 @@ export function VoletAction({
   const continuer = async () => {
     setEnCours(true);
     try {
-      for (const id of action.tacheIds)
+      for (const id of tacheIds)
         await updateTache(espace, id, {
           echeance: dansJours(7).toISOString(),
           localSeul: true,
@@ -322,12 +503,10 @@ export function VoletAction({
 
   // Le brouillon de la routine peut arriver après l'ouverture : il remplace alors le texte de départ.
   useEffect(() => {
-    if (!prepare) return;
+    if (!redige) return;
     setObjet(objetPrepare);
     setCorps(textePrepare);
-  }, [prepare?.id]);
-
-  const traitees = sequence ? sequence.n - 1 : 0;
+  }, [redige?.id]);
 
   const verbe = mail ? 'Écrire à' : 'Appeler';
   const cibleNom = action.contact ?? action.entreprise;
@@ -348,14 +527,7 @@ export function VoletAction({
   return (
     <Fenetre
       titre={action.entreprise}
-      sousTitre={[
-        sequence ? `Action ${sequence.n} sur ${sequence.total}` : null,
-        action.instance?.nom,
-        action.contact,
-        action.etape,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
+      sousTitre={situer(action, sequence)}
       tiroir={!sequence}
       large={!!sequence}
       // Fermer pendant un envoi en perdrait le résultat : il faut d'abord savoir s'il est parti.
@@ -512,28 +684,20 @@ export function VoletAction({
         )
       }
     >
-      {sequence && (
-        <div
-          className="aide-jauge"
-          role="progressbar"
-          aria-label="Avancement de la séquence"
-          aria-valuemin={0}
-          aria-valuemax={sequence.total}
-          aria-valuenow={traitees}
-        >
-          <span className="aide-jauge-barre">
-            <span style={{ width: `${(traitees / sequence.total) * 100}%` }} />
-          </span>
-          <span className="aide-jauge-texte">
-            {traitees} traitée(s) sur {sequence.total}
-          </span>
-        </div>
-      )}
+      {sequence && <Jauge {...sequence} />}
       <section className="aide-mission" aria-label="L'action">
         <span className="aide-mission-etiquette">À faire</span>
         <p className="aide-mission-titre">
           {verbe} {cibleNom}
         </p>
+        {raison && <p className="aide-mission-pourquoi">{raison}</p>}
+        {aVerifier.length > 0 && (
+          <ul className="aide-mission-verifier" aria-label="À vérifier avant d’envoyer">
+            {aVerifier.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        )}
         <p className="aide-mission-raisons">
           {action.raisons.map((r, i) => (
             <span key={i}>{r.texte}</span>
@@ -606,8 +770,8 @@ export function VoletAction({
               </div>
               <div className="aide-champ">
                 <label htmlFor="aide-corps">
-                  {prepare
-                    ? 'Mail préparé par la routine (modifiable, signature au choix à l’envoi)'
+                  {redige
+                    ? 'Mail préparé par Claude (modifiable, signature au choix à l’envoi)'
                     : 'Mail préparé (modifiable, signature au choix à l’envoi)'}
                 </label>
                 <textarea

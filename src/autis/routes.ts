@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { servirAudio } from './ecoute.js';
 import { empreinte, ErreurAutis, type NoteAutis, type NotesAutis } from './store.js';
 
 const contenu = z.object({
@@ -184,12 +185,23 @@ export function registerAutisRoutes(
           const n = await notes.lire(id);
           const m = n.morceaux.find((m) => m.rang === rang);
           if (!m) throw new ErreurAutis('Morceau audio introuvable.', 404);
-          return reply
-            .type(m.mime)
-            .header('X-Content-Type-Options', 'nosniff')
-            .send(await readFile(notes.audio(id, rang)));
+          return servirAudio(reply, notes.audio(id, rang), m.mime, r.headers.range);
         },
       );
+      a.get<{ Params: { id: string } }>('/notes/:id/audio', async (r, reply) => {
+        const { id } = idParams.parse(r.params);
+        const n = await notes.lire(id);
+        if (n.ecoute?.secondes == null || n.ecoute.nombre !== n.morceaux.length)
+          throw new ErreurAutis('L’écoute de cet enregistrement se prépare.', 404);
+        try {
+          return await servirAudio(reply, notes.ecoute(id), 'audio/mp4', r.headers.range);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+          // Sauvegarde restaurée : oublier l’ancien résultat suffit à le faire reconstruire.
+          await notes.modifier(id, (a) => ({ ...a!, ecoute: undefined }));
+          throw new ErreurAutis('L’écoute de cet enregistrement se prépare.', 404);
+        }
+      });
       a.get<{ Params: { id: string } }>('/notes/:id', async (r) =>
         voir(await notes.lire(idParams.parse(r.params).id)),
       );

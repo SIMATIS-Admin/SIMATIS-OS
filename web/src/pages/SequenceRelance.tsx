@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PropositionItem } from '../api.js';
-import { brouillonPour, type ActionRelance } from '../aideRelance.js';
-import { VoletAction } from './AideRelanceVolet.js';
+import { brouillonPour, tachesReglees, type ActionRelance } from '../aideRelance.js';
+import { VoletRelance } from './AideRelanceVolet.js';
 import { Fenetre } from './Fenetre.js';
 
 // Les actions une par une, puis le bilan. L'écran qui l'ouvre garde ses propres effets (reports,
@@ -29,30 +29,41 @@ export function SequenceRelance({
 }) {
   const [i, setI] = useState(0);
   const [bilan, setBilan] = useState({ faites: 0, reportees: 0, passees: 0, simulees: 0 });
-  const avancer = (cle: keyof typeof bilan) => {
-    setBilan((b) => ({ ...b, [cle]: b[cle] + 1 }));
-    setI((n) => n + 1);
+  const [reglees, setReglees] = useState<string[]>([]);
+  const avancer = (cle: keyof typeof bilan, tacheIds: string[] = []) => {
+    const deja = [...reglees, ...tacheIds];
+    // Deux fiches de la même personne partagent un mail : une fois parti, il ne se remontre pas.
+    let suivante = i + 1;
+    while (
+      actions[suivante]?.tacheIds.length &&
+      actions[suivante]?.tacheIds.every((id) => deja.includes(id))
+    )
+      suivante += 1;
+    setReglees(deja);
+    setBilan((b) => ({ ...b, [cle]: b[cle] + suivante - i }));
+    setI(suivante);
   };
   const courante = actions[i];
+  const prepare = courante ? brouillonPour(courante, brouillons) : null;
   if (courante)
     return (
-      <VoletAction
+      <VoletRelance
         // Deux contacts d'une même entreprise portent la même clé d'action : les tâches les
         // distinguent. Le texte préparé ne passe ainsi jamais d'un contact à l'autre.
         key={`${i}:${courante.id}:${courante.tacheIds.join()}`}
         slug={slug}
         action={courante}
-        prepare={brouillonPour(courante, brouillons)}
+        prepare={prepare}
         ecarter={ecarter}
         sequence={{ n: i + 1, total: actions.length, onPasser: () => avancer('passees') }}
         onMasquer={(jours, pourToujours) => {
           onMasquer(courante, jours, pourToujours);
           avancer('reportees');
         }}
-        onFait={(jours, simulation) => {
+        onFait={(jours, simulation, ecartee) => {
           onFait(courante, jours);
           if (simulation) setBilan((b) => ({ ...b, simulees: b.simulees + 1 }));
-          avancer('faites');
+          avancer(ecartee ? 'reportees' : 'faites', tachesReglees(courante, prepare));
         }}
         onFermer={onFermer}
       />

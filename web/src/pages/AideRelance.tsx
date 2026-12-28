@@ -24,7 +24,7 @@ import {
   type Masquees,
   type SourceAction,
 } from '../aideRelance.js';
-import { dansJours, VoletAction } from './AideRelanceVolet.js';
+import { dansJours, VoletRelance } from './AideRelanceVolet.js';
 import { Fenetre } from './Fenetre.js';
 import { SequenceRelance } from './SequenceRelance.js';
 
@@ -550,7 +550,7 @@ export function AideRelance({ slug }: { slug: string }) {
         </Fenetre>
       )}
       {ouverte && !sequence && (
-        <VoletAction
+        <VoletRelance
           slug={slug}
           action={ouverte}
           prepare={brouillonPour(ouverte, brouillons)}

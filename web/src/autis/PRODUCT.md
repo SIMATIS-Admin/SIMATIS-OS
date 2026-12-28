@@ -16,7 +16,7 @@ Dicter, relire et conserver des notes, puis les envoyer volontairement dans l’
 
 ## Operating Context
 
-Bibliothèque commune à l’application Mac et au téléphone, avec les mêmes commandes de relecture et d’envoi au second cerveau. Hébergement sur le serveur Mac mini. Fonctionnement indépendant du MacBook. Application web installable depuis Safari ; dictée rapide et sessions longues, avec maintien de l’écran allumé lorsque le système l’autorise.
+Bibliothèque commune à l’application Mac et au téléphone, avec les mêmes commandes de relecture et d’envoi au second cerveau. Hébergement sur le serveur Mac mini. Fonctionnement indépendant du MacBook. Application web installable depuis Safari ; un seul bouton « Enregistrer » pour une idée comme pour une longue réunion, avec maintien de l’écran allumé lorsque le système l’autorise.
 
 ## Capabilities and Constraints
 
@@ -32,7 +32,7 @@ Identité dans `apps/visio-mac/Resources/Autis/`. Toutes les notes de démonstra
 
 ## Interface commune
 
-Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste du carnet occupe la zone principale et s’ouvre sur le dossier d’accueil. Renommer, ranger et archiver se font depuis la liste, avec annulation du rangement et de l’archivage. L’éditeur partage ses commandes avec le téléphone. Le dock de dictée réserve sa place dans la fenêtre. Une note ouverte se lit en pleine page : titre, synthèse, puis texte entier, sans cadre défilant ; ranger, copier et envoyer restent collés en haut pendant la lecture. L’état de la version envoyée s’affiche sous l’action d’envoi.
+Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste du carnet occupe la zone principale et s’ouvre sur le dossier d’accueil. Renommer, ranger et archiver se font depuis la liste, avec annulation du rangement et de l’archivage. L’éditeur partage ses commandes avec le téléphone. Le dock d’enregistrement réserve sa place dans la fenêtre. Une note ouverte se lit en pleine page : titre, synthèse, puis texte entier, sans cadre défilant ; ranger, copier et envoyer restent collés en haut pendant la lecture. L’état de la version envoyée s’affiche sous l’action d’envoi.
 
 ## Product Principles
 

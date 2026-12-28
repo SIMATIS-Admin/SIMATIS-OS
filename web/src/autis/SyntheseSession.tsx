@@ -34,7 +34,7 @@ export function SyntheseSession({
     </button>
   );
   return (
-    <section className="autis-synthese" aria-label="Synthèse de la session">
+    <section className="autis-synthese" aria-label="Synthèse">
       {s?.texte && (
         <details open>
           <summary>Synthèse et prochaines actions · À relire</summary>

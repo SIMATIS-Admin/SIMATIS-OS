@@ -1233,7 +1233,7 @@ export const masquerRelance = (slug: string, id: string, jusqua: number) =>
 export const masquerRelanceLot = (slug: string, ids: string[], jusqua: number) =>
   sendJson<Record<string, number>>('PUT', inst(slug, 'aide-relance/masquees/lot'), { ids, jusqua });
 export const fetchBrouillonsPrepares = (slug: string) =>
-  getJson<PropositionItem[]>(inst(slug, 'propositions?filtre=brouillon'));
+  getJson<PropositionItem[]>(inst(slug, 'propositions?filtre=relance'));
 export const fetchCompteurRdv = (slug: string) =>
   getJson<{ n: number }>(inst(slug, 'rendez-vous/compteur')).then((r) => r.n);
 export const fetchCompteurTaches = (slug: string) =>
@@ -4954,8 +4954,9 @@ export type CandidatCockpit = {
   // Tâche « Confier une mission » : le bouton qui l'envoie à l'équipe du client s'y affiche.
   mission?: boolean;
   // Mail que l'écran regroupe avec ceux du même espace ; « autre » : aucune personne liée ;
-  // « campagne » : déjà rédigé, à relire dans `campagne`.
-  mail?: 'relance' | 'autre' | 'campagne';
+  // « campagne » : déjà rédigé, à relire dans `campagne` ; « prete » : préparé par la routine de
+  // relance, à relire ; « attendue » : elle le préparera.
+  mail?: 'relance' | 'prete' | 'attendue' | 'autre' | 'campagne';
   campagne?: string;
   // Personne à qui l'on écrit : une seule relance même pour deux tâches.
   personne?: string;
@@ -4977,6 +4978,8 @@ export type SelectionCockpit = {
   off: boolean;
   // Jour (AAAA-MM-JJ) où « reporter » envoie une tâche.
   reporterAu: string;
+  // Espaces où Claude prépare les relances : combien à la fois, et s'il est en train de le faire.
+  relances: Record<string, { max: number; preparation: 'demandee' | 'en_cours' | null }>;
 };
 export type TauxCockpit = {
   de: EtapeCockpit;

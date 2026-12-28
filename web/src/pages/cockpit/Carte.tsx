@@ -103,7 +103,13 @@ export function Carte({
   const principal = carte.mission
     ? { texte: 'Confier la mission', agir: actions.onConfier }
     : {
-        texte: cle ? OUVRIR[cle] : carte.campagne ? OUVRIR_CAMPAGNE : 'Commencer',
+        texte: cle
+          ? OUVRIR[cle]
+          : carte.campagne
+            ? OUVRIR_CAMPAGNE
+            : carte.mail === 'prete'
+              ? 'Relire'
+              : 'Commencer',
         agir: actions.onCommencer,
       };
   return (
@@ -158,6 +164,8 @@ export const titreMails = ({ mail, personnes, suite }: Mails) => {
   const s = personnes > 1 ? 's' : '';
   const n = `${personnes} ${suite ? `autre${s} ` : ''}`;
   if (mail === 'campagne') return `Relire ${n}relance${s} de campagne`;
+  if (mail === 'prete') return `Relire ${n}relance${s} préparée${s}`;
+  if (mail === 'attendue') return `${n}relance${s} à préparer`;
   return mail === 'relance' ? `Relancer ${n}contact${s}` : `Traiter ${n}mail${s}`;
 };
 
@@ -208,6 +216,7 @@ export function CarteMails({
   attente,
   premiere,
   secondaire,
+  preparation,
   onLancer,
   onReporter,
   children,
@@ -218,6 +227,8 @@ export function CarteMails({
   attente: boolean;
   premiere: boolean;
   secondaire: boolean;
+  // Relances que Claude préparera : où il en est, et s'il peut commencer tout de suite.
+  preparation?: { etat: string; possible: boolean } | undefined;
   onLancer: () => void;
   onReporter: () => void;
   // Les cartes des mails, montrées à la demande.
@@ -228,11 +239,19 @@ export function CarteMails({
   const titre = titreMails(mails);
   // « Commencer » et « Ouvrir la campagne » mènent ailleurs ; sinon le détail est le geste principal.
   const lancer =
-    mails.mail === 'relance' ? 'Commencer' : mails.campagne ? OUVRIR_CAMPAGNE : undefined;
+    mails.mail === 'relance'
+      ? 'Commencer'
+      : mails.mail === 'prete'
+        ? 'Relire'
+        : preparation?.possible
+          ? 'Préparer maintenant'
+          : mails.campagne
+            ? OUVRIR_CAMPAGNE
+            : undefined;
   const bascule = {
     'aria-expanded': detail,
     'aria-controls': liste,
-    'aria-label': `${detail ? 'Masquer' : 'Voir'} ${lancer ? 'le détail' : 'les mails'} : ${titre}, ${espace}`,
+    'aria-label': `${detail ? 'Masquer' : 'Voir'} ${lancer || preparation ? 'le détail' : 'les mails'} : ${titre}, ${espace}`,
     onClick: () => setDetail(!detail),
   };
   return (
@@ -244,8 +263,8 @@ export function CarteMails({
         <p className="aj-espace">{espace}</p>
         <p className="aj-titre">{titre}</p>
         <div className="aj-meta">
-          <span className="aj-duree">environ {duree(mails.minutes)}</span>
-          {lancer && (
+          <span className="aj-duree">{preparation?.etat ?? `environ ${duree(mails.minutes)}`}</span>
+          {(lancer || preparation) && (
             <button type="button" className="aj-reporter" {...bascule}>
               {detail ? 'Masquer le détail' : 'Voir le détail'}
             </button>
@@ -260,15 +279,17 @@ export function CarteMails({
           </button>
         </div>
       </div>
-      <button
-        type="button"
-        className={`btn sm${premiere ? ' primary' : ''}`}
-        {...(lancer
-          ? { 'aria-label': `${lancer} : ${titre}, ${espace}`, onClick: onLancer }
-          : bascule)}
-      >
-        {lancer ?? (detail ? 'Masquer les mails' : 'Voir les mails')}
-      </button>
+      {(lancer || !preparation) && (
+        <button
+          type="button"
+          className={`btn sm${premiere ? ' primary' : ''}`}
+          {...(lancer
+            ? { 'aria-label': `${lancer} : ${titre}, ${espace}`, onClick: onLancer }
+            : bascule)}
+        >
+          {lancer ?? (detail ? 'Masquer les mails' : 'Voir les mails')}
+        </button>
+      )}
       <ul id={liste} className="aj-liste aj-detail" hidden={!detail}>
         {detail && children}
       </ul>

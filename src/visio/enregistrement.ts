@@ -319,6 +319,7 @@ export async function listerEnregistrements(tx: Tx, limite = 20) {
       finAt: enregistrementsVisio.finAt,
       statut: enregistrementsVisio.statut,
       resume: enregistrementsVisio.resume,
+      relecture: sql<string | null>`${enregistrementsVisio.relecture}->>'etat'`,
       vuAt: enregistrementsVisio.vuAt,
     })
     .from(enregistrementsVisio)

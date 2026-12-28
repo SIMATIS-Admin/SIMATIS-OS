@@ -1,5 +1,6 @@
 import { ErreurRelecture, type Relire } from '../transcription/relecture.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
+import type { Assembler } from './ecoute.js';
 import { NotesAutis, type Morceau, type NoteAutis } from './store.js';
 
 type Transcrire = (sons: { audio: Buffer; mime: string }[]) => Promise<string>;
@@ -17,11 +18,13 @@ function prochainLot(morceaux: Morceau[]): Morceau[] {
 
 export class TravailleurAutis {
   private actif = false;
+  private assemblage = false;
   constructor(
     private notes: NotesAutis,
     private transcrire: Transcrire | null,
     private exporter: Exporter | null,
     private relire: Relire | null = null,
+    private reunir: Assembler | null = null,
   ) {}
   async reprendre() {
     for (const n of await this.notes.liste())
@@ -87,6 +90,38 @@ export class TravailleurAutis {
         ),
       }));
       return false;
+    }
+  }
+  /** Une prise à la fois, à part de `passer` : une longue écoute ne retarde pas une transcription. */
+  async assembler() {
+    if (this.assemblage || !this.reunir) return;
+    this.assemblage = true;
+    try {
+      const n = (await this.notes.liste()).find(
+        ({ termine, morceaux, ecoute }) =>
+          termine &&
+          morceaux.length > 0 &&
+          morceaux.every((m) => m.etat === 'pret' || m.etat === 'echec') &&
+          ecoute?.nombre !== morceaux.length,
+      );
+      if (!n) return;
+      const nombre = n.morceaux.length;
+      const sortie = this.notes.ecoute(n.id);
+      const secondes = await this.reunir(
+        n.morceaux.map((m) => this.notes.audio(n.id, m.rang)),
+        sortie,
+      ).catch(() => null);
+      try {
+        await this.notes.modifier(n.id, (a) => {
+          if (!a) throw new Error('note absente');
+          return { ...a, ecoute: { nombre, secondes } };
+        });
+      } catch {
+        // Supprimée pendant l’assemblage : son contenu ne doit pas lui survivre.
+        await rm(sortie, { force: true });
+      }
+    } finally {
+      this.assemblage = false;
     }
   }
   async passer() {

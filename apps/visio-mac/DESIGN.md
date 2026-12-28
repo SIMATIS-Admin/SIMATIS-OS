@@ -76,11 +76,15 @@ Autis est un carnet vocal privé commun au Mac et au téléphone : dicter, relir
 
 ## Cadre commun
 
-L’application Mac conserve une navigation latérale de 208 pt dans toutes ses fonctions : Mes notes, Dictée dans les apps, Visios et Réglages. Le changement de fonction ne déplace pas cette navigation et ne recharge pas le carnet. Changer de fonction ne termine pas une capture. Pendant une session du carnet, un indicateur dans l’en-tête natif et la barre de menus permet de revenir à l’enregistrement ; les démarrages de captures concurrentes restent bloqués.
+L’application Mac conserve une navigation latérale étroite de 76 pt, une icône et un mot par fonction : Notes, Dictée, Visio, Réglages, et le lien vers l’OS. Avec la colonne des dossiers, les menus occupent environ un tiers de la largeur minimale. Le changement de fonction ne déplace pas cette navigation et ne recharge pas le carnet. Changer de fonction ne termine pas une capture. Pendant un enregistrement du carnet, un indicateur dans l’en-tête natif et la barre de menus permet de revenir à l’enregistrement ; les démarrages de captures concurrentes restent bloqués.
+
+Visio sert à enregistrer : le rendez-vous en cours, ou celui qui commence dans les dix minutes, est déjà choisi, et un choix manuel l’emporte. Pendant la prise, deux niveaux montrent le micro et le son du Mac ; un micro sans aucun son pendant dix secondes déclenche un avertissement. Dessous figurent les visios pas encore arrivées dans Mes notes, puis les trois dernières prêtes. Chercher, renommer et ranger se font seulement dans Mes notes.
+
+Les Réglages du Mac sont l’unique entrée des réglages : « Relecture IA » ouvre le panneau du carnet, qui retire alors son propre bouton (`reglages=appli`).
 
 Le carnet utilise la même interface web dans WKWebView et sur téléphone. Avec `cadre=mac`, il retire son bloc de marque pour éviter un second logo et affiche une colonne de dossiers de 240 px ; la liste des enregistrements occupe la zone principale et la note ouverte prend sa place. La fenêtre Mac accepte un minimum de 980 × 600 pt. L’en-tête de contenu mesure 60 pt ; les contenus natifs et l’éditeur partagent une largeur de lecture maximale de 680 pt et des marges de 32 pt (24 px sur petit écran).
 
-Sur téléphone, les deux enregistrements et les dossiers tiennent sur une ligne chacun au-dessus de la liste. Partout, la liste et la note s’affichent successivement ; le retour nomme le dossier et retrouve la position et la recherche. Le dock de dictée occupe une ligne propre ; il ne recouvre ni texte, ni action, ni focus. Les contenus longs défilent au-dessus du dock.
+« Enregistrer » est le seul geste vocal du carnet : en bas de la liste sur téléphone, sous le pouce ; en haut de la colonne sur Mac. Rien n’est à choisir avant de parler. Pendant une prise, le dock montre le temps cumulé, pauses comprises, et le niveau capté ; il prévient après six secondes sans aucun son. Partout, la liste et la note s’affichent successivement ; le retour nomme le dossier et retrouve la position et la recherche. Le dock occupe une ligne propre ; il ne recouvre ni texte, ni action, ni focus. Les contenus longs défilent au-dessus du dock.
 
 ## Couleurs et marque
 
@@ -103,7 +107,7 @@ Le carnet sépare les outils de texte (Copier, Partager, Archiver) de la destina
 
 ## Trier et renommer
 
-Chaque ligne porte Renommer, Ranger et « ⋯ » (Archiver, Supprimer). Le nom se modifie sur place : Entrée ou sortie enregistre, Échap annule. Ranger ouvre une fenêtre près de la commande, ou un panneau en bas sous 760 px, avec les dossiers récents, une recherche et la création. Un rangement ou un archivage s’annule depuis la barre placée au-dessus du dock ; la suppression garde sa confirmation. Le glisser-déposer vers la colonne reste un raccourci du Mac, jamais le seul moyen.
+Toucher la ligne, extrait compris, ouvre la note ; sa durée suit sa date. Une recherche porte sur tous les dossiers, l’annonce dans son titre et propose les archives à part. Chaque ligne porte Renommer, Ranger et « ⋯ » (Archiver, Supprimer). Le nom se modifie sur place : Entrée ou sortie enregistre, Échap annule. Ranger ouvre une fenêtre près de la commande, ou un panneau en bas sous 760 px, avec les dossiers récents, une recherche et la création. Un rangement ou un archivage s’annule depuis la barre placée au-dessus du dock ; la suppression garde sa confirmation. Le glisser-déposer vers la colonne reste un raccourci du Mac, jamais le seul moyen.
 
 « Sélectionner » remplace les gestes de ligne par des cases à cocher et le dock par une barre Ranger / Archiver. « Trier à la suite » occupe la zone principale avec un enregistrement à la fois : nom, texte, dossiers, puis Archiver et Passer en bas, toujours à la même place. Choisir un dossier enregistre le nom, range et avance ; un échec n’avance pas.
 

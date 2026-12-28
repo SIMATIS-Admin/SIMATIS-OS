@@ -148,12 +148,14 @@ final class FauxServeur: URLProtocol {
         [{"id":"s1","rdvId":"os:v1","titre":"V - Atelier Fictif x Simatis","debutAt":"2026-10-12T08:00:00.000Z",
           "finAt":null,"statut":"en_cours","aResume":false},
          {"id":"s2","rdvId":"os:v2","titre":"Enregistrement du 12/10/2026 à 10h00","debutAt":"2026-10-12T10:00:00.000Z",
-          "finAt":"2026-10-12T10:30:00.000Z","statut":"transcrit","aResume":true}]
+          "finAt":"2026-10-12T10:30:00.000Z","statut":"transcrit","aResume":true,"relecture":"corrige"}]
         """)]
         let liste = try await c.enregistrements()
         #expect(liste.map(\.id) == ["s1", "s2"])
         #expect(liste[0].finAt == nil)
         #expect(liste[1].aResume)
+        #expect(liste[0].relecture == nil)
+        #expect(liste[1].relecture == "corrige")
         #expect(FauxServeur.requetes[0].url?.path == "/api/i/simatis/visio/enregistrements")
     }
 
