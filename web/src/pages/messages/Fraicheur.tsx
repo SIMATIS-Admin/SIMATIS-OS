@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { Icon } from '../../icons.js';
+import type { BoiteCopiee } from '../../messages.js';
+import { MenuPlus } from '../cockpit/MenuPlus.js';
+import { Modal } from '../Overlay.js';
+import { pluriel, quandLong } from './textes.js';
+import type { Boite } from './useBoite.js';
+
+function dateDeCopie(etat: BoiteCopiee): string {
+  if (etat.etat === 'copie' || !etat.releveLe) return 'Première copie en cours';
+  const quand = quandLong(etat.releveLe)
+    .replace(/^aujourd’hui /, '')
+    .replace(/^(\d)/, 'le $1');
+  return `À jour ${quand}`;
+}
+
+// À droite des onglets : de quand datent les mails, les relever, arrêter la copie.
+export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) {
+  const [enCours, setEnCours] = useState(false);
+  const [suite, setSuite] = useState<'faite' | 'ratee' | null>(null);
+  const [effacer, setEffacer] = useState(false);
+  const relever = async () => {
+    if (enCours) return;
+    setEnCours(true);
+    setSuite(null);
+    try {
+      await boite.relever();
+      setSuite('faite');
+    } catch {
+      setSuite('ratee');
+    }
+    setEnCours(false);
+  };
+  const panne = etat.erreur !== null || etat.aReconnecter;
+  return (
+    <div className="mails-fraicheur">
+      {suite === 'ratee' && <p role="alert">Actualisation impossible</p>}
+      <span role="status" className="sr-only">
+        {suite === 'faite' && !panne && 'Vos mails sont à jour.'}
+      </span>
+      <MenuPlus
+        classe={`mails-date${panne ? ' mal' : ''}`}
+        bouton={
+          <>
+            <span>{dateDeCopie(etat)}</span>
+            <Icon name="down" />
+          </>
+        }
+        entete={
+          <p className="mails-source">
+            <span className="etroit">
+              {dateDeCopie(etat)}
+              <br />
+            </span>
+            {pluriel(etat.copies, 'mail copié', 'mails copiés')} depuis {etat.adresse}
+            {etat.nonCopies > 0 && (
+              <>
+                <br />
+                {pluriel(etat.nonCopies, 'mail non copié', 'mails non copiés')}, à lire dans Gmail.
+                L’OS réessaie seul.
+              </>
+            )}
+          </p>
+        }
+        entrees={[{ titre: 'Arrêter et effacer la copie', agir: () => setEffacer(true) }]}
+      />
+      <button
+        type="button"
+        className="mails-bouton"
+        aria-label="Actualiser les mails"
+        title="Actualiser les mails"
+        aria-busy={enCours}
+        onClick={() => void relever()}
+      >
+        <Icon name="refresh" />
+      </button>
+      {effacer && <Effacer boite={boite} onClose={() => setEffacer(false)} />}
+    </div>
+  );
+}
+
+function Effacer({ boite, onClose }: { boite: Boite; onClose: () => void }) {
+  const [enCours, setEnCours] = useState(false);
+  const [refus, setRefus] = useState(false);
+  const confirmer = async () => {
+    setEnCours(true);
+    setRefus(false);
+    try {
+      await boite.effacer();
+      onClose();
+    } catch {
+      setRefus(true);
+      setEnCours(false);
+    }
+  };
+  return (
+    <Modal title="Effacer la copie ?" onClose={onClose}>
+      <p>La copie sera effacée de l’OS. Vos mails restent dans Gmail.</p>
+      {refus && (
+        <p role="alert" className="mails-erreur">
+          La copie n’a pas été effacée. Réessayez dans un instant.
+        </p>
+      )}
+      <div className="mails-fin">
+        <button
+          type="button"
+          className="btn danger"
+          disabled={enCours}
+          onClick={() => void confirmer()}
+        >
+          Arrêter et effacer
+        </button>
+        <button type="button" className="btn ghost" onClick={onClose}>
+          Annuler
+        </button>
+      </div>
+    </Modal>
+  );
+}

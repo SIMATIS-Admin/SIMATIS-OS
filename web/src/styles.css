@@ -3757,6 +3757,10 @@ tr.sel {
 .barre-resultat:hover {
   background: var(--line-2);
 }
+.barre-tous {
+  color: var(--teal);
+  font-weight: 600;
+}
 .barre-ajout {
   position: relative;
 }

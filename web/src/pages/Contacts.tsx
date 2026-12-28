@@ -38,6 +38,7 @@ export function NouveauContact({
   onCreated,
   lierA,
   entrepriseParDefaut,
+  depart,
 }: {
   slug: string;
   onClose: () => void;
@@ -45,11 +46,13 @@ export function NouveauContact({
   // Record the person is added from: the new one is linked to it.
   lierA?: RefFiche;
   entrepriseParDefaut?: string;
+  // Ce qu'on sait déjà de la personne.
+  depart?: { prenom: string; nom: string; email: string };
 }) {
-  const [prenom, setPrenom] = useState('');
-  const [nom, setNom] = useState('');
+  const [prenom, setPrenom] = useState(depart?.prenom ?? '');
+  const [nom, setNom] = useState(depart?.nom ?? '');
   const [fonction, setFonction] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(depart?.email ?? '');
   const [entrepriseId, setEntrepriseId] = useState(entrepriseParDefaut ?? '');
   const [entreprises, setEntreprises] = useState<Entreprise[]>([]);
   const [error, setError] = useState<string | null>(null);

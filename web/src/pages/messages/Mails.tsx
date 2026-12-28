@@ -6,7 +6,8 @@ import { Lecture } from './Lecture.js';
 import { Liste, Silhouettes } from './Liste.js';
 import { adresseMails } from './onglets.js';
 import { nombre, quandLong } from './textes.js';
-import { estCopiee, type Boite } from './useBoite.js';
+import { estCopiee } from './copie.js';
+import type { Boite } from './useBoite.js';
 import { usePages } from './usePages.js';
 
 type Props = { slug: string; boite: Boite; vue: VueMails; q: string; conversation?: string };

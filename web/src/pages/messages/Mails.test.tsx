@@ -430,6 +430,73 @@ describe('Mails', () => {
     });
   });
 
+  describe('clavier', () => {
+    const touche = (key: string, plus: object = {}) =>
+      fireEvent.keyDown(document.activeElement ?? document.body, { key, ...plus });
+    const designee = () => (document.activeElement as HTMLElement).dataset.mail;
+    beforeEach(() => {
+      vi.mocked(fetchPageMails).mockResolvedValue(
+        page([ligneMail('b'), ligneMail('c')], { aRepondre: [ligneMail('a')] }),
+      );
+    });
+
+    it('j et k déplacent la ligne désignée, o l’ouvre', async () => {
+      render(ecran());
+      await screen.findByText('Objet a');
+      const suite = ['j', 'j', 'j', 'j', 'k'].map((t) => (touche(t), designee()));
+      expect(suite).toEqual(['a', 'b', 'c', 'c', 'b']);
+      touche('o');
+      await waitFor(() => expect(location.hash).toBe('#/demo/messages/mail/b'));
+    });
+
+    it('o sans ligne désignée n’ouvre rien', async () => {
+      render(ecran());
+      await screen.findByText('Objet a');
+      touche('o');
+      expect(location.hash).toBe('#/demo/messages/onglet/mails');
+      touche('k');
+      expect(designee()).toBe('a');
+    });
+
+    it.each(['metaKey', 'ctrlKey', 'altKey'])(
+      'avec %s, la touche reste au navigateur',
+      async (m) => {
+        render(ecran());
+        await screen.findByText('Objet a');
+        expect(touche('j', { [m]: true })).toBe(true);
+        expect(designee()).toBeUndefined();
+      },
+    );
+
+    it('n’agit ni dans un champ, ni sous une fenêtre', async () => {
+      render(
+        <>
+          {ecran()}
+          <input aria-label="Champ" />
+        </>,
+      );
+      await screen.findByText('Objet a');
+      const champ = screen.getByLabelText('Champ');
+      champ.focus();
+      expect(touche('j')).toBe(true);
+      expect(document.activeElement).toBe(champ);
+      champ.blur();
+      const fenetre = document.body.appendChild(document.createElement('div'));
+      fenetre.setAttribute('role', 'dialog');
+      touche('j');
+      fenetre.remove();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('se tait derrière une conversation ouverte', async () => {
+      const { rerender } = render(ecran());
+      await screen.findByText('Objet a');
+      rerender(ecran({ conversation: 'a' }));
+      expect(touche('j')).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
   it('ouvre une conversation à la place de la liste, puis y revient sur la même ligne', async () => {
     vi.mocked(fetchPageMails).mockResolvedValue(page([ligneMail('a'), ligneMail('b')]));
     const { rerender } = render(ecran({ vue: 'suivis' }));
