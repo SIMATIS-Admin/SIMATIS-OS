@@ -30,6 +30,7 @@ import { FenetreDossier, PucesDossiers, RangementNotes } from './RangementNotes.
 import { ReglagesRelecture } from './ReglagesRelecture.js';
 import { StockageLocal } from './stockage.js';
 import { SyntheseSession, exporterSession } from './SyntheseSession.js';
+import { TexteNote } from './TexteNote.js';
 import { TriSuite } from './TriSuite.js';
 import { TitreNote } from './TitreNote.js';
 import type { Brouillon, DossierAutis } from './types.js';
@@ -73,7 +74,6 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     !!(window as Window & { webkit?: { messageHandlers?: { autisCapture?: unknown } } }).webkit
       ?.messageHandlers?.autisCapture;
   const [reglages, setReglages] = useState(false);
-  const [historique, setHistorique] = useState(false);
   const [aide, setAide] = useState(false);
   const [message, setMessage] = useState('');
   const [ecoute, setEcoute] = useState<string | null>(null);
@@ -238,7 +238,6 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     if (cible && surListe) voisinesOuverture.current = voisines([cible]);
     if (cible) viser.current = [NOTE_OUVERTE];
     quitterListe();
-    setHistorique(false);
     setAnnulation(null);
     setId(cible);
   };
@@ -248,7 +247,6 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     if (reglages || aide) return;
     if (id) viser.current = [ligne(id), ...voisinesOuverture.current, TITRE_LISTE];
     setId(null);
-    setHistorique(false);
     setAnnulation(null);
   };
   const allerA = (destination: Lieu) => {
@@ -446,6 +444,17 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         : modeEnvoi === 'echec'
           ? 'Envoi à reprendre'
           : '';
+  // La seconde partie s’efface sur téléphone, où la barre tient sur une ligne.
+  const motBouton =
+    modeEnvoi === 'echec'
+      ? ['Réessayer', ' l’envoi']
+      : modeEnvoi === 'attente' || modeEnvoi === 'en_cours'
+        ? ['Envoi en cours…']
+        : modeEnvoi === 'envoye'
+          ? modifieeDepuisEnvoi
+            ? ['Envoyer', ' la mise à jour']
+            : ['Déjà envoyée']
+          : ['Envoyer', ' au second cerveau'];
   const sauvegarde = note?.conflit
     ? 'Brouillon à récupérer'
     : note?.local
@@ -787,7 +796,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   </p>
                   <h3>Votre second cerveau</h3>
                   <p>
-                    Le bouton « Envoyer au second cerveau » dépose votre texte relu dans son Inbox.
+                    Le bouton « Envoyer » dépose votre texte relu dans l’Inbox du second cerveau.
                     Aucun envoi ne se fait sans votre demande. Une note archivée reste récupérable
                     dans Archives.
                   </p>
@@ -843,8 +852,46 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                       }
                     >
                       <Icone nom="dossier" />
-                      <span>Ranger · {nomLieu(note.dossierId ?? ACCUEIL)}</span>
+                      <span>{nomLieu(note.dossierId ?? ACCUEIL)}</span>
                     </button>
+                    <button
+                      className="autis-copier"
+                      title="Copier le texte"
+                      onClick={() => void garde(copier)}
+                      disabled={!note.texte || bloquee}
+                    >
+                      <Icone nom="copier" />
+                      <span>Copier</span>
+                    </button>
+                    {!note.archive &&
+                      (cadreMac || (note.nature !== 'reunion' && !note.sourceVisio)) && (
+                        <button
+                          className="autis-envoyer"
+                          onClick={() => void garde(() => b.envoyer(note.id))}
+                          disabled={
+                            bloquee ||
+                            attente ||
+                            !note.texte.trim() ||
+                            note.relecture?.etat === 'echec' ||
+                            !!note.conflit ||
+                            !b.serveur?.cerveau ||
+                            modeEnvoi === 'attente' ||
+                            modeEnvoi === 'en_cours' ||
+                            (modeEnvoi === 'envoye' && !modifieeDepuisEnvoi)
+                          }
+                          aria-label={
+                            modeEnvoi === 'envoye' && !modifieeDepuisEnvoi
+                              ? 'Note déjà envoyée au second cerveau'
+                              : motBouton.join('')
+                          }
+                        >
+                          <Icone nom="inbox" />
+                          <span>
+                            {motBouton[0]}
+                            <span className="autis-precision">{motBouton[1]}</span>
+                          </span>
+                        </button>
+                      )}
                     <button
                       className="autis-carre"
                       aria-label="Autres actions pour cet enregistrement"
@@ -861,29 +908,40 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                       <Icone nom="menu" />
                     </button>
                   </div>
-                  <PartiesSession
-                    bibliotheque={b}
-                    note={note}
-                    occupe={occupe || ecoute === note.id}
-                    ouvrir={ouvrir}
-                    executer={garde}
-                  />
-                  {!note.archive && !enTraitement(note) && ecoute !== note.id && (
-                    <button
-                      disabled={!!ecoute || preparation || attente}
-                      onClick={() => void dicter(note.nature ?? 'session', note.id)}
-                    >
-                      <Icone nom="micro" /> Reprendre l’enregistrement
-                    </button>
+                  {!note.archive && b.serveur && !b.serveur.cerveau && (
+                    <p className="autis-disponibilite">
+                      L’envoi au second cerveau attend sa configuration. Votre note reste dans
+                      Autis.
+                    </p>
                   )}
-                  {!!note.morceaux.length && <LecteurSession key={note.id} note={note} />}
-                  {(note.nature === 'session' || note.nature === 'reunion' || note.sourceVisio) && (
-                    <SyntheseSession
-                      note={note}
-                      bibliotheque={b}
-                      occupe={bloquee || attente || !!note.archive}
-                      executer={garde}
-                    />
+                  {motEnvoi && (
+                    <div
+                      className={`autis-envoi ${modeEnvoi === 'echec' ? 'echec' : ''}`}
+                      role="status"
+                    >
+                      <Icone
+                        nom={
+                          modeEnvoi === 'envoye'
+                            ? 'check'
+                            : modeEnvoi === 'echec'
+                              ? 'reprise'
+                              : 'inbox'
+                        }
+                      />
+                      <div>
+                        <span>{motEnvoi}</span>
+                        {note.envoi?.chemin && (
+                          <a
+                            href={`/api/autis/notes/${note.id}/second-cerveau`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Ouvrir la note dans l’Inbox
+                          </a>
+                        )}
+                        {note.envoi?.erreur && <p>{note.envoi.erreur}</p>}
+                      </div>
+                    </div>
                   )}
                   {note.archive && (
                     <div className="autis-archive-info">
@@ -969,158 +1027,94 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                       </button>
                     </div>
                   )}
-                  {note.relecture?.etat === 'corrige' && (
-                    <p role="status">Texte relu par l’IA avec votre vocabulaire.</p>
-                  )}
-                  {note.relecture?.brut && (
-                    <details>
-                      <summary>Voir le texte avant relecture</summary>
-                      <p style={{ whiteSpace: 'pre-wrap' }}>{note.relecture.brut}</p>
-                    </details>
-                  )}
-                  <label className="autis-texte-label">
-                    <span className="sr-only">Texte de la note</span>
-                    <textarea
-                      placeholder={
-                        ecoute === note.id
-                          ? 'Parlez naturellement. Votre texte apparaîtra au fil de la transcription.'
-                          : 'Écrivez ici, ou laissez venir les mots à voix haute…'
-                      }
-                      value={note.texte}
-                      disabled={bloquee || note.archive}
-                      onChange={(e) =>
-                        b.modifier(note.id, { titre: note.titre, texte: e.target.value })
-                      }
-                    />
-                  </label>
-                  <footer className="autis-actions">
-                    {!cadreMac && (
-                      <button
-                        className="autis-autres-actions"
-                        onClick={() => setHistorique((v) => !v)}
-                        aria-expanded={historique}
-                      >
-                        Outils de texte
-                      </button>
-                    )}
-                    <div
-                      className={`autis-actions-texte ${!cadreMac && !historique ? 'autis-actions-cachees' : ''}`}
-                    >
-                      {b.serveur?.relecture && !note.archive && (
-                        <button
-                          disabled={bloquee || attente || !note.texte.trim()}
-                          onClick={() =>
-                            void garde(async () => {
-                              await b.sauver();
-                              await b.action(note.id, 'relecture');
-                            })
-                          }
-                        >
-                          Relire avec l’IA
-                        </button>
-                      )}
-                      <button onClick={() => void garde(copier)} disabled={!note.texte || bloquee}>
-                        <Icone nom="copier" />
-                        Copier
-                      </button>
-                      <button
-                        disabled={bloquee || !note.texte}
-                        onClick={() => exporterSession(note)}
-                      >
-                        Exporter en Markdown
-                      </button>
-                      {typeof navigator.share === 'function' && (
-                        <button
-                          onClick={() =>
-                            void garde(async () => {
-                              await navigator.share({ title: nomAffiche(note), text: note.texte });
-                            })
-                          }
-                          disabled={!note.texte || bloquee}
-                        >
-                          <Icone nom="partager" />
-                          Partager
-                        </button>
-                      )}
-                    </div>
-                    {!note.archive &&
-                      (cadreMac || (note.nature !== 'reunion' && !note.sourceVisio)) && (
-                        <div className="autis-destination">
-                          <div>
-                            <span className="autis-destination-titre">Second cerveau</span>
-                            <span className="autis-destination-detail">
-                              Inbox · Envoi sur demande
-                            </span>
-                          </div>
+                  {ecoute !== note.id && (
+                    <div className="autis-replis">
+                      {!!note.morceaux.length && <LecteurSession key={note.id} note={note} />}
+                      <details className="autis-outils">
+                        <summary>Reprendre, relire, exporter</summary>
+                        <div>
+                          {!note.archive && !enTraitement(note) && (
+                            <button
+                              disabled={!!ecoute || preparation || attente}
+                              onClick={() => void dicter(note.nature ?? 'session', note.id)}
+                            >
+                              <Icone nom="micro" /> Reprendre l’enregistrement
+                            </button>
+                          )}
+                          {b.serveur?.relecture && !note.archive && (
+                            <button
+                              disabled={bloquee || attente || !note.texte.trim()}
+                              onClick={() =>
+                                void garde(async () => {
+                                  await b.sauver();
+                                  await b.action(note.id, 'relecture');
+                                })
+                              }
+                            >
+                              Relire avec l’IA
+                            </button>
+                          )}
                           <button
-                            className="autis-envoyer"
-                            onClick={() => void garde(() => b.envoyer(note.id))}
-                            disabled={
-                              bloquee ||
-                              attente ||
-                              !note.texte.trim() ||
-                              note.relecture?.etat === 'echec' ||
-                              !!note.conflit ||
-                              !b.serveur?.cerveau ||
-                              modeEnvoi === 'attente' ||
-                              modeEnvoi === 'en_cours' ||
-                              (modeEnvoi === 'envoye' && !modifieeDepuisEnvoi)
-                            }
-                            aria-label={
-                              modeEnvoi === 'envoye' && !modifieeDepuisEnvoi
-                                ? 'Note déjà envoyée au second cerveau'
-                                : undefined
-                            }
+                            disabled={bloquee || !note.texte}
+                            onClick={() => exporterSession(note)}
                           >
-                            <Icone nom="inbox" />
-                            {modeEnvoi === 'echec'
-                              ? 'Réessayer l’envoi'
-                              : modeEnvoi === 'attente' || modeEnvoi === 'en_cours'
-                                ? 'Envoi en cours…'
-                                : modifieeDepuisEnvoi
-                                  ? 'Envoyer la mise à jour'
-                                  : modeEnvoi === 'envoye'
-                                    ? 'Déjà envoyée'
-                                    : 'Envoyer au second cerveau'}
+                            Exporter en Markdown
                           </button>
+                          {typeof navigator.share === 'function' && (
+                            <button
+                              onClick={() =>
+                                void garde(async () => {
+                                  await navigator.share({
+                                    title: nomAffiche(note),
+                                    text: note.texte,
+                                  });
+                                })
+                              }
+                              disabled={!note.texte || bloquee}
+                            >
+                              <Icone nom="partager" />
+                              Partager
+                            </button>
+                          )}
                         </div>
-                      )}
-                  </footer>
-                  {!note.archive && b.serveur && !b.serveur.cerveau && (
-                    <p className="autis-disponibilite">
-                      L’envoi au second cerveau attend sa configuration. Votre note reste dans
-                      Autis.
-                    </p>
-                  )}
-                  {motEnvoi && (
-                    <div
-                      className={`autis-envoi ${modeEnvoi === 'echec' ? 'echec' : ''}`}
-                      role="status"
-                    >
-                      <Icone
-                        nom={
-                          modeEnvoi === 'envoye'
-                            ? 'check'
-                            : modeEnvoi === 'echec'
-                              ? 'reprise'
-                              : 'inbox'
-                        }
-                      />
-                      <div>
-                        <span>{motEnvoi}</span>
-                        {note.envoi?.chemin && (
-                          <a
-                            href={`/api/autis/notes/${note.id}/second-cerveau`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Ouvrir la note dans l’Inbox
-                          </a>
+                        {note.relecture?.brut && (
+                          <details>
+                            <summary>Voir le texte avant relecture</summary>
+                            {note.relecture.etat === 'corrige' && (
+                              <p role="status">Texte relu par l’IA avec votre vocabulaire.</p>
+                            )}
+                            <p className="autis-brut">{note.relecture.brut}</p>
+                          </details>
                         )}
-                        {note.envoi?.erreur && <p>{note.envoi.erreur}</p>}
-                      </div>
+                      </details>
+                      <PartiesSession
+                        bibliotheque={b}
+                        note={note}
+                        occupe={occupe}
+                        ouvrir={ouvrir}
+                        executer={garde}
+                      />
                     </div>
                   )}
+                  {(note.nature === 'session' || note.nature === 'reunion' || note.sourceVisio) &&
+                    (!!note.synthese || !bloquee) && (
+                      <SyntheseSession
+                        note={note}
+                        bibliotheque={b}
+                        occupe={bloquee || attente || !!note.archive}
+                        executer={garde}
+                      />
+                    )}
+                  <TexteNote
+                    texte={note.texte}
+                    indication={
+                      ecoute === note.id
+                        ? 'Parlez naturellement. Votre texte apparaîtra au fil de la transcription.'
+                        : 'Écrivez ici, ou laissez venir les mots à voix haute…'
+                    }
+                    desactive={bloquee || note.archive}
+                    modifier={(texte) => b.modifier(note.id, { titre: note.titre, texte })}
+                  />
                 </article>
               ) : !cadreMac ? (
                 <>
