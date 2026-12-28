@@ -88,6 +88,7 @@ export const conversationMail = (plus: Partial<ConversationMail> = {}): Conversa
   contact: { etat: 'aucun' },
   autres: [],
   redactions: [],
+  claude: null,
   ...plus,
 });
 export const redactionMail = (plus: Partial<RedactionMail> = {}): RedactionMail => ({
@@ -105,6 +106,7 @@ export const redactionMail = (plus: Partial<RedactionMail> = {}): RedactionMail 
   etat: 'brouillon',
   envoyerLe: null,
   erreur: null,
+  claude: false,
   modifieLe: '2026-12-01T10:00:00.000Z',
   pieces: [],
   ...plus,

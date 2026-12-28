@@ -40,7 +40,7 @@ function Ligne({
   libelles,
   tous,
   archive,
-  commencee,
+  reponse,
   possible,
   coche,
   onCocher,
@@ -53,8 +53,8 @@ function Ligne({
   libelles: LibelleMail[];
   tous: LibelleMail[];
   archive: boolean;
-  // Une réponse écrite dans l'OS attend dans cette conversation.
-  commencee: boolean;
+  // Une réponse attend dans cette conversation : préparée par Claude, ou commencée.
+  reponse: 'prete' | 'commencee' | undefined;
   possible: boolean;
   coche: boolean;
   onCocher: (suite: boolean) => void;
@@ -100,7 +100,11 @@ function Ligne({
           <b>{objetDe(l)}</b> <span>{l.extrait}</span>
         </span>
         <span className="mails-marques">
-          {commencee && <span className="mails-note commencee">Brouillon</span>}
+          {reponse && (
+            <span className={`mails-note ${reponse}`}>
+              {reponse === 'prete' ? 'Réponse prête' : 'Brouillon'}
+            </span>
+          )}
           {enAttente(l, maintenant) ? (
             <span className="mails-note attente">
               <Icon name="clock" />
@@ -405,7 +409,9 @@ export function Liste({
     return geste !== null;
   });
 
-  const enCours = new Set(ecrits.map((r) => r.conversation));
+  const reponses = new Map(
+    ecrits.map((r) => [r.conversation, r.claude ? ('prete' as const) : ('commencee' as const)]),
+  );
   const aFinir = vue === 'brouillons' && !q && filtre === 'tous' ? ecrits : [];
   const groupe = (nom: string, liste: RedactionMail[]) =>
     liste.length > 0 && (
@@ -433,7 +439,7 @@ export function Liste({
           onCocher={(suite) => cocher(l.id, suite)}
           creer={gestes.creer}
           faire={(geste) => faire([l], geste)}
-          commencee={enCours.has(l.id)}
+          reponse={reponses.get(l.id)}
           archive={q !== '' || vue === 'tous' || vue.startsWith('l:')}
           libelles={libelles.filter((x) => l.libelles.includes(x.id) && `l:${x.id}` !== vue)}
         />
@@ -560,7 +566,11 @@ export function Liste({
           )}
           {groupe(
             'À finir',
-            aFinir.filter((r) => !estProgramme(r)),
+            aFinir.filter((r) => !estProgramme(r) && !r.claude),
+          )}
+          {groupe(
+            'Écrites par Claude',
+            aFinir.filter((r) => !estProgramme(r) && r.claude),
           )}
           {groupe('Programmés', aFinir.filter(estProgramme))}
           {aFinir.length > 0 && page && page.lignes.length > 0 && <h3>Dans votre boîte</h3>}

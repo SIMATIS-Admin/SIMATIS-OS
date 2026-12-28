@@ -81,7 +81,12 @@ describe('Écrire depuis les Mails', () => {
     vi.mocked(fetchColonneMails).mockReset().mockResolvedValue(colonneMails());
     vi.mocked(fetchPageMails)
       .mockReset()
-      .mockResolvedValue({ revenues: [], aRepondre: [], lignes: [ligneMail('b')], suite: null });
+      .mockResolvedValue({
+        revenues: [],
+        aRepondre: [],
+        lignes: ['b', 'c'].map((id) => ligneMail(id)),
+        suite: null,
+      });
     vi.mocked(fetchRedactions).mockReset().mockResolvedValue([]);
     vi.mocked(fetchRedaction).mockReset();
     vi.mocked(annulerEnvoi).mockReset();
@@ -242,14 +247,19 @@ describe('Écrire depuis les Mails', () => {
       envoyerLe: dans(86_400_000),
     });
     const reponse = redactionMail({ id: 'x1', conversation: 'b', corps: 'Réponse' });
-    vi.mocked(fetchRedactions).mockResolvedValue([finir, plusTard, reponse]);
+    const prete = redactionMail({ id: 'x2', conversation: 'c', corps: 'Prête', claude: true });
+    vi.mocked(fetchRedactions).mockResolvedValue([finir, plusTard, reponse, prete]);
     const { rerender } = await ouvrir();
     expect(screen.getByRole('link', { name: /Objet b/ }).textContent).toContain('Brouillon');
+    const c = screen.getByRole('link', { name: /Objet c/ }).textContent;
+    expect(c).toContain('Réponse prête');
+    expect(c).not.toContain('Brouillon');
     expect(screen.queryByText('À finir')).toBeNull();
     rerender(<Ecran vue="brouillons" />);
     await passer(0);
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'À finir 2',
+      'Écrites par Claude 1',
       'Programmés 1',
       'Dans votre boîte',
     ]);

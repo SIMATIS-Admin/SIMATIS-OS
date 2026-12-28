@@ -15,7 +15,7 @@ export function Consigne({
   champ,
 }: {
   slug: string;
-  assistant: Assistant;
+  assistant: Pick<Assistant, 'arret' | 'enCours' | 'demander' | 'renoncer'>;
   portee: Portee;
   aide: string;
   // Ce que Claude est en train de faire de la demande.

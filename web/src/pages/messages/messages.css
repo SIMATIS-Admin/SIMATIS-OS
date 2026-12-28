@@ -1346,6 +1346,22 @@
   bottom: 0;
   background: var(--white);
 }
+.mails-redaction[inert] {
+  opacity: 0.55;
+}
+.mails-prete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding-top: 10px;
+  color: #7b3d27;
+  font-size: 14px;
+  font-weight: 500;
+}
+.mails-fil > .inbox-demande {
+  margin-top: 14px;
+}
 .mails-redaction.survol::after {
   position: absolute;
   z-index: 3;
@@ -1836,6 +1852,10 @@
 }
 .main .mails-note.commencee {
   color: var(--red);
+  font-weight: 600;
+}
+.main .mails-note.prete {
+  color: #7b3d27;
   font-weight: 600;
 }
 .main .mails-ecrite > button {

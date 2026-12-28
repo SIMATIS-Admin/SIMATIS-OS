@@ -80,6 +80,17 @@ export type ConversationMail = {
   autres: LigneMail[];
   // Écrits dans l'OS : en cours, en train de partir, ou partis et pas encore dans la copie.
   redactions: RedactionMail[];
+  claude: ClaudeMail | null;
+};
+// Le dernier échange avec Claude au sujet de la conversation.
+export type ClaudeMail = {
+  enCours: boolean;
+  consigne: string;
+  // Ce qu'il dit au pilote.
+  mot: string | null;
+  erreur: string | null;
+  // Le texte que le sien a remplacé.
+  avant: string | null;
 };
 export type ModeRedaction = 'nouveau' | 'repondre' | 'tous' | 'transferer';
 export type RedactionMail = {
@@ -98,6 +109,8 @@ export type RedactionMail = {
   etat: 'brouillon' | 'a_envoyer' | 'envoi' | 'envoye' | 'echec' | 'a_verifier';
   envoyerLe: string | null;
   erreur: string | null;
+  // Écrit par Claude, et pas encore retouché.
+  claude: boolean;
   modifieLe: string;
   pieces: { id: string; nom: string; type: string; taille: number }[];
 };
@@ -263,6 +276,16 @@ const json = (method: string, corps: unknown, vu?: string): RequestInit => ({
 });
 // Au-delà, le navigateur refuse de finir un envoi après la fermeture de la page.
 const LIMITE_KEEPALIVE = 60_000;
+
+type EchangeClaude = { claude: ClaudeMail | null };
+const claude = (slug: string, id: string) => `${conversation(slug, id)}/claude`;
+export const fetchClaude = (slug: string, id: string) => request<EchangeClaude>(claude(slug, id));
+export const demanderClaude = (slug: string, id: string, consigne: string) =>
+  request<EchangeClaude>(claude(slug, id), json('POST', { consigne }));
+export const fermerClaude = (slug: string, id: string) =>
+  request<EchangeClaude>(claude(slug, id), { method: 'DELETE' });
+export const revenirAvantClaude = (slug: string, id: string) =>
+  request<EchangeClaude>(`${claude(slug, id)}/avant`, { method: 'POST' });
 
 export const fetchRedactions = (slug: string) =>
   request<RedactionMail[]>(mails(slug, '/redactions'));

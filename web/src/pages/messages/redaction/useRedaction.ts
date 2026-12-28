@@ -29,7 +29,9 @@ export function useRedaction(slug: string, depart: RedactionMail) {
   }, []);
   const changer = useCallback(
     (retouche: RetoucheMail) => {
-      poser({ ...retouche, etat: 'brouillon', erreur: null });
+      // Retouché, le texte de Claude devient celui du pilote.
+      const relu = retouche.corps === undefined ? {} : { claude: false };
+      poser({ ...retouche, ...relu, etat: 'brouillon', erreur: null });
       gardien.noter(retouche);
     },
     [gardien, poser],

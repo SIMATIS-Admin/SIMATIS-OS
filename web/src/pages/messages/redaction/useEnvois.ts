@@ -215,7 +215,8 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
         const { a, cc, cci, objet, corps, citation, signature } = r;
         const gardien = gardienDe(slug, r.id);
         gardien.voir(r.modifieLe);
-        gardien.noter({ a, cc, cci, objet, corps, citation, signature });
+        const texte = r.claude ? {} : { corps };
+        gardien.noter({ a, cc, cci, objet, ...texte, citation, signature });
         reprendre(r);
         return Promise.resolve();
       },

@@ -9,6 +9,7 @@ import {
   fetchImagesMail,
   marquerSansReponse,
   type Adresse,
+  type ClaudeMail,
   type ConversationMail,
   type GesteMail,
   type LibelleMail,
@@ -18,6 +19,7 @@ import {
   type RedactionMail,
 } from '../../messages.js';
 import { CorpsHtml, CorpsTexte } from './Corps.js';
+import { DemandeClaude } from './DemandeClaude.js';
 import { Etiquette } from './Etiquette.js';
 import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
 import { effet, enAttente, quitte } from './gestesMails.js';
@@ -25,6 +27,8 @@ import { quandRevient } from './inbox/regles.js';
 import { Silhouettes, Suivi } from './Liste.js';
 import { adresseMail } from './onglets.js';
 import { Ecrit } from './redaction/Ecrit.js';
+import { gardienDe } from './redaction/gardien.js';
+import { estVide } from './redaction/nettoyer.js';
 import { Redaction } from './redaction/Redaction.js';
 import { seModifie, type Envois } from './redaction/useEnvois.js';
 import { sansContenu } from './redaction/useRedaction.js';
@@ -57,6 +61,7 @@ type Props = {
 };
 // Conversations restantes à partir desquelles la suite de la liste se charge.
 const AVANCE = 3;
+const estReponse = (r: RedactionMail) => r.mode === 'repondre' || r.mode === 'tous';
 
 export function Lecture({
   slug,
@@ -86,6 +91,9 @@ export function Lecture({
   // Refermés par le pilote : ils ne se rouvrent pas tout seuls à la relecture suivante.
   const [refermes, setRefermes] = useState<string[]>([]);
   const [muette, setMuette] = useState(false);
+  const [vide, setVide] = useState(true);
+  // Compte les textes venus de Claude : chacun repart d'un éditeur neuf.
+  const [arrivee, setArrivee] = useState(0);
   const boutonFiche = useRef<HTMLButtonElement>(null);
   const titre = useRef<HTMLHeadingElement>(null);
   const defile = useRef<HTMLDivElement>(null);
@@ -187,6 +195,7 @@ export function Lecture({
   /* ---------- Écrire ---------- */
   const { reprise, repris, jete } = envois;
   const redactions = lue?.redactions.filter((r) => !jete(r)) ?? [];
+  const setClaude = (suivant: ClaudeMail | null) => setLue((l) => l && { ...l, claude: suivant });
   const remplacer = (r: RedactionMail) =>
     setLue(
       (l) =>
@@ -216,6 +225,29 @@ export function Lecture({
     [relireBientot],
   );
   const laissee = ouverte ? undefined : redactions.find(seModifie);
+
+  /* ---------- Claude ---------- */
+  const claude = lue?.claude ?? null;
+  const reponse = [ouverte?.r, ...redactions].find((r) => r && seModifie(r) && estReponse(r));
+  const attendClaude = claude?.enCours ?? false;
+  const prendre = useCallback(
+    (c: ConversationMail) => {
+      const r = c.redactions.find((x) => seModifie(x) && estReponse(x));
+      if (!r) return;
+      gardienDe(slug, r.id).oublier();
+      // Le pilote écrit peut-être ailleurs : le clavier ne lui est pas repris.
+      setEcrite({ r, auto: document.activeElement === document.body });
+      setArrivee((n) => n + 1);
+    },
+    [slug],
+  );
+  // La réponse arrive par cette relecture ou par celle de la boîte.
+  const attendait = useRef(false);
+  useEffect(() => {
+    if (attendait.current && lue?.claude && !attendClaude && !lue.claude.erreur) prendre(lue);
+    attendait.current = attendClaude;
+  }, [lue, attendClaude, prendre]);
+
   const cible = lue?.messages.filter((m) => !m.brouillon).at(-1);
   const ecrire = async (mode: ModeRedaction) => {
     if (!cible) return;
@@ -244,7 +276,7 @@ export function Lecture({
   useTouches(true, (touche) => {
     const mode = { r: 'repondre', a: plusieurs ? 'tous' : 'repondre', f: 'transferer' }[touche];
     if (mode) {
-      if (!ouverte) void ecrire(mode as ModeRedaction);
+      if (!ouverte && (!attendClaude || mode === 'transferer')) void ecrire(mode as ModeRedaction);
       return true;
     }
     if (touche === 'j' || touche === 'k') {
@@ -395,6 +427,7 @@ export function Lecture({
       type="button"
       className={`btn${fort ? ' primary' : ''}`}
       title={`${nom} (${touche})`}
+      disabled={attendClaude && mode !== 'transferer'}
       onClick={() => void ecrire(mode)}
     >
       <Icon name={icone} />
@@ -454,7 +487,7 @@ export function Lecture({
               ))}
             {ouverte && (
               <Redaction
-                key={ouverte.r.id}
+                key={`${ouverte.r.id} ${arrivee}`}
                 slug={slug}
                 depart={ouverte.r}
                 forme="reponse"
@@ -462,9 +495,12 @@ export function Lecture({
                 signatures={envois.signatures}
                 plusieurs={plusieurs}
                 auto={ouverte.auto}
+                occupe={attendClaude && estReponse(ouverte.r)}
+                onVide={setVide}
                 onPartie={(r) => {
                   setEcrite(null);
                   remplacer(r);
+                  setClaude(null);
                   titre.current?.focus({ preventScroll: true });
                   envois.partie(r);
                 }}
@@ -481,6 +517,7 @@ export function Lecture({
                 <button
                   type="button"
                   className="btn primary"
+                  disabled={attendClaude && estReponse(laissee)}
                   onClick={() => setEcrite({ r: laissee, auto: true })}
                 >
                   <Icon name="edit" />
@@ -515,6 +552,26 @@ export function Lecture({
                 </p>
               )}
             </div>
+            {cible && lue.contact.etat !== 'aucun' && (
+              <DemandeClaude
+                slug={slug}
+                id={id}
+                claude={claude}
+                ecrit={
+                  reponse !== undefined && !(ouverte?.r === reponse ? vide : estVide(reponse.corps))
+                }
+                longue={messages.length > 2}
+                garder={() =>
+                  reponse ? gardienDe(slug, reponse.id).garder() : Promise.resolve(true)
+                }
+                onChange={setClaude}
+                relire={(remplacee) =>
+                  void charger().then((c) => {
+                    if (c && remplacee) prendre(c);
+                  })
+                }
+              />
+            )}
             {muette && (
               <p role="alert" className="mails-erreur">
                 Votre réponse ne s’ouvre pas. Réessayez dans un instant.
