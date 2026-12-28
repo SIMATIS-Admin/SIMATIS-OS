@@ -2,9 +2,9 @@ import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { Icon } from '../../icons.js';
 import { useLibelles } from '../../shell/essentiel.js';
 import type { VueMails } from '../../messages.js';
-import { Inbox } from '../Inbox.js';
 import { estCopiee } from './copie.js';
 import { Fraicheur } from './Fraicheur.js';
+import { Entrees } from './inbox/Entrees.js';
 import { Mails } from './Mails.js';
 import { adresseOnglet, retenirOnglet, type OngletMessages } from './onglets.js';
 import { nombre } from './textes.js';
@@ -20,7 +20,7 @@ type Props = {
   espaceMails?: string;
   // Dossier ou libellé, recherche et conversation que dit l'adresse.
   mails: { vue: VueMails; q: string; conversation?: string };
-  inbox: Omit<Parameters<typeof Inbox>[0], 'slug'>;
+  inbox: Omit<Parameters<typeof Entrees>[0], 'slug'>;
 };
 
 // Deux onglets de classeur sur la même feuille. L'adresse dit lequel est ouvert, pour que Retour et
@@ -32,7 +32,6 @@ export function Messages({ slug, onglet, aDecider, espaceMails, mails, inbox }: 
   const boutons = useRef<Partial<Record<OngletMessages, HTMLButtonElement | null>>>({});
   useEffect(() => retenirOnglet(onglet), [onglet]);
 
-  // Les mails remplissent l'écran et défilent chez eux ; l'Inbox défile avec la page.
   const copiee =
     onglet === 'mails' && slug === espaceMails && estCopiee(boite.etat) ? boite.etat : null;
 
@@ -65,7 +64,8 @@ export function Messages({ slug, onglet, aDecider, espaceMails, mails, inbox }: 
   };
 
   return (
-    <div className={`messages${copiee ? ' pleine' : ''}`}>
+    // Mails et entrées remplissent l'écran et défilent chez eux.
+    <div className={`messages${onglet === 'inbox' || copiee ? ' pleine' : ''}`}>
       <div className="messages-tete">
         <div className="messages-onglets" role="tablist" aria-label="Messages">
           {onglets.map((o) => (
@@ -105,7 +105,7 @@ export function Messages({ slug, onglet, aDecider, espaceMails, mails, inbox }: 
         aria-labelledby={`messages-onglet-${onglet}`}
       >
         {onglet === 'inbox' ? (
-          <Inbox slug={slug} {...inbox} />
+          <Entrees slug={slug} {...inbox} />
         ) : slug === espaceMails ? (
           <Mails slug={slug} boite={boite} {...mails} />
         ) : (

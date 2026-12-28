@@ -147,7 +147,8 @@ export function aParis(jour: string, heure: number): Date {
   );
   return new Date(vise - (lu - vise));
 }
-const dansJours = (maintenant: Date, jours: number) =>
+// Le jour, « 2027-01-08 », qui vient `jours` jours après.
+export const jourPlus = (maintenant: Date, jours: number) =>
   new Date((rangDuJour(maintenant) + jours) * UN_JOUR).toISOString().slice(0, 10);
 // Une échéance se garde à midi : le même jour partout.
 export const echeanceDuJour = (jour: string) => aParis(jour, 12).toISOString();
@@ -178,43 +179,43 @@ export function echeance(s: SujetVue, groupe: string | null, maintenant: Date): 
     ton: '',
   };
 }
-// « pour demain », « pour jeudi », « pour le 12 janv. »
-export function pourQuand(iso: string, maintenant: Date): string {
+// « demain », « jeudi », « le 12 janv. »
+export function jourDit(iso: string, maintenant: Date): string {
   const n = ecart(iso, maintenant);
-  if (n === 0) return 'pour aujourd’hui';
-  if (n === 1) return 'pour demain';
-  return n > 1 && n < 7 ? `pour ${nomDuJour(iso)}` : `pour le ${jourCourt(iso, maintenant)}`;
+  if (n === 0) return 'aujourd’hui';
+  if (n === 1) return 'demain';
+  return n > 1 && n < 7 ? nomDuJour(iso) : `le ${jourCourt(iso, maintenant)}`;
 }
-// « demain à 8 h », « lundi à 8 h », « le 12 janv. à 8 h »
+export const pourQuand = (iso: string, maintenant: Date) => `pour ${jourDit(iso, maintenant)}`;
+// « demain à 8 h »
 export function quandRevient(iso: string, maintenant: Date): string {
-  const n = ecart(iso, maintenant);
   const heure = new Date(iso)
     .toLocaleTimeString('fr-FR', { timeZone: PARIS, hour: 'numeric', minute: '2-digit' })
     .replace(/^0?(\d+):00$/, '$1\u00a0h')
     .replace(/^0?(\d+):(\d+)$/, '$1\u00a0h\u00a0$2');
-  const jour =
-    n === 0
-      ? 'aujourd’hui'
-      : n === 1
-        ? 'demain'
-        : n > 1 && n < 7
-          ? nomDuJour(iso)
-          : `le ${jourCourt(iso, maintenant)}`;
-  return `${jour} à ${heure}`;
+  return `${jourDit(iso, maintenant)} à ${heure}`;
 }
 // Mise en attente au-delà de ce qui est promis.
 export const apresPromesse = (retour: string | Date, echeanceIso: string | null) =>
   echeanceIso !== null && jourParis(new Date(retour)) > jourParis(new Date(echeanceIso));
 
-export function retours(maintenant: Date): { nom: string; date: Date }[] {
+export function retours(maintenant: Date): { nom: string; aide: string; date: Date }[] {
   const heure = Number(
     maintenant.toLocaleString('fr-FR', { timeZone: PARIS, hour: '2-digit' }).replace(/\D/g, ''),
   );
   const lundi = (8 - jourSemaine(maintenant)) % 7 || 7;
+  const a8h = (nom: string, jours: number) => {
+    const date = aParis(jourPlus(maintenant, jours), 8);
+    const jour =
+      nom === 'Demain' ? nomDuJour(date.toISOString()) : jourCourt(date.toISOString(), maintenant);
+    return { nom, aide: `${enTete(jour)}, 8\u00a0h`, date };
+  };
   return [
-    ...(heure < 13 ? [{ nom: 'Cet après-midi', date: aParis(dansJours(maintenant, 0), 14) }] : []),
-    { nom: 'Demain', date: aParis(dansJours(maintenant, 1), 8) },
-    ...(lundi > 1 ? [{ nom: 'Lundi', date: aParis(dansJours(maintenant, lundi), 8) }] : []),
+    ...(heure < 13
+      ? [{ nom: 'Cet après-midi', aide: '14\u00a0h', date: aParis(jourPlus(maintenant, 0), 14) }]
+      : []),
+    a8h('Demain', 1),
+    ...(lundi > 1 ? [a8h('Lundi', lundi)] : []),
   ];
 }
 

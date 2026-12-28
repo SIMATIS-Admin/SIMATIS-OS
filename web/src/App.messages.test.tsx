@@ -18,11 +18,13 @@ vi.mock('./api.js', async (importOriginal) => ({
 vi.mock('./shell/Console.js', () => ({ Console: () => null }));
 vi.mock('./shell/EngagementIA.js', () => ({ EngagementIA: () => null }));
 vi.mock('./pages/Cockpit.js', () => ({ Cockpit: () => <p>Cockpit démo</p> }));
-vi.mock('./pages/Inbox.js', () => ({
-  Inbox: ({ ajoutOuvert, onAjoutFerme }: { ajoutOuvert?: boolean; onAjoutFerme?: () => void }) => (
+vi.mock('./pages/messages/inbox/Entrees.js', () => ({
+  Entrees: ({ vue, entree }: { vue: string; entree?: string }) => (
     <div>
       <p>Inbox démo</p>
-      {ajoutOuvert && <button onClick={onAjoutFerme}>Fermer l’ajout</button>}
+      <p>
+        Vue : {vue} / {entree ?? 'liste'}
+      </p>
     </div>
   ),
 }));
@@ -84,26 +86,27 @@ describe('Section Messages', () => {
     expect(screen.getByRole('link', { name: /^Cockpit/ }).textContent).toBe('Cockpit');
   });
 
-  it('ouvre l’ajout depuis l’onglet Inbox, et depuis le Cockpit', async () => {
+  it('ouvre l’ajout d’une entrée depuis le Cockpit, à son adresse', async () => {
+    history.replaceState(null, '', '#/demo/cockpit');
     render(<App />);
-    await screen.findByText('Inbox démo');
-    const ajouter = () => screen.queryByRole('button', { name: "Ajouter une entrée à l'Inbox" });
-    fireEvent.click(ajouter()!);
-    fireEvent.click(screen.getByRole('button', { name: 'Fermer l’ajout' }));
-    expect(screen.queryByRole('button', { name: 'Fermer l’ajout' })).toBeNull();
-    naviguer('#/demo/messages/onglet/mails');
-    expect(ajouter()).toBeNull();
-    naviguer('#/demo/cockpit');
     await screen.findByText('Cockpit démo');
-    fireEvent.click(ajouter()!);
-    expect(await screen.findByRole('button', { name: 'Fermer l’ajout' })).toBeTruthy();
-    // L'adresse ne garde pas la demande : recharger la page ne rouvre pas le formulaire.
-    await waitFor(() => expect(location.hash).toBe('#/demo/messages/onglet/inbox'));
-    // Un changement d'onglet referme le formulaire.
-    naviguer('#/demo/messages/onglet/mails');
-    naviguer('#/demo/messages/onglet/inbox');
-    await screen.findByText('Inbox démo');
-    expect(screen.queryByRole('button', { name: 'Fermer l’ajout' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: "Ajouter une entrée à l'Inbox" }));
+    expect(await screen.findByText('Vue : decider / nouvelle')).toBeTruthy();
+    expect(location.hash).toBe('#/demo/messages/entree/nouvelle');
+    // Dans la section, le bouton est dans la colonne de l'Inbox.
+    expect(screen.queryByRole('button', { name: "Ajouter une entrée à l'Inbox" })).toBeNull();
+  });
+
+  it('lit la vue et l’entrée de l’Inbox dans l’adresse', async () => {
+    history.replaceState(null, '', '#/demo/messages/onglet/inbox?vue=attente');
+    render(<App />);
+    expect(await screen.findByText('Vue : attente / liste')).toBeTruthy();
+    naviguer('#/demo/messages/onglet/inbox?vue=nimporte');
+    expect(await screen.findByText('Vue : decider / liste')).toBeTruthy();
+    naviguer('#/demo/messages/entree/e1');
+    expect(await screen.findByText('Vue : decider / e1')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Inbox/ }).getAttribute('aria-selected')).toBe('true');
+    expect(localStorage.getItem('simatis.messages.onglet')).toBe('inbox');
   });
 
   it('lit le dossier, la recherche et la conversation dans l’adresse', async () => {

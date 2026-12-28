@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 const CHAMP = 'input, textarea, select, [contenteditable="true"]';
-const AU_DESSUS = '[role="dialog"], [role="menu"], .aj-plus-liste:not([hidden])';
+const AU_DESSUS = '[role="dialog"], [role="menu"], .aj-plus-liste:not([hidden]), .mails-menu';
 
 // Les touches de Gmail. `faire` rend false quand la touche n'est pas pour lui.
 export function useTouches(actif: boolean, faire: (touche: string) => boolean): void {

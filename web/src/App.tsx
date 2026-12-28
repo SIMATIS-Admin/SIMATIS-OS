@@ -22,7 +22,14 @@ import { EssentielContext, MODULE_ESSENTIEL } from './shell/essentiel.js';
 import { Console } from './shell/Console.js';
 import { EngagementIA } from './shell/EngagementIA.js';
 import type { KindFiche } from './api.js';
-import { adresseOnglet, dernierOnglet, estOnglet, lireVue } from './pages/messages/onglets.js';
+import {
+  adresseEntree,
+  dernierOnglet,
+  estOnglet,
+  lireVue,
+  NOUVELLE,
+} from './pages/messages/onglets.js';
+import { lireVueInbox } from './pages/messages/inbox/regles.js';
 import { Marketing } from './pages/marketing/Marketing.js';
 import { Contacts } from './pages/Contacts.js';
 import { Entreprises } from './pages/Entreprises.js';
@@ -97,7 +104,6 @@ function readHash(): {
   kind?: string;
   id?: string;
   depuis?: string;
-  ajout?: boolean;
   vue?: string;
   q?: string;
 } {
@@ -129,7 +135,6 @@ function readHash(): {
     kind: m[3],
     id,
     depuis,
-    ajout: options.get('ajout') === '1',
     vue: options.get('vue') ?? undefined,
     q: options.get('q') ?? undefined,
   };
@@ -183,15 +188,6 @@ export function App() {
   const [compteurs, setCompteurs] = useState<Record<string, number>>({});
   // Bumped by the Inbox after an action, so the menu counter follows at once.
   const [recharge, setRecharge] = useState(0);
-  // The « + » beside the Inbox title opens the manual entry form; it never stays open across screens.
-  const [ajoutInbox, setAjoutInbox] = useState(false);
-  useEffect(() => {
-    setAjoutInbox(Boolean(route.ajout));
-    // La demande ne sert qu'une fois : recharger la page ne rouvre pas le formulaire.
-    if (route.ajout) history.replaceState(null, '', location.hash.split('?')[0]);
-  }, [route, slugCourant]);
-  // Header slot of the Inbox: the mandate filter goes right of the « + ».
-  const [enteteDroite, setEnteteDroite] = useState<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (!slugCourant || route.view === 'portefeuille') return setCompteurs({});
     const charger = () =>
@@ -236,8 +232,12 @@ export function App() {
   if (!current) return null;
   const view = route.view;
   const conversation = view === 'messages' && route.kind === 'mail' ? route.id : undefined;
-  const ongletMessages = conversation ? 'mails' : estOnglet(route.id) ? route.id : 'inbox';
-  const inboxOuverte = view === 'messages' && ongletMessages === 'inbox';
+  const entree = view === 'messages' && route.kind === 'entree' ? route.id : undefined;
+  const ongletMessages = conversation
+    ? 'mails'
+    : !entree && estOnglet(route.id)
+      ? route.id
+      : 'inbox';
   const title =
     view === 'portefeuille'
       ? 'Portefeuille'
@@ -277,11 +277,9 @@ export function App() {
             espaceMails={instances.find((i) => i.type === 'propre')?.slug}
             mails={{ vue: lireVue(route.vue), q: route.q ?? '', conversation }}
             inbox={{
+              vue: lireVueInbox(route.vue),
+              entree,
               onChange: () => setRecharge((n) => n + 1),
-              ajoutOuvert: ajoutInbox,
-              onAjoutFerme: () => setAjoutInbox(false),
-              entete: { droite: enteteDroite },
-              linkedin: current.type === 'propre',
             }}
           />
         );
@@ -508,7 +506,7 @@ export function App() {
                     ? titreOutil
                     : title}
                 </h1>
-                {(view === 'cockpit' || inboxOuverte) && (
+                {view === 'cockpit' && (
                   <button
                     className="btn carre"
                     aria-label={
@@ -518,8 +516,7 @@ export function App() {
                     }
                     title="Ajouter une entrée"
                     onClick={() => {
-                      if (inboxOuverte) setAjoutInbox(true);
-                      else location.hash = `${adresseOnglet(current.slug, 'inbox')}?ajout=1`;
+                      location.hash = adresseEntree(current.slug, NOUVELLE);
                     }}
                   >
                     <Icon name="inbox" />
@@ -528,7 +525,6 @@ export function App() {
                     </span>
                   </button>
                 )}
-                {inboxOuverte && <span className="entete-slot" ref={setEnteteDroite} />}
               </div>
               {!essentiel && <EngagementIA />}
               {view !== 'portefeuille' ? (

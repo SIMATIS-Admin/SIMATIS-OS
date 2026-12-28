@@ -2,10 +2,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../Inbox.js', () => ({
-  Inbox: ({ slug, linkedin }: { slug: string; linkedin?: boolean }) => (
+vi.mock('./inbox/Entrees.js', () => ({
+  Entrees: ({ slug, vue }: { slug: string; vue: string }) => (
     <p>
-      Inbox de {slug} {linkedin && 'avec LinkedIn'}
+      Inbox de {slug}, vue {vue}
     </p>
   ),
 }));
@@ -39,7 +39,7 @@ const ecran = (p: Props = {}) => (
     aDecider={0}
     espaceMails="demo"
     mails={{ vue: 'boite', q: '' }}
-    inbox={{ linkedin: true }}
+    inbox={{ vue: 'decider' }}
     {...p}
   />
 );
@@ -64,7 +64,7 @@ describe('Messages', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Mails', 'Inbox']);
     expect(onglet('Inbox').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tabpanel', { name: 'Inbox' }).textContent).toContain(
-      'Inbox de demo avec LinkedIn',
+      'Inbox de demo, vue decider',
     );
     expect(screen.queryByText(/pas encore dans l’OS/)).toBeNull();
   });

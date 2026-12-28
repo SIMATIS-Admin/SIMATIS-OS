@@ -1,0 +1,225 @@
+import type { ResultatLot, SujetVue } from '../../../api.js';
+import {
+  attendreSujets,
+  corrigerSujet,
+  rangerSujets,
+  remettreSujets,
+  type LigneARanger,
+} from '../../../inbox.js';
+import type { Fait } from '../Annonce.js';
+import { enTete, pluriel } from '../textes.js';
+import {
+  apresPromesse,
+  enAttente,
+  jourDit,
+  nommee,
+  pourQuand,
+  proposition,
+  quandRevient,
+  type DecisionRangeable,
+} from './regles.js';
+import type { Entrees } from './useEntrees.js';
+
+// Une entrée que Claude propose de ranger, telle que le pilote l'a laissée.
+export type LigneProposee = {
+  s: SujetVue;
+  genre: DecisionRangeable | 'attente';
+  // Tâche : pour quand. Attente : quand elle revient.
+  date: string | null;
+  coche: boolean;
+};
+export type Gestes = ReturnType<typeof gestesInbox>;
+
+const s1 = (n: number) => (n > 1 ? 's' : '');
+const refus = ({ refuses }: ResultatLot): Pick<Fait, 'refus'> =>
+  refuses.length === 0
+    ? {}
+    : {
+        refus:
+          refuses.length === 1
+            ? refuses[0]!.raison
+            : `${refuses.length} entrées n’ont pas changé : ${refuses[0]!.raison}`,
+      };
+const sans = (ids: string[]) => (l: SujetVue[]) => l.filter((s) => !ids.includes(s.id));
+const avec = (ids: string[], x: Partial<SujetVue>) => (l: SujetVue[]) =>
+  l.map((s) => (ids.includes(s.id) ? { ...s, ...x } : s));
+
+export function bilan(lignes: LigneProposee[], fait: boolean, maintenant: Date): string {
+  const k = (genre: LigneProposee['genre']) =>
+    lignes.filter((l) => l.coche && l.genre === genre).length;
+  const taches = k('tache');
+  const classees = k('classer');
+  const doublons = k('doublon');
+  const attente = k('attente');
+  const reste = lignes.filter((l) => !l.coche).length;
+  const date = lignes.find((l) => l.coche && l.genre === 'attente')?.date;
+  const quand = date ? quandRevient(date, maintenant).replace(/ à .*$/, '') : '';
+  return enTete(
+    [
+      taches && `${taches} tâche${s1(taches)} ${fait ? `créée${s1(taches)}` : 'à créer'}`,
+      classees && `${classees} ${fait ? `classée${s1(classees)}` : 'à classer'} sans suite`,
+      doublons &&
+        `${doublons} doublon${s1(doublons)} ${fait ? `retiré${s1(doublons)}` : 'à retirer'}`,
+      attente &&
+        `${attente} ${fait ? `revien${attente > 1 ? 'nent' : 't'}` : 'à faire revenir'} ${quand}`,
+      reste && `${reste} reste${reste > 1 ? 'nt' : ''} dans la liste`,
+    ]
+      .filter(Boolean)
+      .join(', '),
+  );
+}
+
+// Les décisions du pilote : ce que la liste montre tout de suite, ce qui part, ce qui s'annonce, et
+// comment revenir dessus.
+export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
+  const trouver = (ids: string[]) => (entrees ?? []).filter((s) => ids.includes(s.id));
+  const remettre = (lot: string) => async (): Promise<Fait> => {
+    const r = await remettreSujets(slug, { lot });
+    return {
+      texte: r.faits.length ? 'C’est annulé.' : '',
+      ...(r.tachesGardees > 0
+        ? {
+            refus: `${pluriel(r.tachesGardees, 'tâche déjà partie dans le CRM y reste', 'tâches déjà parties dans le CRM y restent')}.`,
+          }
+        : refus(r)),
+    };
+  };
+  const ranger = (
+    lignes: LigneARanger[],
+    texte: (faits: number) => string,
+    garde: string[] = [],
+  ) => {
+    const parties = lignes.map((l) => l.id).filter((id) => !garde.includes(id));
+    return agir({
+      montrer: (l) => avec(garde, { tri: null })(sans(parties)(l)),
+      faire: async () => {
+        const r = await rangerSujets(slug, lignes);
+        return {
+          texte: r.faits.length ? texte(r.faits.length) : '',
+          ...refus(r),
+          ...(r.faits.length ? { annuler: remettre(r.lot) } : {}),
+        };
+      },
+    });
+  };
+  // Le nom d'une seule entrée, le nombre de plusieurs.
+  const dit = (ids: string[], un: string, des: (n: number) => string) => {
+    const [s] = trouver(ids);
+    return (n: number) => (ids.length === 1 && s ? `${enTete(nommee(s))} : ${un}` : des(n));
+  };
+
+  return {
+    sansSuite: (ids: string[]) =>
+      ranger(
+        ids.map((id) => ({ id, rangement: 'sans_suite' as const })),
+        dit(ids, 'classée sans suite.', (n) => `${n} entrées classées sans suite.`),
+      ),
+    fait: (ids: string[]) =>
+      ranger(
+        ids.map((id) => ({ id, rangement: 'fait' as const })),
+        dit(ids, 'notée comme faite.', (n) => `${n} entrées notées comme faites.`),
+      ),
+    enTache: (id: string, titre: string, echeance: string | null, maintenant: Date) =>
+      ranger(
+        [{ id, rangement: 'tache', titre, echeance }],
+        dit(
+          [id],
+          `tâche créée${echeance ? `, ${pourQuand(echeance, maintenant)}` : ''}.`,
+          () => '',
+        ),
+      ),
+    enTaches: (ids: string[]) =>
+      ranger(
+        ids.map((id) => ({ id, rangement: 'tache' as const })),
+        dit(ids, 'tâche créée.', (n) => `${n} tâches créées, reliées à leurs clients.`),
+      ),
+    // Ce que Claude proposait, corrigé par le pilote. Ce qu'il a décoché rejoint la liste.
+    appliquer: (lignes: LigneProposee[], maintenant: Date) =>
+      ranger(
+        lignes.map((l): LigneARanger => {
+          const { id } = l.s;
+          if (!l.coche) return { id, rangement: 'garder' };
+          if (l.genre === 'tache') return { id, rangement: 'tache', echeance: l.date };
+          if (l.genre === 'attente') return { id, rangement: 'attente', jusqua: l.date! };
+          return { id, rangement: 'sans_suite' };
+        }),
+        () => `${bilan(lignes, true, maintenant)}.`,
+        lignes.filter((l) => !l.coche).map((l) => l.s.id),
+      ),
+    attendre: (ids: string[], retour: Date, maintenant: Date) => {
+      const iso = retour.toISOString();
+      const visees = trouver(ids);
+      const tard = visees.filter((s) => apresPromesse(iso, s.echeance));
+      const quand = quandRevient(iso, maintenant);
+      const avant = visees.length === 1 ? visees[0]!.revientLe : null;
+      return agir({
+        montrer: avec(ids, { revientLe: iso }),
+        faire: async () => {
+          const r = await attendreSujets(slug, ids, iso);
+          const n = r.faits.length;
+          return {
+            texte:
+              n === 0
+                ? ''
+                : n > 1
+                  ? `${n} entrées reviennent ${quand}${tard.length ? `, dont ${tard.length} après la date promise` : ''}.`
+                  : `${enTete(nommee(visees[0]!))} : revient ${quand}${tard[0]?.echeance ? `, après la date promise (${jourDit(tard[0].echeance, maintenant)})` : ''}.`,
+            ...refus(r),
+            annuler: async () => {
+              const encore = avant && Date.parse(avant) > Date.now() ? avant : null;
+              await attendreSujets(slug, r.faits, encore);
+            },
+          };
+        },
+      });
+    },
+    reprendre: (s: SujetVue) =>
+      agir({
+        montrer: avec([s.id], { revientLe: null }),
+        faire: async () => {
+          const r = await attendreSujets(slug, [s.id], null);
+          return {
+            texte: `${enTete(nommee(s))} : remise dans « À décider ».`,
+            ...refus(r),
+            ...(s.revientLe && enAttente(s)
+              ? { annuler: async () => void (await attendreSujets(slug, [s.id], s.revientLe)) }
+              : {}),
+          };
+        },
+      }),
+    suivre: (s: SujetVue) =>
+      agir({
+        montrer: avec([s.id], { suivi: !s.suivi }),
+        faire: async () => void (await corrigerSujet(s, { suivi: !s.suivi })),
+      }),
+    dater: (ids: string[], echeance: string | null, maintenant: Date) => {
+      const visees = trouver(ids);
+      return agir({
+        montrer: avec(ids, { echeance }),
+        faire: async () => {
+          await Promise.all(visees.map((s) => corrigerSujet(s, { echeance })));
+          return {
+            texte: echeance ? `Échéance : ${jourDit(echeance, maintenant)}.` : 'Échéance retirée.',
+            annuler: async () =>
+              void (await Promise.all(
+                visees.map((s) => corrigerSujet(s, { echeance: s.echeance })),
+              )),
+          };
+        },
+      });
+    },
+  };
+}
+
+// Ce que Claude propose, prêt à relire. `repris` : ce que le pilote a déjà changé ici.
+export const proposees = (
+  l: SujetVue[],
+  repris: ReadonlyMap<string, Partial<LigneProposee>>,
+): LigneProposee[] =>
+  l.map((s) => ({
+    s,
+    genre: proposition(s) ?? 'classer',
+    date: s.tri?.echeance ?? s.echeance,
+    coche: true,
+    ...repris.get(s.id),
+  }));
