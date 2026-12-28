@@ -207,6 +207,39 @@ describe('API privée Autis', () => {
     ).toBe(true);
     await a.close();
   });
+  it('annonce la version de chaque note et ne rend que les notes demandées', async () => {
+    const AUTRE = 'c7216363-b54c-48af-a312-144c96586684';
+    const a = Fastify();
+    registerAutisRoutes(a, notes, () => ({ transcription: true, cerveau: false }));
+    await notes.sauver(ID, 'Démo', 'Texte fictif', 0);
+    await notes.sauver(AUTRE, 'Autre', 'Autre texte fictif', 0);
+    type Version = { id: string; version: string };
+    const versions = async () =>
+      new Map(
+        (await a.inject('/api/autis/notes/versions'))
+          .json<Version[]>()
+          .map((n) => [n.id, n.version]),
+      );
+    const lire = (ids: string[]) =>
+      a.inject({ method: 'POST', url: '/api/autis/notes/lire', payload: { ids } });
+    const avant = await versions();
+    expect([...avant.keys()].sort()).toEqual([ID, AUTRE].sort());
+    expect((await a.inject('/api/autis/notes/versions')).body).not.toContain('Texte fictif');
+    expect(await versions()).toEqual(avant);
+    // Un changement sans nouvelle révision, comme une transcription en cours, doit aussi se voir.
+    await notes.modifier(ID, (n) => ({ ...n!, dossierId: AUTRE }));
+    const apres = await versions();
+    expect(apres.get(ID)).not.toBe(avant.get(ID));
+    expect(apres.get(AUTRE)).toBe(avant.get(AUTRE));
+    const lues = (await lire([ID])).json<(Version & { texte: string })[]>();
+    expect(lues).toHaveLength(1);
+    expect(lues[0]).toMatchObject({ id: ID, texte: 'Texte fictif', version: apres.get(ID) });
+    // Supprimée entre les deux demandes : elle est simplement absente.
+    await notes.supprimer(ID, 1);
+    expect((await lire([ID, AUTRE])).json<Version[]>().map((n) => n.id)).toEqual([AUTRE]);
+    expect((await lire(['../secret'])).statusCode).toBe(400);
+    await a.close();
+  });
   it('refuse l’export lorsque le verrou serveur est fermé et borne l’audio', async () => {
     const a = Fastify();
     registerAutisRoutes(a, notes, () => ({ transcription: false, cerveau: false }));
