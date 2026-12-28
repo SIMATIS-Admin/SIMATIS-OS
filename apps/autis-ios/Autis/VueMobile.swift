@@ -15,6 +15,7 @@ enum IdentiteMobile {
 struct VueMobile: View {
     @ObservedObject var modele: ModeleMobile
     @State private var noteASupprimer: NoteMobile?
+    @State private var confirmeAbandon = false
     @State private var joueur: AVAudioPlayer?
 
     var body: some View {
@@ -104,6 +105,13 @@ struct VueMobile: View {
             }
             Button("Annuler", role: .cancel) { noteASupprimer = nil }
         }
+        .alert("Effacer cet enregistrement ?", isPresented: $confirmeAbandon) {
+            // Une interruption du système a pu sauvegarder la session pendant la question.
+            Button("Effacer", role: .destructive) { if modele.etat == .noteVocale { modele.annuler() } }
+            Button("Continuer l’enregistrement", role: .cancel) {}
+        } message: {
+            Text("L’enregistrement continue pendant cette question. Une fois effacé, il ne pourra pas être récupéré.")
+        }
     }
 
     @ViewBuilder private func commandes(dictee: Bool) -> some View {
@@ -130,7 +138,13 @@ struct VueMobile: View {
                 .buttonStyle(.borderedProminent)
                 .tint(ecoute ? Color.red : IdentiteMobile.action)
                 .disabled(occupe || (modele.actif && !ecoute) || modele.audioEnAttente)
-                if modele.actif { Button("Annuler") { modele.annuler() }.frame(minHeight: 44) }
+                if modele.actif {
+                    // Une dictée annulée garde le texte d'avant ; une session, elle, serait perdue.
+                    Button("Annuler") { if modele.etat == .noteVocale { confirmeAbandon = true } else { modele.annuler() } }
+                        .frame(minHeight: 44)
+                        // Sans ce style, toucher la ligne n'importe où dans la liste vaut « Annuler ».
+                        .buttonStyle(.borderless)
+                }
             }
         }
     }

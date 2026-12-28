@@ -18,7 +18,7 @@ export const ETAT_INCONNU: EtatInstance = {
 
 // Fonctions de la note qui n'ont pas le nom d'une entrée du menu.
 const VUES: Record<string, string> = {
-  Inbox: 'cockpit',
+  Inbox: 'messages',
   'Relais internes': 'relais',
   Gestion: 'gestion',
   'Feuille de route de l’OS': 'feuille-de-route-os',
@@ -265,7 +265,7 @@ export function moteur(etat: EtatInstance, instance: InstanceSummary): EtapeMote
       nom: 'L’IA propose',
       mention: null,
       texte: 'Brouillons, tâches et corrections sont déposés dans l’Inbox ou sur l’écran concerné.',
-      vue: 'cockpit',
+      vue: 'messages',
     },
     {
       id: 'validation',

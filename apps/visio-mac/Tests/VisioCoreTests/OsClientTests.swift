@@ -51,7 +51,7 @@ final class FauxServeur: URLProtocol {
         let note = #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Idée fictive.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}]}"#
         FauxServeur.reponses = [(404, "{}"), (200, "{}"), (200, "{}"), (200, "{}"), (200, note)]
         try await c.deposerDicteeAutis(id: id, audio: audio)
-        #expect(try await c.attendreNoteAutis(id, pause: {}) == "Idée fictive.")
+        #expect(try await c.attendreNoteAutis(id, pause: {}) == DicteeTranscrite(texte: "Idée fictive.", relectureEchouee: false))
         #expect(FauxServeur.requetes.map(\.httpMethod) == ["GET", "PUT", "POST", "POST", "GET"])
         #expect(FauxServeur.requetes[2].url?.path == "/api/autis/notes/\(id)/morceaux/0")
         #expect(FauxServeur.corps[2] == audio)
@@ -79,8 +79,15 @@ final class FauxServeur: URLProtocol {
         let brut = #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Texte brut.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}],"relecture":{"etat":"en_cours"}}"#
         let corrige = brut.replacingOccurrences(of: "Texte brut.", with: "Texte corrigé.").replacingOccurrences(of: "en_cours", with: "corrige")
         FauxServeur.reponses = [(200, brut), (200, corrige)]
-        #expect(try await c.attendreNoteAutis(id, pause: {}) == "Texte corrigé.")
+        #expect(try await c.attendreNoteAutis(id, pause: {}) == DicteeTranscrite(texte: "Texte corrigé.", relectureEchouee: false))
         #expect(FauxServeur.requetes.count == 2)
+    }
+
+    @Test func rendLeTexteBrutQuandLaRelectureEchoue() async throws {
+        let c = client()
+        let id = "b7216363-b54c-48af-a312-144c96586684"
+        FauxServeur.reponses = [(200, #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Texte brut.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}],"relecture":{"etat":"echec","erreur":"Crédits épuisés."}}"#)]
+        #expect(try await c.attendreNoteAutis(id, pause: {}) == DicteeTranscrite(texte: "Texte brut.", relectureEchouee: true))
     }
 
     @Test func relanceLaRelectureDUneVisio() async throws {

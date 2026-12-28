@@ -20,6 +20,15 @@ public struct NoteCommuneAutis: Decodable, Sendable {
     public let morceaux: [Morceau]
 }
 
+public struct DicteeTranscrite: Equatable, Sendable {
+    public let texte: String
+    public let relectureEchouee: Bool
+    public init(texte: String, relectureEchouee: Bool) {
+        self.texte = texte
+        self.relectureEchouee = relectureEchouee
+    }
+}
+
 public protocol ServeurNotesAutis: Sendable {
     func deposerDicteeAutis(id: String, audio: Data) async throws
 }
@@ -77,7 +86,7 @@ extension OsClient: ServeurNotesAutis {
 
     public func attendreNoteAutis(_ id: String, pause: @Sendable () async throws -> Void = {
         try await Task.sleep(nanoseconds: 1_000_000_000)
-    }) async throws -> String {
+    }) async throws -> DicteeTranscrite {
         let fin = Date().addingTimeInterval(600)
         while Date() < fin {
             try Task.checkCancellation()
@@ -85,14 +94,12 @@ extension OsClient: ServeurNotesAutis {
             if let echec = n.morceaux.first(where: { $0.etat == "echec" }) {
                 throw OsErreur(statut: 0, message: echec.erreur ?? "Le son est conservé. Réessayez depuis Mes notes.")
             }
-            if n.relecture?.etat == "echec" {
-                throw OsErreur(statut: 0, message: "La relecture IA n’a pas abouti. Le texte brut et le son restent dans Mes notes ; réessayez depuis la note.")
-            }
             if !n.attendRelecture && n.termine && !n.morceaux.isEmpty && n.morceaux.allSatisfy({ $0.etat == "pret" }) {
                 guard !n.texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw OsErreur(statut: 0, message: "Aucune parole reconnue. Le son reste conservé dans Mes notes.")
                 }
-                return n.texte
+                // La relecture améliore le texte ; son échec ne doit pas en priver l'utilisateur.
+                return DicteeTranscrite(texte: n.texte, relectureEchouee: n.relecture?.etat == "echec")
             }
             try await pause()
         }
