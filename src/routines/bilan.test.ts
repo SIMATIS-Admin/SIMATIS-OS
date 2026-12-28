@@ -25,6 +25,7 @@ describe('bilan du matin', () => {
   let t: TestApp;
   let propre: Instance;
   let mandat: Instance;
+  let demo: Instance;
 
   const dans = <T>(i: Instance, fn: (tx: Tx) => Promise<T>) => withInstance(t.app.db, i.id, fn);
   const dater = (i: Instance, id: string, dates: Partial<typeof executions.$inferInsert>) =>
@@ -70,18 +71,23 @@ describe('bilan du matin', () => {
 
   beforeAll(async () => {
     t = await setupTestApp();
-    propre = await createInstance(t.owner.db, { slug: 'atelier', nom: 'Atelier', type: 'propre' });
+    propre = await createInstance(t.owner.db, {
+      slug: 'atelier',
+      nom: 'Atelier',
+      type: 'propre',
+      config: { modules: ['cerveau'] },
+    });
     mandat = await createInstance(t.owner.db, {
       slug: 'mandat-a',
       nom: 'Mandat A',
       type: 'mandat',
     });
-    await createInstance(t.owner.db, { slug: 'demo', nom: 'Démo', type: 'prospect' });
+    demo = await createInstance(t.owner.db, { slug: 'demo', nom: 'Démo', type: 'prospect' });
   });
   afterAll(() => t.drop());
   beforeEach(async () => {
     await t.owner.db.delete(postes);
-    for (const i of [propre, mandat]) await dans(i, (tx) => tx.delete(executions));
+    for (const i of [propre, mandat, demo]) await dans(i, (tx) => tx.delete(executions));
   });
 
   describe('périmètre', () => {
@@ -131,6 +137,23 @@ describe('bilan du matin', () => {
       expect((await bilan(a('08:00'))).blocage?.type).toBe('mac');
     });
 
+    it('l’état du Mac et de Claude est toujours donné, même quand rien n’attend', async () => {
+      expect((await bilan(a('08:00'))).poste).toEqual({ etat: 'jamais', claude: 'ok' });
+      await poste(a('08:00'), 'limite');
+      expect((await bilan(a('08:00'))).poste).toEqual({ etat: 'eveille', claude: 'limite' });
+      expect((await bilan(a('09:00'))).poste).toEqual({ etat: 'muet', claude: 'limite' });
+    });
+
+    it('un envoi SalesNav n’attend pas le réveil du Mac : il ne compte pas', async () => {
+      await poste(a('06:12'));
+      const actif = (v: boolean) =>
+        dans(propre, (tx) => modifierRoutine(tx, 'salesnav', { actif: v }));
+      await actif(true);
+      await demander(propre, 'salesnav', a('07:59'), 'pilote');
+      expect(await bilan(a('08:00'))).toMatchObject({ blocage: null, enAttente: 0 });
+      await actif(false);
+    });
+
     it('exécuteur jamais vu : le Mac, sans date', async () => {
       await demander(mandat, 'inbox', a('06:30'));
       expect((await bilan(a('08:00'))).blocage).toEqual({ type: 'mac', depuis: null });
@@ -164,6 +187,30 @@ describe('bilan du matin', () => {
       expect((await bilan(a('08:00'))).echecs).toEqual([]);
     });
 
+    it('un lancement du pilote raté n’efface pas le passage réussi du matin', async () => {
+      await finir(mandat, 'quotidienne', a('07:00'));
+      await echouer(mandat, 'quotidienne', a('07:50'), 'skill', 'pilote');
+      expect((await bilan(a('08:00'))).echecs).toEqual([]);
+      expect(await cellule(a('08:00'), 'quotidienne')).toMatchObject({
+        etat: 'fait',
+        heure: a('07:00').toISOString(),
+      });
+    });
+
+    it('passage prévu raté, puis raté aussi par le pilote : toujours un échec', async () => {
+      await echouer(mandat, 'inbox', a('06:31'), 'skill');
+      await echouer(mandat, 'inbox', a('07:30'), 'skill', 'pilote');
+      expect((await bilan(a('08:00'))).echecs).toHaveLength(1);
+    });
+
+    it('la question d’un partenaire sera reposée : un échec seulement au troisième raté', async () => {
+      await echouer(propre, 'question', a('06:31'), 'interrompue');
+      await echouer(propre, 'question', a('07:32'), 'skill');
+      expect((await bilan(a('08:00'))).echecs).toEqual([]);
+      await echouer(propre, 'question', a('08:33'), 'skill');
+      expect((await bilan(a('09:00'))).echecs).toHaveLength(1);
+    });
+
     it('un lancement du pilote, sans passage prévu, ne remonte pas ici', async () => {
       await echouer(mandat, 'hebdo', a('07:00'), 'arret', 'pilote');
       expect((await bilan(a('08:00'))).echecs).toEqual([]);
@@ -178,7 +225,7 @@ describe('bilan du matin', () => {
       });
     });
 
-    it('mise en pause depuis : ni échec à signaler, ni « rien à faire »', async () => {
+    it('mise en pause depuis : ni échec à signaler, ni « rien à faire » ; réactivée, elle repart', async () => {
       await echouer(mandat, 'inbox', a('06:31'), 'skill');
       await demander(mandat, 'quotidienne', a('07:00'));
       const actif = (v: boolean) =>
@@ -193,6 +240,7 @@ describe('bilan du matin', () => {
       } finally {
         await actif(true);
       }
+      expect(await cellule(a('08:00'), 'quotidienne')).toMatchObject({ etat: 'attente' });
     });
 
     it('un échec d’hier ne compte plus', async () => {
@@ -251,6 +299,18 @@ describe('bilan du matin', () => {
         detail: 'Non fait',
       });
       expect((await bilan(a('08:00'))).echecs).toHaveLength(1);
+    });
+
+    it('Inbox arrêtée faute de messagerie : le tri n’a pas eu lieu', async () => {
+      await echouer(mandat, 'inbox', a('06:31'), 'connexion');
+      expect(await cellule(a('08:00'), 'tri')).toMatchObject({ etat: 'repos', detail: 'Non fait' });
+    });
+
+    it('une démo ne tourne qu’à la demande : rien n’y attend jamais', async () => {
+      const cases = async (le: Date) => (await bilan(le, demo)).espaces[0]?.cases ?? [];
+      expect((await cases(a('09:00'))).map((c) => c.etat)).toEqual(Array(4).fill('demande'));
+      await finir(demo, 'inbox', a('08:30'), 'pilote');
+      expect((await cases(a('09:00')))[0]).toMatchObject({ cle: 'inbox', etat: 'fait' });
     });
 
     it('en pause ou à la demande', async () => {

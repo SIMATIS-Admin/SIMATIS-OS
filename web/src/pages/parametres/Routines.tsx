@@ -8,7 +8,7 @@ import {
   type Sante,
   type SanteRoutine,
 } from '../../api.js';
-import { texteEchecs, useBilanRoutines } from '../../bilanRoutines.js';
+import { texteEchecs, texteEtat, useBilanRoutines } from '../../bilanRoutines.js';
 import { Icon } from '../../icons.js';
 import { Matin } from './Matin.js';
 
@@ -387,26 +387,33 @@ export function RoutinesParametres({
   const [list, setList] = useState<RoutineInfo[] | null>(null);
   const [sante, setSante] = useState<Sante | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { bilan, alerte } = useBilanRoutines(slug);
+  const { bilan, alerte, relire } = useBilanRoutines(slug);
   const load = useCallback(() => {
     fetchRoutines(slug).then(setList, (e: unknown) => setError(String(e)));
-    fetchSante(slug).then(setSante, (e: unknown) => setError(String(e)));
   }, [slug]);
   useEffect(load, [load]);
-  if (error) return <div className="empty">{error}</div>;
-  if (!list || !sante) return null;
+  // Ce qui manque aux routines change avec le Mac et Claude : relu en même temps que le bilan.
+  useEffect(() => {
+    fetchSante(slug).then(setSante, (e: unknown) => setError(String(e)));
+  }, [slug, bilan]);
+  const change = () => {
+    load();
+    relire();
+  };
+  // Une fois l'écran affiché, une relecture manquée ne l'efface pas.
+  if (!list || !sante) return error ? <div className="empty">{error}</div> : null;
   const pretes = sante.routines.filter((r) => r.feu === 'ok').length;
-  const jamaisVu = !sante.executeur.vuLe;
+  const poste = bilan?.poste;
+  const jamaisVu = poste ? poste.etat === 'jamais' : !sante.executeur.vuLe;
   const echecs = bilan?.echecs.length ?? 0;
-  const pret = sante.executeur.actif && pretes > 0 && !alerte && !echecs;
+  const pret =
+    poste?.etat === 'eveille' && poste.claude === 'ok' && pretes > 0 && !alerte && !echecs;
   const ton = !bilan ? 'blue' : pret ? 'green' : 'amber';
-  const etatPoste = sante.executeur.actif
-    ? bilan
-      ? 'Le Mac et Claude répondent.'
-      : 'Le Mac répond.'
-    : jamaisVu
-      ? "L'exécuteur n'a jamais tourné sur le Mac : les routines sont demandées mais personne ne les lance."
-      : 'Le Mac ne répond pas : les prochaines routines partiront à son réveil.';
+  const etatPoste = poste
+    ? texteEtat(poste)
+    : sante.executeur.actif
+      ? 'Le Mac répond.'
+      : texteEtat({ etat: jamaisVu ? 'jamais' : 'muet', claude: 'ok' });
   return (
     <>
       <div className={`alert rt-bandeau ${ton}`} style={{ marginBottom: 18 }} role="status">
@@ -438,7 +445,7 @@ export function RoutinesParametres({
               slug={slug}
               r={r}
               sante={s}
-              onChange={load}
+              onChange={change}
               onConnexions={onConnexions}
             />
           ) : null;

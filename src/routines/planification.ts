@@ -221,6 +221,12 @@ export const aReprendre = ({ cle, actif }: Pick<Routine, 'cle' | 'actif'>, essai
   );
 };
 
+// La question d'un partenaire est reposée une heure après chaque raté (voir plus haut) : elle n'est
+// en échec qu'au bout de plusieurs de suite.
+export const questionAReprendre = ({ cle }: Pick<Routine, 'cle'>, essais: Execution[]) =>
+  cle === 'question' &&
+  (essais.length < ESSAIS_MAX || essais.slice(0, ESSAIS_MAX).some((e) => e.statut !== 'echouee'));
+
 // Refait dans la journée ce qui a été interrompu, si rien d'autre n'a été lancé depuis.
 async function reprendre(tx: Tx, debutJour: Date, maintenant: Date): Promise<number> {
   const duJour = await tx

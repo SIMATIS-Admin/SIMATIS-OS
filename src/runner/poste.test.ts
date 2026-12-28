@@ -1,5 +1,5 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { causeArret } from './arret.js';
@@ -67,6 +67,24 @@ describe('ouvrirConnexion', () => {
       await vi.waitFor(async () =>
         expect((await lignes()).filter((l) => l === 'fermee')).toHaveLength(2),
       );
+      await rm(dossier, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('ouvrirConnexion, environnement', () => {
+  it('donne USER à Claude, comme à la lecture de sa session', async () => {
+    const dossier = await mkdtemp(path.join(tmpdir(), 'faux-claude-'));
+    const vu = path.join(dossier, 'user');
+    const claude = path.join(dossier, 'claude');
+    await writeFile(claude, `#!/bin/sh\nprintf %s "$USER" > "${vu}"\n`, { mode: 0o755 });
+    const avant = process.env.USER;
+    delete process.env.USER;
+    try {
+      ouvrirConnexion(claude);
+      await vi.waitFor(async () => expect(await readFile(vu, 'utf8')).toBe(userInfo().username));
+    } finally {
+      if (avant !== undefined) process.env.USER = avant;
       await rm(dossier, { recursive: true, force: true });
     }
   });

@@ -1877,6 +1877,10 @@ export type CaseRoutine = {
 };
 export type BilanRoutines = {
   jour: string;
+  poste: {
+    etat: 'eveille' | 'muet' | 'jamais';
+    claude: 'ok' | 'deconnecte' | 'limite' | 'reseau';
+  };
   blocage: { type: 'deconnecte' | 'limite' | 'reseau' | 'mac'; depuis: string | null } | null;
   enAttente: number;
   echecs: { slug: string; espace: string; routine: string; detail: string | null }[];

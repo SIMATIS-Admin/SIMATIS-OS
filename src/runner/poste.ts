@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import type { EtatPoste } from '../routines/schema.js';
+import { envClaude } from './arret.js';
 
 // La nuit, macOS se réveille quelques secondes tous les quarts d'heure, sans affichage : une routine
 // prise à ce moment-là se fige aussitôt. Sans réponse lisible (autre système), on suppose l'éveil.
@@ -42,6 +43,7 @@ export function ouvrirConnexion(claude: string): void {
   const enfant = spawn(claude, ['auth', 'login', '--claudeai'], {
     stdio: 'ignore',
     timeout: CONNEXION_MS,
+    env: envClaude(),
   });
   connexionOuverte = enfant;
   enfant.on('error', () => console.error('runner : la connexion de Claude ne s’ouvre pas.'));

@@ -7,10 +7,10 @@ import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { concerne, paramsOf, ROUTINES } from './params.js';
-import { aReprendre, heurePrevue, PLANIFIE } from './planification.js';
+import { aReprendre, heurePrevue, PLANIFIE, questionAReprendre } from './planification.js';
 import { dernierPoste } from './sante.js';
 import { executions, type CleRoutine, type Execution, type Routine } from './schema.js';
-import { listerRoutines } from './service.js';
+import { listerRoutines, nonRetiree } from './service.js';
 
 const FUSEAU = 'Europe/Paris';
 
@@ -32,6 +32,11 @@ export type EtatCase =
   | 'pause'
   | 'demande';
 export type Case = { cle: Colonne; etat: EtatCase; heure: string | null; detail: string | null };
+// `muet` : l'exécuteur a déjà tourné, mais ne donne plus signe de vie.
+export type PosteBilan = {
+  etat: 'eveille' | 'muet' | 'jamais';
+  claude: 'ok' | 'deconnecte' | 'limite' | 'reseau';
+};
 export type Blocage = {
   type: 'deconnecte' | 'limite' | 'reseau' | 'mac';
   depuis: string | null;
@@ -44,7 +49,12 @@ const uneCase = (
   detail: string | null = null,
 ): Case => ({ cle, etat, heure: heure?.toISOString() ?? null, detail });
 
-// Ce que dit la dernière exécution du jour.
+// Le passage du jour qui compte. Un lancement du pilote raté se suit là où il a cliqué : il n'efface
+// ni ne remplace ce qui a été préparé avant lui.
+const retenu = (essais: Execution[]) =>
+  essais.find((e) => e.statut !== 'echouee' || e.demandePar === PLANIFIE) ?? essais[0];
+
+// Ce que dit une exécution du jour.
 function passee(cle: Colonne, dernier: Execution, refaite: boolean): Case {
   const { statut, rapport, debut, fin } = dernier;
   if (statut === 'demandee') return uneCase(cle, 'attente');
@@ -81,8 +91,8 @@ function aVenir(
       return uneCase(cle, 'attente');
     case 'fait':
     case 'rien':
-    case 'connexion':
       return uneCase(cle, 'rien');
+    case 'connexion':
     case 'echec':
       return uneCase(cle, 'repos', null, 'Non fait');
     default:
@@ -97,6 +107,7 @@ async function espace(tx: Tx, instance: Instance, jour: string, maintenant: Date
     .where(
       and(
         eq(executions.instanceId, currentInstance),
+        nonRetiree,
         gte(executions.createdAt, zoned(jour, '00:00', FUSEAU)),
       ),
     )
@@ -109,11 +120,11 @@ async function espace(tx: Tx, instance: Instance, jour: string, maintenant: Date
     const routine = routines.find((r) => r.cle === cle);
     if (!routine) continue;
     const essais = passages(cle);
-    const [dernier] = essais;
-    // Mise en pause avant son passage : la demande retirée ne dit rien d'utile.
-    if (!routine.actif && (!dernier || dernier.rapport?.cause === 'rien'))
-      cases.push(uneCase(cle, 'pause'));
-    else if (dernier) cases.push(passee(cle, dernier, aReprendre(routine, essais)));
+    const passage = retenu(essais);
+    if (passage) cases.push(passee(cle, passage, aReprendre(routine, essais)));
+    else if (!routine.actif) cases.push(uneCase(cle, 'pause'));
+    // Une démo n'est jamais planifiée : rien n'y attend.
+    else if (instance.type === 'prospect') cases.push(uneCase(cle, 'demande'));
     else
       cases.push(
         aVenir(
@@ -127,14 +138,14 @@ async function espace(tx: Tx, instance: Instance, jour: string, maintenant: Date
 
   const echecs = routines.flatMap((r) => {
     const essais = passages(r.cle);
-    const [dernier] = essais;
-    // Un lancement du pilote se suit là où il a cliqué : seuls comptent les passages prévus.
+    const passage = retenu(essais);
     if (
       !r.actif ||
-      dernier?.statut !== 'echouee' ||
-      dernier.rapport?.cause === 'connexion' ||
-      !essais.some((e) => e.demandePar === PLANIFIE) ||
-      aReprendre(r, essais)
+      passage?.statut !== 'echouee' ||
+      passage.demandePar !== PLANIFIE ||
+      passage.rapport?.cause === 'connexion' ||
+      aReprendre(r, essais) ||
+      questionAReprendre(r, essais)
     )
       return [];
     return [
@@ -142,7 +153,7 @@ async function espace(tx: Tx, instance: Instance, jour: string, maintenant: Date
         slug: instance.slug,
         espace: instance.nom,
         routine: ROUTINES.find((x) => x.cle === r.cle)?.nom ?? r.cle,
-        detail: dernier.rapport?.echec[0] ?? null,
+        detail: passage.rapport?.echec[0] ?? null,
       },
     ];
   });
@@ -152,7 +163,8 @@ async function espace(tx: Tx, instance: Instance, jour: string, maintenant: Date
     nom: instance.nom,
     cases,
     echecs,
-    enAttente: duJour.filter((e) => e.statut === 'demandee').length,
+    // Un envoi SalesNav est abandonné au bout de quelques minutes : il n'attend pas le Mac.
+    enAttente: duJour.filter((e) => e.statut === 'demandee' && e.routine !== 'salesnav').length,
   };
 }
 
@@ -166,6 +178,10 @@ export async function bilanRoutines(db: Database, instance: Instance, maintenant
 
   const { poste, enVie } = await dernierPoste(db, maintenant);
   const claude = poste?.etat?.claude ?? 'ok';
+  const etatPoste: PosteBilan = {
+    etat: enVie ? 'eveille' : poste ? 'muet' : 'jamais',
+    claude,
+  };
   let blocage: Blocage | null = null;
   if (!enVie) {
     // Un Mac éteint n'est un problème que s'il fait attendre quelque chose.
@@ -175,6 +191,7 @@ export async function bilanRoutines(db: Database, instance: Instance, maintenant
 
   return {
     jour,
+    poste: etatPoste,
     blocage,
     enAttente,
     echecs: espaces.flatMap((e) => e.echecs),

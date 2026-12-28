@@ -457,6 +457,7 @@ describe('Aujourdhui', () => {
   describe('routines bloquées', () => {
     const bilan = (b: Partial<BilanRoutines> = {}): BilanRoutines => ({
       jour: JOUR,
+      poste: { etat: 'eveille', claude: 'ok' },
       blocage: null,
       enAttente: 0,
       echecs: [],
@@ -512,6 +513,30 @@ describe('Aujourdhui', () => {
       expect(await screen.findByText('Le Mac ne répond pas.')).toBeTruthy();
       expect(bouton('Reconnecter Claude')).toBeTruthy();
     });
+
+    it.each([
+      ['page ouverte', 4 * 60_000, 6 * 60_000, /^La page de connexion s’ouvre/],
+      ['refus', 20_000, 70_000, /^Le Mac ne répond pas\.$/],
+    ] as const)(
+      '%s : le message du clic s’efface quand il n’est plus vrai',
+      async (cas, encore, fini, texte) => {
+        vi.useFakeTimers({ now: new Date(a('09:00')), shouldAdvanceTime: true });
+        api.fetchBilanRoutines.mockImplementation(() =>
+          Promise.resolve(bilan({ blocage: { type: 'deconnecte', depuis: a('05:10') } })),
+        );
+        if (cas === 'refus')
+          api.reconnecterClaude.mockRejectedValue(new Error('Le Mac ne répond pas.'));
+        else api.reconnecterClaude.mockResolvedValue({ ok: true });
+        await afficher();
+        fireEvent.click(await screen.findByRole('button', { name: 'Reconnecter Claude' }));
+        await screen.findByText(texte);
+        await act(() => vi.advanceTimersByTimeAsync(encore));
+        expect(screen.queryByText(texte)).toBeTruthy();
+        await act(() => vi.advanceTimersByTimeAsync(fini - encore));
+        expect(screen.queryByText(texte)).toBeNull();
+        expect(bouton('Reconnecter Claude')).toBeTruthy();
+      },
+    );
 
     it.each([
       ['limite', 1, 'Limite d’usage de Claude atteinte : 1 routine attend et partira toute seule.'],

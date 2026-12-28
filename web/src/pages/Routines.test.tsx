@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoutinesParametres } from './parametres/Routines.js';
 
@@ -76,6 +76,7 @@ const uneCase = (cle: string, etat: string, heure: string | null = null, detail 
 });
 const BILAN = {
   jour: '2026-10-09',
+  poste: { etat: 'eveille', claude: 'ok' },
   blocage: null,
   enAttente: 0,
   echecs: [],
@@ -201,6 +202,66 @@ describe('Routines Claude screens', () => {
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/reconnecter'))).toBe(true),
     );
+  });
+
+  it('le bandeau suit le bilan, relu sans cesse, et non une lecture ancienne', async () => {
+    // `executeur` dit encore « jamais vu » : le Mac s'est réveillé depuis.
+    render(<RoutinesParametres slug="demo" />);
+    const bandeau = await screen.findByRole('status');
+    await waitFor(() => expect(bandeau.textContent).toContain('Le Mac et Claude répondent.'));
+    cleanup();
+    executeur = { actif: true, poste: 'Mac', vuLe: '2026-10-09T06:00:00Z' };
+    bilan = { ...BILAN, poste: { etat: 'muet', claude: 'ok' } };
+    render(<RoutinesParametres slug="demo" />);
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toContain('Le Mac ne répond pas'),
+    );
+    expect(screen.getByRole('status').className).not.toContain('green');
+  });
+
+  it.each([
+    ['limite', /Limite d’usage de Claude atteinte : les prochaines routines attendront/],
+    ['reseau', /Claude ne répond pas : les prochaines routines attendront/],
+  ])('%s sans rien en attente : le bandeau ne dit pas que tout va bien', async (claude, texte) => {
+    executeur = { actif: true, poste: 'Mac', vuLe: '2026-10-09T06:00:00Z' };
+    bilan = { ...BILAN, poste: { etat: 'eveille', claude } };
+    render(<RoutinesParametres slug="demo" />);
+    expect(await screen.findByText(texte)).toBeTruthy();
+    expect(screen.getByRole('status').className).not.toContain('green');
+  });
+
+  it('un réglage changé se voit aussitôt dans le tableau du matin', async () => {
+    render(<RoutinesParametres slug="demo" />);
+    await screen.findByRole('table', { name: 'Ce matin' });
+    const lectures = () => calls.filter((c) => c.url.endsWith('/routines/bilan')).length;
+    const avant = lectures();
+    fireEvent.click(screen.getByLabelText('Appels'));
+    await waitFor(() => expect(lectures()).toBe(avant + 1));
+  });
+
+  it('chaque relecture du bilan relit aussi ce qui manque aux routines', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<RoutinesParametres slug="demo" />);
+      await screen.findByRole('table', { name: 'Ce matin' });
+      const lectures = () => calls.filter((c) => c.url.endsWith('/routines/sante')).length;
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      const avant = lectures();
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+      expect(lectures()).toBe(avant + 1);
+      // Une coupure d'un instant ne remplace pas l'écran par une erreur.
+      const lire = globalThis.fetch;
+      vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+        url.endsWith('/routines/sante')
+          ? Promise.reject(new Error('coupure fictive'))
+          : lire(url, init),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+      expect(screen.getByRole('table', { name: 'Ce matin' })).toBeTruthy();
+      expect(screen.queryByText(/coupure fictive/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tant que le bilan n’est pas lu, le bandeau n’annonce pas que tout va bien', async () => {
