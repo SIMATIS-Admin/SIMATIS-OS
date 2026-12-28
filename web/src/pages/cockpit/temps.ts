@@ -106,9 +106,14 @@ const joindre = (r: Mails, c: CandidatCockpit) => {
   }
   r.taches.push(c);
 };
-// Un mail seul n'a rien à regrouper : il garde sa carte et ses gestes.
+// Un mail seul n'a rien à regrouper : il garde sa carte et ses gestes, sauf si c'est Claude qui le
+// prépare, ce que seule la carte des mails sait dire.
 const alleger = (lignes: LigneCockpit[]): LigneCockpit[] =>
-  lignes.map((l) => (l.genre === 'mails' && l.taches.length === 1 ? (l.taches[0] ?? l) : l));
+  lignes.map((l) =>
+    l.genre === 'mails' && l.taches.length === 1 && l.mail !== 'prete' && l.mail !== 'attendue'
+      ? (l.taches[0] ?? l)
+      : l,
+  );
 
 // Prend les cartes dans l'ordre du serveur tant qu'elles tiennent ; une carte trop longue est
 // sautée. Les mails rejoignent un à un la carte de leur espace, à leur rang : ils ne prennent
@@ -119,6 +124,11 @@ export function remplir(candidats: CandidatCockpit[], minutes: number) {
   let autres: CandidatCockpit[] = [];
   let reste = Math.max(0, minutes);
   for (const c of candidats) {
+    // Claude écrira ce mail : il ne prend pas de temps aujourd'hui.
+    if (c.mail === 'attendue') {
+      autres.push(c);
+      continue;
+    }
     const groupe = c.mail ? groupes.get(cleDe(c)) : undefined;
     if (groupe && connait(groupe, c)) {
       joindre(groupe, c);

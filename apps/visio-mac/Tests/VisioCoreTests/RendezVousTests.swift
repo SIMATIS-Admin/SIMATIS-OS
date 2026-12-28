@@ -26,6 +26,19 @@ import Foundation
         #expect(ordre.first?.id == "fini")
     }
 
+    @Test func preselectionneLeRendezVousEnCoursLePlusRecemmentCommence() {
+        let liste = [rdv("journee", debut: 0, fin: 80_000), rdv("reunion", debut: 3_000, fin: 6_000),
+                     rdv("suivant", debut: 6_000, fin: 9_000)]
+        #expect(rendezVousDuMoment(liste, maintenant: Date(timeIntervalSince1970: 5_900))?.id == "reunion")
+    }
+
+    @Test func preselectionneCeluiQuiCommenceDansDixMinutesMaisPasPlusTard() {
+        let liste = [rdv("fini", debut: 0, fin: 3_600), rdv("proche", debut: 5_000, fin: 8_000)]
+        #expect(rendezVousDuMoment(liste, maintenant: Date(timeIntervalSince1970: 4_400))?.id == "proche")
+        #expect(rendezVousDuMoment(liste, maintenant: Date(timeIntervalSince1970: 4_399)) == nil)
+        #expect(rendezVousDuMoment(liste, maintenant: Date(timeIntervalSince1970: 3_600))  == nil)
+    }
+
     @Test func decodeLaReponseDeLOSAvecDatesISO() throws {
         let json = """
         [{"id":"os:v1","titre":"V - Atelier Fictif x Simatis","debut":"2026-10-12T08:00:00.000Z",

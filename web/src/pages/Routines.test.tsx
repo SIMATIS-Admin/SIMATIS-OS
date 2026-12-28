@@ -17,7 +17,7 @@ const routine = {
   etapes: ['Lire les tâches de relance échues et du jour', 'Rédiger les brouillons, à valider'],
   skill: 'relance-quotidienne',
   actif: true,
-  params: { heure: '7h00', jours: 'Jours ouvrés', canaux: ['email', 'appel'], max: 20 },
+  params: { heure: '7h00', jours: 'Jours ouvrés', canaux: ['email', 'appel'], aRelire: 8 },
   rythme: 'Chaque jour ouvré à 7h00, ou à la demande',
   derniere: null,
 };
@@ -41,7 +41,7 @@ const sante = {
       nom: 'Routine quotidienne de relance',
       skill: 'relance-quotidienne',
       actif: true,
-      resume: 'Chaque jour ouvré à 7h00, prépare au plus 20 relances par email.',
+      resume: 'Chaque jour ouvré à 7h00, garde au plus 8 relances par email à relire.',
       feu: 'manque',
       controles: [
         {

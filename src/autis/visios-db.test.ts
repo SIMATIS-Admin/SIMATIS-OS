@@ -37,12 +37,20 @@ it('ne copie que les transcriptions terminées de l’instance configurée, sous
       new Date(),
       'rdv',
     ]);
-    await f.insere(i, 'enregistrements_visio', 'rendez_vous_id, statut, transcript, resume', [
-      rdv,
-      'transcrit',
-      `Texte fictif ${i.slug}.`,
-      'Résumé fictif.',
-    ]);
+    const transcrit = await f.insere(
+      i,
+      'enregistrements_visio',
+      'rendez_vous_id, statut, transcript, resume',
+      [rdv, 'transcrit', `Texte fictif ${i.slug}.`, 'Résumé fictif.'],
+    );
+    // Trois morceaux de trente secondes par piste : le dernier commence à une minute.
+    for (const [rang, debutMs] of [0, 30_000, 60_000].entries())
+      await f.insere(i, 'morceaux_visio', 'enregistrement_id, piste, rang, debut_ms', [
+        transcrit,
+        'moi',
+        rang,
+        debutMs,
+      ]);
     await f.insere(i, 'enregistrements_visio', 'rendez_vous_id, statut, transcript', [
       rdv,
       'en_cours',
@@ -57,4 +65,5 @@ it('ne copie que les transcriptions terminées de l’instance configurée, sous
     '## Résumé\n\nRésumé fictif.\n\n## Transcription\n\nTexte fictif autis-a.',
   );
   expect(liste[0]?.envoi).toBeUndefined();
+  expect(liste[0]?.sourceVisio?.secondes).toBe(90);
 });

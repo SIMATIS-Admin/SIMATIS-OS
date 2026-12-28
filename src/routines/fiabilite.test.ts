@@ -2,12 +2,13 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { configureConnexion } from '../connexions/service.js';
-import { opportunites, taches } from '../crm/schema.js';
+import { contacts, opportunites, taches } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { sujets } from '../inbox/schema.js';
 import { createInstance } from '../instances/service.js';
+import { propositions } from '../propositions/schema.js';
 import { resume, ROUTINES } from './params.js';
 import { planifier } from './planification.js';
 import { executions, routines, type CauseExecution, type CleRoutine } from './schema.js';
@@ -57,6 +58,25 @@ describe('Routines fiables', () => {
         await modifierRoutine(tx, r.cle, { actif: cles.includes(r.cle) });
     });
 
+  const tache = (canal: 'email' | 'appel', avecPersonne = true) =>
+    dans(async (tx) => {
+      const [c] = await tx
+        .insert(contacts)
+        .values({ instanceId: i.id, nom: 'Camille Exemple', email: 'camille@exemple.test' })
+        .returning({ id: contacts.id });
+      const [l] = await tx
+        .insert(taches)
+        .values({
+          instanceId: i.id,
+          titre: 'Relance fictive',
+          canal,
+          echeance: a('08:00'),
+          contactId: avecPersonne ? c!.id : null,
+        })
+        .returning({ id: taches.id });
+      return { contactId: c!.id, tacheId: l!.id };
+    });
+
   beforeAll(async () => {
     t = await setupTestApp();
     i = await createInstance(t.owner.db, { slug: 'mandat-a', nom: 'Mandat A', type: 'mandat' });
@@ -65,7 +85,9 @@ describe('Routines fiables', () => {
   beforeEach(async () => {
     await dans(async (tx) => {
       await tx.delete(executions);
+      await tx.delete(propositions);
       await tx.delete(taches);
+      await tx.delete(contacts);
       await tx.delete(opportunites);
       await configureConnexion(tx, { kind: 'messagerie', fournisseur: 'infomaniak', reglages: {} });
     });
@@ -167,14 +189,7 @@ describe('Routines fiables', () => {
           origine: 'os',
         }),
       );
-      await dans((tx) =>
-        tx.insert(taches).values({
-          instanceId: i.id,
-          titre: 'Relance fictive',
-          canal: 'email',
-          echeance: a('08:00'),
-        }),
-      );
+      await tache('email');
       await seulement('inbox', 'quotidienne', 'tri', 'nettoyage');
       await planifier(t.app.db, a('07:01'));
       await seulement('tri', 'nettoyage');
@@ -358,13 +373,6 @@ describe('Routines fiables', () => {
   });
 
   describe('rien à faire', () => {
-    const tache = (canal: 'email' | 'appel') =>
-      dans((tx) =>
-        tx
-          .insert(taches)
-          .values({ instanceId: i.id, titre: 'Relance fictive', canal, echeance: a('08:00') }),
-      );
-
     it('relance quotidienne sans tâche due : notée, jamais lancée', async () => {
       await seulement('quotidienne');
       expect(await planifier(t.app.db, a('07:01'))).toBe(0);
@@ -380,6 +388,31 @@ describe('Routines fiables', () => {
       await tache('email');
       expect(await planifier(t.app.db, a('07:01'))).toBe(1);
       expect(await toutes('quotidienne')).toMatchObject([{ statut: 'demandee' }]);
+    });
+
+    it('un mail sans personne liée ne lance rien : Claude ne saurait pas à qui écrire', async () => {
+      await seulement('quotidienne');
+      await tache('email', false);
+      expect(await planifier(t.app.db, a('07:01'))).toBe(0);
+      expect(await toutes('quotidienne')).toMatchObject([{ rapport: { cause: 'rien' } }]);
+    });
+
+    it('des relances attendent déjà leur relecture : rien de plus, et c’est dit', async () => {
+      await seulement('quotidienne');
+      const { contactId, tacheId } = await tache('email');
+      const contenu = { contactId, tacheIds: [tacheId], to: 'camille@exemple.test' };
+      await dans((tx) =>
+        tx.insert(propositions).values({
+          instanceId: i.id,
+          type: 'email.brouillon',
+          auteur: 'Routine',
+          niveau: 'L1',
+          contenu,
+        }),
+      );
+      expect(await planifier(t.app.db, a('07:01'))).toBe(0);
+      const [e] = await toutes('quotidienne');
+      expect(JSON.stringify(e?.rapport)).toContain('1 relance attend votre relecture');
     });
 
     it('sans messagerie : des mails seulement, rien ne part ; un appel, la routine part', async () => {

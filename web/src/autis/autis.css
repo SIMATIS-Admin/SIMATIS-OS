@@ -230,13 +230,6 @@ p {
   line-height: 1.75;
   margin: 0 0 20px;
 }
-.autis-lien {
-  background: transparent;
-  color: var(--accent);
-  border: 0;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
 .autis-parcours {
   display: grid;
   grid-template-columns: 20px auto;
@@ -361,16 +354,60 @@ p {
   max-width: 680px;
   margin: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   padding: 14px 16px;
 }
-.autis-capture > div {
+.autis-capture-etat {
+  flex: 1 1 280px;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
   min-width: 0;
+}
+.autis-capture-gestes {
+  display: flex;
+  gap: 8px;
+}
+.autis-chrono {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.autis-niveau {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+}
+.autis-niveau i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--menthe);
+  transform: scaleY(calc(0.12 + 0.88 * var(--niveau, 0)));
+}
+.autis-silence:not(:empty) {
+  flex-basis: 100%;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.autis-enregistrer {
+  width: 100%;
+  min-height: 56px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.autis-dock > .autis-enregistrer {
+  display: flex;
+  max-width: 680px;
+  margin-inline: auto;
+}
+.autis-sidebar .autis-enregistrer {
+  flex-shrink: 0;
+  min-height: 48px;
+  font-size: 0.875rem;
 }
 .autis-capture-titre {
   font-size: 0.875rem;
@@ -378,9 +415,9 @@ p {
 }
 .autis-capture-detail {
   font-size: 0.75rem;
+  flex-basis: 100%;
   color: var(--detail-marine);
   line-height: 1.5;
-  font-variant-numeric: tabular-nums;
 }
 .autis-dicter {
   background: var(--menthe);
@@ -542,12 +579,11 @@ p {
   }
 }
 @media (max-height: 500px) and (max-width: 1000px) {
-  .autis-simple .autis-capture > div {
-    display: none;
-  }
   .autis-simple .autis-capture {
-    justify-content: center;
-    padding: 8px;
+    padding: 8px 12px;
+  }
+  .autis-simple .autis-enregistrer {
+    min-height: 44px;
   }
   .autis-simple .autis-dock {
     padding-top: 8px;
@@ -555,7 +591,7 @@ p {
   }
 }
 
-/* Le web garde deux entrées vocales ; le carnet intégré au Mac conserve sa navigation. */
+/* Le web se passe de colonne ; le carnet intégré au Mac conserve sa navigation. */
 .autis.autis-simple {
   display: block;
 }
@@ -740,19 +776,6 @@ p {
   width: 100%;
   margin-top: 12px;
 }
-.autis-audio label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.autis-audio select {
-  background: var(--fond);
-  color: var(--encre);
-  border: 1px solid var(--trait);
-  border-radius: 8px;
-  min-height: 44px;
-  padding: 8px;
-}
 .autis-dialogue {
   color: var(--encre);
   background: var(--fond);
@@ -835,40 +858,24 @@ p {
   gap: 12px;
   margin-top: 28px;
 }
-.autis-capture {
-  flex-wrap: wrap;
-}
-.autis-capture > div {
-  flex: 1 1 200px;
-}
-.autis-capture-titre {
-  overflow-wrap: anywhere;
-}
-.autis-capture.ecoute::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--menthe);
-  flex-shrink: 0;
-}
-.autis-capture > button:not(.autis-dicter) {
+.autis-capture-gestes button:not(.autis-dicter) {
   background: transparent;
   color: var(--sur-marine);
   border-color: var(--detail-marine);
 }
-.autis-capture > button:not(.autis-dicter):hover {
+.autis-capture-gestes button:not(.autis-dicter):not(:disabled):hover {
   background: rgb(255 255 255 / 12%);
 }
 .autis-capture button:focus-visible {
   outline-color: var(--sur-marine);
 }
 @media (max-width: 600px) {
-  .autis-capture > div {
-    flex-basis: calc(100% - 32px);
+  .autis-capture-gestes {
+    flex: 1 1 100%;
   }
-  .autis-capture .autis-dicter {
+  .autis-capture-gestes button {
     flex: 1;
+    min-height: 48px;
   }
   .autis-dialogue {
     padding: 20px;
@@ -1075,21 +1082,10 @@ p {
   padding-top: 4px;
   border-top: 1px solid var(--trait);
 }
-.autis-voix,
 .autis-puces,
 .autis-carnet {
   max-width: 760px;
   margin-inline: auto;
-}
-.autis-voix {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.autis-voix button {
-  min-height: 56px;
-  padding: 8px 10px;
-  font-weight: 600;
 }
 .autis-puces {
   display: flex;
@@ -1208,12 +1204,21 @@ p {
 .autis-ligne[draggable='true'] {
   cursor: grab;
 }
+/* Toute la ligne ouvre la note ; les gestes sont posés par-dessus, à droite du nom. */
 .autis-ouvrir {
-  display: block;
+  grid-area: 1 / 1 / 2 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  gap: 0 8px;
   min-width: 0;
-  padding: 4px 0;
+  padding: 0;
   text-align: left;
   border-radius: 4px;
+}
+.autis-ouvrir > span:first-child {
+  min-height: 44px;
+  align-content: center;
 }
 .autis-ouvrir:not(:disabled):hover {
   background: transparent;
@@ -1242,6 +1247,8 @@ p {
   font-weight: 600;
 }
 .autis-gestes {
+  grid-area: 1 / 2;
+  align-self: start;
   display: flex;
   gap: 4px;
 }
@@ -1286,6 +1293,9 @@ p {
 }
 .autis-vide p {
   margin: 0;
+}
+.autis-vers-archives {
+  margin-block: 16px;
 }
 .autis-vide button {
   margin-top: 16px;

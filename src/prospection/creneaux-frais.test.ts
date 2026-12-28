@@ -221,7 +221,7 @@ describe('Créneaux des mails en attente', () => {
   });
 
   it('renouvelle aussi les mails préparés par la routine, pas ceux déjà décidés', async () => {
-    const proposition = async (statut: 'proposee' | 'ecartee') => {
+    const proposition = async (statut: 'proposee' | 'ecartee', liens: object) => {
       const [p] = await t.owner.db
         .insert(propositions)
         .values({
@@ -231,7 +231,7 @@ describe('Créneaux des mails en attente', () => {
             to: 'alice@exemple.test',
             objet: 'Suite',
             corps: mail(hier),
-            tacheId: crypto.randomUUID(),
+            ...liens,
           },
           auteur: 'agent:routine',
           statut,
@@ -240,9 +240,11 @@ describe('Créneaux des mails en attente', () => {
         .returning();
       return p!.id;
     };
-    const attend = await proposition('proposee');
-    const ecartee = await proposition('ecartee');
-    expect(await renouvelerCreneaux(deps(), avecAgenda)).toBe(1);
+    const seule = { tacheId: crypto.randomUUID() };
+    const attend = await proposition('proposee', seule);
+    const duLot = await proposition('proposee', { tacheIds: [crypto.randomUUID()] });
+    const ecartee = await proposition('ecartee', seule);
+    expect(await renouvelerCreneaux(deps(), avecAgenda)).toBe(2);
     const contenu = async (id: string) =>
       (await t.owner.db.select().from(propositions).where(eq(propositions.id, id)))[0]?.contenu as {
         to: string;
@@ -251,7 +253,8 @@ describe('Créneaux des mails en attente', () => {
       };
     const apres = await contenu(attend);
     expect(apres).toMatchObject({ to: 'alice@exemple.test', objet: 'Suite' });
-    expect(debuts(apres.corps).every((d) => d > Date.now())).toBe(true);
+    for (const { corps } of [apres, await contenu(duLot)])
+      expect(debuts(corps).every((d) => d > Date.now())).toBe(true);
     expect((await contenu(ecartee)).corps).toBe(mail(hier));
   });
 

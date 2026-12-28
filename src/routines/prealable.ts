@@ -7,6 +7,7 @@ import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import type { Instance } from '../instances/schema.js';
 import { decaler } from '../pilotage/realisees.js';
+import { lotDeRelances } from './lot-relances.js';
 import { paramsOf, ROUTINES } from './params.js';
 import type { Routine } from './schema.js';
 
@@ -94,10 +95,22 @@ export async function prealable(
 ): Promise<{ cause: 'rien' | 'connexion'; texte: string } | null> {
   if (routine.skill !== ROUTINES.find((r) => r.cle === routine.cle)?.skill) return null;
   if (routine.cle === 'quotidienne') {
-    const p = paramsOf('quotidienne', routine.params);
-    const dues = await tachesDeRelance(tx, { canaux: p.canaux, retardMaxJours: p.retard, jour });
-    if (!dues.length) return { cause: 'rien', texte: 'Aucune relance à faire.' };
-    if (dues.some((t) => t.canal === 'appel')) return null;
+    const { canaux, retard: retardMaxJours, aRelire } = paramsOf('quotidienne', routine.params);
+    if (
+      canaux.includes('appel') &&
+      (await tachesDeRelance(tx, { canaux: ['appel'], retardMaxJours, jour })).length
+    )
+      return null;
+    const { personnes, enAttente } = canaux.includes('email')
+      ? await lotDeRelances(tx, { max: aRelire, retardMaxJours, jour })
+      : { personnes: [], enAttente: 0 };
+    if (!personnes.length)
+      return {
+        cause: 'rien',
+        texte: enAttente
+          ? `${enAttente} relance${enAttente > 1 ? 's attendent' : ' attend'} votre relecture.`
+          : 'Aucune relance à faire.',
+      };
     return (await connexionsAbsentes(tx, instance)).includes('messagerie')
       ? {
           cause: 'connexion',

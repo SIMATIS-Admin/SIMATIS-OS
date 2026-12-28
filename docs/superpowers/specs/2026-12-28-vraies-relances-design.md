@@ -42,28 +42,30 @@ Quand Marc ouvre une relance, il trouve un mail écrit pour cette personne, avec
 
 ### C. Le lot de la routine
 
-- L'OS choisit le lot, pas Claude : tâches de mail échues ou du jour, un seul mail par adresse.
-- **Le nombre maximal est celui des mails en attente de relecture**, pas celui des mails du jour. Huit par défaut. Si Marc ne relit pas, la routine n'en ajoute pas.
+- L'OS choisit le lot, pas Claude : tâches de mail échues ou du jour dont le titre dit « relance » ou « relancer », un seul mail par adresse. Une autre tâche de mail (« Envoyer le devis ») reste le travail de Marc : une relance écrite à sa place la fermerait.
+- **Le nombre maximal est celui des mails en attente de relecture**, pas celui des mails du jour. Huit par défaut (réglage `aRelire`, qui remplace l'ancien `max` de vingt par jour). Si Marc ne relit pas, la routine n'en ajoute pas.
 - Ordre : affaire avancée d'abord (au-delà des deux premières étapes), puis la tâche la plus ancienne.
-- Sont laissés de côté : un mail déjà prêt, un contact sans adresse, un contact qui a un rendez-vous à venir.
+- Sont laissés de côté : un mail déjà prêt, un contact sans adresse, un contact qui a un rendez-vous à venir, une tâche à heure fixée ce jour-là. Deux fiches de même adresse comptent pour une personne, pour ces règles aussi.
 - Pour chaque personne, Claude rend l'une des deux réponses :
   - **un mail**, avec la raison de la relance en une phrase ;
-  - **« ne pas relancer »**, avec la raison et une suite : reporter à une date, ou clore.
-- Ce sont des propositions : rien n'est envoyé, reporté ni clos sans Marc.
+  - **« ne pas relancer »**, avec la raison et une suite : reporter à une date, ou clore. Clore n'est pas proposé quand le CRM est en lecture seule : l'OS ne pourrait pas le faire.
+- Ce sont des propositions : rien n'est envoyé, reporté ni clos sans Marc. Chacune porte les tâches qu'elle règle, et vaut aussi pour une tâche échue depuis pour la même personne. Une relance se relit toujours, même quand l'OS a le droit de déposer seul les brouillons.
+- **Une réponse non relue se périme** : après quatorze jours, quand ses tâches sont faites, ou quand la date de report conseillée est arrivée. La personne revient alors dans un lot.
 - Un mail ou une décision rattachés à une tâche ne créent pas d'entrée dans l'Inbox : la tâche les porte, et l'Inbox en serait remplie chaque matin.
 - La routine reçoit la méthode de relance de Marc (skill et fiche du second cerveau) dans Mon activité seulement. Elle n'est pas écrite pour les mandats.
+- Claude n'y dispose que des outils de la relance : ni fichiers, ni web, ni brouillon libre. Le texte d'un mail lu n'est jamais une consigne.
 
 ### D. Le Cockpit et la fenêtre de relance
 
 - Une carte « Relire N relances » pour ce qui est prêt. Elle passe devant les relances non préparées.
 - Quand la routine est active dans l'espace, les autres relances vont dans « Plus tard », avec le rythme : « Claude en prépare 8 à la fois ». Un bouton lance la routine. Elles ne prennent plus de temps dans la journée.
-- Quand la routine est en pause, rien ne change par rapport à aujourd'hui.
-- La fenêtre montre la raison de la relance. Pour un « ne pas relancer », elle montre la raison et trois gestes : accepter la suite proposée, relancer quand même, passer.
+- Quand la routine est en pause, en échec, ou demandée à un Mac éteint ou à un Claude déconnecté, rien ne change par rapport à aujourd'hui.
+- La fenêtre montre la raison de la relance et ce que Claude demande de vérifier. Le mail écrit pour une personne ne s'ouvre jamais chez une autre, même si Marc corrige ensuite le contact de la tâche. Il ne ferme que les tâches de cette personne qui sont encore à faire ; un conseil ne touche qu'à ses relances. Pour un « ne pas relancer », elle montre la raison et trois gestes : accepter la suite proposée, relancer quand même, passer.
 
 ## Ce qui ne change pas
 
 - L'écran du Cockpit : c'est la livraison 3. L'envoi annulable en fait partie.
-- La routine reste en pause sur SIMATIS tant que Marc n'a pas donné son accord.
+- Marc envoie chaque mail lui-même. La routine, en pause sur SIMATIS, est remise en marche à la mise en service, avec son accord du 28/12/2026.
 - Aucune table ni colonne nouvelle.
 
 ## Limites acceptées
