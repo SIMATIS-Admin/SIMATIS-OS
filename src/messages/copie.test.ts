@@ -8,6 +8,7 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import {
   chercher,
+  enTexte,
   normaliser,
   rangerLibelles,
   rangerMessages,
@@ -247,6 +248,30 @@ describe('Copie de la boîte mail', () => {
     expect(m?.html).toHaveLength(1_000_000);
     expect(m?.messageId?.length).toBeLessThanOrEqual(1000);
   });
+
+  it('ne coupe pas un emoji en deux, ce que la base refuse', async () => {
+    const nom = `${'a'.repeat(799)}😀`;
+    await ranger([message('a', { de: { nom, adresse: 'paul@acme.example' }, objet: nom })]);
+    expect((await seule()).objet).toMatch(/^a{799}/);
+  });
+
+  it.each([
+    ['<p>Bon<b>jour</b></p><p>Paul &nbsp;Fictif</p>', ' Bonjour  Paul  Fictif '],
+    ['<style>p { color: red }</style>Texte<SCRIPT>x > 1</SCRIPT >fin', ' Texte fin'],
+    ['avant<style>jamais fermé', 'avant '],
+    ['reste < à lire', 'reste < à lire'],
+  ])('tire le texte de %s', (html, texte) => {
+    expect(enTexte(html)).toBe(texte);
+  });
+
+  it.each([['<'], ['<img '], ['<style>'], ['<!--'], ['&nbsp']])(
+    'lit sans s’éterniser un mail fabriqué avec %s',
+    (motif) => {
+      const debut = performance.now();
+      enTexte(motif.repeat(Math.ceil(1_000_000 / motif.length)));
+      expect(performance.now() - debut).toBeLessThan(1000);
+    },
+  );
 
   it('retrouve un mail par ses mots, sans accents ni ponctuation', async () => {
     expect(normaliser('Étude d’été, paul@acme.example — Cœur')).toBe(

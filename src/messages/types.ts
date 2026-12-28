@@ -1,10 +1,13 @@
 export type Adresse = { nom: string | null; adresse: string };
 export type Emplacement = 'boite' | 'envoyes' | 'brouillons' | 'spam' | 'corbeille';
+// Images qu'un navigateur affiche. Jamais de SVG : il peut porter un script.
+export const IMAGES_AFFICHABLES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 export type PieceLue = {
   cle: string;
   nom: string;
   type: string;
   taille: number;
+  // Seulement pour une image placée dans le texte : les autres pièces se listent sous le mail.
   cid: string | null;
 };
 export type MessageLu = {
@@ -45,8 +48,8 @@ export type SourceMail = {
   changements(
     repere: string,
   ): Promise<{ touches: string[]; supprimes: string[]; repere: string } | null>;
-  // null : la pièce ou son message n'existe plus.
-  piece(cleMessage: string, clePiece: string): Promise<Buffer | null>;
+  // Pièces d'un message, par clé. Une pièce qui n'existe plus manque dans la réponse.
+  pieces(cleMessage: string, cles: string[]): Promise<Map<string, Buffer>>;
 };
 
 // Le fournisseur ne répond pas, ou demande une nouvelle autorisation. Le message s'affiche tel quel :

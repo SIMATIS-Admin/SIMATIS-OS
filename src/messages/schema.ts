@@ -35,6 +35,12 @@ export const mailBoites = pgTable(
     repere: text('repere'),
     curseur: text('curseur'),
     aLire: text('a_lire').array().notNull().default([]),
+    // Messages impossibles à lire ou à ranger, réessayés de temps en temps.
+    misDeCote: text('mis_de_cote').array().notNull().default([]),
+    reessayerAt: date('reessayer_at'),
+    // Ce qui a été lu dans la minute en cours, pour tenir la limite de Google.
+    lotAt: date('lot_at'),
+    lotTaille: integer('lot_taille').notNull().default(0),
     copieDebutAt: date('copie_debut_at'),
     copieFinieAt: date('copie_finie_at'),
     libellesAt: date('libelles_at'),
@@ -45,7 +51,8 @@ export const mailBoites = pgTable(
     aReconnecter: boolean('a_reconnecter').notNull().default(false),
   },
   (t) => [
-    uniqueIndex('mail_boites_adresse_idx').on(t.instanceId, t.adresse),
+    // Une seule boîte par espace tant que la copie ne lit que celle de Google.
+    uniqueIndex('mail_boites_instance_idx').on(t.instanceId),
     instanceIsolation('mail_boites'),
   ],
 );

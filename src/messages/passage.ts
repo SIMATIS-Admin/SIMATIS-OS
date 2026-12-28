@@ -12,6 +12,9 @@ import { SourceIndisponible, type SourceMail } from './types.js';
 // passage d'une minute laissent la place au reste de l'OS.
 export const LOT = 60;
 const MINUTE = 60_000;
+// La minuterie n'est pas à la milliseconde près : sans marge, un passage sur deux ne lirait rien.
+const FENETRE = 59_000;
+const REESSAYER = 60 * MINUTE;
 const RELIRE_LIBELLES = 60 * MINUTE;
 // Relire une boîte déjà copiée donne des pages sans rien de neuf : on en saute plusieurs d'un coup.
 const PAGES_PAR_PASSAGE = 10;
@@ -21,6 +24,7 @@ const FIN = 'fin';
 
 class CopieEffacee extends Error {}
 export class EspaceSansBoite extends Error {}
+export class AutreBoite extends Error {}
 
 const deLaBoite = (id: string) =>
   and(eq(mailBoites.instanceId, currentInstance), eq(mailBoites.id, id));
@@ -37,12 +41,18 @@ export async function boiteDe(tx: Tx): Promise<Boite | null> {
 export async function creerBoite(db: Database, instance: Instance, adresse: string): Promise<void> {
   if (instance.type !== 'propre')
     throw new EspaceSansBoite('Les mails ne se copient que dans Mon activité.');
-  await withInstance(db, instance.id, (tx) =>
-    tx
+  const voulue = adresse.toLowerCase();
+  await withInstance(db, instance.id, async (tx) => {
+    await tx
       .insert(mailBoites)
-      .values({ instanceId: instance.id, adresse: adresse.toLowerCase() })
-      .onConflictDoNothing(),
-  );
+      .values({ instanceId: instance.id, adresse: voulue })
+      .onConflictDoNothing();
+    const boite = await boiteDe(tx);
+    if (boite && boite.adresse !== voulue)
+      throw new AutreBoite(
+        `L’OS copie déjà la boîte ${boite.adresse}. Effacez cette copie avant d’en commencer une autre.`,
+      );
+  });
 }
 
 // Efface la copie, jamais la boîte chez le fournisseur.
@@ -108,6 +118,7 @@ async function unPassage(
     copieFinieAt: null,
     curseur: null,
     aLire: [],
+    misDeCote: [],
   };
   const changements = boite.repere === null ? null : await source.changements(boite.repere);
   await ecrire(async (tx, b) => {
@@ -115,14 +126,21 @@ async function unPassage(
     const { touches, supprimes, repere } = changements;
     const sortis = new Set([...touches, ...supprimes]);
     await recalculer(tx, b, await retirerMessages(tx, b, supprimes));
+    const misDeCote = b.misDeCote.filter((c) => !supprimes.includes(c));
+    const reessayer = misDeCote.length > 0 && b.reessayerAt && b.reessayerAt <= maintenant;
+    const attendus = [...b.aLire, ...(reessayer ? misDeCote : [])].filter((c) => !sortis.has(c));
     return maj(tx, {
       repere,
       total: profil.total,
-      aLire: [...touches, ...b.aLire.filter((c) => !sortis.has(c))],
+      aLire: [...new Set([...touches, ...attendus])],
+      misDeCote,
+      ...(reessayer ? { reessayerAt: new Date(maintenant.getTime() + REESSAYER) } : {}),
     });
   });
 
   let etat = await ecrire((_tx, b) => Promise.resolve(b));
+  // La liste des anciens mails peut être refusée : les nouveaux, déjà en file, se lisent quand même.
+  let listeRefusee: { erreur: unknown } | null = null;
   for (
     let page = 0;
     page < PAGES_PAR_PASSAGE &&
@@ -131,7 +149,12 @@ async function unPassage(
     etat.aLire.length < LOT;
     page += 1
   ) {
-    const { cles, suivant } = await source.lister(etat.curseur);
+    const liste = await source.lister(etat.curseur).catch((erreur: unknown) => ({ erreur }));
+    if ('erreur' in liste) {
+      listeRefusee = liste;
+      break;
+    }
+    const { cles, suivant } = liste;
     etat = await ecrire(async (tx, b) => {
       const dejaLus = await tx
         .select({ cle: mailMessages.cle })
@@ -144,7 +167,7 @@ async function unPassage(
             gte(mailMessages.vuAt, b.copieDebutAt ?? maintenant),
           ),
         );
-      const connus = new Set([...b.aLire, ...dejaLus.map((m) => m.cle)]);
+      const connus = new Set([...b.aLire, ...b.misDeCote, ...dejaLus.map((m) => m.cle)]);
       const suite = {
         aLire: [...b.aLire, ...cles.filter((c) => !connus.has(c))],
         curseur: suivant ?? FIN,
@@ -154,8 +177,16 @@ async function unPassage(
     });
   }
 
-  const lot = etat.aLire.slice(0, LOT);
+  const memeMinute = etat.lotAt && maintenant.getTime() - etat.lotAt.getTime() < FENETRE;
+  const dejaLu = memeMinute ? etat.lotTaille : 0;
+  const lot = etat.aLire.slice(0, Math.max(0, LOT - dejaLu));
   if (lot.length > 0) {
+    await ecrire((tx) =>
+      maj(tx, {
+        lotAt: memeMinute ? etat.lotAt : maintenant,
+        lotTaille: dejaLu + lot.length,
+      }),
+    );
     const { lus, absents, illisibles } = await source.lire(lot);
     const portes = new Set(lus.flatMap((m) => m.libelles));
     const connus = await ecrire((tx, b) =>
@@ -190,36 +221,43 @@ async function unPassage(
           );
       await recalculer(tx, b, await retirerMessages(tx, b, absents));
       const faits = new Set(lot);
-      await maj(tx, { aLire: b.aLire.filter((c) => !faits.has(c)) });
+      const reste = (cles: string[]) => cles.filter((c) => !faits.has(c));
+      const programme = b.reessayerAt && b.reessayerAt > maintenant;
+      await maj(tx, {
+        aLire: reste(b.aLire),
+        misDeCote: [...reste(b.misDeCote), ...deCote],
+        ...(deCote.length > 0 && !programme
+          ? { reessayerAt: new Date(maintenant.getTime() + REESSAYER) }
+          : {}),
+      });
     });
   }
 
+  if (listeRefusee) throw listeRefusee.erreur;
+
   await ecrire(async (tx, b) => {
-    const finie = b.curseur === FIN && b.aLire.length === 0 && !b.copieFinieAt;
-    if (finie && b.copieDebutAt) {
-      // Jamais revus pendant une relecture complète : ils n'existent plus chez le fournisseur.
-      const disparus = await tx
-        .select({ cle: mailMessages.cle })
-        .from(mailMessages)
-        .where(
-          and(
-            eq(mailMessages.instanceId, currentInstance),
-            eq(mailMessages.boiteId, b.id),
-            lt(mailMessages.vuAt, b.copieDebutAt),
-          ),
-        );
-      await recalculer(
-        tx,
-        b,
-        await retirerMessages(
-          tx,
-          b,
-          disparus.map((m) => m.cle),
-        ),
-      );
-    }
+    const toutLu = b.curseur === FIN && b.aLire.length === 0 && !b.copieFinieAt;
+    // Pas revus pendant une relecture complète : supprimés, ou oubliés par la liste. On les demande
+    // un par un, seul un message qui n'existe plus sort de la copie.
+    const aVerifier =
+      toutLu && b.copieDebutAt
+        ? await tx
+            .select({ cle: mailMessages.cle })
+            .from(mailMessages)
+            .where(
+              and(
+                eq(mailMessages.instanceId, currentInstance),
+                eq(mailMessages.boiteId, b.id),
+                lt(mailMessages.vuAt, b.copieDebutAt),
+              ),
+            )
+        : [];
     await maj(tx, {
-      ...(finie ? { copieFinieAt: maintenant } : {}),
+      ...(aVerifier.length > 0
+        ? { aLire: aVerifier.map((m) => m.cle) }
+        : toutLu
+          ? { copieFinieAt: maintenant }
+          : {}),
       releveAt: maintenant,
       echecs: 0,
       prochainEssaiAt: null,

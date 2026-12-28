@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import {
@@ -9,7 +10,7 @@ import {
   mailPieces,
   type Boite,
 } from './schema.js';
-import type { Adresse, LibelleLu, MessageLu } from './types.js';
+import type { Adresse, Emplacement, LibelleLu, MessageLu } from './types.js';
 
 const MAX_CORPS = 1_000_000;
 const MAX_RECHERCHE = 200_000;
@@ -17,19 +18,41 @@ const MAX_RECHERCHE = 200_000;
 const MAX_EN_TETE = 800;
 
 // PostgreSQL refuse le caractère nul, que certains mails contiennent.
-const propre = (s: string, max: number) => s.replaceAll('\u0000', '').slice(0, max);
+// Il refuse aussi la moitié d'un emoji, que la coupe peut laisser.
+const propre = (s: string, max: number) => s.replaceAll('\u0000', '').slice(0, max).toWellFormed();
 const enTete = (s: string | null) => (s === null ? null : propre(s, MAX_EN_TETE));
 const adresse = (a: Adresse): Adresse => ({
   nom: enTete(a.nom),
   adresse: propre(a.adresse, MAX_EN_TETE),
 });
 
-const enTexte = (html: string) =>
-  html
-    .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<\/?(b|i|u|em|strong|span|a|font)\b[^>]*>/gi, '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ');
+const EN_LIGNE = ['b', 'i', 'u', 'em', 'strong', 'span', 'a', 'font'];
+
+// Un seul parcours, jamais d'expression qui repart de chaque « < » : un mail fabriqué exprès
+// bloquerait tout l'OS pendant des minutes.
+export function enTexte(html: string): string {
+  const morceaux: string[] = [];
+  let ici = 0;
+  while (ici < html.length) {
+    const ouvre = html.indexOf('<', ici);
+    const ferme = ouvre < 0 ? -1 : html.indexOf('>', ouvre);
+    if (ferme < 0) {
+      morceaux.push(html.slice(ici));
+      break;
+    }
+    morceaux.push(html.slice(ici, ouvre));
+    const nom = /^<\/?([a-z0-9]+)/i.exec(html.slice(ouvre, ouvre + 12))?.[1]?.toLowerCase() ?? '';
+    if (!EN_LIGNE.includes(nom)) morceaux.push(' ');
+    ici = ferme + 1;
+    if ((nom === 'style' || nom === 'script') && html[ouvre + 1] !== '/') {
+      const fin = new RegExp(`</${nom}`, 'gi');
+      fin.lastIndex = ici;
+      const suite = fin.exec(html) ? html.indexOf('>', fin.lastIndex) : -1;
+      ici = suite < 0 ? html.length : suite + 1;
+    }
+  }
+  return morceaux.join('').replace(/&nbsp;/g, ' ');
+}
 
 // Mots nus, sans accents ni ponctuation : la même règle pour ce qui est rangé et ce qui est cherché.
 export const normaliser = (texte: string): string =>
@@ -50,7 +73,9 @@ function texteDeRecherche(m: MessageLu): string {
       [m.objet ?? '', ...personnes, ...m.pieces.map((p) => p.nom), corps].join(' '),
       MAX_RECHERCHE,
     ),
-  ).slice(0, MAX_RECHERCHE);
+  )
+    .slice(0, MAX_RECHERCHE)
+    .toWellFormed();
 }
 
 // Range ou met à jour des messages ; rend les conversations touchées, à passer à `recalculer`.
@@ -167,6 +192,20 @@ export async function retirerMessages(tx: Tx, boite: Boite, cles: string[]): Pro
   return [...new Set(retires.map((r) => r.conversationId))];
 }
 
+// Un libellé porte souvent le nom d'un client, parfois rangé sous un autre (« Clients/Acme »). Deux
+// entreprises du même nom : aucune n'est choisie.
+async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | null> {
+  const parNom = new Map<string, string | null>();
+  for (const e of await tx
+    .select({ id: entreprises.id, nom: entreprises.nom })
+    .from(entreprises)
+    .where(eq(entreprises.instanceId, currentInstance))) {
+    const nom = normaliser(e.nom);
+    parNom.set(nom, parNom.has(nom) ? null : e.id);
+  }
+  return (libelle) => parNom.get(normaliser(libelle.split('/').at(-1) ?? '')) ?? null;
+}
+
 // Les libellés tels qu'ils sont chez le fournisseur : ceux qu'il n'a plus disparaissent. Le lien à
 // une entreprise appartient à l'OS et reste.
 export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<void> {
@@ -186,6 +225,14 @@ export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Pr
       : deLaBoite,
   );
   if (lus.length === 0) return;
+  const connus = new Set(
+    (await tx.select({ cle: mailLibelles.cle }).from(mailLibelles).where(deLaBoite)).map(
+      (l) => l.cle,
+    ),
+  );
+  const entrepriseDe = lus.every((l) => connus.has(l.cle))
+    ? () => null
+    : await entreprisesParNom(tx);
   await tx
     .insert(mailLibelles)
     .values(
@@ -196,6 +243,7 @@ export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Pr
         nom: propre(l.nom, 300),
         fond: l.fond,
         encre: l.encre,
+        entrepriseId: connus.has(l.cle) ? null : entrepriseDe(l.nom),
       })),
     )
     .onConflictDoUpdate({
@@ -208,6 +256,10 @@ export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Pr
       },
     });
 }
+
+// Un message jeté ou indésirable ne compte plus dans une conversation qui en garde d'autres.
+export const estVisible = (m: { emplacements: Emplacement[] }): boolean =>
+  !m.emplacements.includes('spam') && !m.emplacements.includes('corbeille');
 
 const unique = (adresses: Adresse[]): Adresse[] =>
   [...new Map(adresses.toReversed().map((a) => [a.adresse, a])).values()].toReversed();
@@ -244,7 +296,9 @@ export async function recalculer(tx: Tx, boite: Boite, conversations: string[]):
   const estMoi = (a: Adresse | null) => a !== null && miennes.has(a.adresse);
   const vides: string[] = [];
   for (const id of conversations) {
-    const messages = lignes.filter((l) => l.conversationId === id);
+    const toutes = lignes.filter((l) => l.conversationId === id);
+    const gardees = toutes.filter(estVisible);
+    const messages = gardees.length > 0 ? gardees : toutes;
     // Un brouillon ne représente la conversation que s'il est seul.
     const partis = messages.filter((m) => !m.emplacements.includes('brouillons'));
     const montres = partis.length > 0 ? partis : messages;

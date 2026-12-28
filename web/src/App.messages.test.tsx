@@ -26,6 +26,16 @@ vi.mock('./pages/Inbox.js', () => ({
     </div>
   ),
 }));
+vi.mock('./messages.js', () => ({
+  fetchEtatBoite: vi.fn().mockResolvedValue({ etat: 'a_copier', adresse: null }),
+}));
+vi.mock('./pages/messages/Mails.js', () => ({
+  Mails: ({ vue, q, conversation }: { vue: string; q: string; conversation?: string }) => (
+    <p>
+      Mails : {vue} / {q} / {conversation ?? 'liste'}
+    </p>
+  ),
+}));
 
 const naviguer = (route: string) =>
   act(() => {
@@ -94,5 +104,18 @@ describe('Section Messages', () => {
     naviguer('#/demo/messages/onglet/inbox');
     await screen.findByText('Inbox démo');
     expect(screen.queryByRole('button', { name: 'Fermer l’ajout' })).toBeNull();
+  });
+
+  it('lit le dossier, la recherche et la conversation dans l’adresse', async () => {
+    history.replaceState(null, '', '#/demo/messages/onglet/mails?vue=l%3Al2');
+    render(<App />);
+    expect(await screen.findByText('Mails : l:l2 / / liste')).toBeTruthy();
+    naviguer('#/demo/messages/onglet/mails?q=devis+t%C3%A9l%C3%A9com');
+    expect(await screen.findByText('Mails : boite / devis télécom / liste')).toBeTruthy();
+    naviguer('#/demo/messages/onglet/mails?vue=nimporte');
+    expect(await screen.findByText('Mails : boite / / liste')).toBeTruthy();
+    naviguer('#/demo/messages/mail/c1');
+    expect(await screen.findByText('Mails : boite / / c1')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Mails' }).getAttribute('aria-selected')).toBe('true');
   });
 });
