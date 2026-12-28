@@ -7,8 +7,7 @@ import {
   enTraitement,
   nomAffiche,
   notesDu,
-  quand,
-  typeNote,
+  contexteNote,
 } from './classement.js';
 import { cheminsDossiers } from './dossiers.js';
 import { petitEcran, type Ancre } from './Fenetre.js';
@@ -238,7 +237,7 @@ export function TriSuite({
               <span className="sr-only">
                 {rang + 1} sur {ids.length},{' '}
               </span>
-              {typeNote(n)} · {quand(n.creeLe)}
+              {contexteNote(n)}
             </h1>
             <label className="autis-etiquette">
               Nom

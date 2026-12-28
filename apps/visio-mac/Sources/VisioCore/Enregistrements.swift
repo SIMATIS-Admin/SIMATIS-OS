@@ -9,9 +9,19 @@ public struct EnregistrementResume: Equatable, Sendable, Identifiable {
     public let finAt: Date?
     public let statut: String
     public let aResume: Bool
+    /// État de la relecture IA ; absent si elle n'a pas été demandée.
+    public let relecture: String?
+
+    /// L'OS copie une visio dans le carnet une fois son texte prêt et relu.
+    public var dansLeCarnet: Bool {
+        statut == "transcrit" && [nil, "corrige", "manuelle"].contains(relecture)
+    }
 
     // Le mot affiché à côté du titre, comme dans l'OS.
     public var etat: String {
+        if statut == "transcrit" && !dansLeCarnet {
+            return relecture == "echec" ? "Relecture à reprendre" : "Relecture en cours"
+        }
         if aResume { return "Résumé prêt" }
         switch statut {
         case "en_cours": return "En cours"
@@ -42,18 +52,14 @@ private struct EnregistrementJSON: Decodable {
     let finAt: String?
     let statut: String
     let aResume: Bool
+    let relecture: String?
 }
 
 public func decoderEnregistrements(_ data: Data) throws -> [EnregistrementResume] {
     try JSONDecoder().decode([EnregistrementJSON].self, from: data).compactMap { e in
         guard let debut = lireDateISO(e.debutAt) else { return nil }
         return EnregistrementResume(id: e.id, rdvId: e.rdvId, titre: e.titre, debutAt: debut,
-                                    finAt: lireDateISO(e.finAt), statut: e.statut, aResume: e.aResume)
+                                    finAt: lireDateISO(e.finAt), statut: e.statut, aResume: e.aResume,
+                                    relecture: e.relecture)
     }
-}
-
-public func rechercherEnregistrements(_ liste: [EnregistrementResume], texte: String) -> [EnregistrementResume] {
-    let recherche = texte.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !recherche.isEmpty else { return liste }
-    return liste.filter { $0.titre.localizedStandardContains(recherche) }
 }

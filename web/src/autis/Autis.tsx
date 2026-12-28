@@ -1,18 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BibliothequeAutis } from './bibliotheque.js';
 import { ChoisirDossier } from './ChoisirDossier.js';
 import {
   ACCUEIL,
   ARCHIVES,
+  contexteNote,
+  dureeNote,
   enTraitement,
   nomAffiche,
   notesDu,
-  quand,
   sansAccents,
   TOUS,
-  typeNote,
   type Lieu,
 } from './classement.js';
+import { DockCapture } from './DockCapture.js';
 import { cheminsDossiers } from './dossiers.js';
 import { Fenetre, type Ancre } from './Fenetre.js';
 import {
@@ -43,6 +44,13 @@ type FenetreOuverte =
   | { type: 'dossier'; edition?: DossierAutis; ancre?: Ancre }
   | { type: 'session'; note: Brouillon; mode: ModeSession };
 
+/** Ce que l’appli Mac écoute ; une version plus ancienne n’en connaît qu’une partie. */
+type Appli = Partial<
+  Record<'autisCapture' | 'autisDuree', { postMessage: (valeur: boolean | number) => void }>
+>;
+const appli = () =>
+  (window as Window & { webkit?: { messageHandlers?: Appli } }).webkit?.messageHandlers;
+
 const TITRE_LISTE = '#autis-titre-liste';
 const NOTE_OUVERTE = '.autis-editeur';
 const ligne = (id: string) =>
@@ -68,11 +76,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const [suite, setSuite] = useState<string[] | null>(null);
   const [fenetre, setFenetre] = useState<FenetreOuverte | null>(null);
   const [annulation, setAnnulation] = useState<{ texte: string; avant: Etat[] } | null>(null);
-  const cadreMac = new URLSearchParams(window.location.search).get('cadre') === 'mac';
-  const protectionNative =
-    cadreMac &&
-    !!(window as Window & { webkit?: { messageHandlers?: { autisCapture?: unknown } } }).webkit
-      ?.messageHandlers?.autisCapture;
+  const parametres = new URLSearchParams(window.location.search);
+  const cadreMac = parametres.get('cadre') === 'mac';
+  const reglagesAppli = parametres.get('reglages') === 'appli';
+  const protectionNative = cadreMac && !!appli()?.autisCapture;
   const [reglages, setReglages] = useState(false);
   const [aide, setAide] = useState(false);
   const [message, setMessage] = useState('');
@@ -80,7 +87,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const [preparation, setPreparation] = useState(false);
   const [attente, setAttente] = useState(false);
   const [secondes, setSecondes] = useState(0);
-  const [protection, setProtection] = useState<ProtectionVeille>('indisponible');
+  const [protection, setProtection] = useState<ProtectionVeille>('active');
   const [pause, setPause] = useState<string | null>(null);
   const contenu = useRef<HTMLDivElement>(null);
   const position = useRef(0);
@@ -88,16 +95,18 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const origine = useRef<Element | null>(null);
   const voisinesOuverture = useRef<string[]>([]);
   const micro = useRef<MicrophoneAutis | null>(null);
+  const lireNiveau = useCallback(() => micro.current?.niveau() ?? null, []);
+  // Temps déjà enregistré avant la prise en cours : une pause ou une reprise ne le perd pas.
+  const acquis = useRef(0);
   const fin = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
-    const capture = (
-      window as Window & {
-        webkit?: { messageHandlers?: { autisCapture?: { postMessage: (actif: boolean) => void } } };
-      }
-    ).webkit?.messageHandlers?.autisCapture;
+    const capture = appli()?.autisCapture;
     capture?.postMessage(!!ecoute || preparation);
     return () => capture?.postMessage(false);
   }, [ecoute, preparation]);
+  useEffect(() => {
+    if (ecoute) appli()?.autisDuree?.postMessage(secondes);
+  }, [ecoute, secondes]);
   useEffect(() => {
     void b
       .charger()
@@ -138,13 +147,12 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   useEffect(() => {
     if (!ecoute) return;
     const debut = Date.now();
-    setSecondes(0);
+    setSecondes(acquis.current);
     const timer = setInterval(() => {
-      const s = Math.floor((Date.now() - debut) / 1000);
-      setSecondes(s);
+      setSecondes(acquis.current + Math.floor((Date.now() - debut) / 1000));
     }, 1000);
     return () => clearInterval(timer);
-  }, [ecoute, b]);
+  }, [ecoute]);
   useEffect(() => {
     // Un autre appareil peut supprimer le dossier affiché.
     if (
@@ -155,7 +163,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       setLieu(TOUS);
   }, [b.connecte, b.dossiers, lieu]);
   const note = id ? b.notes.get(id) : undefined;
-  const enregistrement = ecoute ? b.notes.get(ecoute) : undefined;
+  const captee = ecoute ?? pause;
   const surListe = !reglages && !aide && !note && !suite;
   useLayoutEffect(() => {
     if (contenu.current) contenu.current.scrollTop = surListe ? position.current : 0;
@@ -194,17 +202,24 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         : l === ARCHIVES
           ? 'Archives'
           : (chemins.get(l) ?? 'Dossier');
-  const notes = notesDu(b.notes.values(), lieu).sort((a, c) =>
+  const filtre = sansAccents(recherche.trim());
+  // On cherche ce dont on a oublié la place : toute recherche sort du dossier ouvert.
+  const portee = filtre && lieu !== ARCHIVES ? TOUS : lieu;
+  const trouvees = (l: Lieu) =>
+    notesDu(b.notes.values(), l).filter((n) =>
+      sansAccents(`${n.titre} ${nomAffiche(n)} ${n.texte}`).includes(filtre),
+    );
+  const visibles = trouvees(portee).sort((a, c) =>
     tri === 'nom'
       ? nomAffiche(a).localeCompare(nomAffiche(c), 'fr', { numeric: true })
       : tri === 'ancien'
         ? a.creeLe.localeCompare(c.creeLe)
         : c.creeLe.localeCompare(a.creeLe),
   );
-  const filtre = sansAccents(recherche.trim());
-  const visibles = notes.filter((n) =>
-    sansAccents(`${n.titre} ${nomAffiche(n)} ${n.texte}`).includes(filtre),
-  );
+  const archivees = filtre && portee !== ARCHIVES ? trouvees(ARCHIVES).length : 0;
+  const titreListe = !filtre
+    ? nomLieu(lieu)
+    : `Résultats dans ${portee === ARCHIVES ? 'les archives' : 'tous les dossiers'}`;
   const bloquee = ecoute === note?.id || preparation || (!!note && enTraitement(note));
   // Revenir à la liste ou ouvrir une note pendant l’attente a déjà choisi où aller.
   const viserSiLibre = (cibles: string[]) => {
@@ -241,6 +256,16 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     setAnnulation(null);
     setId(cible);
   };
+  const ouvrirReglages = useRef(() => {});
+  ouvrirReglages.current = () => {
+    quitterListe();
+    setReglages(true);
+  };
+  useEffect(() => {
+    const ouvrirDepuisAppli = () => ouvrirReglages.current();
+    window.addEventListener('autis-reglages', ouvrirDepuisAppli);
+    return () => window.removeEventListener('autis-reglages', ouvrirDepuisAppli);
+  }, []);
   const retour = () => {
     setReglages(false);
     setAide(false);
@@ -365,18 +390,18 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         setPause(null);
       }
     } catch {
-      setMessage('La dictée a été interrompue. Les morceaux déjà sauvegardés sont conservés.');
+      setMessage(
+        'L’enregistrement a été interrompu. Les morceaux déjà sauvegardés sont conservés.',
+      );
     } finally {
       setEcoute(null);
       setAttente(false);
     }
   };
   fin.current = () => terminer();
-  const dicter = async (nature: 'idee' | 'reunion' | 'session' = 'idee', reprendre?: string) => {
-    if (ecoute) {
-      await terminer();
-      return;
-    }
+  const enregistrer = async (reprendre?: string) => {
+    const reprise = reprendre ? b.notes.get(reprendre) : undefined;
+    acquis.current = reprendre === pause ? secondes : ((reprise && dureeNote(reprise)) ?? 0);
     setPreparation(true);
     setMessage('');
     let nouveau: string | null = null;
@@ -385,7 +410,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         reprendre ??
         (cadreMac && note && !note.texte && !note.morceaux.length && !note.archive
           ? note.id
-          : await b.nouvelle(nature));
+          : await b.nouvelle('session'));
       if (nouveau === note?.id) {
         setAide(false);
         setReglages(false);
@@ -412,11 +437,12 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       setPause(null);
     } catch (e) {
       micro.current = null;
-      if (nouveau) await b.fin(nouveau).catch(() => undefined);
+      // Une prise en pause le reste : on pourra la reprendre ou la terminer.
+      if (nouveau && nouveau !== pause) await b.fin(nouveau).catch(() => undefined);
       const nom = e instanceof DOMException ? e.name : '';
       setMessage(
         nom === 'NotAllowedError'
-          ? 'Autorisez le microphone dans Safari pour commencer une dictée. Votre enregistrement pourra commencer après cette autorisation.'
+          ? 'Autorisez Autis à utiliser le microphone, puis touchez de nouveau « Enregistrer ».'
           : e instanceof Error
             ? e.message
             : 'Le microphone est indisponible. Réessayez.',
@@ -473,9 +499,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const fermerFenetre = () => setFenetre(null);
   const occupe = attente || preparation;
   const dossierOuvert: DossierAutis | undefined =
-    lieu === ACCUEIL
+    portee === ACCUEIL
       ? { id: 'accueil', nom: b.nomAccueil, parentId: null }
-      : b.dossiers.dossiers.find((d) => d.id === lieu);
+      : b.dossiers.dossiers.find((d) => d.id === portee);
   // Une recherche affinée après coup ne doit pas agir sur des lignes devenues invisibles.
   const choisis = choix ? visibles.filter((n) => choix.has(n.id)).map((n) => n.id) : [];
   const triables = visibles.filter((n) => !n.capture && !n.conflit).map((n) => n.id);
@@ -483,7 +509,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     <section className="autis-carnet" aria-labelledby="autis-titre-liste">
       <div className="autis-liste-titre">
         <h1 id="autis-titre-liste" tabIndex={-1}>
-          {nomLieu(lieu)}
+          {titreListe}
         </h1>
         {dossierOuvert && (
           <button
@@ -535,7 +561,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           ) : (
             !!triables.length && (
               <>
-                {lieu === ACCUEIL && (
+                {portee === ACCUEIL && (
                   <button
                     disabled={occupe || !b.connecte || !!ecoute || !!pause}
                     onClick={() => {
@@ -584,8 +610,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       </div>
       {charge && !b.connecte && (
         <p className="autis-hors-ligne" role="status">
-          Mac mini injoignable. Vous pouvez relire et dicter ; renommer et ranger reviendront avec
-          la connexion.
+          Mac mini injoignable. Vous pouvez relire et enregistrer ; renommer et ranger reviendront
+          avec la connexion.
         </p>
       )}
       {!charge ? (
@@ -597,7 +623,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           b={b}
           notes={visibles}
           cheminDe={
-            lieu === TOUS || lieu === ARCHIVES ? (n) => nomLieu(n.dossierId ?? ACCUEIL) : undefined
+            portee === TOUS || portee === ARCHIVES
+              ? (n) => nomLieu(n.dossierId ?? ACCUEIL)
+              : undefined
           }
           occupe={occupe}
           glissable={cadreMac}
@@ -628,25 +656,13 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         />
       ) : (
         <div className="autis-vide">
-          {recherche.trim() ? (
-            <>
-              <h2>Aucun résultat pour «&nbsp;{recherche.trim()}&nbsp;»</h2>
-              {lieu !== TOUS && (
-                <button
-                  onClick={() => {
-                    setLieu(TOUS);
-                    viser.current = [TITRE_LISTE];
-                  }}
-                >
-                  Chercher dans tous les dossiers
-                </button>
-              )}
-            </>
+          {filtre ? (
+            <h2>Aucun résultat pour «&nbsp;{recherche.trim()}&nbsp;»</h2>
           ) : !b.notes.size ? (
             <>
               <h2>Qu’avez-vous en tête ?</h2>
               <p>
-                Enregistrez une session ou dictez une idée. Le microphone capte les voix autour de
+                Touchez « Enregistrer » et parlez. Le microphone capte aussi les voix autour de
                 vous.
               </p>
             </>
@@ -678,6 +694,18 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
           )}
         </div>
       )}
+      {!!archivees && (
+        <button
+          className="autis-vers-archives"
+          onClick={() => {
+            setLieu(ARCHIVES);
+            viser.current = [TITRE_LISTE];
+          }}
+        >
+          <Icone nom="archive" />
+          Voir {archivees} résultat{archivees > 1 ? 's' : ''} dans les archives
+        </button>
+      )}
     </section>
   );
   return (
@@ -685,23 +713,24 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       {cadreMac && (
         <aside className="autis-sidebar" aria-label="Notes Autis">
           <button
+            className="autis-principal autis-enregistrer"
+            disabled={!charge || !!ecoute || !!pause || occupe}
+            onClick={() => void enregistrer()}
+          >
+            <Icone nom="micro" />
+            Enregistrer
+          </button>
+          <button
             className="autis-nouvelle"
             onClick={() => void garde(nouvelle)}
             disabled={!charge || preparation}
           >
             <Icone nom="plus" />
-            Nouvelle note
-          </button>
-          <button
-            className="autis-nouvelle"
-            disabled={!charge || !!ecoute || !!pause || preparation || attente}
-            onClick={() => void dicter('session')}
-          >
-            <Icone nom="reunion" /> Nouvelle session
+            Écrire une note
           </button>
           <RangementNotes
             b={b}
-            lieu={lieu}
+            lieu={portee}
             choisir={allerA}
             occupe={occupe}
             executer={garde}
@@ -740,7 +769,13 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               {!surListe && (
                 <button className="autis-retour" onClick={retour} disabled={preparation}>
                   <Icone nom="retour" />
-                  <span>{note && (reglages || aide) ? 'Retour à la note' : nomLieu(lieu)}</span>
+                  <span>
+                    {note && (reglages || aide)
+                      ? 'Retour à la note'
+                      : filtre
+                        ? 'Résultats'
+                        : nomLieu(lieu)}
+                  </span>
                 </button>
               )}
               <span className={surListe ? 'autis-nom-accueil' : undefined}>
@@ -760,17 +795,19 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               <span className={`autis-reseau ${b.connecte ? '' : 'hors-ligne'}`} role="status">
                 {b.connecte ? 'Mac mini connecté' : 'Connexion au Mac mini…'}
               </span>
-              <button
-                className="autis-reglages-bouton"
-                aria-label="Réglages de relecture"
-                disabled={preparation}
-                onClick={() => {
-                  quitterListe();
-                  setReglages(!reglages);
-                }}
-              >
-                <Icone nom="reglages" />
-              </button>
+              {!reglagesAppli && (
+                <button
+                  className="autis-reglages-bouton"
+                  aria-label="Réglages de relecture"
+                  disabled={preparation}
+                  onClick={() => {
+                    quitterListe();
+                    setReglages(!reglages);
+                  }}
+                >
+                  <Icone nom="reglages" />
+                </button>
+              )}
             </header>
             <div className="autis-contenu" ref={contenu}>
               {reglages ? (
@@ -779,20 +816,21 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 <section className="autis-aide">
                   <h2>Autis, à votre rythme.</h2>
                   <p>
-                    Dictez une idée, relisez le texte, puis choisissez ce que vous souhaitez
-                    conserver dans le second cerveau.
+                    Touchez « Enregistrer » et parlez : une idée, une note ou une réunion entière.
+                    Relisez le texte, puis choisissez ce que vous souhaitez conserver dans le second
+                    cerveau.
                   </p>
                   <h3>Sur votre iPhone</h3>
                   <p>
                     Dans Safari, ouvrez le menu de partage, choisissez « Sur l’écran d’accueil »,
                     puis ajoutez Autis. Gardez Tailscale connecté pour joindre votre Mac mini.
                   </p>
-                  <h3>Pendant la dictée</h3>
+                  <h3>Pendant l’enregistrement</h3>
                   <p>
-                    Vous pouvez naviguer dans Autis pendant l’enregistrement. L’écran est maintenu
-                    allumé lorsque le système l’autorise. Sur le web mobile, gardez Autis au premier
-                    plan : le navigateur peut suspendre le microphone si vous verrouillez l’écran ou
-                    changez d’application.
+                    Les barres bougent quand Autis vous entend. Le temps continue après une pause.
+                    Vous pouvez ouvrir une autre note pendant ce temps. Sur le web mobile, gardez
+                    Autis au premier plan : le navigateur peut suspendre le microphone si vous
+                    verrouillez l’écran ou changez d’application.
                   </p>
                   <h3>Votre second cerveau</h3>
                   <p>
@@ -807,6 +845,11 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                     la suite » les présente un par un, « Sélectionner » en range plusieurs d’un
                     coup. Sur Mac, vous pouvez aussi glisser une ligne vers un dossier. Un rangement
                     ou un archivage s’annule juste après.
+                  </p>
+                  <h3>Retrouver un enregistrement</h3>
+                  <p>
+                    La recherche porte sur le nom et le texte, dans tous les dossiers. « Écouter »
+                    relit l’enregistrement entier.
                   </p>
                   <h3>En cas de coupure</h3>
                   <p>
@@ -836,7 +879,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   />
                   <p className="autis-sauvegarde" role="status">
                     <Icone nom={note.local || note.conflit ? 'reprise' : 'check'} />
-                    {typeNote(note)} · {quand(note.creeLe)} · {sauvegarde}
+                    {contexteNote(note)} · {sauvegarde}
                   </p>
                   <div className="autis-gestion">
                     <button
@@ -963,10 +1006,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                         ? 'Relecture IA avec votre vocabulaire…'
                         : ecoute === note.id
                           ? cadreMac
-                            ? 'La transcription suit votre dictée.'
-                            : 'La transcription suit votre dictée. Gardez Autis ouvert jusqu’à la fin.'
+                            ? 'La transcription suit votre voix.'
+                            : 'La transcription suit votre voix. Gardez Autis ouvert jusqu’à la fin.'
                           : !note.termine && !note.capture
-                            ? 'Dictée interrompue : les morceaux déjà reçus sont conservés.'
+                            ? 'Enregistrement interrompu : les morceaux déjà reçus sont conservés.'
                             : 'Votre texte arrive. Vous pouvez ouvrir une autre note.'}
                       {!note.termine && !note.capture && (
                         <button
@@ -986,9 +1029,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   )}
                   {note.morceaux.some((m) => m.etat === 'echec') && (
                     <div className="autis-erreur">
-                      <p>
-                        Une partie de la dictée n’a pas pu être transcrite. Le son est conservé.
-                      </p>
+                      <p>Une partie du son n’a pas pu être transcrite. Il est conservé.</p>
                       <button
                         onClick={() => void garde(() => b.action(note.id, 'reprendre'))}
                         disabled={attente}
@@ -1035,8 +1076,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                         <div>
                           {!note.archive && !enTraitement(note) && (
                             <button
-                              disabled={!!ecoute || preparation || attente}
-                              onClick={() => void dicter(note.nature ?? 'session', note.id)}
+                              disabled={!!ecoute || !!pause || occupe}
+                              onClick={() => void enregistrer(note.id)}
                             >
                               <Icone nom="micro" /> Reprendre l’enregistrement
                             </button>
@@ -1096,7 +1137,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                       />
                     </div>
                   )}
-                  {(note.nature === 'session' || note.nature === 'reunion' || note.sourceVisio) &&
+                  {(!!note.morceaux.length ||
+                    note.nature === 'session' ||
+                    note.nature === 'reunion' ||
+                    note.sourceVisio) &&
                     (!!note.synthese || !bloquee) && (
                       <SyntheseSession
                         note={note}
@@ -1118,25 +1162,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 </article>
               ) : !cadreMac ? (
                 <>
-                  <div className="autis-voix">
-                    <button
-                      className="autis-principal"
-                      aria-label="Enregistrer une session"
-                      onClick={() => void dicter('session')}
-                      disabled={!charge || !!ecoute || !!pause || occupe}
-                    >
-                      <Icone nom="reunion" />
-                      Session
-                    </button>
-                    <button
-                      onClick={() => void dicter('idee')}
-                      disabled={!charge || !!ecoute || !!pause || occupe}
-                    >
-                      <Icone nom="micro" />
-                      Dicter une idée
-                    </button>
-                  </div>
-                  <PucesDossiers b={b} lieu={lieu} choisir={allerA} occupe={occupe} />
+                  <PucesDossiers b={b} lieu={portee} choisir={allerA} occupe={occupe} />
                   {liste}
                 </>
               ) : b.notes.size || !charge || lieu !== ACCUEIL ? (
@@ -1149,23 +1175,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   <span className="autis-surtitre">Votre carnet vocal</span>
                   <h2>Une idée en tête ?</h2>
                   <p>
-                    Dictez-la. Relisez-la.
+                    Cliquez sur « Enregistrer » et dites-la.
                     <br />
-                    Gardez ce qui compte.
+                    Relisez, puis gardez ce qui compte.
                   </p>
-                  <button
-                    disabled={!charge || !!ecoute || !!pause || preparation || attente}
-                    onClick={() => void dicter('session')}
-                  >
-                    <Icone nom="reunion" /> Enregistrer une session
-                  </button>
-                  <button
-                    className="autis-lien"
-                    onClick={() => void garde(nouvelle)}
-                    disabled={!charge}
-                  >
-                    Ou commencer par écrire
-                  </button>
                   <div className="autis-parcours">
                     <Icone nom="note" />
                     <span>Vos notes restent dans Autis.</span>
@@ -1239,85 +1252,39 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 </button>
               </div>
             )}
-            {((cadreMac && !choix) || ecoute || preparation || pause) && (
+            {(ecoute || preparation || pause || (!cadreMac && surListe && !choix)) && (
               <div className="autis-dock">
-                <div className={`autis-capture ${ecoute ? 'ecoute' : ''}`}>
-                  <div>
-                    <span className="autis-capture-titre">
-                      {preparation
-                        ? 'Ouverture du micro…'
-                        : ecoute
-                          ? enregistrement?.nature === 'reunion' ||
-                            enregistrement?.nature === 'session'
-                            ? enregistrement.titre || 'Session en cours'
-                            : 'À votre écoute'
-                          : pause
-                            ? 'Session en pause'
-                            : 'Dictez, puis relisez.'}
-                    </span>
-                    <span className="autis-capture-detail">
-                      {ecoute
-                        ? `${Math.floor(secondes / 60)
-                            .toString()
-                            .padStart(
-                              2,
-                              '0',
-                            )}:${(secondes % 60).toString().padStart(2, '0')} · ${protectionNative || protection === 'active' ? 'Écran maintenu allumé' : protection === 'arriere-plan' ? 'Capture en arrière-plan à vérifier au retour' : 'Maintien de l’écran indisponible'}`
-                        : note?.texte
-                          ? 'La dictée crée une nouvelle note'
-                          : 'Transcription sur le Mac mini'}
-                    </span>
-                  </div>
-                  {ecoute && (
-                    <>
-                      <button
-                        onClick={() => {
-                          ouvrir(ecoute);
-                        }}
-                      >
-                        Ouvrir
-                      </button>
-                      <button disabled={attente} onClick={() => void terminer(true)}>
-                        Pause
-                      </button>
-                    </>
-                  )}
-                  <button
-                    className="autis-dicter"
-                    onClick={() =>
-                      pause && !ecoute
-                        ? void dicter(b.notes.get(pause)?.nature ?? 'session', pause)
-                        : void dicter()
-                    }
-                    disabled={!charge || preparation || attente}
-                  >
-                    <Icone nom={ecoute ? 'stop' : 'micro'} />
-                    {ecoute
-                      ? enregistrement?.nature === 'reunion' || enregistrement?.nature === 'session'
-                        ? 'Terminer la session'
-                        : 'Terminer'
-                      : pause
-                        ? 'Reprendre la session'
-                        : 'Dicter une note'}
-                  </button>
-                  {pause && !ecoute && (
-                    <button
-                      disabled={attente}
-                      onClick={() =>
+                <DockCapture
+                  etat={preparation ? 'preparation' : ecoute ? 'ecoute' : pause ? 'pause' : 'repos'}
+                  secondes={secondes}
+                  alerte={
+                    protectionNative || protection === 'active'
+                      ? ''
+                      : protection === 'arriere-plan'
+                        ? 'Capture en arrière-plan, à vérifier au retour'
+                        : 'L’écran peut s’éteindre : gardez-le actif'
+                  }
+                  niveau={lireNiveau}
+                  fige={!charge || occupe}
+                  enregistrer={() => void enregistrer()}
+                  ouvrir={
+                    captee && (id !== captee || reglages || aide) ? () => ouvrir(captee) : undefined
+                  }
+                  suspendre={() => void terminer(true)}
+                  reprendre={() => pause && void enregistrer(pause)}
+                  terminer={() =>
+                    ecoute
+                      ? void terminer()
+                      : pause &&
                         void garde(async () => {
                           await b.fin(pause);
                           setPause(null);
                         })
-                      }
-                    >
-                      Terminer la session
-                    </button>
-                  )}
-                </div>
+                  }
+                />
                 {b.serveur && !b.serveur.transcription && (
                   <p className="autis-moteur" role="status">
-                    La transcription attend la configuration du serveur. Vous pouvez déjà écrire vos
-                    notes.
+                    La transcription attend la configuration du serveur. Le son est conservé.
                   </p>
                 )}
               </div>
