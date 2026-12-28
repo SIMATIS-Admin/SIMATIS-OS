@@ -12,6 +12,8 @@ export type Messagerie = {
   ): Promise<Message[]>;
   message?(id: string): Promise<Message>;
   filsRecents(jours: number): Promise<Fil[]>;
+  // Whole text of a thread's last message; absent when the mailbox cannot read one thread.
+  texteFil?(threadId: string): Promise<string | null>;
   brouillons(): Promise<Brouillon[]>;
   // Address of the connected mailbox: tells the pilot's own messages from the others.
   compte(): Promise<string>;
@@ -39,6 +41,7 @@ export function messagerieDe(
     historique: (email, o) => gmail.historique(ctx, email, o),
     message: (id) => gmail.lireMessage(ctx, id),
     filsRecents: (jours) => gmail.filsRecents(ctx, jours),
+    texteFil: (threadId) => gmail.texteDuFil(ctx, threadId),
     brouillons: () => gmail.brouillons(ctx),
     compte: () => gmail.compteGmail(ctx),
   };

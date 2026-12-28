@@ -16,6 +16,7 @@ import {
   type Annuaire,
 } from './lecture.js';
 import { cleDejaDansUnAutreEspace } from './cle-unique.js';
+import { garderContenu, lecteurDeFil } from './contenu.js';
 import { deposerSujet } from './depot.js';
 import { creneauxDefinisRdv, evenementsClos, sansRendezVousClos } from './rdv-clos.js';
 import { brouillonSchema, repondreClaude } from './echanges.js';
@@ -81,7 +82,7 @@ registerTool({
     // Même clé déjà vue dans un autre espace du pilote : une seule entrée pour tous.
     if (await cleDejaDansUnAutreEspace(deps.db, instance, 'routine', input.cle))
       return { statut: 'ignore' as const, raison: 'déjà dans l’Inbox d’un autre espace' };
-    return deposerSujet(tx, {
+    const depot = await deposerSujet(tx, {
       type: input.type,
       titre: input.titre,
       resume: input.resume ?? null,
@@ -93,6 +94,10 @@ registerTool({
       contactId: input.contactId ?? null,
       entrepriseId: input.entrepriseId ?? null,
     });
+    // Un mail : on garde le message entier, la routine n'en a lu que l'extrait.
+    if (depot.statut === 'cree')
+      await garderContenu(tx, depot.id, () => lecteurDeFil(tx, instance, deps.secretsDir));
+    return depot;
   },
 });
 

@@ -71,6 +71,7 @@ describe('promptAssistant sur une entrée', () => {
         ...demande.entrees[0]!,
         resume: 'Bonjour,\nPouvez-vous me rappeler jeudi ?\nCamille',
         reponse: 'Bonjour Camille,\nAncienne réponse.',
+        contenu: 'Bonjour,\nLe message complet, jusqu’à la signature.\nCamille Exemple',
       },
     ],
   };
@@ -79,6 +80,7 @@ describe('promptAssistant sur une entrée', () => {
     expect(p).toContain('Entrée 1 : [autre] Demande fictive du site');
     expect(p).toContain('Bonjour,\nPouvez-vous me rappeler jeudi ?');
     expect(p).toContain('Réponse déjà rangée dans l’entrée :\nBonjour Camille,');
+    expect(p).toContain('Message reçu, en entier :\nBonjour,\nLe message complet');
     expect(p).toContain('"op": "reponse"');
     expect(p).toMatch(/Rien n’est jamais envoyé/);
     expect(p).toMatch(/N’invente rien/);

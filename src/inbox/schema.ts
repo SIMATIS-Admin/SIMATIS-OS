@@ -59,6 +59,8 @@ export const sujets = pgTable(
     type: text('type', { enum: TYPES_SUJET }).notNull(),
     titre: text('titre').notNull(),
     resume: text('resume'),
+    // Le message d'origine en entier (mail), quand la messagerie sait le rendre.
+    contenu: text('contenu'),
     origine: text('origine', { enum: ORIGINES_SUJET }).notNull(),
     lien: text('lien'),
     echeance: timestamp('echeance', { withTimezone: true }),
