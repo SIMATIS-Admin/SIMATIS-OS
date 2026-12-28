@@ -112,7 +112,7 @@ export async function demanderAssistant(
       texte: consigne,
       creeLe: new Date().toISOString(),
       ...(mode === 'entree'
-        ? { entree: (seule[0]?.sujet.titre ?? '').slice(0, TITRES_MAX) }
+        ? { entree: (seule[0]?.sujet.titre ?? '').slice(0, TITRES_MAX), entreeId: lot[0] }
         : { portee: lot.length }),
     };
     return enregistrer(tx, {
@@ -197,6 +197,19 @@ export type DemandeAssistant = {
 };
 
 // Côté exécuteur : la demande en attente de l'espace, avec le lot tel que Claude doit le lire.
+// Ce que Claude relit : les échanges sur la même entrée, ou ceux des lots. Sans cela il commente,
+// pour une entrée, les réponses qu'il a rédigées pour une autre. Une réponse de Claude suit la
+// consigne qui la précède ; une consigne sur une entrée sans identifiant (ancien format) est écartée.
+function filDe(messages: MessageAssistant[], entreeId: string | undefined): MessageAssistant[] {
+  let garde = false;
+  return messages.filter((m) => {
+    if (m.de === 'marc') {
+      garde = entreeId ? m.entreeId === entreeId : !m.entreeId && m.entree === undefined;
+    }
+    return garde;
+  });
+}
+
 export async function demandeAssistant(
   db: Executor,
   instance: Instance,
@@ -246,7 +259,9 @@ export async function demandeAssistant(
         ...(mode === 'entree' ? { reponse: s.reponsePreparee?.texte ?? null } : {}),
       };
     }),
-    messages: c.messages.slice(-FIL_POUR_CLAUDE).map((m) => ({ de: m.de, texte: m.texte })),
+    messages: filDe(c.messages, mode === 'entree' ? ids[0] : undefined)
+      .slice(-FIL_POUR_CLAUDE)
+      .map((m) => ({ de: m.de, texte: m.texte })),
   };
 }
 
