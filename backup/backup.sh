@@ -37,8 +37,15 @@ if [ -d /autis ]; then
   touch "$DUMP_DIR/autis-present"
   paths="$paths $AUTIS_COPY"
 fi
+# Originaux des mails : des milliers de fichiers qui ne changent jamais, lus sur place. Une copie d'abord,
+# comme pour les secrets, doublerait leur place à chaque sauvegarde. Sous Docker Desktop (Mac), restic ne
+# lit pas ce montage : la base est sauvegardée quand même, et /health signale l'échec.
+if [ -d /mails ]; then
+  touch "$DUMP_DIR/mails-present"
+  paths="$paths /mails"
+fi
 # shellcheck disable=SC2086
-restic backup --host simatis-os --tag simatis $paths || fail "restic backup"
+restic backup --host simatis-os --tag simatis --exclude '*.tmp' $paths || fail "restic backup"
 restic forget --host simatis-os --tag simatis --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune \
   || fail "restic forget"
 rm -rf "$DUMP_DIR" "$SECRETS_COPY" "$AUTIS_COPY"

@@ -152,6 +152,8 @@ export const mailMessages = pgTable(
     aDeplacer: boolean('a_deplacer').notNull().default(false),
     // Le fournisseur ne l'a pas : copié du précédent, il n'existe plus qu'ici et ne se retire jamais.
     seulIci: boolean('seul_ici').notNull().default(false),
+    // Le mail entier est gardé sur le serveur de l'OS.
+    originalAt: date('original_at'),
     recherche: text('recherche').notNull().default(''),
     indexRecherche: tsvector('index_recherche').generatedAlwaysAs(
       sql`to_tsvector('simple', recherche)`,

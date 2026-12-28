@@ -325,5 +325,18 @@ export function sourceGmail(
         ]),
       );
     },
+    async lireOriginaux(cles, garder) {
+      for (const cle of cles) {
+        const { raw } = await get<{ raw?: string }>(
+          `/messages/${encodeURIComponent(cle)}?format=raw`,
+        ).catch((erreur: unknown) => {
+          // Parti, ou refusé par Google : les autres se gardent quand même.
+          if (erreur instanceof SourceIndisponible && [400, 404].includes(erreur.statut ?? 0))
+            return { raw: undefined };
+          throw erreur;
+        });
+        if (raw) await garder(cle, Buffer.from(raw, 'base64url'));
+      }
+    },
   };
 }

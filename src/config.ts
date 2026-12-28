@@ -28,6 +28,8 @@ const schema = z.object({
   VISIO_NOM_HOTE: z.preprocess(vide, z.string().trim().min(1).default('Simatis')),
   // Prénom du pilote dans les titres de son agenda (« B - Marc » = créneau réservé), lu par le cockpit.
   COCKPIT_PRENOM: z.preprocess(vide, z.string().trim().min(1).default('Marc')),
+  // Originaux des mails, pièces comprises. Vide : l'OS ne garde que le texte.
+  MAILS_DIR: z.preprocess(vide, z.string().min(1).optional()),
   BACKUP_STATUS_FILE: z.string().min(1).default('./backup-status/last.json'),
   SITE_CONTACT_URL: z.preprocess(
     vide,
@@ -100,6 +102,7 @@ export type Config = {
   port: number;
   logLevel: z.infer<typeof schema>['LOG_LEVEL'];
   secretsDir: string;
+  mailsDir: string | null;
   realWrites: boolean;
   visioNomHote: string;
   cockpitPrenom: string;
@@ -149,6 +152,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port: e.PORT,
     logLevel: e.LOG_LEVEL,
     secretsDir: e.SECRETS_DIR,
+    mailsDir: e.MAILS_DIR ?? null,
     realWrites: e.REAL_WRITES === 'on',
     visioNomHote: e.VISIO_NOM_HOTE,
     cockpitPrenom: e.COCKPIT_PRENOM,

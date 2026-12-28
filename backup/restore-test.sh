@@ -26,6 +26,19 @@ pg_restore --no-owner --no-privileges --dbname="$scratch" "$target$DUMP_DIR/sima
   || fail "pg_restore"
 count=$(psql --dbname="$scratch" -tAc 'select count(*) from instances') || fail "lecture"
 [ "$count" -gt 0 ] || fail "aucune instance dans la copie restaurée"
+# Quelques originaux de mails pris au hasard : les restaurer tous prendrait des heures.
+if [ -f "$target$DUMP_DIR/mails-present" ]; then
+  originaux=$(psql --dbname="$scratch" -tAc "select '/mails/' || boite_id || '/' || left(id::text, 2) || '/' || id || '.eml.gz'
+    from mail_messages where original_at is not null order by random() limit 20") || fail "lecture des mails"
+  if [ -n "$originaux" ]; then
+    echo "$originaux" > "$target/originaux"
+    restic restore latest --host simatis-os --tag simatis --target "$target" --include-file "$target/originaux" \
+      || fail "restic restore des mails"
+    while read -r original; do
+      gunzip -t "$target$original" || fail "original de mail absent ou abîmé"
+    done < "$target/originaux"
+  fi
+fi
 dropdb "$scratch"
 rm -rf "$target"
 

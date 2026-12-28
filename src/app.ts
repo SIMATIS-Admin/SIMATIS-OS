@@ -68,6 +68,8 @@ export type AppDeps = {
   // Prénom du pilote dans les titres de son agenda (« B - Marc »).
   cockpitPrenom?: string;
   secretsDir?: string;
+  // Originaux des mails ; null ou absent = seul le texte est gardé.
+  mailsDir?: string | null;
   googleFetch?: FetchLike;
   imapServeur?: Pick<CompteImap, 'host' | 'port' | 'secure'>;
   // Test de VMA : site et jeton des invitations ; null ou absent = non configuré.
@@ -114,6 +116,7 @@ export function buildApp({
   visioNomHote = 'Simatis',
   cockpitPrenom = 'Marc',
   secretsDir = './secrets/instances',
+  mailsDir = null,
   googleFetch,
   imapServeur,
   vma = null,
@@ -345,8 +348,9 @@ export function buildApp({
     taireErreurs(mails);
     registerMessagesRoutes(mails, {
       db,
-      ouvrir: ouvrirBoite(db, secretsDir, googleFetch),
+      ouvrir: ouvrirBoite(db, secretsDir, { fetch: googleFetch, mailsDir }),
       realWrites,
+      mailsDir,
     });
     registerGestesRoutes(mails, { db });
     registerRedactionRoutes(mails, { db });

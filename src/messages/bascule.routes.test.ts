@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -13,13 +16,14 @@ import { registerMessagesRoutes, type EtatBoite } from './routes.js';
 const MOI = 'moi@exemple.example';
 type Copiee = Extract<EtatBoite, { copies: number }>;
 
-describe('Routes de la bascule', () => {
+describe('Routes de la bascule et des originaux', () => {
   let t: TestApp;
   let app: FastifyInstance;
   let siege: Instance;
   let source: FausseBoite;
   let mx: () => Promise<string[]>;
   let ouvertures: number;
+  let mailsDir: string;
 
   const lignes = async <T extends object>(requete: string, valeurs: unknown[] = []) =>
     (await t.owner.pool.query<T>(requete, valeurs)).rows;
@@ -37,6 +41,7 @@ describe('Routes de la bascule', () => {
     t = await setupTestApp();
     siege = await createInstance(t.owner.db, { slug: 'siege', nom: 'Siège', type: 'propre' });
     await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
+    mailsDir = await mkdtemp(path.join(tmpdir(), 'simatis-originaux-'));
     app = Fastify();
     registerMessagesRoutes(app, {
       db: t.app.db,
@@ -46,6 +51,7 @@ describe('Routes de la bascule', () => {
       },
       realWrites: true,
       serveursDeReception: () => mx(),
+      mailsDir,
     });
   });
   beforeEach(async () => {
@@ -67,6 +73,7 @@ describe('Routes de la bascule', () => {
   afterAll(async () => {
     await app.close();
     await t.drop();
+    await rm(mailsDir, { recursive: true, force: true });
   });
 
   it('la propose quand la même adresse est branchée chez Infomaniak, sans parler de panne', async () => {
@@ -164,6 +171,36 @@ describe('Routes de la bascule', () => {
           bascule: { etat: 'en_cours' },
         }),
       { timeout: 20_000 },
+    );
+  });
+
+  it('dit combien d’originaux manquent, et combien de mails n’existent qu’ici', async () => {
+    expect(await etat()).toMatchObject({ sansOriginal: 1, seulIci: 0 });
+    await lignes('update mail_messages set seul_ici = true');
+    expect(await etat()).toMatchObject({ sansOriginal: 0, seulIci: 1 });
+  });
+
+  it('effacer la copie efface aussi les originaux de cette boîte', async () => {
+    const [{ id } = { id: '' }] = await lignes<{ id: string }>('select id from mail_boites');
+    for (const boite of [id, 'autre']) {
+      await mkdir(path.join(mailsDir, boite), { recursive: true });
+      await writeFile(path.join(mailsDir, boite, 'a.eml.gz'), 'x');
+    }
+    const r = await app.inject({ method: 'DELETE', url: '/api/i/siege/mails/boite' });
+    expect(r.statusCode).toBe(204);
+    expect(await readdir(mailsDir)).toEqual(['autre']);
+  });
+
+  it('la pièce d’un mail resté chez Gmail dit pourquoi elle manque', async () => {
+    await lignes(`update mail_messages set seul_ici = true`);
+    const [p] = await lignes<{ id: string }>(
+      `insert into mail_pieces (instance_id, message_id, cle, nom, type, taille)
+       select instance_id, id, '1', 'plan.pdf', 'application/pdf', 3 from mail_messages returning id`,
+    );
+    const r = await app.inject(`/api/i/siege/mails/pieces/${p!.id}`);
+    expect(r.statusCode).toBe(404);
+    expect(r.json<{ error: string }>().error).toBe(
+      'Cette pièce est restée chez Gmail : l’OS n’a pas gardé l’original de ce mail.',
     );
   });
 });

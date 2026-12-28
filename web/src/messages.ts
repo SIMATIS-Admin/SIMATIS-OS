@@ -158,6 +158,10 @@ export type EtatBoite =
       adresse: string;
       copies: number;
       nonCopies: number;
+      // Mails dont les pièces ne sont pas encore gardées dans l'OS ; null : il ne les garde pas.
+      sansOriginal: number | null;
+      // Mails restés chez Gmail au moment de la bascule.
+      seulIci: number;
       total: number;
       releveLe: string | null;
       erreur: string | null;

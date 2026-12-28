@@ -24,6 +24,7 @@ import {
   sansReponse,
   type VueMails,
 } from './lecture.js';
+import { aGarder, avecOriginaux, effacerOriginaux } from './originaux.js';
 import {
   AutreBoite,
   boiteDe,
@@ -41,6 +42,8 @@ export type MessagesDeps = {
   db: Database;
   ouvrir: OuvrirBoite;
   realWrites: boolean;
+  // Où sont gardés les originaux ; null ou absent : ils ne le sont pas.
+  mailsDir?: string | null;
   // Les serveurs où arrivent les mails d'un domaine.
   serveursDeReception?: (domaine: string) => Promise<string[]>;
 };
@@ -66,6 +69,10 @@ export type EtatBoite =
       copies: number;
       // Mails mis de côté, réessayés toutes les heures.
       nonCopies: number;
+      // Mails dont les pièces ne sont pas encore gardées ici ; null : l'OS ne les garde pas.
+      sansOriginal: number | null;
+      // Mails restés chez Gmail au moment de la bascule.
+      seulIci: number;
       total: number;
       releveLe: string | null;
       erreur: string | null;
@@ -85,14 +92,20 @@ async function messagerieBranchee(tx: Tx): Promise<SourceMail['fournisseur'] | n
 
 // Une source neuve à chaque appel : Marc peut s'être reconnecté entre-temps.
 export const ouvrirBoite =
-  (db: Database, secretsDir: string, googleFetch?: FetchLike): OuvrirBoite =>
+  (
+    db: Database,
+    secretsDir: string,
+    { fetch, mailsDir }: { fetch?: FetchLike | undefined; mailsDir?: string | null } = {},
+  ): OuvrirBoite =>
   async (instance) => {
     const fournisseur = await withInstance(db, instance.id, messagerieBranchee);
     if (!fournisseur) throw new SourceIndisponible('Aucune boîte mail n’est branchée.', true);
     const ctx = { instance, secrets: await loadInstanceSecrets(secretsDir, instance.slug) };
-    return fournisseur === 'infomaniak'
-      ? sourceInfomaniak(ctx, db)
-      : sourceGmail(ctx, googleFetch ? { fetch: googleFetch } : {});
+    const source =
+      fournisseur === 'infomaniak'
+        ? sourceInfomaniak(ctx, db)
+        : sourceGmail(ctx, fetch ? { fetch } : {});
+    return mailsDir ? avecOriginaux(db, instance, { dossier: mailsDir }, source) : source;
   };
 
 async function etatBascule(
@@ -137,18 +150,24 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
     const boite = await boiteDe(tx);
     if (!boite) return null;
     const [compte] = await tx
-      .select({ n: sql<number>`count(*)::int` })
+      .select({
+        n: sql<number>`count(*)::int`,
+        seulIci: sql<number>`(count(*) filter (where ${mailMessages.seulIci}))::int`,
+        sansOriginal: sql<number>`(count(*) filter (where ${aGarder}))::int`,
+      })
       .from(mailMessages)
       .where(and(eq(mailMessages.instanceId, currentInstance), eq(mailMessages.boiteId, boite.id)));
     return {
       boite,
       copies: compte?.n ?? 0,
+      seulIci: compte?.seulIci ?? 0,
+      sansOriginal: deps.mailsDir ? (compte?.sansOriginal ?? 0) : null,
       branchee: await messagerieBranchee(tx),
       classement: await classementDe(tx, instance, boite, deps.realWrites),
     };
   });
   if (copie) {
-    const { boite, copies, branchee, classement } = copie;
+    const { boite, copies, seulIci, sansOriginal, branchee, classement } = copie;
     const bascule = await etatBascule(deps, instance, boite, branchee);
     // Une messagerie qui vient de changer n'est pas une panne : l'écran propose la suite.
     const change = bascule?.etat === 'possible' || bascule?.etat === 'autre_adresse';
@@ -157,6 +176,8 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       adresse: boite.adresse,
       copies,
       nonCopies: boite.misDeCote.length,
+      sansOriginal,
+      seulIci,
       total: boite.total,
       releveLe: boite.releveAt?.toISOString() ?? null,
       erreur: change ? null : boite.erreur,
@@ -341,7 +362,13 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
       try {
         const contenus = await (await ouvrir(instance)).pieces(piece.cleMessage, [piece.cle]);
         const contenu = contenus.get(piece.cle);
-        if (!contenu) return null;
+        if (!contenu)
+          return piece.seulIci
+            ? reply.code(404).send({
+                error:
+                  'Cette pièce est restée chez Gmail : l’OS n’a pas gardé l’original de ce mail.',
+              })
+            : null;
         // Jamais affichée par le navigateur : une pièce HTML s'exécuterait à l'adresse de l'OS.
         return reply
           .type('application/octet-stream')
@@ -411,8 +438,10 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
   app.delete<Slug>(
     '/api/i/:slug/mails/boite',
     surInstance(async (instance, reply) => {
+      const boite = await withInstance(db, instance.id, boiteDe);
       try {
         await effacerBoite(db, instance);
+        if (boite && deps.mailsDir) await effacerOriginaux({ dossier: deps.mailsDir }, boite.id);
       } catch (erreur) {
         return refus(reply, erreur);
       }

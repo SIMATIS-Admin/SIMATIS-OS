@@ -1,5 +1,5 @@
 {
-  "id": "45a156df-286b-4f25-b386-49b52818edc1",
+  "id": "33873d10-da2c-423d-b95b-7b39954109ff",
   "prevId": "688f1a19-f97a-47e1-9a84-207566af85d8",
   "version": "7",
   "dialect": "postgresql",
@@ -13665,6 +13665,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "original_at": {
+          "name": "original_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "recherche": {
           "name": "recherche",

@@ -19,6 +19,7 @@ import {
   mailMessages,
   mailPieces,
 } from '../schema.js';
+import { piecesDeLOriginal } from '../original.js';
 import { sourceInfomaniak } from './source.js';
 
 const DOSSIERS = ['Trash', 'Junk', 'Archive', 'Clients', 'Clients.Acme', 'Perso'];
@@ -398,6 +399,24 @@ describe('La boîte Infomaniak dans la copie', () => {
     // Tel que joint, sans changer son encodage.
     expect([...contenu('notes.csv')]).toEqual([...Buffer.from('prénom', 'latin1')]);
     expect(contenu('Sujet interne.eml').toString()).toContain('Bonjour interne');
+
+    // Les mêmes pièces, tirées du mail entier, gardent leurs numéros.
+    const entiers = new Map<string, Buffer>();
+    await sourceInfomaniak({ instance: siege, secrets: secrets() }, t.app.db).lireOriginaux!(
+      ['inconnu', m.cle],
+      (cle, octets) => Promise.resolve(void entiers.set(cle, octets)),
+    );
+    expect([...entiers.keys()]).toEqual([m.cle]);
+    const gardees = piecesDeLOriginal(
+      entiers.get(m.cle)!,
+      pieces.map((p) => p.cle),
+    );
+    const net = (b: Buffer) => b.toString('latin1').trim();
+    for (const { cle, type } of pieces)
+      // Le faux serveur ne rend que le texte d'un mail joint ; l'original l'a en entier.
+      if (type === 'message/rfc822')
+        expect(net(gardees.get(cle)!)).toMatch(/^From: [\s\S]+Bonjour interne$/);
+      else expect(net(gardees.get(cle)!)).toBe(net(contenus.get(cle)!));
   });
 
   describe('Reporter les rangements', () => {

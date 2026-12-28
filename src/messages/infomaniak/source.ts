@@ -10,6 +10,7 @@ import { enTexte } from '../../mail/en-texte.js';
 import { decoderEnTete, lireAdresses } from '../en-tetes.js';
 import {
   corpsDe,
+  decoder,
   decoderTexte,
   nettoyerExtrait,
   piecesDe,
@@ -54,19 +55,6 @@ const feuilles = (n: MessageStructureObject): MessageStructureObject[] => [
   n,
   ...(n.childNodes ?? []).flatMap(feuilles),
 ];
-
-function decoder(octets: Buffer, encodage: string | undefined): Buffer {
-  const nom = encodage?.toLowerCase();
-  if (nom === 'base64') return Buffer.from(octets.toString('latin1'), 'base64');
-  if (nom !== 'quoted-printable') return octets;
-  return Buffer.from(
-    octets
-      .toString('latin1')
-      .replace(/=[ \t]*\r?\n/g, '')
-      .replace(/=([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))),
-    'latin1',
-  );
-}
 
 // Le contenu de plusieurs parties en une seule demande, décodé d'après ce que le serveur en a dit.
 async function contenusDe(
@@ -402,6 +390,26 @@ export function sourceInfomaniak(
         }),
       );
       return contenus;
+    },
+
+    async lireOriginaux(cles, garder) {
+      const trouves = await exemplaires(await maBoite(), cles);
+      const voulus = cles.flatMap(
+        (cle) => (trouves.get(cle) ?? []).find((e) => !e.disparu && e.uid > 0) ?? [],
+      );
+      if (voulus.length > 0)
+        await avec((client) =>
+          parDossier(client, voulus, async (liste) => {
+            for (const e of liste) {
+              const m = await client.fetchOne(
+                String(e.uid),
+                { uid: true, source: true },
+                { uid: true },
+              );
+              if (m && m.source) await garder(e.cle, m.source);
+            }
+          }),
+        );
     },
   };
 }
