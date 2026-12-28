@@ -142,7 +142,16 @@ describe('Routes de la prospection', () => {
     });
     expect(defaut.statusCode).toBe(200);
     expect((await vue()).signatures).toEqual([
-      { id, nom: 'Simatis', defaut: true, typeMime: 'image/png' },
+      {
+        id,
+        nom: 'Simatis',
+        defaut: true,
+        defautReponse: false,
+        typeMime: 'image/png',
+        largeur: 480,
+        lien: null,
+        alt: 'Signature',
+      },
     ]);
 
     const img = await app.inject({ method: 'GET', url: `${base}/signatures/${id}/image` });

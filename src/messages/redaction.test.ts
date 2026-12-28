@@ -4,6 +4,7 @@ import { messageFictif } from '../../test/message-fictif.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
+import { ajouterSignature, definirDefaut } from '../prospection/signatures.js';
 import { rangerMessages, recalculer } from './copie.js';
 import { boiteDe, creerBoite } from './passage.js';
 import {
@@ -165,6 +166,25 @@ describe('Rédactions', () => {
       corps: '<p>Bonjour</p>',
       a: [paul, lea],
     });
+  });
+
+  it('propose la signature des nouveaux messages, ou celle des réponses', async () => {
+    const image = { typeMime: 'image/png', imageBase64: 'iVBORw0KGgo=' };
+    const [longue, courte] = await dans(async (tx) => {
+      const s = [
+        await ajouterSignature(tx, { nom: 'Longue', ...image }),
+        await ajouterSignature(tx, { nom: 'Courte', ...image }),
+      ];
+      await definirDefaut(tx, s[0]!.id);
+      await definirDefaut(tx, s[1]!.id, 'defautReponse');
+      return s;
+    });
+    await recevoir(messageFictif('m1'));
+    expect((await creer('nouveau')).signature).toBe(longue!.id);
+    expect((await creer('transferer', 'm1')).signature).toBe(longue!.id);
+    const reponse = await creer('repondre', 'm1');
+    expect(reponse.signature).toBe(courte!.id);
+    expect(await modifier(reponse.id, { signature: null })).toMatchObject({ signature: null });
   });
 
   it('ne crée rien depuis un mail d’un autre espace, ou sans boîte', async () => {

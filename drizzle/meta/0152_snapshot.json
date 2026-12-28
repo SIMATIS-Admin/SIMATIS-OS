@@ -1,5 +1,5 @@
 {
-  "id": "ee3acedc-b6de-4de1-9707-cdc1ad225efb",
+  "id": "d0662451-3b4f-40f8-833a-8054d9b17a3d",
   "prevId": "4a91c907-1b95-416e-9748-ad0ed538fb82",
   "version": "7",
   "dialect": "postgresql",
@@ -18609,6 +18609,33 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "largeur": {
+          "name": "largeur",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 480
+        },
+        "lien": {
+          "name": "lien",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "alt": {
+          "name": "alt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Signature'"
+        },
+        "defaut_reponse": {
+          "name": "defaut_reponse",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

@@ -86,7 +86,7 @@ async function vues(tx: Tx, lignes: Redaction[]): Promise<RedactionVue[]> {
     envoyerLe: r.envoyerAt?.toISOString() ?? null,
     erreur: r.erreur,
     modifieLe: r.updatedAt.toISOString(),
-    pieces: pieces.filter((p) => p.redactionId === r.id).map(({ redactionId: _, ...p }) => p),
+    pieces: pieces.flatMap(({ redactionId, ...p }) => (redactionId === r.id ? [p] : [])),
   }));
 }
 const vue = async (tx: Tx, r: Redaction) => (await vues(tx, [r]))[0]!;
@@ -145,16 +145,14 @@ function destinataires(mode: Mode, m: Source, boite: Boite): { a: Adresse[]; cc:
   return { a, cc: sansDoublon(m.cc, deja) };
 }
 
-async function signatureParDefaut(tx: Tx): Promise<string | null> {
+async function signatureParDefaut(tx: Tx, mode: Mode): Promise<string | null> {
+  const usage = REPONSES.includes(mode)
+    ? prospectionSignatures.defautReponse
+    : prospectionSignatures.defaut;
   const [s] = await tx
     .select({ id: prospectionSignatures.id })
     .from(prospectionSignatures)
-    .where(
-      and(
-        eq(prospectionSignatures.instanceId, currentInstance),
-        eq(prospectionSignatures.defaut, true),
-      ),
-    );
+    .where(and(eq(prospectionSignatures.instanceId, currentInstance), eq(usage, true)));
   return s?.id ?? null;
 }
 
@@ -169,7 +167,7 @@ export async function creerRedaction(
     instanceId: currentInstance,
     boiteId: boite.id,
     mode: o.mode,
-    signatureId: await signatureParDefaut(tx),
+    signatureId: await signatureParDefaut(tx, o.mode),
   };
   if (o.mode === 'nouveau') {
     const [r] = await tx.insert(mailRedactions).values(base).returning();

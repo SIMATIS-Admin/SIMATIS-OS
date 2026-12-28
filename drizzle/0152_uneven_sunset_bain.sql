@@ -45,6 +45,10 @@ CREATE TABLE "mail_redactions" (
 --> statement-breakpoint
 ALTER TABLE "mail_redactions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "mail_messages" ADD COLUMN "repondre_a" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "prospection_signatures" ADD COLUMN "largeur" integer DEFAULT 480 NOT NULL;--> statement-breakpoint
+ALTER TABLE "prospection_signatures" ADD COLUMN "lien" text;--> statement-breakpoint
+ALTER TABLE "prospection_signatures" ADD COLUMN "alt" text DEFAULT 'Signature' NOT NULL;--> statement-breakpoint
+ALTER TABLE "prospection_signatures" ADD COLUMN "defaut_reponse" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "mail_redaction_pieces" ADD CONSTRAINT "mail_redaction_pieces_instance_id_instances_id_fk" FOREIGN KEY ("instance_id") REFERENCES "public"."instances"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mail_redaction_pieces" ADD CONSTRAINT "mail_redaction_pieces_redaction_id_mail_redactions_id_fk" FOREIGN KEY ("redaction_id") REFERENCES "public"."mail_redactions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mail_redaction_pieces" ADD CONSTRAINT "mail_redaction_pieces_piece_id_mail_pieces_id_fk" FOREIGN KEY ("piece_id") REFERENCES "public"."mail_pieces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -57,4 +61,6 @@ CREATE INDEX "mail_redaction_pieces_redaction_idx" ON "mail_redaction_pieces" US
 CREATE INDEX "mail_redactions_etat_idx" ON "mail_redactions" USING btree ("instance_id","etat","envoyer_at");--> statement-breakpoint
 CREATE INDEX "mail_redactions_conversation_idx" ON "mail_redactions" USING btree ("conversation_id");--> statement-breakpoint
 CREATE POLICY "mail_redaction_pieces_instance_isolation" ON "mail_redaction_pieces" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "mail_redactions_instance_isolation" ON "mail_redactions" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);
+CREATE POLICY "mail_redactions_instance_isolation" ON "mail_redactions" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);--> statement-breakpoint
+-- La signature déjà choisie sert aussi aux réponses, tant que le pilote n’en choisit pas une autre.
+UPDATE "prospection_signatures" SET "defaut_reponse" = "defaut";
