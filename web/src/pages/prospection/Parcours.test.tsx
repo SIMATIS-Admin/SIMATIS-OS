@@ -411,7 +411,7 @@ describe('Relecture et fin', () => {
   it('un mail à vérifier attend sans bloquer les autres, puis compte après relecture', async () => {
     await relecture();
     const creer = () => screen.getByRole('button', { name: /Créer (le|les \d+) brouillons?/ });
-    expect(creer().textContent).toContain('1 brouillon');
+    expect(creer().textContent).toContain('le brouillon');
     expect(creer().hasAttribute('disabled')).toBe(false);
     expect(screen.getByText(/1 à vérifier/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le mail de Bruno' }));
