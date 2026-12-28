@@ -1093,6 +1093,13 @@
       "when": 1798478757481,
       "tag": "0155_perpetual_domino",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1798481329856,
+      "tag": "0156_whole_firelord",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-o
 import { entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { enTexte } from '../mail/en-texte.js';
 import {
   mailConversations,
   mailDossiers,
@@ -29,34 +30,6 @@ const adresse = (a: Adresse): Adresse => ({
   nom: enTete(a.nom),
   adresse: propre(a.adresse, MAX_EN_TETE),
 });
-
-const EN_LIGNE = ['b', 'i', 'u', 'em', 'strong', 'span', 'a', 'font'];
-
-// Un seul parcours, jamais d'expression qui repart de chaque « < » : un mail fabriqué exprès
-// bloquerait tout l'OS pendant des minutes.
-export function enTexte(html: string): string {
-  const morceaux: string[] = [];
-  let ici = 0;
-  while (ici < html.length) {
-    const ouvre = html.indexOf('<', ici);
-    const ferme = ouvre < 0 ? -1 : html.indexOf('>', ouvre);
-    if (ferme < 0) {
-      morceaux.push(html.slice(ici));
-      break;
-    }
-    morceaux.push(html.slice(ici, ouvre));
-    const nom = /^<\/?([a-z0-9]+)/i.exec(html.slice(ouvre, ouvre + 12))?.[1]?.toLowerCase() ?? '';
-    if (!EN_LIGNE.includes(nom)) morceaux.push(' ');
-    ici = ferme + 1;
-    if ((nom === 'style' || nom === 'script') && html[ouvre + 1] !== '/') {
-      const fin = new RegExp(`</${nom}`, 'gi');
-      fin.lastIndex = ici;
-      const suite = fin.exec(html) ? html.indexOf('>', fin.lastIndex) : -1;
-      ici = suite < 0 ? html.length : suite + 1;
-    }
-  }
-  return morceaux.join('').replace(/&nbsp;/g, ' ');
-}
 
 // Mots nus, sans accents ni ponctuation : la même règle pour ce qui est rangé et ce qui est cherché.
 export const normaliser = (texte: string): string =>
@@ -190,6 +163,33 @@ async function conversationRetrouvee(
   return { id, absorbees };
 }
 
+const GESTE = {
+  aPousserAt: mailMessages.aPousserAt,
+  aDeplacer: mailMessages.aDeplacer,
+  emplacements: mailMessages.emplacements,
+};
+type Geste = { aPousserAt: Date | null; aDeplacer: boolean; emplacements: Emplacement[] };
+
+const deplace = (connu?: Geste) =>
+  connu !== undefined && connu.aPousserAt !== null && connu.aDeplacer;
+
+// Ce que la copie retient de l'état lu. Un geste pas encore reporté l'emporte, sur ce qu'il a changé.
+function etatRetenu(
+  lu: Pick<EtatLu, 'lu' | 'suivi' | 'emplacements'>,
+  connu?: Geste,
+): Partial<Pick<EtatLu, 'lu' | 'suivi' | 'emplacements'>> {
+  if (deplace(connu)) return {};
+  // Jeté, un brouillon le reste : le dossier de la corbeille ne le dit plus.
+  const brouillonJete =
+    lu.emplacements.includes('corbeille') && connu?.emplacements.includes('brouillons');
+  return {
+    emplacements: brouillonJete
+      ? [...new Set<Emplacement>([...lu.emplacements, 'brouillons'])]
+      : lu.emplacements,
+    ...(connu?.aPousserAt ? {} : { lu: lu.lu, suivi: lu.suivi }),
+  };
+}
+
 // Range ou met à jour des messages ; rend les conversations touchées, à passer à `recalculer`.
 export async function rangerMessages(
   tx: Tx,
@@ -205,7 +205,7 @@ export async function rangerMessages(
     .select({
       cle: mailMessages.cle,
       conversationId: mailMessages.conversationId,
-      aPousserAt: mailMessages.aPousserAt,
+      ...GESTE,
     })
     .from(mailMessages)
     .where(
@@ -219,9 +219,10 @@ export async function rangerMessages(
     );
   // Un message peut changer de fil chez le fournisseur : l'ancien se recalcule aussi.
   for (const a of avant) touchees.add(a.conversationId);
-  const aPousser = new Set(avant.filter((a) => a.aPousserAt).map((a) => a.cle));
+  const connus = new Map(avant.map((a) => [a.cle, a]));
 
   for (const m of lus) {
+    const connu = connus.get(m.cle);
     const retrouvee = m.cleFil === null ? await conversationRetrouvee(tx, boite, m) : null;
     if (retrouvee && retrouvee.absorbees.length > 0) {
       await fusionner(tx, retrouvee.id, retrouvee.absorbees);
@@ -266,7 +267,7 @@ export async function rangerMessages(
       .values({ ...base, cle: m.cle, ...valeurs, ...etat })
       .onConflictDoUpdate({
         target: [mailMessages.boiteId, mailMessages.cle],
-        set: aPousser.has(m.cle) ? valeurs : { ...valeurs, ...etat },
+        set: { ...valeurs, ...etatRetenu(m, connu) },
       })
       .returning({ id: mailMessages.id });
     if (!ligne) throw new Error('Message non rangé');
@@ -283,7 +284,7 @@ export async function rangerMessages(
           cid: enTete(p.cid),
         })),
       );
-    if (!aPousser.has(m.cle)) await poserLibelles(tx, libelles, ligne.id, m);
+    if (!deplace(connu)) await poserLibelles(tx, libelles, ligne.id, m);
   }
   return [...touchees];
 }
@@ -302,7 +303,7 @@ export async function rangerEtats(
       id: mailMessages.id,
       cle: mailMessages.cle,
       conversationId: mailMessages.conversationId,
-      aPousserAt: mailMessages.aPousserAt,
+      ...GESTE,
     })
     .from(mailMessages)
     .where(
@@ -318,16 +319,10 @@ export async function rangerEtats(
   const touchees = new Set<string>();
   for (const l of lignes) {
     const e = parCle.get(l.cle)!;
-    if (l.aPousserAt) continue;
+    if (deplace(l)) continue;
     await tx
       .update(mailMessages)
-      .set({
-        lu: e.lu,
-        suivi: e.suivi,
-        emplacements: e.emplacements,
-        vuAt: maintenant,
-        updatedAt: maintenant,
-      })
+      .set({ ...etatRetenu(e, l), vuAt: maintenant, updatedAt: maintenant })
       .where(eq(mailMessages.id, l.id));
     await poserLibelles(tx, libelles, l.id, e);
     touchees.add(l.conversationId);

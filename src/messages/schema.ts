@@ -142,6 +142,8 @@ export const mailMessages = pgTable(
     vuAt: date('vu_at').notNull(),
     // Classé dans l'OS et pas encore chez le fournisseur : tant qu'elle est posée, l'OS a raison.
     aPousserAt: date('a_pousser_at'),
+    // Le geste a changé sa place ou ses libellés. Sinon le téléphone a raison sur l'endroit où il est.
+    aDeplacer: boolean('a_deplacer').notNull().default(false),
     recherche: text('recherche').notNull().default(''),
     indexRecherche: tsvector('index_recherche').generatedAlwaysAs(
       sql`to_tsvector('simple', recherche)`,
@@ -254,6 +256,8 @@ export const mailDossiers = pgTable(
     releveAt: date('releve_at'),
     // Son libellé a été supprimé dans l'OS. Le dossier, lui, reste : il contient encore des mails.
     oublie: boolean('oublie').notNull().default(false),
+    // Supprimé ou renommé chez le fournisseur. La ligne reste : un dossier peut reprendre ce nom.
+    disparu: boolean('disparu').notNull().default(false),
   },
   (t) => [
     uniqueIndex('mail_dossiers_chemin_idx').on(t.boiteId, t.chemin),

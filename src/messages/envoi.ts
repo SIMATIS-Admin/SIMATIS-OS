@@ -282,16 +282,18 @@ async function envoyer(
 // parti qu'elle contient n'a plus besoin d'être gardé ici. Gmail donne son propre identifiant aux
 // messages : l'objet, le destinataire et l'heure prennent alors le relais.
 async function rapprocher(db: Database, instance: Instance): Promise<void> {
-  await withInstance(db, instance.id, (tx) =>
-    tx.delete(mailRedactions).where(
-      and(
-        eq(mailRedactions.instanceId, currentInstance),
-        // Une adresse refusée reste affichée jusqu'à ce que le pilote l'ait lue.
-        or(
-          eq(mailRedactions.etat, 'a_verifier'),
-          and(eq(mailRedactions.etat, 'envoye'), isNull(mailRedactions.erreur)),
-        ),
-        sql`exists (
+  await withInstance(db, instance.id, async (tx) => {
+    const retrouvees = await tx
+      .delete(mailRedactions)
+      .where(
+        and(
+          eq(mailRedactions.instanceId, currentInstance),
+          // Une adresse refusée reste affichée jusqu'à ce que le pilote l'ait lue.
+          or(
+            eq(mailRedactions.etat, 'a_verifier'),
+            and(eq(mailRedactions.etat, 'envoye'), isNull(mailRedactions.erreur)),
+          ),
+          sql`exists (
           select 1 from ${mailMessages} m
           where m.instance_id = ${mailRedactions.instanceId}
             and m.boite_id = ${mailRedactions.boiteId}
@@ -308,9 +310,11 @@ async function rapprocher(db: Database, instance: Instance): Promise<void> {
               )
             )
         )`,
-      ),
-    ),
-  );
+        ),
+      )
+      .returning();
+    for (const r of retrouvees) if (r.etat === 'a_verifier') await reglerSujets(tx, r);
+  });
 }
 
 // Coupés en plein envoi par un arrêt de l'OS.

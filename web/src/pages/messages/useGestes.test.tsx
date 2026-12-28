@@ -182,6 +182,31 @@ describe('Classer d’un geste', () => {
     expect(result.current.gestes.fait).toBeNull();
   });
 
+  it('garde ce qui est annoncé quand le geste suivant n’a rien à dire', async () => {
+    const { result, ligne } = await monter();
+    await act(() => result.current.gestes.faire([ligne('a')], { geste: 'archiver' }));
+    await act(() => result.current.gestes.faire([ligne('b')], { geste: 'suivre' }));
+    expect(result.current.gestes.fait?.texte).toContain('archivée');
+    await act(() => result.current.gestes.revenir());
+    expect(annulerGeste).toHaveBeenCalledTimes(1);
+  });
+
+  it('un refus reste affiché à côté de la réussite suivante, jusqu’à ce qu’on le ferme', async () => {
+    const { result, ligne } = await monter();
+    vi.mocked(classerMails).mockRejectedValueOnce(new ApiError('Refusé.', 500, {}));
+    await act(() => result.current.gestes.faire([ligne('a')], { geste: 'archiver' }));
+    await act(() => result.current.gestes.faire([ligne('b')], { geste: 'archiver' }));
+    expect(result.current.gestes.fait).toMatchObject({ refus: 'Refusé.' });
+    expect(result.current.gestes.fait?.texte).toContain('archivée');
+    // Et l'inverse : un refus laisse annuler ce qui vient de réussir.
+    vi.mocked(classerMails).mockRejectedValueOnce(new ApiError('Encore refusé.', 500, {}));
+    await act(() => result.current.gestes.faire([ligne('c')], { geste: 'archiver' }));
+    expect(result.current.gestes.fait).toMatchObject({ refus: 'Encore refusé.' });
+    expect(result.current.gestes.fait?.annuler).toBeTruthy();
+    act(() => result.current.gestes.fini());
+    expect(result.current.gestes.fait).toBeNull();
+  });
+
   it('range à part ce qui est revenu', async () => {
     vi.mocked(fetchPageMails).mockResolvedValue({
       revenues: [ligneMail('r', { attente: '2026-01-01T08:00:00.000Z', enBoite: false })],

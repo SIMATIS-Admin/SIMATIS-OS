@@ -1,9 +1,10 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { htmlEnTexte, type Message } from '../connecteurs/google/google.js';
+import type { Message } from '../connecteurs/google/google.js';
 import { baseVivante } from '../base-vivante/schema.js';
 import { contacts, taches } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
+import { htmlEnTexte } from '../mail/en-texte.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
 import { connexion, messagerie } from '../routines/outils-mcp.js';
 import { CampagneInvalide, lireCampagne } from './campagnes.js';

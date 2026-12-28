@@ -123,6 +123,23 @@ describe('Gestes sur les mails', () => {
     expect(await etats()).toEqual({ 1: 'boite non lu à pousser', 2: 'envoyes à pousser' });
   });
 
+  it('rend un brouillon jeté parmi les brouillons, même relu entre-temps', async () => {
+    await ranger(mail('1', 'devis', { ...parti, emplacements: ['brouillons'] }));
+    await faire(['devis'], { geste: 'corbeille' });
+    await t.owner.pool.query('update mail_messages set a_pousser_at = null');
+    const jete = mail('1', 'devis', { ...parti, emplacements: ['corbeille'] });
+    await ranger(jete);
+    await dans(async (tx) => {
+      const etat = { ...jete, libellesQuittes: [] };
+      await rangerEtats(tx, (await boiteDe(tx))!, [etat], MAINTENANT);
+    });
+    expect((await vue('brouillons')).reste).toEqual([]);
+    expect((await vue('corbeille')).reste).toEqual(['devis']);
+    await faire(['devis'], { geste: 'restaurer' });
+    expect(await etats()).toEqual({ 1: 'brouillons à pousser' });
+    expect((await vue('envoyes')).reste).toEqual([]);
+  });
+
   it('écarte un indésirable, jamais les réponses de Marc', async () => {
     await ranger(mail('1', 'offre'), mail('2', 'offre', { ...parti }), mail('3', 'pub'));
     await faire(['offre', 'pub'], { geste: 'spam' });
@@ -234,6 +251,23 @@ describe('Gestes sur les mails', () => {
       await recalculer(tx, boite, await rangerEtats(tx, boite, [etat], MAINTENANT));
     });
     expect(await etats()).toEqual({ 1: 'à pousser' });
+  });
+
+  it('seulement lu ou suivi dans l’OS, un mail suit ce que le téléphone en a fait', async () => {
+    await ranger(mail('1', 'devis', { libelles: ['Perso'] }), mail('2', 'autre'));
+    await faire(['devis', 'autre'], { geste: 'lu' });
+    const range = (cle: string, fil: string) =>
+      mail(cle, fil, { emplacements: ['corbeille'], libelles: ['Clients'] });
+    await ranger(range('1', 'devis'));
+    await dans(async (tx) => {
+      const boite = (await boiteDe(tx))!;
+      const etat = { ...range('2', 'autre'), libellesQuittes: [] };
+      await recalculer(tx, boite, await rangerEtats(tx, boite, [etat], MAINTENANT));
+    });
+    expect(await etats()).toEqual({
+      1: 'corbeille #Clients à pousser',
+      2: 'corbeille #Clients à pousser',
+    });
   });
 
   it('ne fait rien d’une conversation disparue ou d’un autre espace', async () => {

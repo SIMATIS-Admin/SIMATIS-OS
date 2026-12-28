@@ -230,13 +230,23 @@ export function Lecture({
   const claude = lue?.claude ?? null;
   const reponse = [ouverte?.r, ...redactions].find((r) => r && seModifie(r) && estReponse(r));
   const attendClaude = claude?.enCours ?? false;
+  const ailleurs = useRef(false);
+  ailleurs.current = ouverte !== null && !estReponse(ouverte.r);
   const prendre = useCallback(
-    (c: ConversationMail) => {
+    (c: ConversationMail, remplacee = false) => {
       const r = c.redactions.find((x) => seModifie(x) && estReponse(x));
-      if (!r) return;
+      // Quelques mots au pilote, sans rien rédiger : son texte n'a pas bougé.
+      if (!r || !(r.claude || remplacee)) return;
       gardienDe(slug, r.id).oublier();
-      // Le pilote écrit peut-être ailleurs : le clavier ne lui est pas repris.
-      setEcrite({ r, auto: document.activeElement === document.body });
+      setRefermes((x) => x.filter((y) => y !== r.id));
+      // Un transfert s'écrit : la réponse attend qu'il soit fini ou refermé.
+      if (ailleurs.current) return;
+      // Le pilote écrit peut-être ailleurs : le clavier ne lui est repris que s'il attendait ici.
+      const actif = document.activeElement;
+      setEcrite({
+        r,
+        auto: !actif || actif === document.body || actif.closest('.inbox-demande') !== null,
+      });
       setArrivee((n) => n + 1);
     },
     [slug],
@@ -567,7 +577,7 @@ export function Lecture({
                 onChange={setClaude}
                 relire={(remplacee) =>
                   void charger().then((c) => {
-                    if (c && remplacee) prendre(c);
+                    if (c && remplacee) prendre(c, true);
                   })
                 }
               />

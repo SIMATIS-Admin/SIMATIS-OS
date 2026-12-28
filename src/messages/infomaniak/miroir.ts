@@ -254,6 +254,7 @@ export async function relever(client: ImapFlow, releve: Releve): Promise<boolean
           set: {
             ...lireDossier(d),
             usage: sql`case when ${mailDossiers.oublie} then 'aucun' else excluded.usage end`,
+            disparu: false,
           },
         });
     const connus = await tx
@@ -270,7 +271,7 @@ export async function relever(client: ImapFlow, releve: Releve): Promise<boolean
         .where(and(inArray(mailExemplaires.dossierId, partis), eq(mailExemplaires.disparu, false)));
       await tx
         .update(mailDossiers)
-        .set({ etat: null, uidValidite: null })
+        .set({ etat: null, uidValidite: null, disparu: true })
         .where(inArray(mailDossiers.id, partis));
     }
     return { dossiers: new Map(connus.map((d) => [d.chemin, d])), version: suivante };

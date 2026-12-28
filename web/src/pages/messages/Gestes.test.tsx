@@ -167,6 +167,19 @@ describe('Classer depuis la liste', () => {
     expect(barre().queryByRole('button', { name: 'Mettre à la corbeille' })).toBeNull();
   });
 
+  it('rend le choix quand le serveur refuse', async () => {
+    await monter();
+    cocher('a');
+    cocher('b');
+    vi.mocked(classerMails).mockRejectedValueOnce(new ApiError('Refusé.', 500, {}));
+    fireEvent.click(barre().getByRole('button', { name: 'Archiver' }));
+    await waitFor(() =>
+      expect(
+        ['a', 'b'].map((id) => within(ligne(id)).getByRole<HTMLInputElement>('checkbox').checked),
+      ).toEqual([true, true]),
+    );
+  });
+
   it('choisit tout, puis plus rien', async () => {
     await monter();
     fireEvent.click(barre().getByRole('checkbox', { name: 'Tout sélectionner' }));

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
 import { Icon } from '../../../icons.js';
 import { Claude } from './Rangement.js';
 import type { Assistant, Portee } from './useAssistant.js';
@@ -35,6 +35,32 @@ export function Consigne({
     if (garde) setTexte(garde);
   }, [garde]);
 
+  const enCours = assistant.enCours('entree' in portee ? portee.entree : undefined);
+  // Le champ et l'attente se remplacent : le clavier passe de l'un à l'autre, sinon la frappe
+  // suivante deviendrait un raccourci de l'écran.
+  const cesser = useRef<HTMLButtonElement>(null);
+  const renonce = useRef(false);
+  const tenu = useRef(false);
+  const suivre = {
+    onFocus: () => {
+      tenu.current = true;
+    },
+    // Une fenêtre qui passe derrière une autre garde sa place.
+    onBlur: (e: FocusEvent) => {
+      tenu.current = document.activeElement === e.target;
+    },
+  };
+  const attendait = useRef(enCours);
+  const [repondu, setRepondu] = useState(false);
+  useEffect(() => {
+    if (attendait.current === enCours) return;
+    setRepondu(attendait.current === 'ici' && !enCours && !renonce.current);
+    attendait.current = enCours;
+    renonce.current = false;
+    if (tenu.current && document.activeElement === document.body)
+      (enCours ? cesser : saisie).current?.focus();
+  }, [enCours, saisie]);
+
   const envoyer = async (demande: string) => {
     if (!demande || part) return saisie.current?.focus();
     setPart(true);
@@ -54,30 +80,41 @@ export function Consigne({
         <a href={`#/${slug}/parametres/onglet/routines`}>Voir pourquoi</a>
       </p>
     );
-  const enCours = assistant.enCours('entree' in portee ? portee.entree : undefined);
+  // Toujours là, même vide : une zone créée avec son texte n'est pas lue à voix haute.
+  const dite = (
+    <p role="status" className="sr-only">
+      {repondu && 'Claude a répondu.'}
+    </p>
+  );
   if (enCours)
     return (
-      <div className="inbox-consigne occupe">
-        <Claude />
-        <span role="status">
-          {enCours === 'ici' ? attente : 'Claude répond encore à votre autre demande'}
-        </span>
-        <button
-          type="button"
-          className="mails-bouton"
-          aria-label="Ne plus attendre"
-          title="Ne plus attendre"
-          onClick={() => {
-            if (enCours === 'ici') setTexte(derniere.current);
-            assistant.renoncer();
-          }}
-        >
-          <Icon name="x" />
-        </button>
-      </div>
+      <>
+        {dite}
+        <div className="inbox-consigne occupe" {...suivre}>
+          <Claude />
+          <span role="status">
+            {enCours === 'ici' ? attente : 'Claude répond encore à votre autre demande'}
+          </span>
+          <button
+            ref={cesser}
+            type="button"
+            className="mails-bouton"
+            aria-label="Ne plus attendre"
+            title="Ne plus attendre"
+            onClick={() => {
+              if (enCours === 'ici') setTexte(derniere.current);
+              renonce.current = true;
+              assistant.renoncer();
+            }}
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+      </>
     );
   return (
     <>
+      {dite}
       {refus && (
         <p role="alert" className="inbox-alerte">
           <Icon name="alerte" />
@@ -86,6 +123,7 @@ export function Consigne({
       )}
       <form
         className="inbox-consigne"
+        {...suivre}
         onSubmit={(e) => {
           e.preventDefault();
           void envoyer(texte.trim());

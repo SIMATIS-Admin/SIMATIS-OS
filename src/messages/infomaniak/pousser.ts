@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { ImapFlow } from 'imapflow';
 import type { Tx } from '../../db.js';
@@ -40,8 +40,23 @@ export type Travail = {
   deplacements: Deplacement[];
 };
 
+// Les mails classés dans l'OS avant cette date et pas encore dans la boîte.
+export const mailsAReporter = (boite: Boite, avant: Date, sauf: string[] = []) =>
+  and(
+    eq(mailMessages.instanceId, currentInstance),
+    eq(mailMessages.boiteId, boite.id),
+    isNotNull(mailMessages.aPousserAt),
+    lte(mailMessages.aPousserAt, avant),
+    ...(sauf.length > 0 ? [notInArray(mailMessages.id, sauf)] : []),
+  );
+
 // Compare ce que l'OS veut à ce qu'il sait des dossiers, sans rien demander au serveur.
-export async function preparer(tx: Tx, boite: Boite, avant: Date): Promise<Travail> {
+export async function preparer(
+  tx: Tx,
+  boite: Boite,
+  avant: Date,
+  sauf: string[] = [],
+): Promise<Travail> {
   const mails = await tx
     .select({
       id: mailMessages.id,
@@ -50,16 +65,10 @@ export async function preparer(tx: Tx, boite: Boite, avant: Date): Promise<Trava
       suivi: mailMessages.suivi,
       emplacements: mailMessages.emplacements,
       aPousserAt: mailMessages.aPousserAt,
+      aDeplacer: mailMessages.aDeplacer,
     })
     .from(mailMessages)
-    .where(
-      and(
-        eq(mailMessages.instanceId, currentInstance),
-        eq(mailMessages.boiteId, boite.id),
-        isNotNull(mailMessages.aPousserAt),
-        lte(mailMessages.aPousserAt, avant),
-      ),
-    )
+    .where(mailsAReporter(boite, avant, sauf))
     .orderBy(asc(mailMessages.aPousserAt))
     .limit(PAR_FOIS);
   const travail: Travail = { dossiers: new Map(), mails: [], drapeaux: [], deplacements: [] };
@@ -119,11 +128,12 @@ export async function preparer(tx: Tx, boite: Boite, avant: Date): Promise<Trava
       if (exemplaire.suivi !== m.suivi)
         travail.drapeaux.push({ exemplaire, nom: '\\Flagged', pose: m.suivi });
     }
+    if (!m.aDeplacer) continue;
     const parId = new Map(la.map((e) => [e.id, e]));
     // Sans dossier, ou parti du serveur : il sera créé si un mail doit y aller.
     const dossiers = (libelles.get(m.id) ?? []).map((l) => {
       const d = parChemin.get(l.cle);
-      return d?.usage === 'libelle' && d.uidValidite !== null ? d.id : `${LIBELLE}${l.id}`;
+      return d?.usage === 'libelle' && !d.disparu ? d.id : `${LIBELLE}${l.id}`;
     });
     for (const { id, vers } of placer(
       { emplacements: m.emplacements, dossiers },
@@ -137,14 +147,15 @@ export async function preparer(tx: Tx, boite: Boite, avant: Date): Promise<Trava
 
 // Reporte dans la boîte ce que l'OS a classé : marquer, déplacer. Jamais effacer. Ce que l'OS sait des
 // dossiers avance avec chaque déplacement, pour ne pas prendre son propre geste pour celui d'un autre.
+// Rend les mails qui n'ont pas pu suivre.
 export async function pousser(
   ouvrir: <T>(fn: (client: ImapFlow) => Promise<T>) => Promise<T>,
-  { boite, dans, avant }: { boite: Boite; dans: Dans; avant: Date },
-): Promise<void> {
+  { boite, dans, avant, sauf }: { boite: Boite; dans: Dans; avant: Date; sauf?: string[] },
+): Promise<string[]> {
   const aRenommer = await dans((tx) => libellesRenommes(tx, boite, avant));
   if (aRenommer.length > 0) await ouvrir((client) => renommer(client, boite, dans, aRenommer));
-  const travail = await dans((tx) => preparer(tx, boite, avant));
-  if (travail.mails.length === 0) return;
+  const travail = await dans((tx) => preparer(tx, boite, avant, sauf));
+  if (travail.mails.length === 0) return [];
   const rates = new Set(travail.mails.filter((m) => m.attend).map((m) => m.cle));
   if (travail.drapeaux.length + travail.deplacements.length > 0)
     await ouvrir(async (client) => {
@@ -156,7 +167,7 @@ export async function pousser(
       if (!rates.has(m.cle))
         await tx
           .update(mailMessages)
-          .set({ aPousserAt: null })
+          .set({ aPousserAt: null, aDeplacer: false })
           .where(
             and(
               eq(mailMessages.instanceId, currentInstance),
@@ -165,6 +176,7 @@ export async function pousser(
             ),
           );
   });
+  return travail.mails.filter((m) => rates.has(m.cle)).map((m) => m.id);
 }
 
 const separateurDe = (client: ImapFlow) => client.namespace?.delimiter || '/';
@@ -341,7 +353,9 @@ async function deplacer(
     const connue =
       cibles.get(vers) ??
       dossiers.get(vers) ??
-      [...dossiers.values()].filter((d) => d.usage === vers).sort((a, b) => rang(a) - rang(b))[0] ??
+      [...dossiers.values()]
+        .filter((d) => d.usage === vers && !d.disparu)
+        .sort((a, b) => rang(a) - rang(b))[0] ??
       (vers.startsWith(LIBELLE)
         ? await creerPourLibelle(client, boite, dans, vers.slice(LIBELLE.length))
         : await creer(client, boite, dans, vers as UsageDossier)) ??
@@ -457,7 +471,7 @@ async function noter(
     .values({ instanceId: currentInstance, boiteId: boite.id, chemin, nom, usage })
     .onConflictDoUpdate({
       target: [mailDossiers.boiteId, mailDossiers.chemin],
-      set: { usage, oublie: false },
+      set: { usage, oublie: false, disparu: false },
     })
     .returning();
   return cree!;

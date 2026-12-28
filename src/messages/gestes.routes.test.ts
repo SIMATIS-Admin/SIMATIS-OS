@@ -11,7 +11,7 @@ import { registerGestesRoutes } from './gestes.routes.js';
 import { boiteDe, creerBoite, passer } from './passage.js';
 import { tournerReports } from './reporter.js';
 import { registerMessagesRoutes, type EtatBoite } from './routes.js';
-import { SourceIndisponible } from './types.js';
+import { SourceIndisponible, type SourceMail } from './types.js';
 
 const MOI = 'moi@exemple.example';
 const MINUTE = 60_000;
@@ -20,7 +20,7 @@ describe('Gestes : routes et report', () => {
   let t: TestApp;
   let app: FastifyInstance;
   let siege: Instance;
-  let source: FausseBoite & { pousser?: (avant: Date) => Promise<void> };
+  let source: FausseBoite & Pick<SourceMail, 'pousser'>;
   let reports: Date[];
 
   const dans = <T>(fn: Parameters<typeof withInstance<T>>[2]) =>
@@ -79,7 +79,7 @@ describe('Gestes : routes et report', () => {
     source.fournisseur = 'infomaniak';
     source.pousser = (avant) => {
       reports.push(avant);
-      return Promise.resolve();
+      return Promise.resolve([]);
     };
     await ecritures(true);
     await boite('infomaniak');
@@ -198,6 +198,32 @@ describe('Gestes : routes et report', () => {
     expect(problemes).toEqual([]);
   });
 
+  it('espace ses essais pour un mail qu’Infomaniak refuse, sans retenir les autres', async () => {
+    const [a, b] = (await ids()) as [string, string];
+    await poster('gestes', { ids: [a], geste: 'archiver' });
+    const { rows } = await t.owner.pool.query<{ id: string }>(
+      'select id from mail_messages where conversation_id = $1',
+      [a],
+    );
+    const refuse = rows[0]!.id;
+    const essais: string[][] = [];
+    source.pousser = (_avant, sauf = []) => {
+      essais.push(sauf);
+      return Promise.resolve(sauf.includes(refuse) ? [] : [refuse]);
+    };
+    for (const dansCombien of [20_000, 25_000, 60_000]) await tourner(dansCombien);
+    expect(essais).toEqual([[]]);
+    await poster('gestes', { ids: [b], geste: 'archiver' });
+    await tourner(65_000);
+    expect(essais).toEqual([[], [refuse]]);
+    // Une minute après le premier refus, puis deux minutes après le second.
+    await tourner(81_000);
+    await tourner(150_000);
+    expect(essais).toHaveLength(4);
+    expect(essais.slice(2)).toEqual([[], [refuse]]);
+    expect(problemes).toEqual([]);
+  });
+
   it('ne reporte pas pendant un passage, et fait attendre le passage pendant un report', async () => {
     await poster('gestes', { ids: await ids(), geste: 'archiver' });
     const ordre: string[] = [];
@@ -212,6 +238,7 @@ describe('Gestes : routes et report', () => {
       ordre.push('report');
       await new Promise<void>((ok) => (finir = ok));
       ordre.push('report fini');
+      return [];
     };
     const report = tourner();
     await expect.poll(() => ordre).toEqual(['report']);

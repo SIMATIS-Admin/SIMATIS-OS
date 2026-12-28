@@ -259,6 +259,42 @@ describe('Envoi des mails', () => {
     expect(await lire(c)).toMatchObject({ etat: 'a_verifier' });
   });
 
+  it('une réponse à vérifier, retrouvée dans la boîte, règle aussi l’entrée de l’Inbox', async () => {
+    await t.owner.pool.query('delete from sujets');
+    await recevoir(messageFictif('m1', { cleFil: 'fil-1' }));
+    await dans((tx) =>
+      deposerSujet(tx, {
+        type: 'mail_a_repondre',
+        titre: 'Répondre à Paul',
+        origine: 'messagerie',
+        source: 'routine',
+        sourceId: 'gmail:fil-1',
+      }),
+    );
+    const id = await preparer('repondre', 'm1');
+    await demander(id);
+    repondre = () => Promise.reject(new Error('socket hang up'));
+    await tourner(plus(1));
+    const { rows } = await t.owner.pool.query<{ message_id: string }>(
+      'select message_id from mail_redactions',
+    );
+    const messageId = rows[0]!.message_id;
+    await recevoir(
+      messageFictif('m2', {
+        cleFil: 'fil-1',
+        emplacements: ['envoyes'],
+        messageId,
+        recuLe: plus(1),
+      }),
+    );
+    await tourner(plus(3));
+    expect(await lire(id)).toBeNull();
+    const sujets = await t.owner.pool.query('select statut, issue, brouillon from sujets');
+    expect(sujets.rows).toEqual([
+      { statut: 'traite', issue: 'reponse', brouillon: 'Bonjour Paul' },
+    ]);
+  });
+
   it('envois réels coupés : rien ne part, le brouillon reste et le dit', async () => {
     const id = await preparer();
     await demander(id);

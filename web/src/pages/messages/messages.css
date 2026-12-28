@@ -1893,8 +1893,11 @@
     background: var(--navy-3);
     color: #fff;
   }
+  /* Sous la barre d'outils : dessus, l'annonce cacherait le bouton du geste suivant. */
   .mails > .mails-annonces {
+    top: 68px;
     right: auto;
+    bottom: auto;
     left: 16px;
     width: min(320px, calc(100% - 32px));
   }

@@ -19,7 +19,7 @@ import {
 } from './claude.js';
 import { rangerMessages, recalculer } from './copie.js';
 import { conversation } from './lecture.js';
-import { boiteDe, creerBoite } from './passage.js';
+import { boiteDe, creerBoite, effacerBoite } from './passage.js';
 import {
   compterRedactions,
   creerRedaction,
@@ -128,6 +128,25 @@ describe('Claude dans les mails', () => {
       await poser();
       expect(await redactions()).toMatchObject([{ corps: '<p>Repris dans l’Inbox.</p>' }]);
     });
+
+    it.each(['a_envoyer', 'a_verifier', 'echec'])(
+      'relue et envoyée (%s), elle n’est plus à Claude',
+      async (etat) => {
+        await deposer();
+        await preparer();
+        const [r] = await redactions();
+        const le = new Date(Date.now() + 86_400_000);
+        await dans((tx) => demanderEnvoi(tx, r!.id, { le }));
+        await t.owner.pool.query('update mail_redactions set etat = $1', [etat]);
+        // Ni reprise par une version plus récente, ni effacée avec l'entrée, ni oubliée à l'écran.
+        await preparer('Version deux.');
+        await marquerTraite(t.app.db, siege, (await sujet()).id);
+        await poser();
+        expect(await redactions()).toMatchObject([{ etat, corps: HTML }]);
+        expect(await dans(compterRedactions)).toBe(1);
+        await expect(effacerBoite(t.app.db, siege)).rejects.toThrow('pas encore parti');
+      },
+    );
 
     it('laisse le texte du pilote', async () => {
       await deposer();

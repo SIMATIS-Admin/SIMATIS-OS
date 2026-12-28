@@ -285,8 +285,9 @@ const claude = (slug: string, id: string) => `${conversation(slug, id)}/claude`;
 export const fetchClaude = (slug: string, id: string) => request<EchangeClaude>(claude(slug, id));
 export const demanderClaude = (slug: string, id: string, consigne: string) =>
   request<EchangeClaude>(claude(slug, id), json('POST', { consigne }));
-export const fermerClaude = (slug: string, id: string) =>
-  request<EchangeClaude>(claude(slug, id), { method: 'DELETE' });
+// `attente` : le pilote n'attend plus. Une réponse déjà arrivée est alors rendue, pas effacée.
+export const fermerClaude = (slug: string, id: string, attente = false) =>
+  request<EchangeClaude>(`${claude(slug, id)}${attente ? '?attente=1' : ''}`, { method: 'DELETE' });
 export const revenirAvantClaude = (slug: string, id: string) =>
   request<EchangeClaude>(`${claude(slug, id)}/avant`, { method: 'POST' });
 

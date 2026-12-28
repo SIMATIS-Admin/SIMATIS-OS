@@ -282,6 +282,8 @@ export function Liste({
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const derniere = useRef<string | null>(null);
   const vider = () => setSelection(new Set());
+  const cleActuelle = useRef(cle);
+  cleActuelle.current = cle;
   // Ce qui a quitté la liste ne compte plus, même coché avant.
   const choisies = ordre.filter((l) => selection.has(l.id));
   const n = choisies.length;
@@ -304,8 +306,13 @@ export function Liste({
   };
   const faire = (surQuoi: LigneMail[], geste: GesteMail) => {
     // Le choix est réglé : il ne doit pas revenir avec les conversations si l'on annule.
-    if (surQuoi === choisies && quitte(geste)) vider();
-    void gestes.faire(surQuoi, geste);
+    const regle = surQuoi === choisies && quitte(geste) ? selection : null;
+    if (regle) vider();
+    void gestes.faire(surQuoi, geste).then((tenu) => {
+      // Refusé, il est à refaire : le voici de nouveau, sauf si le pilote est passé à autre chose.
+      if (!tenu && regle && cleActuelle.current === cle)
+        setSelection((avant) => (avant.size > 0 ? avant : regle));
+    });
   };
 
   const liens = () => [...(defile.current?.querySelectorAll<HTMLElement>('[data-mail]') ?? [])];

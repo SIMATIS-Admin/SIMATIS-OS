@@ -86,6 +86,11 @@ export async function lire(tx: Tx, boite: Boite, ou: ReturnType<typeof and>): Pr
 }
 
 const sans = (m: Etat, ...lieux: Emplacement[]) => m.emplacements.filter((e) => !lieux.includes(e));
+// Un brouillon jeté le reste : restauré, il ne doit pas passer pour un mail envoyé.
+const jeter = (m: Etat): Emplacement[] => [
+  'corbeille',
+  ...m.emplacements.filter((e) => e === 'brouillons'),
+];
 
 // Ce que devient un mail. `dernier` : le dernier de sa conversation, et le dernier reçu.
 function devenir(geste: Geste, m: Mail, dernier: { tous: string; recu: string }): Partial<Etat> {
@@ -95,11 +100,12 @@ function devenir(geste: Geste, m: Mail, dernier: { tous: string; recu: string })
     case 'boite':
       return m.recu ? { emplacements: ['boite', ...sans(m, 'boite', 'spam', 'corbeille')] } : {};
     case 'corbeille':
-      return { emplacements: ['corbeille'] };
-    case 'restaurer':
-      return m.emplacements.includes('corbeille')
-        ? { emplacements: [m.deMoi ? 'envoyes' : 'boite'] }
-        : {};
+      return { emplacements: jeter(m) };
+    case 'restaurer': {
+      if (!m.emplacements.includes('corbeille')) return {};
+      if (m.emplacements.includes('brouillons')) return { emplacements: ['brouillons'] };
+      return { emplacements: [m.deMoi ? 'envoyes' : 'boite'] };
+    }
     case 'spam':
       return m.deMoi ? {} : { emplacements: ['spam'] };
     case 'pas_spam':
@@ -136,13 +142,23 @@ export async function poser(
   changes: { id: string; avant: Etat; apres: Etat }[],
   maintenant: Date,
 ): Promise<void> {
+  const place = (e: Etat) => JSON.stringify([e.emplacements, e.libelles]);
   // Un geste sur deux cents conversations ne donne que quelques états différents.
-  for (const [cle, memes] of Map.groupBy(changes, (c) => JSON.stringify(etatDe(c.apres)))) {
-    const { lu, suivi, emplacements, libelles } = JSON.parse(cle) as Etat;
+  for (const [cle, memes] of Map.groupBy(changes, (c) =>
+    JSON.stringify([etatDe(c.apres), place(c.avant) !== place(c.apres)]),
+  )) {
+    const [{ lu, suivi, emplacements, libelles }, deplace] = JSON.parse(cle) as [Etat, boolean];
     const ids = memes.map((c) => c.id);
     await tx
       .update(mailMessages)
-      .set({ lu, suivi, emplacements, aPousserAt: maintenant, updatedAt: maintenant })
+      .set({
+        lu,
+        suivi,
+        emplacements,
+        aPousserAt: maintenant,
+        ...(deplace ? { aDeplacer: true } : {}),
+        updatedAt: maintenant,
+      })
       .where(and(eq(mailMessages.instanceId, currentInstance), inArray(mailMessages.id, ids)));
     if (memes.every((c) => c.avant.libelles.join() === libelles.join())) continue;
     await tx.delete(mailMessageLibelles).where(inArray(mailMessageLibelles.messageId, ids));
