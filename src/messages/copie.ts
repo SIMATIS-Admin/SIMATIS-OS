@@ -133,6 +133,7 @@ export async function rangerMessages(
       de: m.de && adresse(m.de),
       a: m.a.map(adresse),
       cc: m.cc.map(adresse),
+      repondreA: m.repondreA.map(adresse),
       objet: enTete(m.objet),
       recuLe: m.recuLe,
       extrait: propre(m.extrait, 1000),

@@ -35,6 +35,8 @@ import {
   mailMessageLibelles,
   mailMessages,
   mailPieces,
+  mailRedactionPieces,
+  mailRedactions,
 } from '../messages/schema.js';
 import { enregistrementsVisio, morceauxVisio } from '../visio/schema.js';
 import {
@@ -156,6 +158,8 @@ export const METIER_TABLES = [
   missions,
   partenaires,
   reunionsWispr,
+  mailRedactionPieces,
+  mailRedactions,
   mailMessageLibelles,
   mailPieces,
   mailMessages,

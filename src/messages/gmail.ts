@@ -217,6 +217,7 @@ export function sourceGmail(
       de: lireAdresses(de)[0] ?? null,
       a: lireAdresses(enTete(h, 'to')),
       cc: lireAdresses(enTete(h, 'cc')),
+      repondreA: lireAdresses(enTete(h, 'reply-to')),
       objet: decoderEnTete(enTete(h, 'subject') ?? '').trim() || null,
       recuLe,
       extrait: nettoyerExtrait(m.snippet ?? ''),
