@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
+import { CouleurClient } from '../clients.js';
 import { adresseEntree, adresseInbox, NOUVELLE } from '../onglets.js';
 import { useLibelles } from '../../../shell/essentiel.js';
 import { nombre } from '../textes.js';
@@ -17,6 +18,7 @@ type Props = {
 
 export function ColonneInbox({ slug, vue, entrees, maintenant, ouverte, onFermer }: Props) {
   const { deBoite } = useLibelles();
+  const teinte = useContext(CouleurClient);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!ouverte) return;
@@ -84,7 +86,7 @@ export function ColonneInbox({ slug, vue, entrees, maintenant, ouverte, onFermer
       {gens.length > 0 && (
         <div role="group" aria-labelledby="inbox-groupe-clients">
           <h2 id="inbox-groupe-clients">Clients</h2>
-          {gens.map((c) => lien(c.cle, c.nom, { couleur: c.couleur }, c.n))}
+          {gens.map((c) => lien(c.cle, c.nom, { couleur: teinte(c.cle) ?? c.couleur }, c.n))}
         </div>
       )}
       <div role="group" aria-labelledby="inbox-groupe-natures">

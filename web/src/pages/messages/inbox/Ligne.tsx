@@ -1,6 +1,7 @@
-import { useRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useContext, useRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
+import { CouleurClient } from '../clients.js';
 import { adresseEntree } from '../onglets.js';
 import { quandCourt } from '../textes.js';
 import type { Gestes } from './gestes.js';
@@ -8,6 +9,7 @@ import { MenuAttente, MenuTache } from './MenusInbox.js';
 import {
   apresPromesse,
   attendu,
+  cleClient,
   echeance,
   enAttente,
   genre,
@@ -25,12 +27,15 @@ export const sansDouble = (e: MouseEvent) => {
 
 export function Qui({ s, slug }: { s: SujetVue; slug: string }) {
   const [nom, sous] = qui(s, slug);
-  const { couleur } = s.instance;
+  const teinte = useContext(CouleurClient);
+  const cle = cleClient(s, slug);
+  const espace = s.instance.slug !== slug ? s.instance.couleur : null;
+  const couleur = (cle && teinte(cle)) ?? espace;
   return (
     <span className="inbox-qui">
       <b>{nom}</b>{' '}
       <small>
-        {s.instance.slug !== slug && couleur && (
+        {couleur && (
           <i className="mails-pastille" style={{ background: couleur }} aria-hidden="true" />
         )}
         <span>{sous}</span>

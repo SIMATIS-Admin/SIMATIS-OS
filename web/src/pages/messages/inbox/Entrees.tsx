@@ -2,9 +2,10 @@
 import '../messages.css';
 import './inbox.css';
 import './entree.css';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Annonce } from '../Annonce.js';
+import { CouleurClient } from '../clients.js';
 import { adresseEntree, adresseInbox, NOUVELLE } from '../onglets.js';
 import { Ajout } from './Ajout.js';
 import { ColonneInbox } from './ColonneInbox.js';
@@ -66,6 +67,7 @@ export function Entrees({
   useEffect(() => {
     if (releve > 0) void relire();
   }, [releve, relire]);
+  const teinte = useContext(CouleurClient);
   const assistant = useAssistant(slug);
   const gestes = gestesInbox(slug, source);
   // Une entrée ouverte garde derrière elle la vue d'où elle vient.
@@ -172,11 +174,13 @@ export function Entrees({
     setACorriger(claude ? s.id : null);
     aller(adresseEntree(slug, s.id));
   });
-  const repris: ClientRepris | null = !client
-    ? null
-    : client.cle.startsWith('i:')
-      ? { nom: client.nom, couleur: client.couleur, espace: client.cle.slice(2) }
-      : { nom: client.nom, couleur: null, espace: slug, entreprise: client.cle.slice(2) };
+  const sien = client && { nom: client.nom, couleur: teinte(client.cle) ?? client.couleur };
+  const repris: ClientRepris | null =
+    !client || !sien
+      ? null
+      : client.cle.startsWith('i:')
+        ? { ...sien, espace: client.cle.slice(2) }
+        : { ...sien, espace: slug, entreprise: client.cle.slice(2) };
 
   const lancerRevue = (choisies: string[]) => {
     const [premiere] = choisies;

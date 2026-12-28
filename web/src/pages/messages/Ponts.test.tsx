@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SujetVue } from '../../api.js';
@@ -9,6 +9,7 @@ import { entree, serveur } from './inbox/essais.js';
 import { lireVueInbox } from './inbox/regles.js';
 import { Messages } from './Messages.js';
 import { lireVue } from './onglets.js';
+import { teinteLibelle } from './textes.js';
 
 // La page entière, conduite par l'adresse comme dans l'OS.
 function Ecran() {
@@ -98,6 +99,36 @@ describe('Un client, d’un onglet à l’autre', () => {
     fireEvent.click(onglet(/^Inbox/));
     await titre('Mandat Fictif');
     expect(vue()).toBe('onglet/inbox?vue=i:mandat');
+  });
+
+  it('un client a la même couleur dans les deux onglets', async () => {
+    ouvrir(
+      'onglet/inbox',
+      [
+        entree({ titre: 'Entreprise', entreprise: acme }),
+        entree({ titre: 'Mandat', instance: { ...mandat, couleur: '#ff0000' } }),
+        entree({ titre: 'Sans libellé', entreprise: { id: 'autre', nom: 'Autre' } }),
+      ],
+      [
+        libelleMail('l1', 'Clients/Acme', { entreprise: acme, fond: '#16a765' }),
+        libelleMail('l2', 'Clients/mandat fictif', { fond: '#8e63ce' }),
+      ],
+    );
+    const vert = teinteLibelle('#16a765');
+    const pastille = (dans: HTMLElement) =>
+      dans.querySelector<HTMLElement>('.mails-pastille')?.style.background;
+    const attendue = (c: string) =>
+      Object.assign(document.createElement('i').style, { background: c }).background;
+    const colonne = await screen.findByRole('navigation', { name: /Vues de/ });
+    const lien = (nom: string) => within(colonne).findByRole('link', { name: new RegExp(nom) });
+    await waitFor(async () => expect(pastille(await lien('Acme Fictif'))).toBe(attendue(vert)));
+    // Le libellé l'emporte sur la couleur de l'espace : c'est celle que le pilote voit dans ses mails.
+    expect(pastille(await lien('Mandat Fictif'))).toBe(attendue(teinteLibelle('#8e63ce')));
+    expect(pastille(await lien('Autre'))).toBe(attendue('#56677c'));
+    // Une ligne porte la couleur de son client, quand il en a une.
+    const ligne = (titre: string) => screen.getByRole('link', { name: new RegExp(titre) });
+    expect(pastille(ligne('Entreprise'))).toBe(attendue(vert));
+    expect(pastille(ligne('Sans libellé'))).toBeUndefined();
   });
 
   it('une vue sans client ne suit pas', async () => {

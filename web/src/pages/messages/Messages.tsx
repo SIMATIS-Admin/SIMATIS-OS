@@ -2,7 +2,15 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { Icon } from '../../icons.js';
 import { useLibelles } from '../../shell/essentiel.js';
 import type { VueMails } from '../../messages.js';
-import { libelleDuClient, nomDuClient, useClients, vuesDuLibelle, type Mandat } from './clients.js';
+import {
+  CouleurClient,
+  couleurDuClient,
+  libelleDuClient,
+  nomDuClient,
+  useClients,
+  vuesDuLibelle,
+  type Mandat,
+} from './clients.js';
 import { estCopiee } from './copie.js';
 import { Fraicheur } from './Fraicheur.js';
 import { Entrees } from './inbox/Entrees.js';
@@ -155,20 +163,22 @@ export function Messages({
         aria-labelledby={`messages-onglet-${onglet}`}
       >
         {onglet === 'inbox' ? (
-          <Entrees
-            slug={slug}
-            {...inbox}
-            releve={releve}
-            nomClient={libelle && nomDuClient(libelle)}
-            pont={
-              libelle && libelle.conversations > 0 && enFace.mails ? (
-                <Pont href={enFace.mails} icone="mail">
-                  {pluriel(libelle.conversations, 'conversation', 'conversations')} avec{' '}
-                  {nomDuClient(libelle)} dans vos mails
-                </Pont>
-              ) : null
-            }
-          />
+          <CouleurClient value={couleurDuClient(tous, mandats)}>
+            <Entrees
+              slug={slug}
+              {...inbox}
+              releve={releve}
+              nomClient={libelle && nomDuClient(libelle)}
+              pont={
+                libelle && libelle.conversations > 0 && enFace.mails ? (
+                  <Pont href={enFace.mails} icone="mail">
+                    {pluriel(libelle.conversations, 'conversation', 'conversations')} avec{' '}
+                    {nomDuClient(libelle)} dans vos mails
+                  </Pont>
+                ) : null
+              }
+            />
+          </CouleurClient>
         ) : slug === espaceMails ? (
           <Mails
             slug={slug}
