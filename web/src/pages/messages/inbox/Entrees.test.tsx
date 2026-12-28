@@ -198,6 +198,17 @@ describe('Inbox : la liste et le rangement', () => {
     ).toBeTruthy();
   });
 
+  it('ne range pas la ligne d’après au second clic d’un double-clic', async () => {
+    const s = ouvrir([
+      entree({ id: 'a', titre: 'Première' }),
+      entree({ id: 'b', titre: 'Seconde' }),
+    ]);
+    fireEvent.click(bouton('Classer sans suite', await ligne('Première')), { detail: 1 });
+    fireEvent.click(bouton('Classer sans suite', await ligne('Seconde')), { detail: 2 });
+    await waitFor(() => expect(s.vers('/ranger')).toHaveLength(1));
+    await ligne('Seconde');
+  });
+
   it('rend la ligne et dit pourquoi quand le serveur refuse', async () => {
     const s = ouvrir([entree({ id: 'a', titre: 'Disputée' }), entree({ id: 'b', titre: 'Libre' })]);
     s.refuser.set('a', 'Entrée déjà traitée.');

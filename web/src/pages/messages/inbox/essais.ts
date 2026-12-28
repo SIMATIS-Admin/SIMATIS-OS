@@ -102,11 +102,29 @@ export function serveur(entrees: SujetVue[]) {
     },
     '/corriger': ({ url, corps }) => {
       const id = /sujets\/([^/]+)/.exec(url)![1]!;
-      change([id], corps);
+      const { ouverte, copiee, contactId, ...x } = corps;
+      change([id], {
+        ...x,
+        ...(ouverte ? { jamaisOuverte: false } : {}),
+        ...(copiee === undefined
+          ? {}
+          : { reponseCopieeLe: copiee ? new Date().toISOString() : null }),
+        ...(typeof contactId === 'string' ? { contact: { id: contactId, nom: contactId } } : {}),
+      });
       return s.ouvertes.find((e) => e.id === id);
     },
     '/inbox/assistant': () => ({ messages: [], enCours: null }),
     '/routines': () => [],
+    '/prospection/reponses/': () => ({ reponse: null }),
+    '/rendez-vous': () => [
+      {
+        eventId: 'r1',
+        titre: 'Point fictif',
+        debut: '2027-01-05T09:00:00.000Z',
+        compteRendu: false,
+        propose: true,
+      },
+    ],
   };
   const fetch = async (url: string, init?: RequestInit) => {
     const appel: Appel = {

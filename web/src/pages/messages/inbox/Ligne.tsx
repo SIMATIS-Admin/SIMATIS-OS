@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent, type ReactNode } from 'react';
+import { useRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import { adresseEntree } from '../onglets.js';
@@ -15,6 +15,13 @@ import {
   qui,
   retours,
 } from './regles.js';
+
+// Le second clic d'un double-clic tombe déjà sur l'entrée d'après : il ne doit rien décider.
+export const sansDouble = (e: MouseEvent) => {
+  if (e.detail < 2) return;
+  e.preventDefault();
+  e.stopPropagation();
+};
 
 export function Qui({ s, slug }: { s: SujetVue; slug: string }) {
   const [nom, sous] = qui(s, slug);
@@ -162,7 +169,7 @@ export function Ligne({ slug, s, groupe, maintenant, coche, onCocher, gestes }: 
         </span>
         {s.jamaisOuverte && <span className="sr-only">, jamais ouverte</span>}
       </a>
-      <span className="inbox-rapides">
+      <span className="inbox-rapides" onClickCapture={sansDouble}>
         {absente && (
           <Bouton icone="undo" nom="Remettre à décider" onClick={() => void gestes.reprendre(s)} />
         )}

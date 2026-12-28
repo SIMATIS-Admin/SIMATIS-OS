@@ -262,7 +262,11 @@ export async function demandeAssistant(
         entreprise: l.entreprise,
         ...(mode === 'entree'
           ? {
-              reponse: s.reponsePreparee?.texte ?? null,
+              // Le texte que le pilote a sous les yeux, s'il l'a déjà retouché.
+              reponse:
+                (s.type === 'compte_rendu' ? null : s.brouillon) ??
+                s.reponsePreparee?.texte ??
+                null,
               contenu: s.contenu?.slice(0, RESUME_ENTREE_MAX) ?? null,
             }
           : {}),
@@ -495,6 +499,9 @@ async function rangerReponse(
             lienBrouillon: null,
             prepareeLe: new Date().toISOString(),
           },
+          // Elle remplace ce qui était écrit, et ce qui a pu être copié.
+          brouillon: null,
+          reponseCopieeLe: null,
         })
         .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, s.id))),
     );

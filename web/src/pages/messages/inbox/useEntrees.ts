@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchInbox, type SujetVue } from '../../../api.js';
 import type { Fait } from '../Annonce.js';
+import { inchangee } from './regles.js';
 
 const MINUTE = 60_000;
 
 type Couche = (l: SujetVue[]) => SujetVue[];
 export type Geste = {
+  // Celles qu'il range, pour dire laquelle n'a pas changé.
+  visees?: SujetVue[];
   // Ce que la liste montre sans attendre le serveur.
   montrer?: Couche;
   // Sans rien rendre, le geste se passe d'annonce.
@@ -21,6 +24,8 @@ export type Entrees = {
   relire: () => Promise<void>;
   // Rend false quand le serveur a refusé ou n'a pas répondu.
   agir: (geste: Geste) => Promise<boolean>;
+  // Ce que le serveur a déjà gardé en silence : un texte en cours, une entrée ouverte.
+  noter: (id: string, x: Partial<SujetVue>) => void;
   annuler: () => void;
   oublier: () => void;
 };
@@ -51,7 +56,7 @@ export function useEntrees(slug: string, onChange?: () => void): Entrees {
   }, [slug]);
 
   const agir = useCallback(
-    async ({ montrer = (l) => l, faire }: Geste) => {
+    async ({ visees = [], montrer = (l) => l, faire }: Geste) => {
       // Une lecture partie avant ce geste ramènerait la ligne : elle ne compte plus.
       jeton.current += 1;
       setCouches((c) => [...c, montrer]);
@@ -62,7 +67,11 @@ export function useEntrees(slug: string, onChange?: () => void): Entrees {
         if (fait) setAnnonce(fait);
         reussi = !fait?.refus;
       } catch (e) {
-        setAnnonce({ texte: '', refus: dire(e) });
+        const [s] = visees;
+        setAnnonce({
+          texte: '',
+          refus: s && visees.length === 1 ? inchangee(s, dire(e)) : dire(e),
+        });
       }
       setCouches((c) => c.filter((x) => x !== montrer));
       await relire();
@@ -71,6 +80,10 @@ export function useEntrees(slug: string, onChange?: () => void): Entrees {
     },
     [relire],
   );
+  const noter = useCallback((id: string, x: Partial<SujetVue>) => {
+    jeton.current += 1;
+    setBase((l) => l && l.map((s) => (s.id === id ? { ...s, ...x } : s)));
+  }, []);
   const oublier = useCallback(() => setAnnonce(null), []);
   const annuler = () => {
     const defaire = annonce?.annuler;
@@ -100,6 +113,7 @@ export function useEntrees(slug: string, onChange?: () => void): Entrees {
     annonce,
     relire,
     agir,
+    noter,
     annuler,
     oublier,
   };

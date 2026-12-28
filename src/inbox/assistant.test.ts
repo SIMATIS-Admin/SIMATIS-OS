@@ -20,6 +20,7 @@ import {
   poserReponseAssistant,
   viderAssistant,
 } from './assistant.js';
+import { corrigerSujet } from './corriger.js';
 import { deposerSujet, type DepotSujet } from './depot.js';
 import { appliquerLot } from './lot.js';
 
@@ -56,8 +57,12 @@ describe('Inbox : assistant sur un lot', () => {
       tache_id: string | null;
       reponse_preparee: { objet: string | null; texte: string; lienBrouillon: null } | null;
       updated_at: Date;
+      brouillon: string | null;
+      reponse_copiee_le: Date | null;
     }>(
-      'select statut, priorite, echeance, tache_id, reponse_preparee, updated_at from sujets where id = $1',
+      `select statut, priorite, echeance, tache_id, reponse_preparee, updated_at, brouillon,
+              reponse_copiee_le
+         from sujets where id = $1`,
       [id],
     );
     return rows[0]!;
@@ -460,6 +465,23 @@ describe('Inbox : assistant sur un lot', () => {
       await demanderAssistant(t.app.db, propre, 'Raccourcis', [a], 'entree');
       expect((await demandeAssistant(t.app.db, propre))?.entrees[0]?.reponse).toMatch(/^Bonjour/);
       await annulerDemandeAssistant(t.app.db, propre);
+    });
+
+    it('part du texte que le pilote a sous les yeux, et la réponse réécrite prend sa place', async () => {
+      const a = await deposer(mandat, { titre: 'Question fictive' });
+      const garde = { brouillon: 'Ma version, déjà copiée.', copiee: true };
+      await corrigerSujet(t.app.db, mandat, a, garde);
+      await demanderAssistant(t.app.db, propre, 'Plus court', [a], 'entree');
+      const vue = await demandeAssistant(t.app.db, propre);
+      expect(vue?.entrees[0]?.reponse).toBe('Ma version, déjà copiée.');
+      await annulerDemandeAssistant(t.app.db, propre);
+      const message = await demander(propre, a, [{ op: 'reponse', objet: null, texte: 'Bref.' }]);
+      await appliquerAssistant(t.app.db, propre, message.id, [0], deps());
+      expect(await ligne(a)).toMatchObject({
+        brouillon: null,
+        reponse_copiee_le: null,
+        reponse_preparee: { texte: 'Bref.' },
+      });
     });
 
     it('refuse la réponse sur une entrée déjà traitée, et toute réponse rédigée sur un lot', async () => {

@@ -127,6 +127,8 @@ export function qui(s: SujetVue, slug: string): [nom: string, sous: string] {
 // Pour les messages : « Camille Exemple : classée sans suite. »
 export const nommee = (s: SujetVue): string =>
   s.contact?.nom ?? s.entreprise?.nom ?? `« ${s.titre} »`;
+export const inchangee = (s: SujetVue, raison: string) =>
+  `${enTete(nommee(s))} : rien n’a changé. ${raison}`;
 
 /* ---------- Jours ---------- */
 

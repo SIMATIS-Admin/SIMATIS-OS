@@ -11,6 +11,7 @@ import { enTete, pluriel } from '../textes.js';
 import {
   apresPromesse,
   enAttente,
+  inchangee,
   jourDit,
   nommee,
   pourQuand,
@@ -31,15 +32,20 @@ export type LigneProposee = {
 export type Gestes = ReturnType<typeof gestesInbox>;
 
 const s1 = (n: number) => (n > 1 ? 's' : '');
-const refus = ({ refuses }: ResultatLot): Pick<Fait, 'refus'> =>
-  refuses.length === 0
-    ? {}
-    : {
-        refus:
-          refuses.length === 1
-            ? refuses[0]!.raison
-            : `${refuses.length} entrées n’ont pas changé : ${refuses[0]!.raison}`,
-      };
+// Ce que le serveur n'a pas voulu, et de qui il parle : le pilote est déjà sur l'entrée d'après.
+const refus = ({ refuses }: ResultatLot, visees: SujetVue[]): Pick<Fait, 'refus'> => {
+  const [r] = refuses;
+  if (!r) return {};
+  const s = visees.find((x) => x.id === r.id);
+  return {
+    refus:
+      refuses.length > 1
+        ? `${refuses.length} entrées n’ont pas changé : ${r.raison}`
+        : s
+          ? inchangee(s, r.raison)
+          : r.raison,
+  };
+};
 const sans = (ids: string[]) => (l: SujetVue[]) => l.filter((s) => !ids.includes(s.id));
 const avec = (ids: string[], x: Partial<SujetVue>) => (l: SujetVue[]) =>
   l.map((s) => (ids.includes(s.id) ? { ...s, ...x } : s));
@@ -81,7 +87,7 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
         ? {
             refus: `${pluriel(r.tachesGardees, 'tâche déjà partie dans le CRM y reste', 'tâches déjà parties dans le CRM y restent')}.`,
           }
-        : refus(r)),
+        : refus(r, entrees ?? [])),
     };
   };
   const ranger = (
@@ -91,12 +97,13 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
   ) => {
     const parties = lignes.map((l) => l.id).filter((id) => !garde.includes(id));
     return agir({
+      visees: trouver(lignes.map((l) => l.id)),
       montrer: (l) => avec(garde, { tri: null })(sans(parties)(l)),
       faire: async () => {
         const r = await rangerSujets(slug, lignes);
         return {
           texte: r.faits.length ? texte(r.faits.length) : '',
-          ...refus(r),
+          ...refus(r, entrees ?? []),
           ...(r.faits.length ? { annuler: remettre(r.lot) } : {}),
         };
       },
@@ -133,6 +140,12 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
         ids.map((id) => ({ id, rangement: 'tache' as const })),
         dit(ids, 'tâche créée.', (n) => `${n} tâches créées, reliées à leurs clients.`),
       ),
+    laisser: (s: SujetVue) =>
+      ranger(
+        [{ id: s.id, rangement: 'garder' }],
+        dit([s.id], 'reste dans la liste.', () => ''),
+        [s.id],
+      ),
     // Ce que Claude proposait, corrigé par le pilote. Ce qu'il a décoché rejoint la liste.
     appliquer: (lignes: LigneProposee[], maintenant: Date) =>
       ranger(
@@ -153,6 +166,7 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
       const quand = quandRevient(iso, maintenant);
       const avant = visees.length === 1 ? visees[0]!.revientLe : null;
       return agir({
+        visees,
         montrer: avec(ids, { revientLe: iso }),
         faire: async () => {
           const r = await attendreSujets(slug, ids, iso);
@@ -164,7 +178,7 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
                 : n > 1
                   ? `${n} entrées reviennent ${quand}${tard.length ? `, dont ${tard.length} après la date promise` : ''}.`
                   : `${enTete(nommee(visees[0]!))} : revient ${quand}${tard[0]?.echeance ? `, après la date promise (${jourDit(tard[0].echeance, maintenant)})` : ''}.`,
-            ...refus(r),
+            ...refus(r, entrees ?? []),
             annuler: async () => {
               const encore = avant && Date.parse(avant) > Date.now() ? avant : null;
               await attendreSujets(slug, r.faits, encore);
@@ -175,12 +189,13 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
     },
     reprendre: (s: SujetVue) =>
       agir({
+        visees: [s],
         montrer: avec([s.id], { revientLe: null }),
         faire: async () => {
           const r = await attendreSujets(slug, [s.id], null);
           return {
             texte: `${enTete(nommee(s))} : remise dans « À décider ».`,
-            ...refus(r),
+            ...refus(r, entrees ?? []),
             ...(s.revientLe && enAttente(s)
               ? { annuler: async () => void (await attendreSujets(slug, [s.id], s.revientLe)) }
               : {}),

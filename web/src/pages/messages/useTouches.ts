@@ -12,6 +12,8 @@ export function useTouches(actif: boolean, faire: (touche: string) => boolean): 
     const ecouter = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       if (e.target instanceof Element && e.target.closest(CHAMP)) return;
+      // Une touche restée enfoncée descend dans la liste, elle n'y range pas ligne après ligne.
+      if (e.repeat && e.key !== 'j' && e.key !== 'k') return;
       if (document.querySelector(AU_DESSUS)) return;
       if (dernier.current(e.key)) e.preventDefault();
     };

@@ -1,9 +1,21 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { SujetVue } from '../../../api.js';
 import { Annonce } from '../Annonce.js';
+import { adresseEntree, adresseInbox } from '../onglets.js';
 import { ColonneInbox } from './ColonneInbox.js';
+import { Entree } from './Entree.js';
+import { FinRevue } from './FinRevue.js';
 import { gestesInbox } from './gestes.js';
 import { ListeInbox } from './ListeInbox.js';
-import { clients, groupes, NATURES, VUES, type OrdreInbox, type VueInbox } from './regles.js';
+import {
+  clients,
+  enAttente,
+  groupes,
+  NATURES,
+  VUES,
+  type OrdreInbox,
+  type VueInbox,
+} from './regles.js';
 import { useEntrees } from './useEntrees.js';
 import './inbox.css';
 
@@ -43,6 +55,82 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
     NATURES.find((n) => `n:${n.nature}` === vue)?.nom ??
     clients(l, slug, maintenant).find((c) => c.cle === vue)?.nom ??
     'Client';
+  const triees = groupes(l, vue, ordre, maintenant);
+  const retour = adresseInbox(slug, vue);
+  const aller = (adresse: string) => {
+    location.hash = adresse;
+  };
+
+  /* ---------- L'entrée ouverte ---------- */
+  // Celle qu'on vient de décider quitte la liste avant que la page change : elle reste à l'écran.
+  const gardee = useRef<SujetVue | null>(null);
+  const trouvee = l.find((s) => s.id === entree);
+  if (trouvee) gardee.current = trouvee;
+  const ouverte = trouvee ?? (gardee.current?.id === entree ? gardee.current : null);
+  const [partie, setPartie] = useState<string | null>(null);
+  const [occupe, setOccupe] = useState(false);
+
+  // La revue : les entrées dans l'ordre où elles étaient. Ce qui est décidé se lit dans la liste, une
+  // annulation compte donc de nouveau comme à faire.
+  const [revue, setRevue] = useState<{ ids: string[]; finie: boolean } | null>(null);
+  const restante = (id: string) => l.some((s) => s.id === id && !enAttente(s, maintenant));
+  const enRevue = revue && !revue.finie && entree && revue.ids.includes(entree) ? revue : null;
+  const faites = revue ? revue.ids.filter((id) => !restante(id)).length : 0;
+  useEffect(() => {
+    // Une autre vue ou une entrée prise ailleurs met fin à la revue.
+    setRevue((r) => (r && (entree ? r.ids.includes(entree) && !r.finie : r.finie) ? r : null));
+  }, [entree, vue]);
+
+  const plat = enRevue
+    ? enRevue.ids.flatMap(
+        (id) => l.find((s) => s.id === id) ?? (id === entree ? ouverte : null) ?? [],
+      )
+    : triees.flatMap((g) => g.lignes);
+  const ids = useRef<string[]>([]);
+  // Une fois décidée, elle n'a plus de place dans la liste : c'est celle qu'elle avait qui compte.
+  if (plat.some((s) => s.id === entree)) ids.current = plat.map((s) => s.id);
+  const rang = entree ? ids.current.indexOf(entree) : -1;
+  const encore = (id: string) =>
+    enRevue ? restante(id) : l.some((s) => s.id === id && s.id !== entree);
+  const voisine = (sens: 1 | -1): SujetVue | undefined => {
+    if (rang < 0) return undefined;
+    const cote = sens > 0 ? ids.current.slice(rang + 1) : ids.current.slice(0, rang).reverse();
+    const id = cote.find(encore);
+    return l.find((s) => s.id === id);
+  };
+  const suivante = voisine(1);
+  // Lu au moment d'avancer : un envoi a pu durer, et le pilote ouvrir autre chose.
+  const present = useRef({ entree, suivante });
+  present.current = { entree, suivante };
+  const avancer = () => {
+    const s = present.current.suivante;
+    if (s) return aller(adresseEntree(slug, s.id));
+    if (enRevue) setRevue({ ...enRevue, finie: true });
+    aller(retour);
+  };
+  const decider = (geste: () => Promise<boolean>, attendre = false) => {
+    if (occupe || partie === entree) return;
+    if (!attendre) {
+      const id = entree ?? null;
+      setPartie(id);
+      avancer();
+      void geste().finally(() => setPartie((p) => (p === id ? null : p)));
+      return;
+    }
+    setOccupe(true);
+    void geste()
+      .then((fait) => {
+        if (fait && present.current.entree === entree) avancer();
+      })
+      .finally(() => setOccupe(false));
+  };
+  const lancerRevue = (choisies: string[]) => {
+    const [premiere] = choisies;
+    if (!premiere) return;
+    setRevue({ ids: choisies, finie: false });
+    aller(adresseEntree(slug, premiere));
+  };
+
   const fermer = () => {
     if (!colonneOuverte) return;
     setColonneOuverte(false);
@@ -74,7 +162,7 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
         entrees={entrees}
         echec={source.echec}
         relire={source.relire}
-        groupes={groupes(l, vue, ordre, maintenant)}
+        groupes={triees}
         ordre={ordre}
         onOrdre={(o) => {
           setOrdre(o);
@@ -87,12 +175,51 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
         maintenant={maintenant}
         gestes={gestes}
         annuler={source.annuler}
-        ouverte={entree}
+        ouverte={entree ?? (revue?.finie ? '' : undefined)}
         boutonColonne={boutonColonne}
         colonneOuverte={colonneOuverte}
         onColonne={() => setColonneOuverte(true)}
-        onRevue={() => undefined}
+        onRevue={() => lancerRevue(triees.flatMap((g) => g.lignes.map((s) => s.id)))}
       />
+      {revue?.finie && !entree && (
+        <FinRevue
+          slug={slug}
+          faites={faites}
+          passees={revue.ids.length - faites}
+          onRevoir={() => lancerRevue(revue.ids.filter(restante))}
+          onListe={() => setRevue(null)}
+        />
+      )}
+      {entree && ouverte && (
+        <Entree
+          key={entree}
+          slug={slug}
+          s={ouverte}
+          source={source}
+          gestes={gestes}
+          maintenant={maintenant}
+          retour={retour}
+          place={rang >= 0 ? { rang: rang + 1, total: ids.current.length } : null}
+          revue={enRevue && { faites, total: enRevue.ids.length }}
+          precedente={voisine(-1)}
+          suivante={suivante}
+          aller={(s) => aller(adresseEntree(slug, s.id))}
+          passer={avancer}
+          decider={decider}
+          occupe={occupe}
+        />
+      )}
+      {entree && !ouverte && entrees && (
+        <section className="mails-lecture" aria-label="Entrée">
+          <div className="messages-vide">
+            <h2>Cette entrée n’est plus à décider</h2>
+            <p>Elle a été rangée ou traitée entre-temps.</p>
+            <a className="btn" href={retour}>
+              Revenir à la liste
+            </a>
+          </div>
+        </section>
+      )}
       <Annonce fait={annonce} onAnnuler={source.annuler} onFini={source.oublier} />
     </div>
   );
