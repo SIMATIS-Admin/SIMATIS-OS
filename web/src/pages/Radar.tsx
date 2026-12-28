@@ -7,6 +7,8 @@ import {
   type ModeFacturation,
 } from '../api.js';
 import { FenetreMontant } from './montant.js';
+import { useLibelles } from '../shell/essentiel.js';
+import { adresseOnglet } from './messages/onglets.js';
 import { libelleLecture, useLectureEchanges } from './radar/useLectureEchanges.js';
 
 // `href` : la carte ouvre la fiche (les prospects du CRM en ont une, pas les fiches de la base).
@@ -43,7 +45,12 @@ const carteAffaire =
   });
 const dontAffaires = (n: number) => `${n} affaire${n > 1 ? 's' : ''} du Pipeline sans rendez-vous`;
 
-const etapes = (slug: string, radar: EtatRadar, creerAffaire: (contactId: string) => void) => [
+const etapes = (
+  slug: string,
+  radar: EtatRadar,
+  creerAffaire: (contactId: string) => void,
+  deBoite: string,
+) => [
   {
     id: 'a-enrichir',
     titre: 'À enrichir',
@@ -101,8 +108,8 @@ const etapes = (slug: string, radar: EtatRadar, creerAffaire: (contactId: string
     titre: 'Ont répondu',
     aide:
       radar.reprise.ontRepondu.total > 0
-        ? `À répondre depuis le Cockpit, dont ${dontAffaires(radar.reprise.ontRepondu.total)}`
-        : 'À répondre depuis le Cockpit',
+        ? `À répondre depuis ${deBoite}, dont ${dontAffaires(radar.reprise.ontRepondu.total)}`
+        : `À répondre depuis ${deBoite}`,
     total: radar.ontRepondu.total + radar.reprise.ontRepondu.total,
     cartes: [
       ...radar.reprise.ontRepondu.fiches.slice(0, 3).map(carteAffaire(slug)),
@@ -113,7 +120,7 @@ const etapes = (slug: string, radar: EtatRadar, creerAffaire: (contactId: string
         icp: etiquettesIcp(f.tags),
       })),
     ].slice(0, 5),
-    lien: { href: `#/${slug}/cockpit`, libelle: 'Répondre depuis le Cockpit' },
+    lien: { href: adresseOnglet(slug, 'inbox'), libelle: `Répondre depuis ${deBoite}` },
   },
   {
     id: 'rdv-accepte',
@@ -138,6 +145,7 @@ const etapes = (slug: string, radar: EtatRadar, creerAffaire: (contactId: string
 // dans la base vivante, la dernière est la liste des prospects du CRM. Les recherches, les campagnes
 // et la base ont leurs propres écrans, dans la même section Détecter.
 export function Radar({ slug }: { slug: string }) {
+  const { deBoite } = useLibelles();
   const [radar, setRadar] = useState<EtatRadar | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -226,7 +234,7 @@ export function Radar({ slug }: { slug: string }) {
         />
       )}
       <div className="radar-colonnes">
-        {etapes(slug, radar, creerAffaire).map((e) => (
+        {etapes(slug, radar, creerAffaire, deBoite).map((e) => (
           <section key={e.id} className="radar-colonne" aria-label={e.titre}>
             <header>
               <h2>{e.titre}</h2>

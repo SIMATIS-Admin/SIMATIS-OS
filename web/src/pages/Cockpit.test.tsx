@@ -10,7 +10,6 @@ const api = vi.hoisted(() => ({
   fetchIndicateursSalesnav: vi.fn(),
 }));
 vi.mock('../api.js', () => api);
-vi.mock('./Inbox.js', () => ({ Inbox: ({ slug }: { slug: string }) => <p>Inbox de {slug}</p> }));
 vi.mock('../visio/Enregistrements.js', () => ({
   Enregistrements: ({ slug }: { slug: string }) => <p>Enregistrements de {slug}</p>,
 }));
@@ -76,6 +75,7 @@ const pastilleInbox = (nom: RegExp | string = /Inbox/) =>
 
 describe('Cockpit', () => {
   beforeEach(() => {
+    location.hash = '';
     api.fetchCompteurRdv.mockResolvedValue(0);
     api.fetchIndicateursSalesnav.mockRejectedValue(new Error('indisponible'));
     api.fetchPipeline.mockResolvedValue({
@@ -97,7 +97,6 @@ describe('Cockpit', () => {
     api.fetchCompteurInbox.mockResolvedValue(3);
     render(<Cockpit slug="simatis" />);
     expect((await pastilleInbox('Inbox 3 à traiter')).classList.contains('attention')).toBe(true);
-    expect(screen.queryByText('Inbox de simatis')).toBeNull();
   });
 
   it("annonce le compteur de l'Inbox aux lecteurs d'écran avec son nom, d'un seul bloc", async () => {
@@ -126,7 +125,7 @@ describe('Cockpit', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(api.fetchPipeline).not.toHaveBeenCalled();
     fireEvent.click(await pastilleInbox('Inbox 3 à traiter'));
-    expect(screen.getByRole('dialog', { name: 'Inbox' })).toBeTruthy();
+    expect(location.hash).toBe('#/simatis/messages/onglet/inbox');
   });
 
   it('un mandat ne compte pas les rendez-vous à confirmer et ne planifie pas la semaine', async () => {
@@ -162,16 +161,12 @@ describe('Cockpit', () => {
     await pastilleInbox();
   });
 
-  it("ouvre l'Inbox dans une fenêtre, et la referme en prévenant l'écran", async () => {
+  it("mène à l'onglet Inbox de Messages, sans fenêtre", async () => {
     api.fetchCompteurInbox.mockResolvedValue(3);
-    const onFerme = vi.fn();
-    render(<Cockpit slug="simatis" onFerme={onFerme} />);
+    render(<Cockpit slug="demo" />);
     fireEvent.click(await pastilleInbox('Inbox 3 à traiter'));
-    const fenetre = screen.getByRole('dialog', { name: 'Inbox' });
-    expect(fenetre.textContent).toContain('Inbox de simatis');
-    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }));
+    expect(location.hash).toBe('#/demo/messages/onglet/inbox');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(onFerme).toHaveBeenCalledOnce();
   });
 
   it("reste discrète quand l'Inbox est vide", async () => {
@@ -181,19 +176,11 @@ describe('Cockpit', () => {
     expect(pastille.classList.contains('attention')).toBe(false);
   });
 
-  it("ouvre l'Inbox quand l'en-tête demande un ajout", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    const { rerender } = render(<Cockpit slug="simatis" />);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    rerender(<Cockpit slug="simatis" ajoutOuvert />);
-    expect(await screen.findByRole('dialog', { name: 'Inbox' })).toBeTruthy();
-  });
-
   it('reste utilisable quand le compteur est indisponible', async () => {
     api.fetchCompteurInbox.mockRejectedValue(new Error('hors ligne'));
     render(<Cockpit slug="simatis" />);
     fireEvent.click(await pastilleInbox());
-    expect(screen.getByRole('dialog', { name: 'Inbox' })).toBeTruthy();
+    expect(location.hash).toBe('#/simatis/messages/onglet/inbox');
   });
 
   it("affiche l'état du Radar et du Pipeline avec les alertes utiles", async () => {
@@ -289,11 +276,10 @@ describe('Cockpit', () => {
     expect(screen.queryByRole('link', { name: 'Activité SalesNav du jour' })).toBeNull();
   });
 
-  it('essentiel : nomme la pastille et la fenêtre « À traiter »', async () => {
+  it('essentiel : nomme la pastille « À traiter »', async () => {
     api.fetchCompteurInbox.mockResolvedValue(3);
     essentiel();
-    fireEvent.click(await pastilleInbox('À traiter 3 en attente'));
-    expect(screen.getByRole('dialog', { name: 'À traiter' })).toBeTruthy();
+    expect(await pastilleInbox('À traiter 3 en attente')).toBeTruthy();
   });
 
   it('essentiel : dit qu’il n’y a rien en attente', async () => {

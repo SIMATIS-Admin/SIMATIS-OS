@@ -22,6 +22,7 @@ import { EssentielContext, MODULE_ESSENTIEL } from './shell/essentiel.js';
 import { Console } from './shell/Console.js';
 import { EngagementIA } from './shell/EngagementIA.js';
 import type { KindFiche } from './api.js';
+import { adresseOnglet, dernierOnglet, estOnglet } from './pages/messages/onglets.js';
 import { Marketing } from './pages/marketing/Marketing.js';
 import { Contacts } from './pages/Contacts.js';
 import { Entreprises } from './pages/Entreprises.js';
@@ -56,6 +57,9 @@ const FeuilleDeRouteOS = lazy(() =>
 const Fiche = lazy(() => import('./pages/Fiche.js').then((m) => ({ default: m.Fiche })));
 const FicheRdv = lazy(() => import('./pages/FicheRdv.js').then((m) => ({ default: m.FicheRdv })));
 const Gestion = lazy(() => import('./pages/Gestion.js').then((m) => ({ default: m.Gestion })));
+const Messages = lazy(() =>
+  import('./pages/messages/Messages.js').then((m) => ({ default: m.Messages })),
+);
 const Parametres = lazy(() =>
   import('./pages/Parametres.js').then((m) => ({ default: m.Parametres })),
 );
@@ -78,6 +82,13 @@ const Tableau = lazy(() => import('./pages/Tableau.js').then((m) => ({ default: 
 
 const DEFAULT_VIEW = 'cockpit';
 
+// Anciens écrans devenus l'onglet d'un autre.
+const ONGLETS = new Map([
+  ['plan-com', { view: 'publications', id: 'plan' }],
+  ['inbox', { view: 'messages', id: 'inbox' }],
+  ['validations', { view: 'messages', id: 'inbox' }],
+]);
+
 // Same URL scheme as the mockup: #/<instance>/<screen>.
 // `#/<slug>/<view>`, or `#/<slug>/fiche/<kind>/<id>` for a detail page.
 function readHash(): {
@@ -86,13 +97,18 @@ function readHash(): {
   kind?: string;
   id?: string;
   depuis?: string;
+  ajout?: boolean;
 } {
   const m = /^#\/([\w-]+)\/([\w-]+)(?:\/([\w-]+)\/([^/?#]+))?/.exec(location.hash);
   if (!m) return { slug: null, view: DEFAULT_VIEW };
-  // Le Plan est devenu un onglet de Publications.
-  if (m[1] && m[2] === 'plan-com') {
-    history.replaceState(null, '', `#/${m[1]}/publications/onglet/plan`);
-    return { slug: m[1], view: 'publications', kind: 'onglet', id: 'plan' };
+  // Messages s'ouvre sur le dernier onglet utilisé. L'adresse le dit, sinon Retour n'y ramènerait pas.
+  const onglet =
+    m[2] === 'messages' && !m[3]
+      ? { view: 'messages', id: dernierOnglet() as string }
+      : ONGLETS.get(m[2] ?? '');
+  if (m[1] && onglet) {
+    history.replaceState(null, '', `#/${m[1]}/${onglet.view}/onglet/${onglet.id}`);
+    return { slug: m[1], view: onglet.view, kind: 'onglet', id: onglet.id };
   }
   const view = vueCanonique(m[2] ?? DEFAULT_VIEW);
   if (m[1] && view !== m[2]) history.replaceState(null, '', `#/${m[1]}/${view}`);
@@ -103,8 +119,9 @@ function readHash(): {
   } catch {
     // Left as written.
   }
-  const depuis = new URLSearchParams(location.hash.split('?')[1] ?? '').get('depuis') ?? undefined;
-  return { slug: m[1] ?? null, view, kind: m[3], id, depuis };
+  const options = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const depuis = options.get('depuis') ?? undefined;
+  return { slug: m[1] ?? null, view, kind: m[3], id, depuis, ajout: options.get('ajout') === '1' };
 }
 const KINDS_FICHE = ['affaire', 'contact', 'entreprise'];
 const TITRES_FICHE: Record<string, string> = {
@@ -157,7 +174,11 @@ export function App() {
   const [recharge, setRecharge] = useState(0);
   // The « + » beside the Inbox title opens the manual entry form; it never stays open across screens.
   const [ajoutInbox, setAjoutInbox] = useState(false);
-  useEffect(() => setAjoutInbox(false), [route.view, slugCourant]);
+  useEffect(() => {
+    setAjoutInbox(Boolean(route.ajout));
+    // La demande ne sert qu'une fois : recharger la page ne rouvre pas le formulaire.
+    if (route.ajout) history.replaceState(null, '', location.hash.split('?')[0]);
+  }, [route, slugCourant]);
   // Header slot of the Inbox: the mandate filter goes right of the « + ».
   const [enteteDroite, setEnteteDroite] = useState<HTMLSpanElement | null>(null);
   useEffect(() => {
@@ -168,7 +189,7 @@ export function App() {
         fetchCompteurInbox(slugCourant).catch(() => 0),
         fetchCompteurRdv(slugCourant).catch(() => 0),
       ]).then(([taches, inbox, rdv]) =>
-        setCompteurs({ agenda: taches, cockpit: inbox, 'rendez-vous': rdv }),
+        setCompteurs({ agenda: taches, messages: inbox, 'rendez-vous': rdv }),
       );
     void charger();
     const minuteur = window.setInterval(() => void charger(), 5 * 60_000);
@@ -203,6 +224,8 @@ export function App() {
   const current = instances.find((i) => i.slug === route.slug) ?? instances[0];
   if (!current) return null;
   const view = route.view;
+  const ongletMessages = estOnglet(route.id) ? route.id : 'inbox';
+  const inboxOuverte = view === 'messages' && ongletMessages === 'inbox';
   const title =
     view === 'portefeuille'
       ? 'Portefeuille'
@@ -230,16 +253,23 @@ export function App() {
         return <Contacts key={current.slug} slug={current.slug} />;
       case 'cockpit':
         return (
-          <Cockpit
+          <Cockpit key={current.slug} slug={current.slug} propre={current.type === 'propre'} />
+        );
+      case 'messages':
+        return (
+          <Messages
             key={current.slug}
             slug={current.slug}
-            onChange={() => setRecharge((n) => n + 1)}
-            ajoutOuvert={ajoutInbox}
-            onAjoutFerme={() => setAjoutInbox(false)}
-            onFerme={() => setAjoutInbox(false)}
-            entete={{ droite: enteteDroite }}
-            linkedin={current.type === 'propre'}
-            propre={current.type === 'propre'}
+            onglet={ongletMessages}
+            aDecider={compteurs.messages ?? 0}
+            espaceMails={instances.find((i) => i.type === 'propre')?.slug}
+            inbox={{
+              onChange: () => setRecharge((n) => n + 1),
+              ajoutOuvert: ajoutInbox,
+              onAjoutFerme: () => setAjoutInbox(false),
+              entete: { droite: enteteDroite },
+              linkedin: current.type === 'propre',
+            }}
           />
         );
       case 'radar':
@@ -465,7 +495,7 @@ export function App() {
                     ? titreOutil
                     : title}
                 </h1>
-                {view === 'cockpit' && (
+                {(view === 'cockpit' || inboxOuverte) && (
                   <button
                     className="btn carre"
                     aria-label={
@@ -474,7 +504,10 @@ export function App() {
                         : "Ajouter une entrée à l'Inbox"
                     }
                     title="Ajouter une entrée"
-                    onClick={() => setAjoutInbox(true)}
+                    onClick={() => {
+                      if (inboxOuverte) setAjoutInbox(true);
+                      else location.hash = `${adresseOnglet(current.slug, 'inbox')}?ajout=1`;
+                    }}
                   >
                     <Icon name="inbox" />
                     <span className="carre-plus" aria-hidden="true">
@@ -482,7 +515,7 @@ export function App() {
                     </span>
                   </button>
                 )}
-                {view === 'cockpit' && <span className="entete-slot" ref={setEnteteDroite} />}
+                {inboxOuverte && <span className="entete-slot" ref={setEnteteDroite} />}
               </div>
               {!essentiel && <EngagementIA />}
               {view !== 'portefeuille' ? (

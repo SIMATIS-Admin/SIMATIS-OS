@@ -23,17 +23,18 @@ type Props = {
   onMoveFavori: (id: string, cibleId: string, apres: boolean) => void;
 };
 
-// Le Cockpit et l'Agenda sont épinglés tout en haut du menu : Mon espace ne les répète pas.
+// Le Cockpit, Messages et l'Agenda sont épinglés tout en haut du menu : Mon espace ne les répète pas.
 const COCKPIT = allItems().find((it) => it.id === 'cockpit')!;
+const MESSAGES = allItems().find((it) => it.id === 'messages')!;
 const AGENDA = allItems().find((it) => it.id === 'agenda')!;
-const EPINGLES = [COCKPIT.id, AGENDA.id];
+const EPINGLES = [COCKPIT.id, MESSAGES.id, AGENDA.id];
 
 // Own MIME type, so a favourite is never mistaken for a pipeline card.
 const FAV_MIME = 'application/x-simatis-fav';
 // Which sections are folded, kept on this screen between visits.
 const CLE_OUVERTS = 'simatis.nav.ouverts';
 // Rubriques à pastille de notification : l'étoile n'y est pas proposée (elle chevauchait le compteur).
-const SANS_ETOILE = ['agenda', 'cockpit', 'rendez-vous'];
+const SANS_ETOILE = ['agenda', 'cockpit', 'messages', 'rendez-vous'];
 // Narrow icon-only bar, also kept on this screen.
 const CLE_REDUITE = 'simatis.nav.reduite';
 // « Mon espace » replié d'un geste : toutes les rubriques disparaissent, Cockpit et raccourcis restent.
@@ -255,6 +256,7 @@ export function Sidebar({
       <nav className="nav" aria-label="Navigation principale">
         <div className="nav-group cockpit-fixe">
           {link(COCKPIT)}
+          {link(MESSAGES)}
           {link(AGENDA)}
         </div>
         {favItems.length > 0 && (

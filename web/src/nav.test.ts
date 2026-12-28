@@ -27,8 +27,11 @@ const inst = (
 });
 
 describe('nav', () => {
-  it('has the Cockpit (Brief and Inbox together) in Ma journée, and no À valider', () => {
+  it('range dans Ma journée le Cockpit, Messages (Mails et Inbox) et l’Agenda', () => {
     const pilotage = NAV.find((g) => g.title === 'Ma journée');
+    expect(pilotage?.items.map((i) => i.id)).toEqual(['cockpit', 'messages', 'agenda']);
+    expect(pilotage?.items[1]).toMatchObject({ label: 'Messages', icon: 'mail' });
+    expect(isBuilt('messages')).toBe(true);
     expect(pilotage?.items.find((i) => i.id === 'cockpit')).toMatchObject({
       label: 'Cockpit',
       icon: 'sun',
@@ -38,10 +41,8 @@ describe('nav', () => {
     expect(isBuilt('cockpit')).toBe(true);
   });
 
-  it('redirects the former validations, Brief and Inbox screens to the Cockpit', () => {
-    expect(vueCanonique('validations')).toBe('cockpit');
+  it('redirects the former Brief and tasks screens', () => {
     expect(vueCanonique('brief')).toBe('cockpit');
-    expect(vueCanonique('inbox')).toBe('cockpit');
     expect(vueCanonique('taches')).toBe('agenda');
     expect(vueCanonique('rendez-vous')).toBe('rendez-vous');
   });
