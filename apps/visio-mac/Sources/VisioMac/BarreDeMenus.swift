@@ -40,7 +40,8 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
         raccourci.action = { [weak self] in
             guard let self else { return }
             guard !self.modele.captureCarnet, !self.modele.occupe || self.modele.dictee.actif else { return }
-            self.modele.dictee.basculer(microVisio: self.modele.enregistre, cible: CibleInsertion.capturer())
+            if !self.modele.dictee.actif { AutorisationInsertion.demanderUneFois() }
+            self.modele.dictee.basculer(microVisio: self.modele.enregistre, cible: CibleInsertion.capturer(), depuisRaccourci: true)
         }
         modele.surRaccourci = { [weak self] in self?.configurerRaccourci() }
         modele.dictee.montrerResultat = { [weak self] in

@@ -21,7 +21,12 @@ const item = (id: string, label: string, icon: string, module?: string): NavItem
 export const NAV: NavGroup[] = [
   {
     title: 'Ma journée',
-    items: [item('cockpit', 'Cockpit', 'sun'), item('agenda', 'Agenda', 'clock')],
+    items: [
+      item('cockpit', 'Cockpit', 'sun'),
+      // Mails et Inbox, en deux onglets (spec du 26 décembre 2026).
+      item('messages', 'Messages', 'mail'),
+      item('agenda', 'Agenda', 'clock'),
+    ],
   },
   {
     title: 'Détecter',
@@ -81,6 +86,7 @@ export const NAV: NavGroup[] = [
 // Screens already built in the real app; every other menu entry shows « Bientôt ».
 export const BUILT = new Set([
   'cockpit',
+  'messages',
   'radar',
   'recherches',
   'icp',
@@ -112,13 +118,10 @@ export const LOTS: Record<string, string> = {
 
 export const isBuilt = (id: string) => BUILT.has(id);
 
-// Former screen ids still found in bookmarks: « À valider » became the Inbox, then the Inbox and
-// the Brief became the Cockpit,
-// and the Diagnostic and Tests VMA screens became one Diagnostics screen.
+// Former screen ids still found in bookmarks: the Brief became the Cockpit, and the Diagnostic and
+// Tests VMA screens became one Diagnostics screen. Those that became a tab are in App.tsx (ONGLETS).
 const ANCIENNES_VUES = new Map<string, string>([
-  ['validations', 'cockpit'],
   ['brief', 'cockpit'],
-  ['inbox', 'cockpit'],
   ['taches', 'agenda'],
   ['diagnostic', 'diagnostics'],
   ['tests-vma', 'diagnostics'],

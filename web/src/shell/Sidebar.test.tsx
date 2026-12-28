@@ -100,10 +100,11 @@ describe('Sidebar', () => {
     expect(libelles(3)).toEqual(['Entreprises', 'Contacts']);
   });
 
-  it('pins the Agenda right under the Cockpit, above Mon espace', () => {
+  it('pins the Cockpit, Messages and the Agenda in this order, above Mon espace', () => {
     const { container } = renderSidebar(simatis, []);
     const fixes = [...container.querySelectorAll('.cockpit-fixe .lbl')].map((n) => n.textContent);
-    expect(fixes).toEqual(['Cockpit', 'Agenda']);
+    expect(fixes).toEqual(['Cockpit', 'Messages', 'Agenda']);
+    expect(screen.getAllByRole('link', { name: /^Messages/ })).toHaveLength(1);
   });
 
   it('pins the Cockpit and the Agenda above Mon espace, each listed once', () => {
@@ -292,7 +293,8 @@ describe('Sidebar', () => {
   });
 
   it('offers no star on the entries that carry a notification counter', () => {
-    renderSidebar(simatis, [], { cockpit: 3 });
+    renderSidebar(simatis, [], { messages: 3 });
+    expect(screen.queryByRole('button', { name: 'Ajouter Messages aux favoris' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: /favoris/ }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Ajouter Cockpit aux favoris' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ajouter Agenda aux favoris' })).toBeNull();

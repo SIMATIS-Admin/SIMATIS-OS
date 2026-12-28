@@ -1,6 +1,26 @@
 import AppKit
 import ApplicationServices
 
+// macOS n'accorde l'écriture dans les autres applications qu'à la demande de l'utilisateur, et ne
+// prévient pas quand il change d'avis : on relit donc l'autorisation à chaque affichage.
+@MainActor
+enum AutorisationInsertion {
+    private static var demandee = false
+    static var accordee: Bool { AXIsProcessTrusted() }
+
+    // Ouvre la demande de macOS, qui ajoute Autis à la liste Accessibilité.
+    static func demander() {
+        demandee = true
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    }
+
+    // Au raccourci : une seule fois par lancement, pour ne pas interrompre chaque dictée.
+    static func demanderUneFois() {
+        guard !accordee, !demandee else { return }
+        demander()
+    }
+}
+
 // On ne touche qu'au champ et à la sélection capturés au raccourci. Si l'utilisateur a changé
 // de fenêtre ou de texte, le résultat reste dans Autis pour une copie manuelle.
 @MainActor
