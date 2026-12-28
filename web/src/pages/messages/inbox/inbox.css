@@ -329,6 +329,8 @@
   background: var(--surface-hover);
 }
 :is(.inbox-ligne, .mails-conv).choisie {
+  /* Le gris clair ne se lit plus assez sur ce fond. */
+  --ink-3: var(--ink-2);
   background: #e6f3f0;
 }
 .main .inbox-etoile.mails-bouton {
