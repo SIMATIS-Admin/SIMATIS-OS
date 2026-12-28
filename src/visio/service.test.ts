@@ -6,6 +6,9 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { fabrique } from '../../test/transfert.js';
 import { buildApp } from '../app.js';
 import { CALENDAR_EVENTS_SCOPE } from '../connecteurs/google/oauth.js';
+import type { Kind } from '../crm/fiches.js';
+import { rendezVousDe } from '../crm/rdv-liens.js';
+import { withInstance } from '../db/context.js';
 import { createInstance, setEcrituresReelles } from '../instances/service.js';
 import { writeGoogleAppSecret } from '../secrets.js';
 import { creerVisio } from './service.js';
@@ -50,6 +53,14 @@ describe('Création d’une visio', () => {
     hote: 'Simatis',
     fetch: fetch as unknown as typeof globalThis.fetch,
   });
+  const visiosDe = async (kind: Kind, id: string) =>
+    (await withInstance(t.app.db, reel.id, (tx) => rendezVousDe(tx, kind, id))).map((v) => v.id);
+  const contactAvecEmail = async (i: typeof reel, nom: string, email: string) => {
+    const f = fabrique(t);
+    const id = await f.contact(i, nom);
+    await f.insere(i, 'contact_emails', 'contact_id, email', [id, email]);
+    return id;
+  };
   const evenementsCrees = () => appels.filter((a) => a.url.includes('/calendars/primary/events'));
 
   beforeAll(async () => {
@@ -122,6 +133,40 @@ describe('Création d’une visio', () => {
       r.id,
     ]);
     expect(ligne.rows).toHaveLength(1);
+  });
+
+  it('relie la visio à l’entreprise choisie', async () => {
+    const r = await creerVisio(t.app.db, reel, saisie(entreprisePropre), deps(false));
+    expect(await visiosDe('entreprise', entreprisePropre)).toContain(r.id);
+  });
+
+  it('relie les invités connus, par toutes leurs adresses', async () => {
+    const connu = await contactAvecEmail(reel, 'Invitée Fictive', 'invitee@exemple.test');
+    const ailleurs = await contactAvecEmail(sansGoogle, 'Ailleurs Fictif', 'ailleurs@exemple.test');
+    const r = await creerVisio(
+      t.app.db,
+      reel,
+      {
+        ...saisie(entreprisePropre),
+        invites: ['Invitee@Exemple.test', 'ailleurs@exemple.test', 'inconnu@exemple.test'],
+      },
+      deps(false),
+    );
+    expect(await visiosDe('contact', connu)).toEqual([r.id]);
+    expect(await visiosDe('contact', ailleurs)).toEqual([]);
+  });
+
+  it('ne choisit pas entre deux contacts qui partagent une adresse', async () => {
+    const un = await contactAvecEmail(reel, 'Partage Un', 'accueil@exemple.test');
+    const deux = await contactAvecEmail(reel, 'Partage Deux', 'accueil@exemple.test');
+    await creerVisio(
+      t.app.db,
+      reel,
+      { ...saisie(entreprisePropre), invites: ['accueil@exemple.test'] },
+      deps(false),
+    );
+    expect(await visiosDe('contact', un)).toEqual([]);
+    expect(await visiosDe('contact', deux)).toEqual([]);
   });
 
   it('refuse une entreprise d’une autre instance', async () => {
