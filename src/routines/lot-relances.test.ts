@@ -258,6 +258,31 @@ describe('Lot des relances à préparer', () => {
     expect(await noms()).toEqual(['Bruno']);
   });
 
+  it('un conseil de report dont la date est arrivée ne vaut plus : la personne revient', async () => {
+    const id = await contact('Alice');
+    const tacheId = await tache({ contactId: id });
+    const conseil = (date: string) =>
+      proposer('relance.ecartee', {
+        contactId: id,
+        tacheIds: [tacheId],
+        raison: 'Elle a écrit hier.',
+        suite: { action: 'reporter', date },
+      });
+    const pretes = async () =>
+      (
+        await withInstance(t.app.db, instance.id, (tx) =>
+          relancesDuJour(tx, { retardMaxJours: 30, jour: JOUR }),
+        )
+      ).pretes.size;
+    await conseil('2027-01-20');
+    expect(await pretes()).toBe(1);
+    expect(await noms()).toEqual([]);
+    await t.owner.db.delete(propositions);
+    await conseil(JOUR);
+    expect(await pretes()).toBe(0);
+    expect(await noms()).toEqual(['Alice']);
+  });
+
   it('dit au Cockpit ce qui est prêt et ce que Claude préparera', async () => {
     const [a, b, c] = [await contact('Alice'), await contact('Bruno'), await contact('Carole')];
     await contact('Sans tâche');

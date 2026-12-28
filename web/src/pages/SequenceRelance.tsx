@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PropositionItem } from '../api.js';
 import { brouillonPour, type ActionRelance } from '../aideRelance.js';
-import { VoletAction } from './AideRelanceVolet.js';
+import { VoletRelance } from './AideRelanceVolet.js';
 import { Fenetre } from './Fenetre.js';
 
 // Les actions une par une, puis le bilan. L'écran qui l'ouvre garde ses propres effets (reports,
@@ -36,7 +36,7 @@ export function SequenceRelance({
   const courante = actions[i];
   if (courante)
     return (
-      <VoletAction
+      <VoletRelance
         // Deux contacts d'une même entreprise portent la même clé d'action : les tâches les
         // distinguent. Le texte préparé ne passe ainsi jamais d'un contact à l'autre.
         key={`${i}:${courante.id}:${courante.tacheIds.join()}`}

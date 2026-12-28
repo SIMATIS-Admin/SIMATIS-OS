@@ -20,6 +20,8 @@ export type TacheCandidate = TacheOuverte & {
   personneId: string | null;
   // Campagne dont la relecture attend le mail de cette tâche.
   campagneId: string | null;
+  // La routine a préparé cette relance, ou la préparera.
+  relance: 'prete' | 'attendue' | null;
   notes: string | null;
 };
 export type SujetCandidat = { id: string; titre: string; slug: string; echeance: Date | null };
@@ -52,7 +54,8 @@ export type Candidat = {
   // Mail à regrouper avec ceux du même espace : une heure fixée ou une mission garde sa carte. Sans
   // personne liée, ce n'est pas une relance : l'OS ne saurait ni à qui ni quoi écrire.
   // « campagne » : le mail est déjà rédigé, il attend sa relecture dans la campagne.
-  mail?: 'relance' | 'autre' | 'campagne';
+  // « prete », « attendue » : la routine de relance l'a préparé, ou le préparera.
+  mail?: 'relance' | 'prete' | 'attendue' | 'autre' | 'campagne';
   campagne?: string;
   // À qui l'on écrit : deux tâches pour la même personne ne font qu'un mail.
   personne?: string;
@@ -81,12 +84,12 @@ const ficheDe = (t: TacheCandidate): string | undefined => {
 };
 
 const NOTE_MAX = 10_000;
-const mailDe = (t: TacheCandidate): Pick<Candidat, 'mail' | 'personne'> =>
-  t.campagneId
-    ? { mail: 'campagne' }
-    : t.personneId
-      ? { mail: 'relance', personne: t.personneId }
-      : { mail: 'autre' };
+const mailDe = (t: TacheCandidate): Pick<Candidat, 'mail' | 'personne'> => {
+  if (t.campagneId) return { mail: 'campagne' };
+  return t.personneId
+    ? { mail: t.relance ?? 'relance', personne: t.personneId }
+    : { mail: 'autre' };
+};
 
 // Les rangs de la spec, du plus pressé au moins pressé. Un mail en retard n'est pas une urgence :
 // sinon les anciennes relances prendraient toutes les places chaque jour.
@@ -195,8 +198,13 @@ export function trierCandidats(e: EntreesSelection): Candidat[] {
       echeance: Infinity,
     });
   }
+  // Une relance prête ne demande qu'une relecture : à rang égal, elle passe devant.
+  const apres = (c: Candidat) => (c.mail === 'prete' ? 0 : 1);
   // Tri stable ; deux échéances absentes donnent NaN, donc l'ordre d'arrivée.
   return lignes
-    .sort((x, y) => x.rang - y.rang || x.echeance - y.echeance || 0)
+    .sort(
+      (x, y) =>
+        x.rang - y.rang || apres(x.candidat) - apres(y.candidat) || x.echeance - y.echeance || 0,
+    )
     .map((l) => l.candidat);
 }

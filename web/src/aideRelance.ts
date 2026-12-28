@@ -370,22 +370,29 @@ export function htmlEnTexte(html: string): string {
     .trim();
 }
 
-// Le brouillon que la routine a déjà préparé pour cette action : par tâche liée, sinon par contact.
+// Ce que la routine a déjà préparé pour cette action, un mail ou le conseil de ne pas relancer : par
+// tâche liée, sinon le mail du contact.
 export function brouillonPour(
   action: ActionRelance,
   propositions: PropositionItem[],
 ): PropositionItem | null {
-  const brouillons = propositions.filter(
-    (p) => p.type === 'email.brouillon' && p.statut === 'proposee',
+  const attendent = propositions.filter(
+    (p) =>
+      p.statut === 'proposee' && (p.type === 'email.brouillon' || p.type === 'relance.ecartee'),
   );
-  const tache = brouillons.find((p) => {
-    const id = p.contenu.tacheId;
-    return typeof id === 'string' && action.tacheIds.includes(id);
-  });
+  const tache = attendent.find((p) =>
+    [p.contenu.tacheId, p.contenu.tacheIds]
+      .flat()
+      .some((id) => typeof id === 'string' && action.tacheIds.includes(id)),
+  );
   if (tache) return tache;
   return (
-    brouillons.find((p) => action.contactId !== null && p.contenu.contactId === action.contactId) ??
-    null
+    attendent.find(
+      (p) =>
+        p.type === 'email.brouillon' &&
+        action.contactId !== null &&
+        p.contenu.contactId === action.contactId,
+    ) ?? null
   );
 }
 

@@ -17,6 +17,7 @@ const tache = (id: string, t: Partial<TacheCandidate> = {}): TacheCandidate => (
   entrepriseId: null,
   personneId: null,
   campagneId: null,
+  relance: null,
   notes: null,
   ...t,
 });

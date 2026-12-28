@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { pipelineSource } from '../crm/pipeline.js';
 import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
@@ -42,6 +42,14 @@ const preparee = sql`${propositions.instanceId} = ${currentInstance}
   and ${propositions.type} in ('email.brouillon', 'relance.ecartee')
   and jsonb_typeof(${propositions.contenu}->'tacheIds') = 'array'`;
 const tachesLiees = sql`${propositions.contenu}->'tacheIds' ? ${taches.id}::text`;
+
+// Un mail dont la tâche est faite ailleurs, ou resté trop longtemps, n'occupe pas une place. Ni un
+// conseil de report dont la date est arrivée.
+const perimee = (jour: string) =>
+  sql`(${propositions.createdAt} < now() - make_interval(days => ${VALIDITE_JOURS})
+    or not exists (select 1 from ${taches} where ${tachesLiees} and ${taches.faitAt} is null)
+    or (${propositions.type} = 'relance.ecartee'
+      and coalesce(${propositions.contenu}->'suite'->>'date', '9999') <= ${jour}))`;
 
 async function personnesARelancer(
   tx: Tx,
@@ -151,20 +159,10 @@ async function personnesARelancer(
 }
 
 async function enAttente(tx: Tx, jour: string): Promise<number> {
-  // Un mail dont la tâche est faite ailleurs, ou resté trop longtemps, n'occupe pas une place.
   const perimees = await tx
     .update(propositions)
     .set({ statut: 'ecartee', decidePar: 'os', decideAt: new Date(), updatedAt: new Date() })
-    .where(
-      and(
-        preparee,
-        eq(propositions.statut, 'proposee'),
-        or(
-          sql`${propositions.createdAt} < now() - make_interval(days => ${VALIDITE_JOURS})`,
-          sql`not exists (select 1 from ${taches} where ${tachesLiees} and ${taches.faitAt} is null)`,
-        ),
-      ),
-    )
+    .where(and(preparee, eq(propositions.statut, 'proposee'), perimee(jour)))
     .returning({ id: propositions.id });
   for (const { id } of perimees) await cloreSujetProposition(tx, id, 'os');
 
@@ -203,7 +201,7 @@ export async function relancesDuJour(
   const pretes = await tx
     .select({ ids: sql<string[]>`${propositions.contenu}->'tacheIds'` })
     .from(propositions)
-    .where(and(preparee, eq(propositions.statut, 'proposee')));
+    .where(and(preparee, eq(propositions.statut, 'proposee'), sql`not ${perimee(choix.jour)}`));
   return {
     pretes: new Set(pretes.flatMap((p) => p.ids)),
     attendues: new Set(

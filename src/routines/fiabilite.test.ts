@@ -402,15 +402,13 @@ describe('Routines fiables', () => {
       const { contactId, tacheId } = await tache('email');
       const contenu = { contactId, tacheIds: [tacheId], to: 'camille@exemple.test' };
       await dans((tx) =>
-        tx
-          .insert(propositions)
-          .values({
-            instanceId: i.id,
-            type: 'email.brouillon',
-            auteur: 'Routine',
-            niveau: 'L1',
-            contenu,
-          }),
+        tx.insert(propositions).values({
+          instanceId: i.id,
+          type: 'email.brouillon',
+          auteur: 'Routine',
+          niveau: 'L1',
+          contenu,
+        }),
       );
       expect(await planifier(t.app.db, a('07:01'))).toBe(0);
       const [e] = await toutes('quotidienne');

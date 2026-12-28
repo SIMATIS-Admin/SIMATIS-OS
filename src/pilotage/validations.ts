@@ -11,12 +11,14 @@ import { decide } from '../propositions/service.js';
 import './types-propositions.js';
 import '../conversion/types-rdv.js';
 
-export type Filtre = 'tout' | 'brouillon' | 'tache' | 'cerveau' | 'traites';
+export type Filtre = 'tout' | 'brouillon' | 'relance' | 'tache' | 'cerveau' | 'traites';
 
-const TYPES: Record<Exclude<Filtre, 'tout' | 'traites'>, string> = {
-  brouillon: 'email.brouillon',
-  tache: 'crm.tache',
-  cerveau: 'note.second_cerveau',
+const TYPES: Record<Exclude<Filtre, 'tout' | 'traites'>, string[]> = {
+  brouillon: ['email.brouillon'],
+  // Ce qui attend dans la séquence de relance : un mail, ou le conseil de ne pas relancer.
+  relance: ['email.brouillon', 'relance.ecartee'],
+  tache: ['crm.tache'],
+  cerveau: ['note.second_cerveau'],
 };
 
 // Autonomy action label of a proposal type, or null for a type no longer registered.
@@ -41,7 +43,9 @@ export async function listPropositions(db: Executor, instance: Instance, filtre:
           filtre === 'traites'
             ? ne(propositions.statut, 'proposee')
             : eq(propositions.statut, 'proposee'),
-          filtre in TYPES ? eq(propositions.type, TYPES[filtre as keyof typeof TYPES]) : undefined,
+          filtre in TYPES
+            ? inArray(propositions.type, TYPES[filtre as keyof typeof TYPES])
+            : undefined,
         ),
       )
       .orderBy(desc(propositions.createdAt))
