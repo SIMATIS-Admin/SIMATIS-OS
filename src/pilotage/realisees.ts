@@ -11,7 +11,7 @@ export const decaler = (jour: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
-const ouvre = (jour: string) => {
+export const ouvre = (jour: string) => {
   const w = new Date(`${jour}T12:00:00Z`).getUTCDay();
   return w >= 1 && w <= 5;
 };

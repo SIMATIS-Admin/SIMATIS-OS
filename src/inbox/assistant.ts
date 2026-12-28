@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ConnexionDeps } from '../connexions/service.js';
 import { contacts, entreprises } from '../crm/schema.js';
+import { zoned } from '../connecteurs/google/creneaux.js';
 import { CrmIndisponible } from '../crm/service.js';
 import { TacheInvalide } from '../crm/taches.js';
 import type { Executor, Tx } from '../db.js';
@@ -10,6 +11,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
+import { mettreEnAttente } from './attente.js';
 import { appliquerLot, LOT_MAX } from './lot.js';
 import {
   inboxAssistant,
@@ -278,6 +280,7 @@ const operationClaudeSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('sans_suite'), entrees: rangs }),
   z.object({ op: z.literal('a_traiter'), entrees: rangs }),
   z.object({ op: z.literal('tache'), entrees: rangs, echeance: jour.nullish() }),
+  z.object({ op: z.literal('attente'), entrees: rangs, jusqua: jour }),
   z.object({
     op: z.literal('priorite'),
     entrees: rangs,
@@ -295,11 +298,14 @@ const operationClaudeSchema = z.discriminatedUnion('op', [
 export const reponseAssistantSchema = z.object({
   texte: z.string().trim().min(1).max(3000),
   operations: z.array(operationClaudeSchema).max(12).default([]),
+  ordre: z.array(z.number().int().min(1)).max(10).default([]),
 });
 export type ReponseAssistant = z.input<typeof reponseAssistantSchema>;
 
 // Midi UTC : le même jour à Paris, été comme hiver.
 const instant = (j: string | null | undefined) => (j ? `${j}T12:00:00.000Z` : null);
+// Une entrée en attente revient à l'ouverture de la journée du pilote.
+const matin = (j: string) => zoned(j, '08:00', 'Europe/Paris');
 const jourFr = (iso: string) => {
   const [a, m, j] = iso.slice(0, 10).split('-');
   return `${j}/${m}/${a}`;
@@ -311,6 +317,7 @@ const decrire = (o: OperationAssistant): string => {
   if (o.op === 'reponse') return 'Ranger cette réponse dans l’entrée';
   if (o.op === 'sans_suite') return `Classer sans suite ${n}`;
   if (o.op === 'a_traiter') return `Remettre à traiter ${n}`;
+  if (o.op === 'attente') return `Faire revenir ${n} le ${jourFr(o.jusqua)}`;
   if (o.op === 'priorite') return `Passer ${n} en priorité ${o.priorite}`;
   if (o.op === 'tache')
     return `Transformer ${n} en tâche${o.echeance ? `, pour le ${jourFr(o.echeance)}` : ''}`;
@@ -366,26 +373,36 @@ export async function poserReponseAssistant(
         );
         return true;
       }
+      if (o.op === 'attente' && matin(o.jusqua).getTime() <= Date.now()) {
+        await echec('Claude a proposé une date déjà passée. Reformulez la consigne.');
+        return true;
+      }
       const operation: OperationAssistant =
         o.op === 'reponse'
           ? { op: o.op, ids: cibles, objet: o.objet || null, texte: o.texte }
           : o.op === 'priorite'
             ? { op: o.op, ids: cibles, priorite: o.priorite }
-            : o.op === 'tache' || o.op === 'echeance'
-              ? { op: o.op, ids: cibles, echeance: instant(o.echeance) }
-              : { op: o.op, ids: cibles };
+            : o.op === 'attente'
+              ? { op: o.op, ids: cibles, jusqua: matin(o.jusqua).toISOString() }
+              : o.op === 'tache' || o.op === 'echeance'
+                ? { op: o.op, ids: cibles, echeance: instant(o.echeance) }
+                : { op: o.op, ids: cibles };
       changements.push({
         operation,
         resume: decrire(operation),
         titres: cibles.map((id) => (titres.get(id) ?? '').slice(0, TITRES_MAX)),
       });
     }
+    const ordre = [...new Set(lu.data.ordre)]
+      .map((n) => lot.ids[n - 1])
+      .filter((id) => id !== undefined && titres.has(id)) as string[];
     const message: MessageAssistant = {
       id: randomUUID(),
       de: 'claude',
       texte: lu.data.texte,
       creeLe: new Date().toISOString(),
       ...(changements.length > 0 ? { changements, statut: 'en_attente' as const } : {}),
+      ...(ordre.length > 0 ? { ordre } : {}),
     };
     await enregistrer(tx, { messages: [...c.messages, message], enCours: null });
     return true;
@@ -486,6 +503,21 @@ async function rangerReponse(
   return bilan;
 }
 
+// Appliquée trop tard, la date est passée : c'est un refus à dire, pas une panne.
+async function attendre(
+  db: Executor,
+  instance: Instance,
+  ids: string[],
+  jusqua: Date,
+): Promise<Bilan> {
+  try {
+    return await mettreEnAttente(db, instance, ids, jusqua);
+  } catch (error) {
+    if (!(error instanceof SujetRefuse)) throw error;
+    return { faits: [], refuses: ids.map((id) => ({ id, raison: error.message })) };
+  }
+}
+
 const executer = (
   db: Executor,
   instance: Instance,
@@ -496,6 +528,7 @@ const executer = (
   if (o.op === 'tache') return creerTaches(db, instance, o.ids, o.echeance, deps);
   if (o.op === 'sans_suite' || o.op === 'a_traiter')
     return appliquerLot(db, instance, o.ids, { action: o.op });
+  if (o.op === 'attente') return attendre(db, instance, o.ids, new Date(o.jusqua));
   if (o.op === 'priorite')
     return appliquerLot(db, instance, o.ids, { action: 'modifier', priorite: o.priorite });
   return appliquerLot(db, instance, o.ids, {
@@ -508,6 +541,7 @@ const FAIT: Record<OperationAssistant['op'], (n: number) => string> = {
   sans_suite: (n) => `${entrees(n)} classée${n > 1 ? 's' : ''} sans suite`,
   a_traiter: (n) => `${entrees(n)} remise${n > 1 ? 's' : ''} à traiter`,
   tache: (n) => `${n} tâche${n > 1 ? 's' : ''} créée${n > 1 ? 's' : ''}`,
+  attente: (n) => `${entrees(n)} mise${n > 1 ? 's' : ''} en attente`,
   priorite: (n) => `priorité changée sur ${entrees(n)}`,
   echeance: (n) => `échéance changée sur ${entrees(n)}`,
   reponse: () => 'réponse rangée dans l’entrée',

@@ -259,6 +259,80 @@ describe('Inbox : assistant sur un lot', () => {
     );
   });
 
+  describe('faire revenir et mettre en ordre', () => {
+    const jourDans = (jours: number) =>
+      new Date(Date.now() + jours * 24 * 3_600_000).toISOString().slice(0, 10);
+    const revient = async (id: string) =>
+      (
+        await t.owner.pool.query<{ revient_le: Date | null }>(
+          'select revient_le from sujets where id = $1',
+          [id],
+        )
+      ).rows[0]!.revient_le;
+
+    it('propose de faire revenir des entrées un jour donné, puis l’applique', async () => {
+      const [a, b, close] = [await deposer(mandat), await deposer(propre), await deposer(mandat)];
+      const jour = jourDans(7);
+      const { message } = await proposer(
+        propre,
+        [a, b, close],
+        [{ op: 'attente', entrees: [1, 2, 3], jusqua: jour }],
+      );
+      const [annee, mois, j] = jour.split('-');
+      expect(message.changements?.[0]).toMatchObject({
+        resume: `Faire revenir 3 entrées le ${j}/${mois}/${annee}`,
+      });
+      expect(await revient(a)).toBeNull();
+      await appliquerLot(t.app.db, mandat, [close], { action: 'traite' });
+      const r = await appliquerAssistant(t.app.db, propre, message.id, undefined, deps());
+      expect(r.bilan).toBe(
+        '2 entrées mises en attente. 1 entrée non modifiée : Entrée déjà traitée.',
+      );
+      const le = (await revient(a))!;
+      // Huit heures du matin à Paris, ce jour-là.
+      expect(le.toLocaleString('sv-SE', { timeZone: 'Europe/Paris' })).toBe(`${jour} 08:00:00`);
+      expect(await revient(b)).toEqual(le);
+    });
+
+    it('refuse une date passée, à la réponse comme à l’application', async () => {
+      const a = await deposer(mandat);
+      const { conversation } = await proposer(
+        mandat,
+        [a],
+        [{ op: 'attente', entrees: [1], jusqua: jourDans(-2) }],
+      );
+      expect(conversation.erreur).toMatch(/date déjà passée/);
+      const { message } = await proposer(
+        mandat,
+        [a],
+        [{ op: 'attente', entrees: [1], jusqua: jourDans(3) }],
+      );
+      await t.owner.pool.query(
+        `update inbox_assistant set conversation = replace(conversation::text, $1, $2)::jsonb where instance_id = $3`,
+        [`"jusqua": "${jourDans(3)}`, `"jusqua": "${jourDans(-3)}`, mandat.id],
+      );
+      const r = await appliquerAssistant(t.app.db, mandat, message.id, undefined, deps());
+      expect(r.bilan).toBe('Rien n’a changé. 1 entrée non modifiée : Choisissez une date à venir.');
+      expect(await revient(a)).toBeNull();
+    });
+
+    it('garde l’ordre conseillé, réduit aux entrées du lot', async () => {
+      const [a, b, c] = [await deposer(mandat), await deposer(propre), await deposer(mandat)];
+      const demande = async (ordre: unknown) => {
+        await viderAssistant(t.app.db, propre);
+        const d = await demanderAssistant(t.app.db, propre, 'Par quoi commencer ?', [a, b, c]);
+        await poserReponseAssistant(t.app.db, propre, d.enCours!.demandeLe, {
+          reponse: { texte: 'Commence par là.', ordre },
+        });
+        return lireAssistant(t.app.db, propre);
+      };
+      expect((await demande([3, 1, 9, 3])).messages.at(-1)).toMatchObject({ ordre: [c, a] });
+      expect((await demande([])).messages.at(-1)).not.toHaveProperty('ordre');
+      expect((await demande([12])).messages.at(-1)).not.toHaveProperty('ordre');
+      expect((await demande(Array.from({ length: 11 }, () => 1))).erreur).toMatch(/inutilisable/);
+    });
+  });
+
   it('remet à traiter, change l’échéance, et écarte une proposition sans rien toucher', async () => {
     const classee = await deposer(mandat);
     await appliquerLot(t.app.db, mandat, [classee], { action: 'sans_suite' });

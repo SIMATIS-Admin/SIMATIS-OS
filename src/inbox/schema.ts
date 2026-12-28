@@ -38,6 +38,8 @@ export const ORIGINES_SUJET = [
 ] as const;
 // `sans_suite` : classé sans rien en faire ; jamais reporté dans le second cerveau.
 export const STATUTS_SUJET = ['a_traiter', 'tache', 'traite', 'sans_suite'] as const;
+// Ce qui a clos une entrée traitée. Un message parti ne se reprend pas.
+export const ISSUES_SUJET = ['fait', 'reponse', 'livre_blanc', 'compte_rendu'] as const;
 export const PRIORITE_MIN = 1;
 export const PRIORITE_MAX = 5;
 export const PRIORITE_DEFAUT = 3;
@@ -48,6 +50,7 @@ export const SOURCE_MANUELLE = 'manuel';
 export type TypeSujet = (typeof TYPES_SUJET)[number];
 export type OrigineSujet = (typeof ORIGINES_SUJET)[number];
 export type StatutSujet = (typeof STATUTS_SUJET)[number];
+export type IssueSujet = (typeof ISSUES_SUJET)[number];
 
 // Inbox subject: something important to handle, dropped by a routine or by a proposal.
 // `sourceId` carries the stable key given by the depositor: one subject per key, forever.
@@ -85,6 +88,18 @@ export const sujets = pgTable(
     compteRenduPrepare: jsonb('compte_rendu_prepare').$type<CompteRenduPrepare>(),
     // Ce que la routine de tri propose pour l'entrée, ou la marque d'un choix du pilote.
     tri: jsonb('tri').$type<TriSujet>(),
+    suivi: boolean('suivi').notNull().default(false),
+    // Première ouverture par le pilote.
+    ouvertLe: timestamp('ouvert_le', { withTimezone: true }),
+    // Mise en attente : l'entrée quitte la liste jusque-là. Sans rapport avec son échéance.
+    revientLe: timestamp('revient_le', { withTimezone: true }),
+    // Ce que le pilote a commencé à écrire (réponse, notes), gardé au fil de la frappe.
+    brouillon: text('brouillon'),
+    // Réponse copiée pour partir d'ailleurs (LinkedIn) : l'OS demande si elle a été envoyée.
+    reponseCopieeLe: timestamp('reponse_copiee_le', { withTimezone: true }),
+    // Entrées rangées d'un même geste, remises ensemble.
+    lot: uuid('lot'),
+    issue: text('issue', { enum: ISSUES_SUJET }),
   },
   (t) => [
     index('sujets_instance_statut_idx').on(t.instanceId, t.statut),
@@ -102,17 +117,18 @@ export type DecisionTri = (typeof DECISIONS_TRI)[number];
 // a décidé lui-même pour cette entrée (modifiée, remise à traiter, sortie d'un paquet) ; le tri ne la
 // propose plus jamais.
 export type TriSujet =
-  | { etat: 'ecarte'; le: string }
-  | {
-      etat: 'propose' | 'acquitte';
-      decision: DecisionTri;
-      raison: string;
-      proposeLe: string;
-      // Entrée que celle-ci double (décision `doublon`).
-      doublonDe: string | null;
-      // Échéance proposée pour la tâche (décision `tache`).
-      echeance: string | null;
-    };
+  // `avant` : la proposition que le pilote a écartée en rangeant, rendue s'il remet le rangement.
+  { etat: 'ecarte'; le: string; avant?: TriPropose | null } | TriPropose;
+export type TriPropose = {
+  etat: 'propose' | 'acquitte';
+  decision: DecisionTri;
+  raison: string;
+  proposeLe: string;
+  // Entrée que celle-ci double (décision `doublon`).
+  doublonDe: string | null;
+  // Échéance proposée pour la tâche (décision `tache`).
+  echeance: string | null;
+};
 
 // Réponse que la routine a rédigée pour un mail à répondre : le texte et, quand elle l'a créé, le
 // brouillon de la messagerie. Rien n'est envoyé par l'OS : c'est le pilote qui valide dans sa messagerie.
@@ -246,6 +262,8 @@ export type OperationAssistant =
   | { op: 'sans_suite'; ids: string[] }
   | { op: 'a_traiter'; ids: string[] }
   | { op: 'tache'; ids: string[]; echeance: string | null }
+  // L'entrée quitte la liste jusqu'à cet instant.
+  | { op: 'attente'; ids: string[]; jusqua: string }
   | { op: 'priorite'; ids: string[]; priorite: number }
   | { op: 'echeance'; ids: string[]; echeance: string | null }
   // Réponse rédigée pour une entrée : rangée dans l'entrée à l'application, jamais envoyée.
@@ -270,6 +288,8 @@ export type MessageAssistant = {
   statut?: 'en_attente' | 'appliquee' | 'ecartee';
   appliquees?: number[];
   bilan?: string;
+  // Par quoi commencer, d'après Claude : des entrées du lot, la première d'abord.
+  ordre?: string[];
 };
 export type ConversationAssistant = {
   messages: MessageAssistant[];
