@@ -271,7 +271,7 @@ export function LecteurSession({ note }: { note: Brouillon }) {
   const morceaux = note.morceaux;
   return (
     <details className="autis-audio">
-      <summary>Écouter l’enregistrement · {morceaux.length} morceaux</summary>
+      <summary>Écouter</summary>
       <label>
         Morceau audio
         <select

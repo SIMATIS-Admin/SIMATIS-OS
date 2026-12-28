@@ -126,3 +126,45 @@ it('attend la relecture avant de copier ou envoyer et donne accès au texte brut
   expect(screen.getByText('Texte relu par l’IA avec votre vocabulaire.')).toBeTruthy();
   expect(envoyer).not.toHaveBeenCalled();
 });
+
+it('montre la synthèse puis le texte entier, avec toutes les commandes au-dessus', async () => {
+  const { b, note } = carnet();
+  Object.assign(note, {
+    nature: 'session',
+    texte: 'Une très longue séance fictive.\n\n'.repeat(400),
+    synthese: { etat: 'prete', revision: note.revision, texte: '## Synthèse\n\nIdée fictive.' },
+    morceaux: [{ rang: 0, etat: 'pret', texte: '' }],
+  });
+  b.serveur!.relecture = true;
+  window.history.replaceState(null, '', `/?note=${note.id}`);
+  render(<Autis bibliotheque={b} />);
+  const texte = await screen.findByRole('textbox', { name: 'Texte de la note' });
+  const precede = (e: Element) =>
+    !!(e.compareDocumentPosition(texte) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // Sous un texte de plusieurs écrans, une commande serait introuvable.
+  for (const commande of [
+    screen.getByRole('button', { name: /^Ranger/ }),
+    screen.getByRole('button', { name: 'Copier' }),
+    screen.getByRole('button', { name: /au second cerveau/ }),
+    screen.getByText('Écouter'),
+    screen.getByText('Reprendre, relire, exporter'),
+    screen.getByRole('region', { name: 'Synthèse de la session' }),
+  ])
+    expect(precede(commande)).toBe(true);
+  expect(screen.getByText('Idée fictive.')).toBeTruthy();
+  // Le cadre prend la hauteur de ce reflet : le texte ne défile plus dans une lucarne.
+  expect(texte.closest('label')?.dataset.texte).toBe(note.texte);
+});
+
+it('ne garde qu’un bouton tant que la synthèse n’existe pas, et rien pendant la capture', async () => {
+  const { b, note } = carnet();
+  Object.assign(note, { nature: 'session', synthese: undefined });
+  b.serveur!.relecture = true;
+  window.history.replaceState(null, '', `/?note=${note.id}`);
+  const vue = render(<Autis bibliotheque={b} />);
+  const synthese = await screen.findByRole('region', { name: 'Synthèse de la session' });
+  expect(synthese.textContent).toBe('Générer la synthèse');
+  note.capture = { nombre: 1, terminee: false };
+  vue.rerender(<Autis bibliotheque={b} />);
+  expect(screen.queryByRole('region', { name: 'Synthèse de la session' })).toBeNull();
+});

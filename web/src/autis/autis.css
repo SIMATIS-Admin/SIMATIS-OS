@@ -290,64 +290,40 @@ p {
   border-radius: 8px;
 }
 .autis-texte-label {
-  display: block;
+  display: grid;
 }
+/* Le reflet donne sa hauteur au champ : mêmes caractères, même place, mêmes retours à la ligne. */
+.autis-texte-label::after,
 .autis-texte-label textarea {
-  resize: vertical;
-  min-height: clamp(180px, 30dvh, 360px);
+  grid-area: 2 / 1;
+  min-width: 0;
   width: 100%;
   border: 0;
-  background: transparent;
   padding: 0;
-  line-height: 1.8;
+  font-family: inherit;
   font-size: 1rem;
+  line-height: 1.8;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.autis-texte-label::after {
+  content: attr(data-texte) ' ';
+  visibility: hidden;
+  pointer-events: none;
+}
+.autis-texte-label textarea {
+  resize: none;
+  overflow: hidden;
+  min-height: 30dvh;
+  background: transparent;
+}
+/* Le curseur suffit : un contour ferait deux traits sur toute la hauteur de la page. */
+.autis-texte-label textarea:focus-visible {
+  outline: none;
 }
 .autis-texte-label textarea:disabled {
   opacity: 1;
   -webkit-text-fill-color: var(--encre);
-}
-.autis-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  margin-top: 16px;
-}
-.autis-actions-texte {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--trait);
-}
-.autis-actions-texte button {
-  background: transparent;
-  border-color: transparent;
-  padding: 10px;
-}
-.autis-actions-texte svg {
-  width: 17px;
-  height: 17px;
-}
-.autis-destination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.autis-destination > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.autis-destination-titre {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-.autis-destination-detail {
-  font-size: 0.75rem;
-  color: var(--secondaire);
 }
 .autis-envoyer {
   color: var(--accent);
@@ -539,15 +515,6 @@ p {
   .autis-titre {
     font-size: 1.625rem;
   }
-  .autis-texte-label textarea {
-    min-height: 200px;
-  }
-  .autis-destination {
-    gap: 12px;
-  }
-  .autis-envoyer {
-    width: 100%;
-  }
   .autis-dock {
     padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   }
@@ -606,15 +573,6 @@ p {
   border: 0;
   width: 44px;
   padding: 10px;
-}
-.autis-simple .autis-actions-texte.autis-actions-cachees {
-  display: none;
-}
-.autis-autres-actions {
-  border: 0;
-  background: transparent;
-  padding-left: 0;
-  color: var(--secondaire);
 }
 .autis-reglages {
   max-width: 600px;
@@ -713,7 +671,7 @@ p {
 .autis.autis-simple .autis-entete > .autis-nom-accueil {
   display: block;
 }
-.autis-simple .autis-destination .autis-envoyer:not(:disabled),
+.autis-gestion .autis-envoyer:not(:disabled),
 .autis-reglages button[type='submit']:not(:disabled) {
   background: var(--marine);
   color: var(--sur-marine);
@@ -727,6 +685,39 @@ p {
 .autis-audio {
   margin: 20px 0 28px;
   font-size: 0.875rem;
+}
+/* Tout ce qui n’est pas la lecture tient sur une ligne ; un repli ouvert prend la largeur. */
+.autis-replis {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+  font-size: 0.875rem;
+}
+.autis-replis > details {
+  min-width: 0;
+  margin: 0;
+}
+.autis-replis > details[open] {
+  flex-basis: 100%;
+  padding-bottom: 16px;
+}
+.autis-replis summary {
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--secondaire);
+  cursor: pointer;
+}
+.autis-outils > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.autis-outils details {
+  margin-top: 8px;
+}
+.autis-brut {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .autis-parties summary,
 .autis-audio summary {
@@ -891,15 +882,11 @@ p {
 }
 
 .autis-synthese {
-  margin: 28px 0;
-  padding: 24px 0;
-  border-top: 1px solid var(--trait);
-  border-bottom: 1px solid var(--trait);
+  margin: 8px 0 24px;
 }
-.autis-synthese h2 {
-  font-size: 1.125rem;
-  line-height: 1.5;
-  margin: 0 0 12px;
+.autis-synthese:has(details) {
+  padding-block: 4px 16px;
+  border-block: 1px solid var(--trait);
 }
 .autis-synthese h3 {
   font-size: 1rem;
@@ -909,13 +896,17 @@ p {
   font-size: 0.875rem;
   color: var(--secondaire);
 }
-.autis-synthese details {
-  margin-top: 20px;
-}
 .autis-synthese summary {
   min-height: 44px;
   cursor: pointer;
   padding: 12px 0;
+  font-weight: 600;
+}
+.autis-synthese-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 /* Le carnet : dossiers à gauche sur Mac, sur une ligne au téléphone, liste au centre. */
@@ -1336,6 +1327,7 @@ p {
 .autis-titre-note .autis-titre {
   flex: 1;
   min-width: 0;
+  text-overflow: ellipsis;
   margin-left: -9px;
   padding: 2px 8px;
   border: 1px solid transparent;
@@ -1354,18 +1346,63 @@ p {
 .autis-editeur .autis-sauvegarde {
   margin: 4px 0 16px;
 }
+/* La marge passe dans la note : sinon le texte défilerait au-dessus de la barre collée. */
+.autis .autis-main .autis-contenu:has(.autis-editeur) {
+  padding-top: 0;
+}
+.autis-editeur {
+  padding-top: 20px;
+  container-type: inline-size;
+}
+/* Les commandes suivent la lecture : le texte peut faire plusieurs dizaines d’écrans. */
 .autis-gestion {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   gap: 8px;
-  margin-bottom: 20px;
+  padding-block: 8px;
+  margin-bottom: 8px;
+  background: var(--fond);
 }
 .autis-gestion button {
   min-width: 0;
+}
+.autis-gestion .autis-envoyer,
+.autis-gestion .autis-copier {
+  flex-shrink: 0;
+}
+.autis-gestion .autis-carre {
+  margin-left: auto;
 }
 .autis-gestion span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Une seule ligne, sur téléphone comme dans une petite fenêtre Mac : les libellés cèdent d’abord. */
+@container (max-width: 560px) {
+  .autis-gestion button {
+    padding-inline: 10px;
+  }
+  .autis-gestion .autis-precision {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+@container (max-width: 400px) {
+  .autis-gestion .autis-copier {
+    width: 44px;
+    padding: 0;
+  }
+  .autis-gestion .autis-copier span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
 }
 .autis-archive-info {
   display: flex;

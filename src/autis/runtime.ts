@@ -5,7 +5,7 @@ import type { Database } from '../db.js';
 import { importerVisios } from './visios.js';
 import { access } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
-import { transcrireMorceau } from '../runner/transcription.js';
+import { transcrireMorceaux } from '../runner/transcription.js';
 import { lancerDictee } from '../runner/dictee.js';
 import { NotesAutis } from './store.js';
 import { ExportCerveauAutis } from './cerveau.js';
@@ -58,15 +58,16 @@ export async function registerAutis(
   const travailleur = new TravailleurAutis(
     notes,
     transcription && outils
-      ? async (audio, mime) =>
-          transcrireMorceau(
-            { audio, mime, dureeMaxSecondes: 120 },
+      ? async (sons) =>
+          transcrireMorceaux(
+            sons,
             {
               ...outils,
               amorce: amorceDepuisGlossaire(await lireVocabulaire(env.AUTIS_CERVEAU_DIR)),
             },
             (commande, args) =>
               lancerDictee(commande, commande === outils.whisper ? [...args, '-t', '2'] : args),
+            { dureeMaxSecondes: 120 },
           )
       : null,
     exporteur ? (n) => exporteur.envoyer(n) : null,

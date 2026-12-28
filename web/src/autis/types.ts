@@ -17,6 +17,8 @@ export type Note = {
     erreur?: string;
   };
   id: string;
+  /** Change dès que le serveur modifie la note, même sans nouvelle révision. */
+  version?: string;
   titre: string;
   texte: string;
   revision: number;

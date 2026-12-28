@@ -32,11 +32,22 @@ function serveur() {
   const notes = new Map<string, Note>();
   const morceaux: string[] = [];
   let envois = 0;
+  // Ce qui passe réellement sur le réseau : les notes entières demandées, appel par appel.
+  const telecharges: string[][] = [];
+  const version = (n: Note) => JSON.stringify(n);
   const appeler = async <T>(url: string, options: RequestInit = {}): Promise<T> => {
     if (!disponible) throw new TypeError('Hors ligne');
     if (url === '/dossiers') return { revision: 0, dossiers: [] } as T;
     if (url === '/etat') return { transcription: true, cerveau: true } as T;
-    if (url === '/notes') return [...notes.values()].map((n) => structuredClone(n)) as T;
+    if (url === '/notes/versions')
+      return [...notes.values()].map((n) => ({ id: n.id, version: version(n) })) as T;
+    if (url === '/notes/lire') {
+      const { ids } = JSON.parse(options.body as string) as { ids: string[] };
+      telecharges.push(ids);
+      return [...notes.values()]
+        .filter((n) => ids.includes(n.id))
+        .map((n) => ({ ...structuredClone(n), version: version(n) })) as T;
+    }
     const id = url.split('/')[2]!;
     const n = notes.get(id);
     if (options.method === 'PUT') {
@@ -80,6 +91,20 @@ function serveur() {
     appeler,
     notes,
     morceaux,
+    telecharges,
+    ajouter: (id: string, texte: string) =>
+      notes.set(id, {
+        id,
+        titre: id,
+        texte,
+        revision: 1,
+        creeLe: '2026-12-01',
+        modifieLe: '2026-12-01',
+        archive: false,
+        termine: true,
+        morceaux: [],
+        envoi: null,
+      }),
     get envois() {
       return envois;
     },
@@ -144,5 +169,70 @@ describe('synchronisation Autis', () => {
     const copie = await b.dupliquer(id);
     await b.sauver();
     expect(s.notes.get(copie)?.texte).toBe('Correction locale');
+  });
+  it('ne télécharge que les notes nouvelles ou modifiées', async () => {
+    const s = serveur();
+    s.ajouter('a', 'Texte A');
+    s.ajouter('b', 'Texte B');
+    const b = new BibliothequeAutis(new Memoire(), () => {}, s.appeler);
+    await b.synchroniser();
+    await b.synchroniser();
+    expect(s.telecharges).toEqual([['a', 'b']]);
+    s.notes.get('b')!.texte = 'Texte B corrigé';
+    await b.synchroniser();
+    await b.synchroniser();
+    expect(s.telecharges).toEqual([['a', 'b'], ['b']]);
+    expect(b.notes.get('b')?.texte).toBe('Texte B corrigé');
+    s.notes.delete('a');
+    await b.synchroniser();
+    expect([...b.notes.keys()]).toEqual(['b']);
+    expect(s.telecharges).toHaveLength(2);
+  });
+  it('repart des notes gardées sur l’appareil sans les retélécharger', async () => {
+    const s = serveur();
+    s.ajouter('a', 'Texte A');
+    const stockage = new Memoire();
+    await new BibliothequeAutis(stockage, () => {}, s.appeler).synchroniser();
+    const reprise = new BibliothequeAutis(stockage, () => {}, s.appeler);
+    await reprise.charger();
+    expect(reprise.notes.get('a')?.texte).toBe('Texte A');
+    expect(s.telecharges).toEqual([['a']]);
+  });
+  it('suit la transcription pendant une dictée, sans la redemander quand rien ne change', async () => {
+    const s = serveur();
+    const b = new BibliothequeAutis(new Memoire(), () => {}, s.appeler);
+    const id = await b.nouvelle('session');
+    await b.debut(id);
+    await b.piece(id, new Blob(['a'], { type: 'audio/mp4' }));
+    await b.sauver();
+    await b.synchroniser();
+    const avant = s.telecharges.length;
+    await b.synchroniser();
+    await b.synchroniser();
+    expect(s.telecharges).toHaveLength(avant);
+    Object.assign(s.notes.get(id)!.morceaux[0]!, { etat: 'pret', texte: 'Texte entendu' });
+    await b.synchroniser();
+    expect(s.telecharges).toHaveLength(avant + 1);
+    expect(b.notes.get(id)?.morceaux[0]?.texte).toBe('Texte entendu');
+    expect(b.notes.get(id)?.capture).toBeDefined();
+    // À la fin, le texte assemblé par le serveur doit bien arriver.
+    await b.fin(id);
+    s.notes.get(id)!.texte = 'Texte entendu';
+    await b.synchroniser();
+    expect(b.notes.get(id)?.texte).toBe('Texte entendu');
+  });
+  it('rend la version du serveur à la note d’origine quand un conflit est copié', async () => {
+    const s = serveur();
+    s.ajouter('a', 'Texte initial');
+    const b = new BibliothequeAutis(new Memoire(), () => {}, s.appeler);
+    await b.synchroniser();
+    Object.assign(s.notes.get('a')!, { texte: 'Correction du téléphone', revision: 2 });
+    b.modifier('a', { titre: 'a', texte: 'Correction du Mac' });
+    await b.sauver();
+    await b.synchroniser();
+    expect(b.notes.get('a')?.conflit).toBe(true);
+    await b.dupliquer('a');
+    await b.sauver();
+    expect(b.notes.get('a')?.texte).toBe('Correction du téléphone');
   });
 });

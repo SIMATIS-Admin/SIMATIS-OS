@@ -55,26 +55,45 @@ export function amorceDepuisGlossaire(glossaire: string): string {
   return amorce.slice(0, 600);
 }
 
-export async function transcrireMorceau(
-  m: { mime: string; audio: Buffer; dureeMaxSecondes?: number },
+type Son = { mime: string; audio: Buffer };
+
+export const transcrireMorceau = (
+  m: Son & { dureeMaxSecondes?: number },
   outils: OutilsTranscription,
   lancer: Lanceur,
+): Promise<string> => transcrireMorceaux([m], outils, lancer, m);
+
+// Whisper calcule toujours une fenêtre de 30 s : trois morceaux de 10 s réunis coûtent à peine plus
+// qu'un seul, et les mots coupés entre deux morceaux se recollent.
+export async function transcrireMorceaux(
+  sons: Son[],
+  outils: OutilsTranscription,
+  lancer: Lanceur,
+  { dureeMaxSecondes }: { dureeMaxSecondes?: number } = {},
 ): Promise<string> {
   const dossier = await mkdtemp(path.join(tmpdir(), 'simatis-visio-'));
   try {
-    const entree = path.join(dossier, 'morceau');
+    const entrees = sons.map((_, i) => path.join(dossier, `morceau-${i}`));
     const wav = path.join(dossier, 'morceau.wav');
     const sortie = path.join(dossier, 'texte');
-    await writeFile(entree, m.audio);
+    await Promise.all(sons.map((m, i) => writeFile(entrees[i]!, m.audio)));
     const conversion = await lancer(outils.ffmpeg, [
       '-y',
-      '-i',
-      entree,
+      ...entrees.flatMap((entree) => [
+        ...(dureeMaxSecondes ? ['-t', String(dureeMaxSecondes)] : []),
+        '-i',
+        entree,
+      ]),
+      ...(sons.length > 1
+        ? [
+            '-filter_complex',
+            `${sons.map((_, i) => `[${i}:a:0]`).join('')}concat=n=${sons.length}:v=0:a=1`,
+          ]
+        : []),
       '-ar',
       '16000',
       '-ac',
       '1',
-      ...(m.dureeMaxSecondes ? ['-t', String(m.dureeMaxSecondes)] : []),
       wav,
     ]);
     if (conversion !== 0) throw new Error('conversion audio impossible');
