@@ -109,6 +109,8 @@ export type ResultatCampagne = {
   faites: number;
   // Brouillons que la messagerie a refusés : ils restent prêts, la campagne n'est pas terminée.
   echecs: number;
+  // Mails de la campagne encore à relire ou à envoyer : tant qu'il y en a, elle reste ouverte.
+  restants: number;
   // Vrai : les mails sont partis (envoi direct) ; faux : brouillons créés dans la messagerie.
   envoye: boolean;
 };

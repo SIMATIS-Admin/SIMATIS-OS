@@ -358,7 +358,10 @@ export const decoderEntites = (texte: string): string =>
 export function htmlEnTexte(html: string): string {
   const sansBalises = html
     .replace(/<\s*br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n\n')
+    // Une puce par ligne : l'envoi en refait une liste.
+    .replace(/<li\b[^>]*>/gi, '- ')
+    .replace(/<\/li>/gi, '\n')
+    .replace(/<\/(p|div|ul|ol|tr|h[1-6])>/gi, '\n\n')
     .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
     .replace(/<[^>]*>/g, '');
   return decoderEntites(sansBalises)

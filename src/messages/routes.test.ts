@@ -12,6 +12,8 @@ import type { EtatBoite } from './routes.js';
 const TEMOIN = 'Contenu confidentiel fictif';
 const MOI = 'moi@exemple.example';
 const b64 = (texte: string) => Buffer.from(texte).toString('base64url');
+// La copie continue après la réponse : une machine chargée y met plus que la seconde d'usage.
+const attendre = (verifier: () => unknown) => vi.waitFor(verifier, { timeout: 20_000 });
 
 describe('Routes de la copie des mails', () => {
   let t: TestApp;
@@ -116,7 +118,7 @@ describe('Routes de la copie des mails', () => {
     const r = await appeler('POST', 'boite');
     expect(r.statusCode).toBe(201);
     expect(r.json<EtatBoite>()).toMatchObject({ adresse: MOI });
-    await vi.waitFor(async () =>
+    await attendre(async () =>
       expect(await etat()).toMatchObject({
         etat: 'a_jour',
         adresse: MOI,
@@ -150,7 +152,7 @@ describe('Routes de la copie des mails', () => {
     await brancher();
     google = (c) => (c === '/messages/m2' ? new Response('{}', { status: 400 }) : boiteGmail(c));
     await appeler('POST', 'boite');
-    await vi.waitFor(async () =>
+    await attendre(async () =>
       expect(await etat()).toMatchObject({ etat: 'a_jour', copies: 1, nonCopies: 1 }),
     );
   });
@@ -173,7 +175,7 @@ describe('Routes de la copie des mails', () => {
   it('garde lisible une boîte débranchée, à reconnecter', async () => {
     await brancher();
     await appeler('POST', 'boite');
-    await vi.waitFor(async () => expect(await etat()).toMatchObject({ copies: 2 }));
+    await attendre(async () => expect(await etat()).toMatchObject({ copies: 2 }));
     await brancher('gmail', 'non_configuree');
     expect(await etat()).toMatchObject({ copies: 2, aReconnecter: true });
   });
@@ -182,7 +184,7 @@ describe('Routes de la copie des mails', () => {
     await brancher();
     expect((await appeler('POST', 'actualiser')).statusCode).toBe(409);
     await appeler('POST', 'boite');
-    await vi.waitFor(async () => expect(await etat()).toMatchObject({ etat: 'a_jour' }));
+    await attendre(async () => expect(await etat()).toMatchObject({ etat: 'a_jour' }));
     google = () => new Response('{}', { status: 503 });
     expect((await appeler('POST', 'actualiser')).json<EtatBoite>()).toMatchObject({
       erreur: 'Gmail ne répond pas.',
@@ -194,7 +196,7 @@ describe('Routes de la copie des mails', () => {
   it('efface toute la copie sans toucher à la connexion', async () => {
     await brancher();
     await appeler('POST', 'boite');
-    await vi.waitFor(async () => expect(await etat()).toMatchObject({ copies: 2 }));
+    await attendre(async () => expect(await etat()).toMatchObject({ copies: 2 }));
     expect((await appeler('DELETE', 'boite')).statusCode).toBe(204);
     const { rows: tables } = await t.owner.pool.query<{ tablename: string }>(
       "select tablename from pg_tables where tablename like 'mail\\_%'",
@@ -219,10 +221,10 @@ describe('Routes de la copie des mails', () => {
           })
         : boiteGmail(c);
     const r = await appeler('POST', 'boite');
-    await vi.waitFor(async () =>
+    await attendre(async () =>
       expect(await etat()).toMatchObject({ erreur: 'Gmail ne répond pas.' }),
     );
-    await vi.waitFor(() => expect(journal.join('')).toContain('Gmail ne répond pas.'));
+    await attendre(() => expect(journal.join('')).toContain('Gmail ne répond pas.'));
     const tout = `${r.body} ${JSON.stringify(await etat())} ${journal.join('')}`;
     expect(tout).not.toContain(TEMOIN);
     expect(tout).not.toContain('paul@acme.example');

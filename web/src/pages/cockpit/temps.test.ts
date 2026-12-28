@@ -177,4 +177,15 @@ describe('resteEnCours', () => {
     expect(resteEnCours(c, t('11:00'))).toBe(0);
     expect(resteEnCours(null, t('11:00'))).toBe(0);
   });
+
+  it('les mails d’une campagne ont leur carte, une par campagne', () => {
+    const mail = (id: string, campagne: string) => carte(id, 5, { mail: 'campagne', campagne });
+    const r = remplir([mail('a', 'k1'), mail('b', 'k2'), mail('c', 'k1'), mail('d', 'k2')], 60);
+    expect(
+      r.cartes.map((c) => c.genre === 'mails' && [c.mail, c.campagne, c.taches.map((x) => x.id)]),
+    ).toEqual([
+      ['campagne', 'k1', ['a', 'c']],
+      ['campagne', 'k2', ['b', 'd']],
+    ]);
+  });
 });

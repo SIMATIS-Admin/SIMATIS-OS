@@ -10306,3 +10306,22 @@ button.recherche-carte:hover,
 .g-placement td {
   vertical-align: middle;
 }
+
+.relecture-mails {
+  grid-template-columns: minmax(280px, 1fr) 2.4fr;
+  gap: 14px;
+}
+.relecture-liste {
+  align-content: start;
+}
+/* Sur téléphone, la liste défile au-dessus du mail : sinon il faudrait la parcourir en entier pour
+   lire le mail choisi. */
+@media (max-width: 760px) {
+  .relecture-mails {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .relecture-liste {
+    max-height: 38vh;
+    overflow-y: auto;
+  }
+}

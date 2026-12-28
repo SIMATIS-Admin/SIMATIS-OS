@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insererFiche } from '../../test/fiche-base.js';
@@ -20,7 +21,7 @@ import {
 } from './outils-mcp.js';
 import { creerCampagneReponse } from './reponses.js';
 import { sujets } from '../inbox/schema.js';
-import { prospectionOccurrences } from './schema.js';
+import { prospectionBrouillons, prospectionCampagnes, prospectionOccurrences } from './schema.js';
 import { creerCampagneFroid } from './froid.js';
 
 type TextResult = { isError?: boolean; content: { type: string; text: string }[] };
@@ -267,6 +268,60 @@ describe('Outils MCP de rédaction de campagne', () => {
       touche: 1,
     });
     expect(c.brouillons[0]?.creneaux).toHaveLength(3);
+  });
+
+  it('à froid, donne à Claude les mails déjà partis vers ce contact, le plus récent d’abord', async () => {
+    const fiche = (prenom: string) =>
+      insererFiche(t.owner.db, {
+        instanceId,
+        zone: 'prospectable',
+        entreprise: `Atelier ${prenom}`,
+        prenom,
+        nom: 'Fictif',
+        email: `${prenom.toLowerCase()}@fictif.test`,
+        provenance: 'Salon fictif 2025',
+      });
+    const relance = await fiche('Omar');
+    const autre = await fiche('Paul');
+    const campagne = (baseIds: string[]) =>
+      withInstance(t.app.db, instanceId, async (tx) => {
+        const r = await creerCampagneFroid(tx, { baseIds, reglage: reglageParDefaut() });
+        await demarrerCampagne(tx, r.campagneId);
+        return r.campagneId;
+      });
+    for (const [objet, baseIds] of [
+      ['Premier mail', [relance, autre]],
+      ['Deuxième mail', [relance]],
+    ] as const) {
+      const id = await campagne([...baseIds]);
+      await t.owner.db
+        .update(prospectionBrouillons)
+        .set({ etat: 'cree', objet, corps: `<p>${objet} &amp; suite</p>`, updatedAt: new Date() })
+        .where(eq(prospectionBrouillons.campagneId, id));
+      await t.owner.db
+        .update(prospectionCampagnes)
+        .set({ statut: 'terminee' })
+        .where(eq(prospectionCampagnes.id, id));
+    }
+    // Un mail écarté n'est jamais parti : Claude ne doit pas croire le contraire.
+    const ecartee = await campagne([relance]);
+    await t.owner.db
+      .update(prospectionBrouillons)
+      .set({ etat: 'ecarte', objet: 'Écarté', corps: '<p>Écarté</p>' })
+      .where(eq(prospectionBrouillons.campagneId, ecartee));
+    await t.owner.db
+      .update(prospectionCampagnes)
+      .set({ statut: 'terminee' })
+      .where(eq(prospectionCampagnes.id, ecartee));
+
+    const id = await campagne([relance]);
+    const c = (await call('campagne_contexte', { campagneId: id })).json<{
+      brouillons: { fil: { objet: string; texte: string; date: string }[] }[];
+    }>();
+    expect(c.brouillons[0]?.fil.map((m) => [m.objet, m.texte])).toEqual([
+      ['Deuxième mail', 'Deuxième mail & suite'],
+      ['Premier mail', 'Premier mail & suite'],
+    ]);
   });
 
   it('campagne_contexte d’une réponse : consignes de réponse, fil de l’entrée, un seul brouillon', async () => {

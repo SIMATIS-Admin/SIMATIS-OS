@@ -74,7 +74,15 @@ export function Relecture({
   const signature = signatures.find((s) => s.id === campagne.reglage.signatureId);
   const actifs = brouillons.filter((x) => x.etat !== 'ecarte');
   const aVerifier = brouillons.filter((x) => x.etat === 'a_verifier').length;
-  const prets = brouillons.filter((x) => x.etat === 'pret').length;
+  // Des mails cochés : eux seuls partent. Aucun : tous ceux qui sont prêts.
+  const prets = brouillons.filter(
+    (x) => x.etat === 'pret' && (selection.length === 0 || selection.includes(x.id)),
+  ).length;
+
+  // Le serveur a terminé la campagne : des mails sont partis, le dernier en attente vient d'être écarté.
+  const terminee =
+    brouillons.some((x) => x.etat === 'cree') &&
+    brouillons.every((x) => x.etat === 'cree' || x.etat === 'ecarte');
 
   const modifier = async (id: string, champs: Parameters<typeof modifierBrouillonCampagne>[3]) => {
     try {
@@ -129,7 +137,9 @@ export function Relecture({
   const finaliser = async (mode: 'brouillons' | 'envoi' = 'brouillons') => {
     setEnCours(true);
     try {
-      onTermine(await finaliserCampagne(slug, campagne.id, mode));
+      onTermine(
+        await finaliserCampagne(slug, campagne.id, mode, selection.length ? selection : undefined),
+      );
     } catch (e) {
       setErreur(message(e));
     } finally {
@@ -189,8 +199,8 @@ export function Relecture({
           </div>
         </div>
       )}
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(280px,1fr) 2.4fr', gap: 14 }}>
-        <div className="stack" style={{ alignContent: 'start' }}>
+      <div className="grid relecture-mails">
+        <div className="stack relecture-liste">
           {brouillons.map((x) => (
             <div
               key={x.id}
@@ -267,7 +277,7 @@ export function Relecture({
               </button>
               <button
                 className={`btn sm ${b.etat === 'ecarte' ? '' : 'danger'}`}
-                disabled={b.etat === 'a_rediger'}
+                disabled={b.etat === 'a_rediger' || terminee}
                 onClick={() =>
                   void modifier(b.id, { etat: b.etat === 'ecarte' ? 'pret' : 'ecarte' })
                 }
@@ -293,6 +303,11 @@ export function Relecture({
                     J'ai relu ce mail
                   </button>
                 </div>
+              </div>
+            )}
+            {b.etat === 'pret' && b.note && (
+              <div className="alert amber" style={{ marginBottom: 12 }}>
+                <div>{b.note}</div>
               </div>
             )}
             {edition ? (
@@ -435,6 +450,11 @@ export function Relecture({
         </div>
       </div>
 
+      {terminee && (
+        <p className="small" role="status" style={{ marginTop: 12 }}>
+          Plus aucun mail à relire : la campagne est terminée.
+        </p>
+      )}
       {erreur && (
         <p className="small" role="alert" style={{ color: 'var(--red)', marginTop: 12 }}>
           {erreur}
@@ -445,12 +465,12 @@ export function Relecture({
       >
         <button
           className="btn primary"
-          disabled={enCours || reformulation || aVerifier > 0 || prets === 0}
+          disabled={enCours || reformulation || prets === 0}
           onClick={() => void finaliser('brouillons')}
         >
           {campagne.mode === 'reponse'
             ? 'Créer le brouillon de réponse dans la messagerie'
-            : `Créer les ${prets} ${prets > 1 ? 'brouillons' : 'brouillon'} dans la messagerie`}
+            : `Créer ${prets === 1 ? 'le brouillon' : `les ${prets} brouillons`} dans la messagerie`}
         </button>
         {envoiPossible ? (
           confirmerEnvoi ? (
@@ -469,7 +489,7 @@ export function Relecture({
           ) : (
             <button
               className="btn go"
-              disabled={enCours || reformulation || aVerifier > 0 || prets === 0}
+              disabled={enCours || reformulation || prets === 0}
               onClick={() => setConfirmerEnvoi(true)}
             >
               Valider et envoyer ({prets})
@@ -488,12 +508,14 @@ export function Relecture({
         )}
         {aVerifier > 0 && (
           <span className="small" style={{ color: 'var(--amber)' }}>
-            {aVerifier} à vérifier : relisez-les avant de continuer.
+            {aVerifier} à vérifier : {aVerifier > 1 ? 'ils restent' : 'il reste'} dans la campagne
+            jusqu'à votre relecture.
           </span>
         )}
         <span className="small muted">
-          {actifs.length} sur {brouillons.length} retenus. Vous envoyez vous-même depuis votre
-          messagerie.
+          {actifs.length} sur {brouillons.length} retenus.
+          {reformulables.length > 1 && ' Cochez des mails pour ne valider que ceux-là.'} Vous
+          envoyez vous-même depuis votre messagerie.
         </span>
       </div>
     </>

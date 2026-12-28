@@ -327,6 +327,16 @@ describe('brouillons préparés par la routine', () => {
     expect(texte).toBe('Bonjour Dana,\n\nA & B\nLigne deux');
     expect(texte).not.toMatch(/[<>]/);
   });
+
+  it('garde les puces d’une liste, une par ligne', () => {
+    expect(
+      htmlEnTexte(
+        '<p>Par exemple :</p><ul><li>Lundi 11 janvier à 09:30</li><li>Mardi 12 janvier à 14:00</li></ul><p>Bien à vous,</p>',
+      ),
+    ).toBe(
+      'Par exemple :\n\n- Lundi 11 janvier à 09:30\n- Mardi 12 janvier à 14:00\n\nBien à vous,',
+    );
+  });
 });
 
 describe('mandats', () => {

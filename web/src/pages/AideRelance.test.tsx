@@ -510,7 +510,8 @@ describe('AideRelance', () => {
 
       api.envoyerMailRelanceProspection.mockRejectedValueOnce(new Error('refusé'));
       fireEvent.click(within(volet).getByRole('button', { name: /Envoyer le mail/ }));
-      expect(await within(volet).findByText(/L’envoi a échoué/)).toBeTruthy();
+      // Le motif du serveur est dit : Marc sait quoi corriger avant de réessayer.
+      expect(await within(volet).findByText(/L’envoi a échoué.*refusé/)).toBeTruthy();
       expect(api.marquerTacheFaite).not.toHaveBeenCalled();
       expect(within(volet).getByText(/Action 1 sur/)).toBeTruthy();
     });

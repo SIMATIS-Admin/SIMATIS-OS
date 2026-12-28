@@ -68,6 +68,7 @@ const OUVRIR = {
   salesnav: 'Ouvrir le Radar',
   marketing: 'Ouvrir les publications',
 } as const;
+const OUVRIR_CAMPAGNE = 'Ouvrir la campagne';
 
 export type ActionsCarte = {
   onCommencer: (c: CandidatCockpit) => void;
@@ -101,7 +102,10 @@ export function Carte({
   const cle = carte.genre === 'seance' && estCleSeance(carte.sourceId) ? carte.sourceId : null;
   const principal = carte.mission
     ? { texte: 'Confier la mission', agir: actions.onConfier }
-    : { texte: cle ? OUVRIR[cle] : 'Commencer', agir: actions.onCommencer };
+    : {
+        texte: cle ? OUVRIR[cle] : carte.campagne ? OUVRIR_CAMPAGNE : 'Commencer',
+        agir: actions.onCommencer,
+      };
   return (
     <li className={`aj-carte${secondaire ? ' secondaire' : ''}`} aria-busy={attente !== null}>
       <input
@@ -153,6 +157,7 @@ export function Carte({
 export const titreMails = ({ mail, personnes, suite }: Mails) => {
   const s = personnes > 1 ? 's' : '';
   const n = `${personnes} ${suite ? `autre${s} ` : ''}`;
+  if (mail === 'campagne') return `Relire ${n}relance${s} de campagne`;
   return mail === 'relance' ? `Relancer ${n}contact${s}` : `Traiter ${n}mail${s}`;
 };
 
@@ -221,11 +226,13 @@ export function CarteMails({
   const [detail, setDetail] = useState(false);
   const liste = useId();
   const titre = titreMails(mails);
-  const relance = mails.mail === 'relance';
+  // « Commencer » et « Ouvrir la campagne » mènent ailleurs ; sinon le détail est le geste principal.
+  const lancer =
+    mails.mail === 'relance' ? 'Commencer' : mails.campagne ? OUVRIR_CAMPAGNE : undefined;
   const bascule = {
     'aria-expanded': detail,
     'aria-controls': liste,
-    'aria-label': `${detail ? 'Masquer' : 'Voir'} ${relance ? 'le détail' : 'les mails'} : ${titre}, ${espace}`,
+    'aria-label': `${detail ? 'Masquer' : 'Voir'} ${lancer ? 'le détail' : 'les mails'} : ${titre}, ${espace}`,
     onClick: () => setDetail(!detail),
   };
   return (
@@ -238,7 +245,7 @@ export function CarteMails({
         <p className="aj-titre">{titre}</p>
         <div className="aj-meta">
           <span className="aj-duree">environ {duree(mails.minutes)}</span>
-          {relance && (
+          {lancer && (
             <button type="button" className="aj-reporter" {...bascule}>
               {detail ? 'Masquer le détail' : 'Voir le détail'}
             </button>
@@ -256,11 +263,11 @@ export function CarteMails({
       <button
         type="button"
         className={`btn sm${premiere ? ' primary' : ''}`}
-        {...(relance
-          ? { 'aria-label': `Commencer : ${titre}, ${espace}`, onClick: onLancer }
+        {...(lancer
+          ? { 'aria-label': `${lancer} : ${titre}, ${espace}`, onClick: onLancer }
           : bascule)}
       >
-        {relance ? 'Commencer' : detail ? 'Masquer les mails' : 'Voir les mails'}
+        {lancer ?? (detail ? 'Masquer les mails' : 'Voir les mails')}
       </button>
       <ul id={liste} className="aj-liste aj-detail" hidden={!detail}>
         {detail && children}
