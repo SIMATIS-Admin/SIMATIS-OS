@@ -24,12 +24,23 @@ export function quandLong(iso: string, maintenant = new Date()): string {
       : memeJour(d, decale(maintenant, 1))
         ? 'demain'
         : d.toLocaleDateString('fr-FR', {
+            // À venir, le jour de la semaine aide à décider ; passé, il encombre.
+            ...(d > maintenant ? { weekday: 'long' } : {}),
             day: 'numeric',
             month: 'long',
             ...(d.getFullYear() === maintenant.getFullYear() ? {} : { year: 'numeric' }),
           });
   return `${jour} à ${heure(d)}`;
 }
+
+// Pour une date passée : « à 7 h 02 », « hier à 14 h », « le 3 janvier à 9 h »
+export const quandA = (iso: string, maintenant?: Date) =>
+  quandLong(iso, maintenant)
+    .replace(/^aujourd’hui /, '')
+    .replace(/^(\d)/, 'le $1');
+// « de 7 h 02 », « d’hier à 14 h », « du 3 janvier à 9 h »
+export const quandDe = (iso: string, maintenant?: Date) =>
+  quandA(iso, maintenant).replace(/^à /, 'de ').replace(/^hier/, 'd’hier').replace(/^le /, 'du ');
 
 export const nomDe = (a: Adresse) => a.nom?.trim() || a.adresse;
 // Le prénom seul quand le nom ressemble à celui d'une personne ; une société garde son nom entier.

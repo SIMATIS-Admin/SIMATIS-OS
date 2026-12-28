@@ -189,7 +189,7 @@ describe('Fiche à côté du mail', () => {
       'Tâche retard En retard de 3 jours',
       'Tâche jour Aujourd’hui',
     ]);
-    expect(taches[2]).toMatch(/^Tâche plus tard Pour le /);
+    expect(taches[2]).toMatch(/^Tâche plus tard [A-Z][a-z]+ \d+ /);
     expect(taches).toHaveLength(4);
     expect(v.getByRole('link', { name: 'et 2 autres' }).getAttribute('href')).toBe(
       '#/demo/fiche/contact/c1',

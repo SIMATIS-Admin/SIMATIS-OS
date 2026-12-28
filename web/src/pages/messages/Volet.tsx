@@ -7,12 +7,7 @@ import {
   type TacheVue,
 } from '../../api.js';
 import { Icon } from '../../icons.js';
-import {
-  choisirContact,
-  type ConversationMail,
-  type LibelleMail,
-  type LigneMail,
-} from '../../messages.js';
+import type { ContactConversation, LigneMail } from '../../messages.js';
 import { NouveauContact } from '../Contacts.js';
 import { Modal } from '../Overlay.js';
 import { adresseMail } from './onglets.js';
@@ -21,14 +16,20 @@ import { affairesOuvertes, type FicheContact } from './useFiche.js';
 
 type Props = {
   slug: string;
-  vue: ConversationMail;
-  libelles: LibelleMail[];
+  contact: ContactConversation;
+  // Ce que la fiche accompagne.
+  objet: 'échange' | 'entrée';
+  autres?: LigneMail[];
+  // Entreprise proposée à la création du contact.
+  entreprise?: string | undefined;
   fiche: FicheContact;
   // Ouverte d'un clic : le clavier la suit, car elle peut couvrir ce qui l'a ouverte.
   demandee: boolean;
   onFermer: () => void;
-  // Relit la conversation après un changement de contact.
-  relire: () => Promise<ConversationMail | null>;
+  // null : revenir au choix automatique.
+  choisir: (id: string | null) => Promise<unknown>;
+  // Relit le contact après un changement.
+  relire: () => Promise<ContactConversation | null>;
 };
 
 const TACHES = 4;
@@ -43,15 +44,24 @@ function echeance(t: TacheVue): string {
   const retard = joursDeRetard(t);
   if (retard > 0) return `En retard de ${pluriel(retard, 'jour', 'jours')}`;
   const quand = quandLong(t.echeance);
-  const texte = t.avecHeure ? quand : quand.replace(/ à .*$/, '');
-  return /^\d/.test(texte) ? `Pour le ${texte}` : enTete(texte);
+  return enTete(t.avecHeure ? quand : quand.replace(/ à .*$/, ''));
 }
 const parEcheance = (a: TacheVue, b: TacheVue) =>
   (a.echeance ?? '9999').localeCompare(b.echeance ?? '9999');
 const texte = (valeur: unknown) => (typeof valeur === 'string' ? valeur.trim() : '');
 
-export function Volet({ slug, vue, libelles, fiche, demandee, onFermer, relire }: Props) {
-  const { contact, autres, ligne } = vue;
+export function Volet({
+  slug,
+  contact,
+  objet,
+  autres = [],
+  entreprise,
+  fiche,
+  demandee,
+  onFermer,
+  choisir: enregistrer,
+  relire,
+}: Props) {
   const [fenetre, setFenetre] = useState<'creer' | 'adresse' | 'choisir' | null>(null);
   const [message, setMessage] = useState('');
   const [refus, setRefus] = useState(false);
@@ -59,8 +69,6 @@ export function Volet({ slug, vue, libelles, fiche, demandee, onFermer, relire }
   useEffect(() => {
     if (demandee) fermer.current?.focus();
   }, [demandee]);
-  const entreprise = libelles.find((l) => ligne.libelles.includes(l.id) && l.entreprise)?.entreprise
-    ?.id;
 
   // Ce qui a été cliqué disparaît avec le changement : le clavier reste dans la fiche.
   const faire = async (action: () => Promise<string | void>) => {
@@ -76,16 +84,15 @@ export function Volet({ slug, vue, libelles, fiche, demandee, onFermer, relire }
       setRefus(true);
     }
   };
-  const choisir = (id: string | null) =>
-    void faire(async () => void (await choisirContact(slug, ligne.id, id)));
+  const choisir = (id: string | null) => void faire(async () => void (await enregistrer(id)));
   const relier = (id: string) =>
     void faire(async () => {
-      if (contact.etat !== 'inconnu') return void (await choisirContact(slug, ligne.id, id));
+      if (contact.etat !== 'inconnu') return void (await enregistrer(id));
       try {
         await ajouterEmailContact(slug, id, contact.adresse);
       } catch (e) {
         if (!(e instanceof ApiError) || e.status >= 500) throw e;
-        await choisirContact(slug, ligne.id, id);
+        await enregistrer(id);
         return `${e.message} Seul cet échange est relié.`;
       }
     });
@@ -93,7 +100,7 @@ export function Volet({ slug, vue, libelles, fiche, demandee, onFermer, relire }
     void faire(async () => {
       // Une autre adresse a été saisie : l'échange ne se relierait pas tout seul.
       const relue = await relire();
-      if (relue?.contact.etat === 'inconnu') await choisirContact(slug, ligne.id, id);
+      if (relue?.etat === 'inconnu') await enregistrer(id);
       return dit;
     });
 
@@ -125,7 +132,11 @@ export function Volet({ slug, vue, libelles, fiche, demandee, onFermer, relire }
         )}
         {contact.etat === 'aucun' && (
           <>
-            <p>Cet échange n’est relié à personne.</p>
+            <p>
+              {objet === 'entrée'
+                ? 'Cette entrée n’est reliée à personne.'
+                : 'Cet échange n’est relié à personne.'}
+            </p>
             <button type="button" className="btn" onClick={() => setFenetre('choisir')}>
               Choisir un contact
             </button>

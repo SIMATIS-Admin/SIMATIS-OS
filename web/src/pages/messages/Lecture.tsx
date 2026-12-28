@@ -3,6 +3,7 @@ import { ApiError } from '../../api.js';
 import { Icon } from '../../icons.js';
 import {
   adressePiece,
+  choisirContact,
   fetchConversation,
   fetchImagesMail,
   marquerSansReponse,
@@ -291,12 +292,17 @@ export function Lecture({
       {volet && (
         <Volet
           slug={slug}
-          vue={lue}
-          libelles={libelles}
+          contact={lue.contact}
+          objet="échange"
+          autres={lue.autres}
+          entreprise={
+            libelles.find((l) => ligne.libelles.includes(l.id) && l.entreprise)?.entreprise?.id
+          }
           fiche={fiche}
           demandee={demandee}
           onFermer={() => montrer(false)}
-          relire={charger}
+          choisir={(contactId) => choisirContact(slug, id, contactId)}
+          relire={async () => (await charger())?.contact ?? null}
         />
       )}
     </>

@@ -62,6 +62,14 @@ const PATHS: Record<string, string> = {
   alerte: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.2"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
   check: '<path d="M20 6L9 17l-5-5"/>',
+  archive:
+    '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M10 13h4"/>',
+  tache: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.3 12.3l2.6 2.6 4.8-5.3"/>',
+  copier:
+    '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5V4a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1"/>',
+  camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5l6-3.5v10l-6-3.5z"/>',
+  repondre: '<path d="M9 8L4 13l5 5"/><path d="M4 13h10a6 6 0 016 6v1"/>',
+  monter: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
   play: '<path d="M7 4l13 8-13 8z"/>',
   refresh:

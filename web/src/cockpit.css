@@ -1149,19 +1149,20 @@
   color: var(--amber);
   font-weight: 600;
 }
-.sem-barre {
+/* L'Agenda a aussi une « sem-barre » : ses flèches et sa date. */
+.sem-jour .sem-barre {
   height: 4px;
   margin: 8px 0;
   background: var(--line-2);
   border-radius: 2px;
   overflow: hidden;
 }
-.sem-barre span {
+.sem-jour .sem-barre span {
   display: block;
   height: 100%;
   background: var(--navy-3);
 }
-.sem-barre span.trop {
+.sem-jour .sem-barre span.trop {
   background: var(--amber);
 }
 .sem-taches {

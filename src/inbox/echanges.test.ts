@@ -7,10 +7,12 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
 import { withInstance } from '../db/context.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
+import { contacts, entreprises } from '../crm/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { createToken, resolveToken } from '../mcp/tokens.js';
 import { promptEchange, tourEchanges, type RunnerOptions } from '../runner/runner.js';
 import { abandonnerEchanges, DELAI_REPONSE_MS, MOTIF_SANS_REPONSE } from './echanges.js';
+import type { SujetVue } from './service.js';
 
 type TextResult = { isError?: boolean; content: { type: string; text: string }[] };
 type Echange = {
@@ -147,6 +149,57 @@ describe('Inbox : ajout avec Claude', () => {
     expect(inbox.json<{ id: string }[]>().map((s) => s.id)).toContain(sujet.id);
     // Added once only.
     expect((await api('POST', `/api/i/helioval/echanges/${id}/ajouter`)).status).toBe(409);
+  });
+
+  it('relie l’entrée à la personne ou à l’entreprise nommée, si elle est seule à porter ce nom', async () => {
+    const helioval = (await getInstanceBySlug(t.app.db, 'helioval'))!;
+    const [chez, autre] = await withInstance(t.app.db, helioval.id, async (tx) => {
+      const poser = async (nom: string) =>
+        (
+          await tx
+            .insert(entreprises)
+            .values({ instanceId: helioval.id, nom })
+            .returning({ id: entreprises.id })
+        )[0]!.id;
+      const [un, deux] = [await poser('Ateliers Vérin'), await poser('Fonderie Oriel')];
+      await tx.insert(contacts).values([
+        { instanceId: helioval.id, nom: 'Élodie Vérin', entrepriseId: un },
+        { instanceId: helioval.id, nom: 'Paul Homonyme', entrepriseId: un },
+        { instanceId: helioval.id, nom: 'Paul Homonyme', entrepriseId: deux },
+      ]);
+      return [un, deux];
+    });
+    const ajouter = async (texte: string, client?: object) => {
+      const { id } = (await api('POST', '/api/i/helioval/echanges', { texte })).body;
+      await tourEchanges(
+        runner(() => ({ message: 'Noté.', brouillon: { type: 'autre', titre: 'Entrée fictive' } })),
+      );
+      const r = await app.inject({
+        method: 'POST',
+        url: `/api/i/helioval/echanges/${id}/ajouter`,
+        payload: client,
+      });
+      return r.json<{ sujet: SujetVue }>().sujet;
+    };
+    expect(await ajouter('rappeler elodie VERIN jeudi')).toMatchObject({
+      contact: { nom: 'Élodie Vérin' },
+      entreprise: { id: chez },
+    });
+    expect(await ajouter('Un devis pour la fonderie Oriel')).toMatchObject({
+      contact: null,
+      entreprise: { id: autre },
+    });
+    // Deux personnes du même nom, ou un nom pris dans un mot : le pilote choisira.
+    expect(await ajouter('Rappeler Paul Homonyme')).toMatchObject({ contact: null });
+    expect(await ajouter('Visiter la fonderie Orielle')).toMatchObject({ entreprise: null });
+    // Ce que le texte nomme passe avant la vue d'où l'on écrit.
+    const depuis = { entrepriseId: chez };
+    expect(await ajouter('Envoyer le compte rendu', depuis)).toMatchObject({
+      entreprise: { id: chez },
+    });
+    expect(await ajouter('Un devis pour Fonderie Oriel', depuis)).toMatchObject({
+      entreprise: { id: autre },
+    });
   });
 
   it('keeps a conversation in its instance', async () => {

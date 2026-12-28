@@ -59,6 +59,7 @@ export type LibelleMail = {
   encre: string | null;
   entreprise: { id: string; nom: string } | null;
   nonLus: number;
+  conversations: number;
 };
 export type ColonneMails = {
   nonLus: number;

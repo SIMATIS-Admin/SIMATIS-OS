@@ -120,6 +120,8 @@ import {
   repondreMessagePartage,
 } from '../inbox/service.js';
 import { appliquerLot, LOT_MAX } from '../inbox/lot.js';
+import { SujetInvalide } from '../inbox/depot.js';
+import { lignesARanger } from '../inbox/routes.js';
 import {
   annulerDemandeAssistant,
   appliquerAssistant,
@@ -1807,14 +1809,19 @@ export function registerApi(
   );
   type SurMessage = { Params: { slug: string; messageId: string }; Body: unknown };
   const choixSchema = z
-    .object({ indices: z.array(z.number().int().min(0)).max(12).optional() })
+    .object({
+      indices: z.array(z.number().int().min(0)).max(12).optional(),
+      // Relues entrée par entrée par le pilote ; le reste s'applique tel que proposé.
+      lignes: lignesARanger.optional(),
+    })
     .strict();
   app.post<SurMessage>(
     '/api/i/:slug/inbox/assistant/:messageId/appliquer',
     surAssistant<SurMessage>(async (i, request, reply) => {
       const corps = choixSchema.safeParse(request.body ?? {});
       if (!corps.success) return reply.code(400).send({ error: 'Choix invalide' });
-      return appliquerAssistant(db, i, request.params.messageId, corps.data.indices, connexionDeps);
+      const { indices, lignes } = corps.data;
+      return appliquerAssistant(db, i, request.params.messageId, indices, connexionDeps, lignes);
     }),
   );
   app.post<SurMessage>(
@@ -1902,12 +1909,15 @@ export function registerApi(
     '/api/i/:slug/sujets/:id/a-traiter',
     surSujet((i, id) => remettreATraiter(db, i, id)),
   );
+  // La vue d'un client, d'où le pilote ajoute une entrée.
+  const clientSchema = z.object({ entrepriseId: z.uuid().optional() }).strict();
   const sujetSaisiSchema = z
     .object({
       titre: z.string().trim().min(1).max(300),
-      resume: z.string().trim().max(5000).nullish(),
+      resume: z.string().trim().max(10_000).nullish(),
       echeance: z.iso.datetime({ offset: true }).nullish(),
       priorite: z.number().int().min(PRIORITE_MIN).max(PRIORITE_MAX).optional(),
+      ...clientSchema.shape,
     })
     .strict();
   app.post<SlugParams & { Body: unknown }>(
@@ -1916,15 +1926,21 @@ export function registerApi(
       const parsed = sujetSaisiSchema.safeParse(request.body);
       if (!parsed.success)
         return reply.code(400).send({ error: 'Titre requis (300 caractères max)' });
-      const { titre, resume, echeance, priorite } = parsed.data;
-      return reply.code(201).send(
-        await ajouterSujet(db, i, {
-          titre,
-          resume: resume || null,
-          echeance: echeance ? new Date(echeance) : null,
-          priorite,
-        }),
-      );
+      const { titre, resume, echeance, priorite, entrepriseId } = parsed.data;
+      try {
+        return await reply.code(201).send(
+          await ajouterSujet(db, i, {
+            titre,
+            resume: resume || null,
+            echeance: echeance ? new Date(echeance) : null,
+            priorite,
+            entrepriseId,
+          }),
+        );
+      } catch (error) {
+        if (error instanceof SujetInvalide) return reply.code(400).send({ error: error.message });
+        throw error;
+      }
     }),
   );
   // Due date and priority of an existing entry; a missing key is left as it is, null clears a date.
@@ -1948,7 +1964,9 @@ export function registerApi(
     }),
   );
   // Add conversation with Claude (answered by the workstation's runner).
-  const texteSchema = z.object({ texte: z.string().trim().min(1).max(2000) }).strict();
+  // Un échange se colle en entier.
+  const TEXTE_MAX = 10_000;
+  const texteSchema = z.object({ texte: z.string().trim().min(1).max(TEXTE_MAX) }).strict();
   type EchangeRoute = ById & { Body: unknown };
   const surEchange = (
     action: (i: Instance, id: string, request: FastifyRequest<EchangeRoute>) => Promise<unknown>,
@@ -1960,7 +1978,8 @@ export function registerApi(
         return await action(i, request.params.id, request);
       } catch (error) {
         if (error instanceof EchangeInconnu) return reply.code(404).send({ error: error.message });
-        if (error instanceof EchangeRefuse) return reply.code(409).send({ error: error.message });
+        if (error instanceof EchangeRefuse || error instanceof SujetRefuse)
+          return reply.code(409).send({ error: error.message });
         if (error instanceof z.ZodError) return reply.code(400).send({ error: 'Message vide' });
         throw error;
       }
@@ -1985,7 +2004,9 @@ export function registerApi(
   );
   app.post<EchangeRoute>(
     '/api/i/:slug/echanges/:id/ajouter',
-    surEchange((i, id) => ajouterDepuisEchange(db, i, id)),
+    surEchange((i, id, request) =>
+      ajouterDepuisEchange(db, i, id, clientSchema.parse(request.body ?? {})),
+    ),
   );
   app.post<EchangeRoute>(
     '/api/i/:slug/echanges/:id/annuler',

@@ -25,7 +25,8 @@ type Marques = {
 };
 export type Correction = Fond & Marques;
 
-async function liens(tx: Tx, m: Fond): Promise<Pick<Fond, 'contactId' | 'entrepriseId'>> {
+// La personne amène son entreprise, et les deux sont bien de cet espace.
+export async function liens(tx: Tx, m: Fond): Promise<Pick<Fond, 'contactId' | 'entrepriseId'>> {
   const l: Pick<Fond, 'contactId' | 'entrepriseId'> = {};
   if (m.contactId) {
     const [c] = await tx

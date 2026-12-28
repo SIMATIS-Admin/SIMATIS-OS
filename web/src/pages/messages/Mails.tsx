@@ -10,7 +10,15 @@ import { estCopiee } from './copie.js';
 import type { Boite } from './useBoite.js';
 import { usePages } from './usePages.js';
 
-type Props = { slug: string; boite: Boite; vue: VueMails; q: string; conversation?: string };
+type Props = {
+  slug: string;
+  boite: Boite;
+  vue: VueMails;
+  q: string;
+  conversation?: string;
+  // Vers les décisions du même client.
+  pont?: ReactNode;
+};
 
 const CLE_LECTURE_SEULE = 'simatis.mails.lecture-seule';
 function dejaVu(): boolean {
@@ -27,7 +35,7 @@ const Parametres = ({ slug }: { slug: string }) => (
   </a>
 );
 
-export function Mails({ slug, boite, vue, q, conversation }: Props) {
+export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const { etat, colonne } = boite;
   // Une conversation ouverte garde derrière elle la liste d'où elle vient.
   const [liste, setListe] = useState({ vue, q });
@@ -104,7 +112,12 @@ export function Mails({ slug, boite, vue, q, conversation }: Props) {
         libelles={libelles}
         enCopie={etat.etat === 'copie'}
         ouverte={conversation}
-        bandeaux={<Bandeaux slug={slug} etat={etat} />}
+        bandeaux={
+          <>
+            <Bandeaux slug={slug} etat={etat} />
+            {pont}
+          </>
+        }
         boutonColonne={boutonColonne}
         colonneOuverte={colonneOuverte}
         onColonne={() => setColonneOuverte(true)}

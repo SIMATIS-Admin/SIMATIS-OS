@@ -3,15 +3,12 @@ import { Icon } from '../../icons.js';
 import type { BoiteCopiee } from '../../messages.js';
 import { MenuPlus } from '../cockpit/MenuPlus.js';
 import { Modal } from '../Overlay.js';
-import { pluriel, quandLong } from './textes.js';
+import { pluriel, quandA } from './textes.js';
 import type { Boite } from './useBoite.js';
 
 function dateDeCopie(etat: BoiteCopiee): string {
   if (etat.etat === 'copie' || !etat.releveLe) return 'Première copie en cours';
-  const quand = quandLong(etat.releveLe)
-    .replace(/^aujourd’hui /, '')
-    .replace(/^(\d)/, 'le $1');
-  return `À jour ${quand}`;
+  return `À jour ${quandA(etat.releveLe)}`;
 }
 
 // À droite des onglets : de quand datent les mails, les relever, arrêter la copie.

@@ -1,0 +1,639 @@
+/* Une entrée ouverte : la page d'un mail, avec une barre de décision fixe en bas. */
+.inbox-entree {
+  container-type: inline-size;
+}
+.inbox-entree > .mails-outils {
+  position: relative;
+}
+.inbox-outils {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mails-mot {
+  display: none;
+}
+@container (min-width: 740px) {
+  .main .inbox-outils .mails-bouton:has(.mails-mot) {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: auto;
+    padding: 0 10px;
+    font: 600 14px/1 var(--f-body);
+  }
+  .mails-mot {
+    display: inline;
+  }
+}
+.main .inbox-entree a.mails-item {
+  text-decoration: none;
+}
+.inbox-avance {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  border: 0;
+  background: transparent;
+  appearance: none;
+}
+.inbox-avance::-webkit-progress-bar {
+  background: transparent;
+}
+.inbox-avance::-webkit-progress-value {
+  background: var(--teal);
+  transition: inline-size 0.2s;
+}
+.inbox-avance::-moz-progress-bar {
+  background: var(--teal);
+}
+
+.inbox-page {
+  --marge: max(28px, calc((100cqi - 744px) / 2));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 20px var(--marge) 0;
+}
+.inbox-page > * {
+  flex: none;
+}
+.inbox-page > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+}
+.inbox-genre,
+.inbox-reperes {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+}
+.inbox-genre {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.inbox-genre > b,
+.inbox-genre > svg {
+  color: var(--teal-texte, #2b7667);
+}
+.inbox-genre > svg {
+  width: 17px;
+  height: 17px;
+  margin-right: -2px;
+}
+.main .inbox-page h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.main .inbox-page h2:focus {
+  outline: none;
+}
+.inbox-reperes {
+  min-height: 36px;
+}
+.main .inbox-reperes .inbox-puce {
+  border-color: transparent;
+  background: var(--surface-subtle);
+}
+.main .inbox-reperes .inbox-puce:hover {
+  border-color: #b9c8d8;
+}
+.main .inbox-reperes .inbox-puce.retard {
+  background: var(--red-bg);
+  color: #a13522;
+}
+.main .inbox-page h3 {
+  margin: 20px 0 2px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.inbox-resume,
+.inbox-entier {
+  max-width: 64ch;
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+.inbox-aide {
+  max-width: 68ch;
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.inbox-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+.inbox-info > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--ink-3);
+}
+.inbox-info > span {
+  flex: 1 1 200px;
+}
+.main .inbox-info .mails-lien {
+  color: var(--ink);
+}
+.main .inbox-fil {
+  align-self: flex-start;
+  margin-top: 12px;
+}
+
+/* Le message d'origine */
+.inbox-recu {
+  margin: 14px 0 0;
+  padding: 12px 16px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--surface-subtle);
+}
+.inbox-recu figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.inbox-recu figcaption svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+}
+.inbox-recu blockquote {
+  max-width: 68ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+/* Un texte qui part, ou qui se range */
+.inbox-lettre {
+  margin-top: 14px;
+  padding: 0 18px 14px;
+  border: 1px solid #b9c8d8;
+  border-radius: 14px;
+  background: var(--white);
+}
+.inbox-lettre.prete {
+  border-color: #efdcd1;
+}
+.inbox-lettre:focus-within {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px var(--teal);
+}
+.inbox-lettre-t {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 44px;
+  margin: 0 -18px;
+  padding: 6px 18px;
+  border-radius: 13px 13px 0 0;
+  background: var(--surface-subtle);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.prete > .inbox-lettre-t {
+  background: #fbf5f1;
+  color: #6f5144;
+}
+.main .inbox-objet {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-2);
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 16px/1.4 var(--f-body);
+  overflow-wrap: anywhere;
+}
+.main input.inbox-objet:focus {
+  border-color: var(--teal);
+}
+.main .inbox-texte {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 15px/1.6 var(--f-body);
+  overflow-wrap: anywhere;
+  resize: vertical;
+  field-sizing: content;
+}
+
+/* Ce que Claude a rédigé ou propose */
+.inbox-avis {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid #efdcd1;
+  border-radius: 14px;
+  background: #fbf5f1;
+}
+.inbox-avis p {
+  margin: 4px 0 0;
+  color: #6f5144;
+}
+.inbox-cr {
+  margin-top: 14px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.inbox-cr > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 48px;
+  cursor: pointer;
+}
+.inbox-cr > summary::before {
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 0 2px;
+  border: solid var(--ink-3);
+  border-width: 0 2px 2px 0;
+  content: '';
+  rotate: -45deg;
+  transition: rotate 0.15s;
+}
+.inbox-cr[open] > summary::before {
+  rotate: 45deg;
+}
+.inbox-cr > summary small {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.inbox-cr > .btn {
+  margin: 8px 0 14px;
+}
+.inbox-suites {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inbox-suites li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 8px;
+  border-bottom: 1px solid var(--line-2);
+}
+.inbox-suites label:not(.inbox-champ label),
+.inbox-coche {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.inbox-suites input[type='checkbox'],
+.inbox-coche input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: #2b7667;
+}
+.inbox-suites b,
+.inbox-suites small,
+.inbox-coche small {
+  display: block;
+}
+.inbox-suites small,
+.inbox-coche small {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.inbox-suites .mails-bouton {
+  margin-top: 6px;
+}
+.inbox-suites .mails-bouton svg {
+  width: 17px;
+  height: 17px;
+}
+.inbox-suites .fait {
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  color: var(--ink-2);
+}
+.inbox-suites .fait svg {
+  width: 18px;
+  height: 18px;
+  color: var(--green);
+}
+.inbox-modifier {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  align-items: end;
+  gap: 0 12px;
+  width: 100%;
+  padding: 0 0 14px 32px;
+}
+.inbox-modifier .inbox-champ {
+  margin-top: 4px;
+}
+.inbox-modifier .btn {
+  justify-self: start;
+  margin-top: 10px;
+}
+.inbox-faits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 32px;
+  margin: 14px 0 2px;
+}
+.inbox-faits dt {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.inbox-faits dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Champs */
+.inbox-champ {
+  margin-top: 14px;
+}
+.inbox-champ > label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.inbox-champ > .input {
+  width: 100%;
+  min-height: 42px;
+}
+.inbox-choisi {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 2px 4px 2px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--white);
+}
+.inbox-corriger {
+  margin: 12px 0 4px;
+  padding: 2px 18px 16px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+}
+.inbox-corriger-a {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* La décision, toujours à la même place */
+.inbox-page > :nth-last-child(2) {
+  margin-bottom: 24px;
+}
+.inbox-pied {
+  position: sticky;
+  bottom: -2px;
+  z-index: 3;
+  margin: auto calc(-1 * var(--marge)) 0;
+  padding: 12px var(--marge) 14px;
+  border-top: 1px solid var(--line);
+  background: var(--white);
+}
+.inbox-pied > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-question,
+.inbox-alerte {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.inbox-question {
+  font-weight: 600;
+}
+.inbox-alerte {
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--amber-bg);
+  font-size: 13px;
+}
+.inbox-alerte svg {
+  width: 17px;
+  height: 17px;
+  color: var(--amber);
+}
+.inbox-ensuite {
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-fin {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+@container (max-width: 620px) {
+  .inbox-page {
+    --marge: 16px;
+    padding-top: 16px;
+  }
+  .inbox-pied :is(.inbox-ensuite, .mails-pousse) {
+    display: none;
+  }
+  .inbox-pied > div > :is(.btn, .mails-menu-boite) {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .inbox-pied .mails-menu-boite > .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .inbox-modifier {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+}
+@media (max-width: 767px) {
+  /* Huit boutons de 44 px : tout l'écran d'un petit téléphone. */
+  .inbox-entree .mails-outils {
+    gap: 0;
+    padding: 8px 4px;
+  }
+  .inbox-entree .inbox-outils {
+    gap: 0;
+  }
+  .main .inbox-entree .mails-bouton {
+    flex: none;
+  }
+  .main .inbox-entree .mails-fiche {
+    position: relative;
+    flex: none;
+    justify-content: center;
+    width: 44px;
+    margin: 0;
+    padding: 0;
+    border-color: transparent;
+  }
+  .inbox-entree .mails-fiche > span {
+    display: none;
+  }
+  .inbox-entree .mails-fiche > i {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inbox-avance::-webkit-progress-value,
+  .inbox-cr > summary::before {
+    transition: none;
+  }
+}
+
+/* La demande à Claude, au-dessus de la décision. Repliée sur un écran étroit. */
+.inbox-pied > .inbox-demande {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+.main .inbox-claude-b {
+  display: none;
+}
+@container (max-width: 480px) {
+  .inbox-pied:not(.deplie) > .inbox-demande {
+    display: none;
+  }
+  .main .inbox-claude-b {
+    display: inline-grid;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    border: 1px solid #efdcd1;
+  }
+}
+
+/* Ajouter une entrée */
+.inbox-ajout {
+  gap: 14px;
+}
+.main .inbox-ajout h2 {
+  margin: 0;
+}
+.inbox-ajout > .inbox-aide {
+  margin: 0;
+}
+.inbox-repris {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--ink-3);
+}
+.inbox-repris .inbox-puce {
+  padding-right: 2px;
+}
+.main .inbox-repris button {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+.inbox-repris button svg {
+  width: 14px;
+  height: 14px;
+}
+.inbox-ajout-a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-lit,
+.inbox-question-c > p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: #7b3d27;
+  font-weight: 500;
+}
+.inbox-question-c {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fbf5f1;
+}
+.main .inbox-ajout .inbox-texte {
+  min-height: 150px;
+  padding: 12px 14px;
+  border: 1px solid #c9d5e2;
+  border-radius: 12px;
+  background: var(--white);
+}
+.main .inbox-ajout .inbox-texte:focus {
+  border-color: var(--teal);
+  outline: 0;
+  box-shadow: 0 0 0 1px var(--teal);
+}
+.main .inbox-ajout .inbox-texte[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.main .inbox-ajout .inbox-texte:read-only {
+  background: var(--surface-subtle);
+}

@@ -74,6 +74,38 @@
 .mails-fraicheur [aria-busy='true'] svg {
   animation: spin 0.8s linear infinite;
 }
+.messages-pont {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  margin: 12px 16px 6px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: var(--blue-bg);
+}
+.main .messages-pont {
+  color: #1b4f8c;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.messages-pont:hover {
+  background: #dbe8f8;
+}
+.messages-pont:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.messages-pont > span {
+  flex: 1;
+  min-width: 0;
+}
+.messages-pont svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
 .mails-fin {
   display: flex;
   flex-wrap: wrap;

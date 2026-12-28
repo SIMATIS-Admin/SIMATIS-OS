@@ -41,3 +41,9 @@ const VUES = ['boite', 'suivis', 'envoyes', 'brouillons', 'tous', 'spam', 'corbe
 // Une adresse abîmée ouvre la boîte de réception plutôt qu'une erreur.
 export const lireVue = (v: string | null | undefined): VueMails =>
   v && (VUES.includes(v) || /^l:[\w-]+$/.test(v)) ? (v as VueMails) : 'boite';
+
+// Une vue de l'Inbox, et une entrée ouverte ou à ajouter.
+export const adresseInbox = (slug: string, vue: string = 'decider') =>
+  adresseOnglet(slug, 'inbox') + (vue === 'decider' ? '' : `?vue=${encodeURIComponent(vue)}`);
+export const adresseEntree = (slug: string, id: string) => `#/${slug}/messages/entree/${id}`;
+export const NOUVELLE = 'nouvelle';
