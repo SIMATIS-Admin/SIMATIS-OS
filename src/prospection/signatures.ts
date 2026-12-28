@@ -2,6 +2,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { logEvent } from '../journal/service.js';
+import { echapper } from '../mail/gabarit.js';
 import { OBJECTIF_MAX, prospectionReglages, prospectionSignatures } from './schema.js';
 
 export class SignatureInvalide extends Error {}
@@ -11,8 +12,27 @@ export const TAILLE_MAX_SIGNATURE = 400 * 1024;
 const NOM_MAX = 60;
 const TYPES_IMAGE = ['image/png', 'image/jpeg'] as const;
 
-export type SignatureVue = { id: string; nom: string; defaut: boolean; typeMime: string };
+export type SignatureVue = {
+  id: string;
+  nom: string;
+  // Dans les nouveaux messages et les campagnes, puis dans les réponses.
+  defaut: boolean;
+  defautReponse: boolean;
+  typeMime: string;
+  largeur: number;
+  lien: string | null;
+  alt: string;
+};
 export type ImageEntrante = { typeMime: string; imageBase64: string };
+
+export type MiseEnPage = { largeur: number; lien: string | null; alt: string };
+
+// Outlook ignore `max-width` : la largeur s'écrit en attribut, le style ne sert qu'aux téléphones.
+export function signatureHtml({ largeur, lien, alt }: MiseEnPage): string {
+  const image = `<img src="cid:signature" width="${largeur}" alt="${echapper(alt)}" style="display:block;border:0;width:100%;max-width:${largeur}px;height:auto">`;
+  const sur = lien && /^https?:\/\//i.test(lien);
+  return `<p>${sur ? `<a href="${echapper(lien)}">${image}</a>` : image}</p>`;
+}
 
 const OCTETS_MAGIQUES: Record<string, number[]> = {
   'image/png': [0x89, 0x50, 0x4e, 0x47],
@@ -52,7 +72,11 @@ const colonnesVue = {
   id: prospectionSignatures.id,
   nom: prospectionSignatures.nom,
   defaut: prospectionSignatures.defaut,
+  defautReponse: prospectionSignatures.defautReponse,
   typeMime: prospectionSignatures.typeMime,
+  largeur: prospectionSignatures.largeur,
+  lien: prospectionSignatures.lien,
+  alt: prospectionSignatures.alt,
 };
 const decrite = (id: string) =>
   and(eq(prospectionSignatures.instanceId, currentInstance), eq(prospectionSignatures.id, id));
@@ -83,6 +107,16 @@ export async function listerSignatures(tx: Executor): Promise<SignatureVue[]> {
     .from(prospectionSignatures)
     .where(eq(prospectionSignatures.instanceId, currentInstance))
     .orderBy(prospectionSignatures.nom);
+}
+
+export async function signatureExiste(tx: Executor, id: string): Promise<boolean> {
+  const connue = await tx
+    .select({ id: prospectionSignatures.id })
+    .from(prospectionSignatures)
+    .where(
+      and(eq(prospectionSignatures.instanceId, currentInstance), eq(prospectionSignatures.id, id)),
+    );
+  return connue.length > 0;
 }
 
 export async function ajouterSignature(
@@ -127,6 +161,33 @@ export async function remplacerImage(tx: Executor, id: string, image: ImageEntra
   });
 }
 
+export const LARGEURS = { min: 120, max: 600 };
+const ALT_MAX = 200;
+
+export async function reglerSignature(tx: Executor, id: string, r: Partial<MiseEnPage>) {
+  const { largeur } = r;
+  if (
+    largeur !== undefined &&
+    !(Number.isInteger(largeur) && largeur >= LARGEURS.min && largeur <= LARGEURS.max)
+  )
+    throw new SignatureInvalide(`La largeur va de ${LARGEURS.min} à ${LARGEURS.max} pixels.`);
+  const lien = r.lien?.trim() || null;
+  if (lien && !/^https?:\/\/[^\s"<>]+$/i.test(lien))
+    throw new SignatureInvalide('Le lien doit commencer par https://');
+  const alt = r.alt?.trim().slice(0, ALT_MAX);
+  const s = await exiger(tx, id);
+  await tx
+    .update(prospectionSignatures)
+    .set({
+      ...(largeur === undefined ? {} : { largeur }),
+      ...(r.lien === undefined ? {} : { lien }),
+      ...(alt === undefined ? {} : { alt: alt || 'Signature' }),
+      updatedAt: new Date(),
+    })
+    .where(decrite(id));
+  await logEvent(tx, { acteur: 'pilote', action: `Signature réglée : ${s.nom}`, niveau: 'L2' });
+}
+
 export async function supprimerSignature(tx: Executor, id: string) {
   const s = await exiger(tx, id);
   await tx.delete(prospectionSignatures).where(decrite(id));
@@ -134,16 +195,25 @@ export async function supprimerSignature(tx: Executor, id: string) {
 }
 
 // `null` : plus aucune signature par défaut (les mails partent sans signature).
-export async function definirDefaut(tx: Executor, id: string | null) {
+export async function definirDefaut(
+  tx: Executor,
+  id: string | null,
+  usage: 'defaut' | 'defautReponse' = 'defaut',
+) {
   if (id) await exiger(tx, id);
   await tx
     .update(prospectionSignatures)
-    .set({ defaut: false })
+    .set({ [usage]: false })
     .where(eq(prospectionSignatures.instanceId, currentInstance));
-  if (id) await tx.update(prospectionSignatures).set({ defaut: true }).where(decrite(id));
+  if (id)
+    await tx
+      .update(prospectionSignatures)
+      .set({ [usage]: true })
+      .where(decrite(id));
+  const ou = usage === 'defaut' ? '' : ' des réponses';
   await logEvent(tx, {
     acteur: 'pilote',
-    action: id ? 'Signature par défaut changée' : 'Plus de signature par défaut',
+    action: id ? `Signature par défaut${ou} changée` : `Plus de signature par défaut${ou}`,
     niveau: 'L2',
   });
 }

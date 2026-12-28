@@ -21,7 +21,14 @@ import {
   sansReponse,
   type VueMails,
 } from './lecture.js';
-import { AutreBoite, boiteDe, creerBoite, effacerBoite, passer } from './passage.js';
+import {
+  AutreBoite,
+  boiteDe,
+  creerBoite,
+  effacerBoite,
+  passer,
+  PasEncorePartis,
+} from './passage.js';
 import { mailMessages } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
@@ -161,7 +168,8 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
       return rendu ?? reply.code(404).send({ error: 'Ce mail n’est plus dans votre boîte.' });
     });
   const refus = (reply: FastifyReply, erreur: unknown) => {
-    if (erreur instanceof AutreBoite) return reply.code(409).send({ error: erreur.message });
+    if (erreur instanceof AutreBoite || erreur instanceof PasEncorePartis)
+      return reply.code(409).send({ error: erreur.message });
     if (!(erreur instanceof SourceIndisponible)) throw erreur;
     return reply.code(erreur.aReconnecter ? 409 : 502).send({ error: erreur.message });
   };
@@ -299,7 +307,11 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
   app.delete<Slug>(
     '/api/i/:slug/mails/boite',
     surInstance(async (instance, reply) => {
-      await effacerBoite(db, instance);
+      try {
+        await effacerBoite(db, instance);
+      } catch (erreur) {
+        return refus(reply, erreur);
+      }
       return reply.code(204).send();
     }),
   );

@@ -9,6 +9,7 @@ export const messageFictif = (cle: string, plus: Partial<MessageLu> = {}): Messa
   de: { nom: 'Paul Fictif', adresse: 'paul@acme.example' },
   a: [{ nom: 'Moi', adresse: 'moi@exemple.example' }],
   cc: [],
+  repondreA: [],
   objet: 'Étude du site',
   recuLe: new Date(Date.UTC(2026, 11, 1, 9)),
   extrait: `Extrait ${cle}`,

@@ -17,6 +17,9 @@ vi.mock('../../messages.js', () => ({
   actualiserBoite: vi.fn(),
   effacerBoite: vi.fn(),
   fetchPageMails: vi.fn(),
+  creerRedaction: vi.fn(),
+  fetchRedaction: vi.fn(),
+  fetchRedactions: vi.fn(() => Promise.resolve([])),
 }));
 
 import {
@@ -26,6 +29,7 @@ import {
   fetchEtatBoite,
   fetchPageMails,
 } from '../../messages.js';
+import { ApiError } from '../../api.js';
 import { EssentielContext } from '../../shell/essentiel.js';
 import { boiteCopiee, colonneMails } from './essais.js';
 import { Messages } from './Messages.js';
@@ -244,6 +248,10 @@ describe('Messages', () => {
       expect((await fenetre.findByRole('alert')).textContent).toBe(
         'La copie n’a pas été effacée. Réessayez dans un instant.',
       );
+      const raison = 'Un mail écrit ici n’est pas encore parti.';
+      vi.mocked(effacerBoite).mockRejectedValue(new ApiError(raison, 409, {}));
+      fireEvent.click(fenetre.getByRole('button', { name: 'Arrêter et effacer' }));
+      expect(await fenetre.findByText(raison)).toBeTruthy();
     });
   });
 });

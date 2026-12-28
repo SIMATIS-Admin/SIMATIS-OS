@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ApiError } from '../../api.js';
 import { Icon } from '../../icons.js';
 import type { BoiteCopiee } from '../../messages.js';
 import { MenuPlus } from '../cockpit/MenuPlus.js';
@@ -78,15 +79,19 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
 
 function Effacer({ boite, onClose }: { boite: Boite; onClose: () => void }) {
   const [enCours, setEnCours] = useState(false);
-  const [refus, setRefus] = useState(false);
+  const [refus, setRefus] = useState('');
   const confirmer = async () => {
     setEnCours(true);
-    setRefus(false);
+    setRefus('');
     try {
       await boite.effacer();
       onClose();
-    } catch {
-      setRefus(true);
+    } catch (e) {
+      setRefus(
+        e instanceof ApiError && e.status === 409
+          ? e.message
+          : 'La copie n’a pas été effacée. Réessayez dans un instant.',
+      );
       setEnCours(false);
     }
   };
@@ -95,7 +100,7 @@ function Effacer({ boite, onClose }: { boite: Boite; onClose: () => void }) {
       <p>La copie sera effacée de l’OS. Vos mails restent dans Gmail.</p>
       {refus && (
         <p role="alert" className="mails-erreur">
-          La copie n’a pas été effacée. Réessayez dans un instant.
+          {refus}
         </p>
       )}
       <div className="mails-fin">

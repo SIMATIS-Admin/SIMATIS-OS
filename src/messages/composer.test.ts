@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { signatureHtml } from '../prospection/signatures.js';
+import { composer, enveloppe, type AComposer } from './composer.js';
+
+const PNG = Buffer.from('iVBORw0KGgo=', 'base64');
+const paul = { nom: 'Paul Fictif', adresse: 'paul@acme.example' };
+const mail = (plus: Partial<AComposer> = {}): AComposer => ({
+  de: { nom: 'Marc Fictif', adresse: 'moi@exemple.example' },
+  a: [paul],
+  cc: [],
+  cci: [],
+  objet: 'Étude du site',
+  corps: '<p>Bonjour Paul,</p><p>Voici l’étude.<br>À jeudi</p>',
+  citation: '',
+  messageId: '<abc@exemple.example>',
+  enReponseA: null,
+  references: [],
+  date: new Date(Date.UTC(2026, 11, 28, 9)),
+  signature: null,
+  images: [],
+  pieces: [],
+  ...plus,
+});
+// Les en-têtes, lignes repliées rejointes.
+const enTetes = (brut: string) => {
+  const [tete = ''] = brut.split('\r\n\r\n');
+  return tete.replace(/\r\n[ \t]+/g, ' ').split('\r\n');
+};
+const brut = async (plus?: Partial<AComposer>) => (await composer(mail(plus))).toString('utf8');
+const decode = (texte: string) =>
+  Buffer.from(
+    texte
+      .replace(/=\r\n/g, '')
+      .replace(/=([\dA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))),
+    'latin1',
+  )
+    .toString('utf8')
+    .replace(/\r\n/g, '\n');
+
+describe('Composition d’un mail', () => {
+  it('porte ses en-têtes, une version texte et une version HTML', async () => {
+    const m = await brut({
+      enReponseA: '<un@acme.example>',
+      references: ['<zero@acme.example>', '<un@acme.example>'],
+    });
+    const tete = enTetes(m);
+    expect(tete).toContain('From: Marc Fictif <moi@exemple.example>');
+    expect(tete).toContain('To: Paul Fictif <paul@acme.example>');
+    expect(tete).toContain('Message-ID: <abc@exemple.example>');
+    expect(tete).toContain('In-Reply-To: <un@acme.example>');
+    expect(tete).toContain('References: <zero@acme.example> <un@acme.example>');
+    expect(tete).toContain('Date: Mon, 28 Dec 2026 09:00:00 +0000');
+    expect(m).toContain('multipart/alternative');
+    expect(decode(m)).toContain('Bonjour Paul,\n\nVoici l’étude.\nÀ jeudi');
+    expect(decode(m)).toContain('<p>Bonjour Paul,</p>');
+  });
+
+  it('cache les destinataires en copie cachée, que l’enveloppe garde', async () => {
+    const cci = [{ nom: null, adresse: 'secret@bati.example' }];
+    expect(await brut({ cci })).not.toContain('secret@bati.example');
+    expect(enveloppe(mail({ cci, cc: [{ nom: null, adresse: 'lea@acme.example' }] }))).toEqual({
+      from: 'moi@exemple.example',
+      to: ['paul@acme.example', 'lea@acme.example', 'secret@bati.example'],
+    });
+  });
+
+  it('ne laisse aucun retour à la ligne ajouter un en-tête', async () => {
+    const m = await brut({
+      objet: 'Bonjour\r\nBcc: pirate@mal.example',
+      a: [{ nom: 'Paul\r\nBcc: pirate@mal.example', adresse: 'paul@acme.example' }],
+      pieces: [
+        { nom: 'a\r\nX-Pirate: 1.pdf', type: 'application/pdf\r\nX-Pirate: 1', contenu: PNG },
+      ],
+    });
+    expect(m).not.toMatch(/^(Bcc|X-Pirate):/im);
+  });
+
+  it('laisse la messagerie écrire l’expéditeur quand il n’est pas donné', async () => {
+    expect(enTetes(await brut({ de: null })).some((l) => l.startsWith('From:'))).toBe(false);
+  });
+
+  it('place la signature entre le texte et le mail cité', async () => {
+    const m = decode(
+      await brut({
+        citation: '<blockquote>Votre demande</blockquote>',
+        signature: {
+          typeMime: 'image/png',
+          contenu: PNG,
+          largeur: 420,
+          lien: 'https://exemple.example/?a=1&b=2',
+          alt: 'Marc "Fictif"',
+        },
+      }),
+    );
+    expect(m).toContain('width="420"');
+    expect(m).toContain('href="https://exemple.example/?a=1&amp;b=2"');
+    expect(m).toContain('alt="Marc &quot;Fictif&quot;"');
+    expect(m).toMatch(/Content-Id: <signature-abc@exemple.example>/i);
+    const [texte, signature, citation] = ['À jeudi</p>', 'cid:signature', '<blockquote>'].map((x) =>
+      m.indexOf(x),
+    );
+    expect(texte! < signature! && signature! < citation!).toBe(true);
+  });
+
+  it('ne confond pas sa signature avec celle d’un mail cité', async () => {
+    const signature = { typeMime: 'image/png', contenu: Buffer.from('nouvelle') };
+    const m = await brut({
+      signature: { ...signature, largeur: 480, lien: null, alt: 'S' },
+      citation: '<img src="cid:signature">',
+      images: [{ cid: 'signature', type: 'image/png', contenu: Buffer.from('ancienne') }],
+    });
+    const cids = [...m.matchAll(/^Content-Id: <([^>]+)>/gim)].map((x) => x[1]);
+    expect(cids).toHaveLength(2);
+    expect(new Set(cids).size).toBe(2);
+  });
+
+  it('joint les pièces sous leur nom accentué, et les images du mail cité', async () => {
+    const m = await brut({
+      citation: '<img src="cid:logo@x">',
+      images: [{ cid: 'logo@x', type: 'image/png', contenu: PNG }],
+      pieces: [{ nom: 'Étude été.pdf', type: 'application/pdf', contenu: Buffer.from('contenu') }],
+    });
+    expect(m).toMatch(/Content-Id: <logo@x>/i);
+    expect(m).toMatch(/filename\*0?\*?=(utf-8|UTF-8)''%C3%89tude/);
+    expect(m).toContain(Buffer.from('contenu').toString('base64'));
+  });
+
+  it('retire du texte et du mail cité ce qui s’exécute', async () => {
+    const m = decode(
+      await brut({
+        corps: '<p onclick="mal()">Oui</p><script>mal()</script>',
+        citation:
+          '<blockquote><a href="javascript:mal()">Non</a><iframe src="x"></iframe></blockquote>',
+      }),
+    );
+    expect(m).toContain('<p>Oui</p>');
+    expect(m).not.toMatch(/mal\(\)|iframe/);
+  });
+
+  it('n’accepte qu’un lien de signature en http', () => {
+    const base = { largeur: 300, alt: 'Moi' };
+    expect(signatureHtml({ ...base, lien: 'javascript:alert(1)' })).not.toContain('<a');
+    expect(signatureHtml({ ...base, lien: null })).toContain(
+      '<img src="cid:signature" width="300"',
+    );
+  });
+});

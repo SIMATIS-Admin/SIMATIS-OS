@@ -58,6 +58,13 @@ export const prospectionSignatures = pgTable(
     defaut: boolean('defaut').notNull().default(false),
     typeMime: text('type_mime').notNull(),
     image: text('image').notNull(),
+    // Largeur affichée, en pixels.
+    largeur: integer('largeur').notNull().default(480),
+    lien: text('lien'),
+    // Ce que lit un destinataire qui ne voit pas l'image.
+    alt: text('alt').notNull().default('Signature'),
+    // Proposée d'office dans les réponses ; `defaut` l'est dans les nouveaux messages.
+    defautReponse: boolean('defaut_reponse').notNull().default(false),
   },
   (t) => [
     uniqueIndex('prospection_signatures_nom_idx').on(t.instanceId, t.nom),

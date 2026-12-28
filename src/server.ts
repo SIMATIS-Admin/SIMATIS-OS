@@ -13,7 +13,8 @@ import { startPassagesLinkedin } from './inbox/linkedin-passages.js';
 import { startPlanification } from './routines/planification.js';
 import { startRelevePartenaires } from './partenaires/releve.js';
 import { startPartagePlan } from './plan-action/partage-minuterie.js';
-import { startCopieMails } from './messages/passage.js';
+import { startEnvois } from './messages/envoi.js';
+import { startCopieMails, technique } from './messages/passage.js';
 import { ouvrirBoite } from './messages/routes.js';
 import { startReleveSite } from './site/releve.js';
 import { startRelevePassations } from './diagnostic/passation.js';
@@ -96,6 +97,7 @@ let stopScheduler = () => {};
 let stopPlanification = () => {};
 let stopPassagesLinkedin = () => {};
 let stopCopieMails = () => {};
+let stopEnvois = () => Promise.resolve();
 let stopReleveSite = () => {};
 let stopPartagePlan = () => {};
 let stopReleveVma = () => {};
@@ -134,6 +136,12 @@ try {
   stopCopieMails = startCopieMails(db, {
     ouvrir: ouvrirBoite(db, config.secretsDir),
     onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail copy pass failed'),
+  });
+  stopEnvois = startEnvois(db, {
+    secretsDir: config.secretsDir,
+    realWrites: config.realWrites,
+    ouvrir: ouvrirBoite(db, config.secretsDir),
+    onError: (err) => app.log.warn({ probleme: technique(err) }, 'mail sending pass failed'),
   });
   if (config.relaisUrl) {
     stopRelevePartenaires = startRelevePartenaires(db, {
@@ -213,6 +221,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopPlanification();
     stopPassagesLinkedin();
     stopCopieMails();
+    const envoisFinis = stopEnvois();
     stopReleveSite();
     stopPartagePlan();
     stopReleveVma();
@@ -221,6 +230,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopRelevePartenaires();
     void app
       .close()
+      .then(() => envoisFinis)
       .then(() => pool.end())
       .then(() => transfert.pool.end())
       .then(() => process.exit(0));

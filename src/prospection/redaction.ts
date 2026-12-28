@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, lt, ne } from 'drizzle-orm';
 import { sansSignature } from '../connecteurs/google/google.js';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { sansDanger } from '../mail/sans-danger.js';
 import { CampagneIntrouvable, CampagneInvalide } from './campagnes.js';
 import { prospectionBrouillons, prospectionCampagnes, prospectionOccurrences } from './schema.js';
 
@@ -15,17 +16,9 @@ const NOTE_REFORMULATION_ECHEC =
   "La reformulation n'a pas abouti : l'ancien texte est conservé. Modifiez-le vous-même ou redemandez.";
 export const CONSIGNE_MAX = 1000;
 
-// Le mail de Claude est du HTML venu d'un modèle qui lit des mails extérieurs : on en retire ce qui
-// s'exécute ou charge quelque chose, puis toute signature (l'OS ajoute la sienne, en image).
-export function nettoyerCorps(html: string): string {
-  const propre = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|iframe|object|embed|form)\b[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<\/?(script|style|iframe|object|embed|form|link|meta)\b[^>]*>/gi, '')
-    .replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*("|')\s*(javascript|data|vbscript):[^"']*\2/gi, '$1=$2#$2');
-  return sansSignature(propre);
-}
+// Le mail de Claude est du HTML venu d'un modèle qui lit des mails extérieurs. Toute signature en part
+// aussi : l'OS ajoute la sienne, en image.
+export const nettoyerCorps = (html: string): string => sansSignature(sansDanger(html));
 
 // 3 créneaux par mail, pris dans la réserve du lot à partir de (3 × rang) : deux mails voisins ne
 // proposent pas les mêmes, tant que la réserve le permet.

@@ -26,6 +26,7 @@ import {
   type ResultatCampagne,
   type SuiviBrouillon,
 } from './schema.js';
+import { signatureHtml } from './signatures.js';
 import { titreRelanceFroide } from './taches-froides.js';
 
 const FUSEAU = 'Europe/Paris';
@@ -356,7 +357,7 @@ export async function finaliserCampagne(
             data: {
               to: b.contactEmail,
               subject: b.objet ?? '',
-              html: `${b.corps ?? ''}${images.length ? '<p><img src="cid:signature" alt="Signature" style="max-width:480px"></p>' : ''}`,
+              html: `${b.corps ?? ''}${signature ? signatureHtml(signature) : ''}`,
               ...(images.length ? { images } : {}),
               ...(b.threadId ? { threadId: b.threadId } : {}),
             },

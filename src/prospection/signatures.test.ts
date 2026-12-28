@@ -10,6 +10,7 @@ import {
   remplacerImage,
   renommerSignature,
   reglerObjectif,
+  reglerSignature,
   SignatureInvalide,
   supprimerSignature,
 } from './signatures.js';
@@ -111,6 +112,44 @@ describe('Signatures et objectif de prospection', () => {
     await dansA((tx) => definirDefaut(tx, seconde!.id));
     const liste = await dansA((tx) => listerSignatures(tx));
     expect(liste.filter((x) => x.defaut).map((x) => x.id)).toEqual([seconde!.id]);
+  });
+
+  it('garde un choix distinct pour les réponses', async () => {
+    const [premiere, seconde] = await dansA((tx) => listerSignatures(tx));
+    await dansA((tx) => definirDefaut(tx, premiere!.id, 'defautReponse'));
+    const choix = (await dansA((tx) => listerSignatures(tx))).map((x) => [
+      x.defaut,
+      x.defautReponse,
+    ]);
+    expect(choix).toEqual([
+      [false, true],
+      [true, false],
+    ]);
+    await dansA((tx) => definirDefaut(tx, null, 'defautReponse'));
+    const apres = await dansA((tx) => listerSignatures(tx));
+    expect(apres.map((x) => x.defautReponse)).toEqual([false, false]);
+    expect(apres.find((x) => x.defaut)?.id).toBe(seconde!.id);
+  });
+
+  it('règle la largeur, le lien et le texte de remplacement', async () => {
+    const [s] = await dansA((tx) => listerSignatures(tx));
+    expect(s).toMatchObject({ largeur: 480, lien: null, alt: 'Signature' });
+    const regler = (r: Parameters<typeof reglerSignature>[2]) =>
+      dansA((tx) => reglerSignature(tx, s!.id, r));
+    await regler({ largeur: 320, lien: ' https://exemple.example ', alt: 'Marc Fictif' });
+    expect((await dansA((tx) => listerSignatures(tx)))[0]).toMatchObject({
+      largeur: 320,
+      lien: 'https://exemple.example',
+      alt: 'Marc Fictif',
+    });
+    await regler({ lien: '' });
+    expect((await dansA((tx) => listerSignatures(tx)))[0]).toMatchObject({
+      largeur: 320,
+      lien: null,
+      alt: 'Marc Fictif',
+    });
+    await refus(regler({ largeur: 90 }));
+    await refus(regler({ lien: 'javascript:alert(1)' }));
   });
 
   it('supprimer la signature par défaut ne laisse aucun défaut', async () => {

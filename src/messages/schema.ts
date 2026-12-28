@@ -13,8 +13,10 @@ import {
 } from 'drizzle-orm/pg-core';
 import { contacts, entreprises } from '../crm/schema.js';
 import { instanceIsolation, metierColumns } from '../db/columns.js';
+import { prospectionSignatures } from '../prospection/schema.js';
 import type { Adresse, Emplacement } from './types.js';
 
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 const date = (nom: string) => timestamp(nom, { withTimezone: true });
 
@@ -116,6 +118,8 @@ export const mailMessages = pgTable(
     de: jsonb('de').$type<Adresse>(),
     a: jsonb('a').$type<Adresse[]>().notNull().default([]),
     cc: jsonb('cc').$type<Adresse[]>().notNull().default([]),
+    // Adresse où l'expéditeur demande qu'on lui réponde, si ce n'est pas la sienne.
+    repondreA: jsonb('repondre_a').$type<Adresse[]>().notNull().default([]),
     objet: text('objet'),
     recuLe: date('recu_le').notNull(),
     extrait: text('extrait').notNull().default(''),
@@ -194,5 +198,83 @@ export const mailMessageLibelles = pgTable(
     uniqueIndex('mail_message_libelles_paire_idx').on(t.messageId, t.libelleId),
     index('mail_message_libelles_libelle_idx').on(t.libelleId),
     instanceIsolation('mail_message_libelles'),
+  ],
+);
+
+export const MODES = ['nouveau', 'repondre', 'tous', 'transferer'] as const;
+export const ETATS_REDACTION = [
+  'brouillon',
+  'a_envoyer',
+  'envoi',
+  'envoye',
+  'echec',
+  // Coupé pendant l'envoi : parti ou non, seul un regard dans la boîte le dira.
+  'a_verifier',
+] as const;
+
+// Un mail écrit dans l'OS, du brouillon au départ. Il ne quitte l'OS que par `tournerEnvois`.
+export const mailRedactions = pgTable(
+  'mail_redactions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    mode: text('mode', { enum: MODES }).notNull(),
+    conversationId: uuid('conversation_id').references(() => mailConversations.id, {
+      onDelete: 'set null',
+    }),
+    messageSourceId: uuid('message_source_id').references(() => mailMessages.id, {
+      onDelete: 'set null',
+    }),
+    enReponseA: text('en_reponse_a'),
+    references: text('refs').array().notNull().default([]),
+    a: jsonb('a').$type<Adresse[]>().notNull().default([]),
+    cc: jsonb('cc').$type<Adresse[]>().notNull().default([]),
+    cci: jsonb('cci').$type<Adresse[]>().notNull().default([]),
+    objet: text('objet').notNull().default(''),
+    corps: text('corps').notNull().default(''),
+    citation: text('citation').notNull().default(''),
+    signatureId: uuid('signature_id').references(() => prospectionSignatures.id, {
+      onDelete: 'set null',
+    }),
+    etat: text('etat', { enum: ETATS_REDACTION }).notNull().default('brouillon'),
+    envoyerAt: date('envoyer_at'),
+    // Choisi au premier envoi et gardé ensuite : il fait reconnaître un mail parti deux fois.
+    messageId: text('message_id'),
+    tentatives: integer('tentatives').notNull().default(0),
+    erreur: text('erreur'),
+    cleEnvoyee: text('cle_envoyee'),
+    envoyeAt: date('envoye_at'),
+    // Le dernier à avoir écrit : un autre écran, resté sur l'ancienne version, ne l'écrase pas.
+    ecran: text('ecran'),
+  },
+  (t) => [
+    index('mail_redactions_etat_idx').on(t.instanceId, t.etat, t.envoyerAt),
+    index('mail_redactions_conversation_idx').on(t.conversationId),
+    instanceIsolation('mail_redactions'),
+  ],
+);
+export type Redaction = typeof mailRedactions.$inferSelect;
+
+export const mailRedactionPieces = pgTable(
+  'mail_redaction_pieces',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    redactionId: uuid('redaction_id')
+      .notNull()
+      .references(() => mailRedactions.id, { onDelete: 'cascade' }),
+    nom: text('nom').notNull(),
+    type: text('type').notNull(),
+    taille: integer('taille').notNull(),
+    // Une pièce ajoutée par le pilote, ou celle d'un mail transféré, relue au moment de l'envoi. Ses
+    // clés sont celles du fournisseur : la copie recrée ses propres lignes à chaque relecture.
+    contenu: bytea('contenu'),
+    cleMessage: text('cle_message'),
+    clePiece: text('cle_piece'),
+  },
+  (t) => [
+    index('mail_redaction_pieces_redaction_idx').on(t.redactionId),
+    instanceIsolation('mail_redaction_pieces'),
   ],
 );

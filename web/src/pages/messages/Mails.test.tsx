@@ -7,6 +7,9 @@ vi.mock('../../messages.js', () => ({
   copierBoite: vi.fn(),
   fetchColonneMails: vi.fn(),
   fetchPageMails: vi.fn(),
+  creerRedaction: vi.fn(),
+  fetchRedaction: vi.fn(),
+  fetchRedactions: vi.fn(() => Promise.resolve([])),
 }));
 vi.mock('./Lecture.js', () => ({ Lecture: ({ id }: { id: string }) => <p>Lecture de {id}</p> }));
 
@@ -45,7 +48,7 @@ const minute = () => act(() => vi.advanceTimersByTimeAsync(60_000));
 describe('Mails', () => {
   beforeEach(() => {
     localStorage.clear();
-    localStorage.setItem('simatis.mails.lecture-seule', 'vu');
+    localStorage.setItem('simatis.mails.classer-dans-gmail', 'vu');
     location.hash = '#/demo/messages/onglet/mails';
     vi.mocked(fetchEtatBoite).mockReset().mockResolvedValue(boiteCopiee());
     vi.mocked(fetchColonneMails).mockReset().mockResolvedValue(colonneMails());
@@ -163,18 +166,16 @@ describe('Mails', () => {
       expect(await screen.findByRole('link', { name: /Objet a/ })).toBeTruthy();
     });
 
-    it('rappelle une seule fois que rien ne change dans Gmail', async () => {
+    it('dit une seule fois ce qui se fait encore dans Gmail', async () => {
       localStorage.clear();
       const { unmount } = render(ecran());
-      expect(
-        await screen.findByText(/ouvrir un mail ne le marque pas comme lu dans Gmail/),
-      ).toBeTruthy();
+      expect(await screen.findByText(/en attendant, cela se fait dans Gmail/)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Compris' }));
-      expect(screen.queryByText(/ne le marque pas comme lu/)).toBeNull();
+      expect(screen.queryByText(/cela se fait dans Gmail/)).toBeNull();
       unmount();
       render(ecran());
       await screen.findByRole('link', { name: /Objet a/ });
-      expect(screen.queryByText(/ne le marque pas comme lu/)).toBeNull();
+      expect(screen.queryByText(/cela se fait dans Gmail/)).toBeNull();
     });
   });
 

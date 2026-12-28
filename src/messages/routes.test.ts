@@ -201,7 +201,7 @@ describe('Routes de la copie des mails', () => {
     const { rows: tables } = await t.owner.pool.query<{ tablename: string }>(
       "select tablename from pg_tables where tablename like 'mail\\_%'",
     );
-    expect(tables).toHaveLength(6);
+    expect(tables).toHaveLength(8);
     for (const { tablename } of tables) {
       const { rows } = await t.owner.pool.query(`select count(*)::int as n from ${tablename}`);
       expect([tablename, rows[0]]).toEqual([tablename, { n: 0 }]);

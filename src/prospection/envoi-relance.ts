@@ -8,6 +8,7 @@ import { refusCreneauPasse } from '../mail/creneaux-cites.js';
 import { echapper } from '../mail/gabarit.js';
 import { CampagneInvalide } from './campagnes.js';
 import { prospectionSignatures } from './schema.js';
+import { signatureHtml } from './signatures.js';
 
 export type MailRelance = {
   to: string;
@@ -77,7 +78,7 @@ export async function envoyerMailRelance(
         data: {
           to: mail.to,
           subject: mail.objet.trim(),
-          html: `${texteEnHtml(mail.corps)}${images.length ? '<p><img src="cid:signature" alt="Signature" style="max-width:480px"></p>' : ''}`,
+          html: `${texteEnHtml(mail.corps)}${signature ? signatureHtml(signature) : ''}`,
           ...(images.length ? { images } : {}),
           ...(mail.threadId ? { threadId: mail.threadId } : {}),
         },

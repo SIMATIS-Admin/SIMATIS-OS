@@ -46,6 +46,7 @@ import {
   imageSignature,
   listerSignatures,
   reglerObjectif,
+  reglerSignature,
   remplacerImage,
   renommerSignature,
   SignatureIntrouvable,
@@ -64,6 +65,10 @@ const creationSchema = imageSchema.extend({ nom: z.string().max(200) });
 const modificationSchema = z.object({
   nom: z.string().max(200).optional(),
   defaut: z.boolean().optional(),
+  defautReponse: z.boolean().optional(),
+  largeur: z.number().optional(),
+  lien: z.string().max(500).nullable().optional(),
+  alt: z.string().max(500).optional(),
 });
 const objectifSchema = z.object({ objectif: z.number() });
 const reglageSchema = z.object({
@@ -214,6 +219,9 @@ export function registerProspectionRoutes(app: FastifyInstance, deps: Prospectio
     },
   );
 
+  app.get<{ Params: { slug: string } }>('/api/i/:slug/prospection/signatures', (request, reply) =>
+    dansInstance(request.params.slug, reply, (tx) => listerSignatures(tx)),
+  );
   app.post<{ Params: { slug: string }; Body: unknown }>(
     '/api/i/:slug/prospection/signatures',
     async (request, reply) => {
@@ -232,10 +240,18 @@ export function registerProspectionRoutes(app: FastifyInstance, deps: Prospectio
       const p = modificationSchema.safeParse(request.body);
       if (!p.success) return invalide(reply, p.error.issues[0]?.message);
       return dansInstance(request.params.slug, reply, async (tx) => {
-        if (p.data.nom !== undefined) await renommerSignature(tx, request.params.id, p.data.nom);
-        if (p.data.defaut !== undefined) {
-          await definirDefaut(tx, p.data.defaut ? request.params.id : null);
-        }
+        const { id } = request.params;
+        const { nom, defaut, defautReponse, largeur, lien, alt } = p.data;
+        if (nom !== undefined) await renommerSignature(tx, id, nom);
+        if (defaut !== undefined) await definirDefaut(tx, defaut ? id : null);
+        if (defautReponse !== undefined)
+          await definirDefaut(tx, defautReponse ? id : null, 'defautReponse');
+        if (largeur !== undefined || lien !== undefined || alt !== undefined)
+          await reglerSignature(tx, id, {
+            ...(largeur === undefined ? {} : { largeur }),
+            ...(lien === undefined ? {} : { lien }),
+            ...(alt === undefined ? {} : { alt }),
+          });
         return { ok: true };
       });
     },
@@ -479,7 +495,7 @@ export function registerProspectionRoutes(app: FastifyInstance, deps: Prospectio
       if (!img) return reply.code(404).send({ error: 'Signature introuvable.' });
       return reply
         .header('Content-Type', img.typeMime)
-        .header('Cache-Control', 'private, max-age=300')
+        .header('Cache-Control', 'private, no-cache')
         .header('X-Content-Type-Options', 'nosniff')
         .send(img.octets);
     },

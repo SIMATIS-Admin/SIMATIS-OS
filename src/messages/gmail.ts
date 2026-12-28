@@ -217,6 +217,7 @@ export function sourceGmail(
       de: lireAdresses(de)[0] ?? null,
       a: lireAdresses(enTete(h, 'to')),
       cc: lireAdresses(enTete(h, 'cc')),
+      repondreA: lireAdresses(enTete(h, 'reply-to')),
       objet: decoderEnTete(enTete(h, 'subject') ?? '').trim() || null,
       recuLe,
       extrait: nettoyerExtrait(m.snippet ?? ''),
@@ -246,7 +247,9 @@ export function sourceGmail(
         if (!(erreur instanceof SourceIndisponible)) return { cle, illisible: true };
         // Un seul message peut être refusé par Google : on réessaie, puis on le laisse de côté.
         if (erreur.aReconnecter || (erreur.statut !== 500 && erreur.statut !== 400)) throw erreur;
-        if (dernier) return { cle, illisible: true, panne: erreur };
+        if (dernier)
+          // Une demande refusée (400) ne concerne que ce message ; un 500, peut-être tout Gmail.
+          return { cle, illisible: true, ...(erreur.statut === 500 ? { panne: erreur } : {}) };
         await new Promise((suite) => setTimeout(suite, pauseMs));
         return essayer(true);
       }

@@ -20,6 +20,7 @@ export type MessageLu = {
   de: Adresse | null;
   a: Adresse[];
   cc: Adresse[];
+  repondreA: Adresse[];
   objet: string | null;
   recuLe: Date;
   extrait: string;

@@ -28,7 +28,7 @@ import {
   type FicheDetail,
 } from '../../api.js';
 import { choisirContact, fetchConversation, type ContactConversation } from '../../messages.js';
-import { conversationMail, libelleMail, ligneMail } from './essais.js';
+import { conversationMail, libelleMail, ligneMail, envoisMail } from './essais.js';
 import { Lecture } from './Lecture.js';
 
 const JOUR = 86_400_000;
@@ -92,6 +92,7 @@ const ecran = (tour = 0) => (
     moi="moi@exemple.example"
     tour={tour}
     retour="#/demo/messages/onglet/mails"
+    envois={envoisMail()}
     onSuivante={() => undefined}
     onChange={() => undefined}
   />
@@ -214,7 +215,8 @@ describe('Fiche à côté du mail', () => {
     await volet();
     fireEvent.click(bouton('Masquer la fiche'));
     expect(screen.queryByRole('complementary')).toBeNull();
-    const rouvrir = bouton('Fiche, une tâche est en retard');
+    // Repliée avant d'être lue : le retard ne s'annonce qu'ensuite.
+    const rouvrir = await screen.findByRole('button', { name: 'Fiche, une tâche est en retard' });
     expect(document.activeElement).toBe(rouvrir);
     unmount();
 

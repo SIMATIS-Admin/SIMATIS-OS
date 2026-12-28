@@ -6,12 +6,34 @@ vi.mock('../../messages.js', () => ({
   fetchConversation: vi.fn(),
   marquerSansReponse: vi.fn(),
   fetchImagesMail: vi.fn(),
+  creerRedaction: vi.fn(),
+  modifierRedaction: vi.fn(),
+  supprimerRedaction: vi.fn(() => Promise.resolve({})),
+  retirerSiVide: vi.fn(() => Promise.resolve({})),
+  envoyerRedaction: vi.fn(),
+  trancherEnvoi: vi.fn(),
+  chercherPersonnes: vi.fn(() => Promise.resolve([])),
   adressePiece: (slug: string, id: string) => `/api/i/${slug}/mails/pieces/${id}`,
 }));
 
 import { ApiError } from '../../api.js';
-import { fetchConversation, fetchImagesMail, marquerSansReponse } from '../../messages.js';
-import { conversationMail as conversation, libelleMail, ligneMail, messageMail } from './essais.js';
+import {
+  creerRedaction,
+  envoyerRedaction,
+  fetchConversation,
+  fetchImagesMail,
+  marquerSansReponse,
+  modifierRedaction,
+  trancherEnvoi,
+} from '../../messages.js';
+import {
+  conversationMail as conversation,
+  envoisMail,
+  libelleMail,
+  ligneMail,
+  messageMail,
+  redactionMail,
+} from './essais.js';
 import { Lecture } from './Lecture.js';
 
 type Props = Partial<Parameters<typeof Lecture>[0]>;
@@ -25,6 +47,7 @@ const ecran = (p: Props = {}) => (
     moi="moi@exemple.example"
     tour={0}
     retour="#/demo/messages/onglet/mails?vue=suivis"
+    envois={envoisMail()}
     onSuivante={() => undefined}
     onChange={() => undefined}
     {...p}
@@ -50,9 +73,151 @@ describe('Lecture d’une conversation', () => {
       '#/demo/messages/onglet/mails?vue=suivis',
     );
     expect(document.body.textContent).toContain('Texte m1');
-    const repondre = screen.getByRole('link', { name: /Répondre dans Gmail/ });
-    expect(repondre.getAttribute('href')).toBe('https://mail.google.com/mail/#all/f1');
-    expect(repondre.getAttribute('target')).toBe('_blank');
+    expect(screen.getByRole('button', { name: 'Répondre' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Gmail/ })).toBeNull();
+  });
+
+  describe('répondre', () => {
+    const zone = () => screen.findByRole('textbox', { name: 'Texte du mail' });
+    const deux = () =>
+      conversation({
+        attendReponse: true,
+        messages: [messageMail('m1', { cc: [{ nom: 'Léa Essai', adresse: 'lea@acme.example' }] })],
+      });
+    beforeEach(() => {
+      vi.mocked(creerRedaction).mockReset().mockResolvedValue(redactionMail());
+      vi.mocked(modifierRedaction).mockReset().mockResolvedValue(redactionMail());
+      vi.mocked(envoyerRedaction).mockReset();
+      vi.mocked(trancherEnvoi).mockReset();
+    });
+
+    it('s’ouvre sous le mail, et part', async () => {
+      const partie = vi.fn();
+      const envoyee = redactionMail({ etat: 'a_envoyer', corps: 'Bonjour' });
+      vi.mocked(envoyerRedaction).mockResolvedValue(envoyee);
+      render(ecran({ envois: envoisMail({ partie }) }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Répondre' }));
+      const texte = await zone();
+      await waitFor(() => expect(document.activeElement).toBe(texte));
+      expect(creerRedaction).toHaveBeenCalledWith('demo', 'repondre', 'm1');
+      expect(screen.queryByRole('button', { name: 'Répondre' })).toBeNull();
+      (await zone()).innerHTML = 'Bonjour';
+      fireEvent.input(await zone());
+      fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }));
+      await waitFor(() => expect(partie).toHaveBeenCalledWith(envoyee));
+      expect(screen.queryByRole('textbox', { name: 'Texte du mail' })).toBeNull();
+      expect(screen.getByText('Envoi en cours')).toBeTruthy();
+    });
+
+    it('à tous seulement s’il y a quelqu’un d’autre, aussi au clavier', async () => {
+      const { unmount } = render(ecran());
+      await screen.findByRole('button', { name: 'Répondre' });
+      expect(screen.queryByRole('button', { name: 'Répondre à tous' })).toBeNull();
+      unmount();
+      vi.mocked(fetchConversation).mockResolvedValue(deux());
+      render(ecran());
+      await screen.findByRole('button', { name: 'Répondre à tous' });
+      fireEvent.keyDown(document.body, { key: 'a' });
+      await zone();
+      expect(creerRedaction).toHaveBeenLastCalledWith('demo', 'tous', 'm1');
+      // Une réponse est ouverte : la touche ne la remplace pas.
+      fireEvent.keyDown(document.body, { key: 'f' });
+      expect(creerRedaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('retrouve une réponse commencée, et la laisse refermée si on la referme', async () => {
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ redactions: [redactionMail({ corps: 'Déjà écrit' })] }),
+      );
+      const { rerender } = render(ecran());
+      expect((await zone()).textContent).toBe('Déjà écrit');
+      expect(document.activeElement).not.toBe(await zone());
+      fireEvent.keyDown(await zone(), { key: 'Escape' });
+      expect(screen.queryByRole('textbox', { name: 'Texte du mail' })).toBeNull();
+      rerender(ecran({ tour: 1 }));
+      await waitFor(() => expect(fetchConversation).toHaveBeenCalledTimes(2));
+      fireEvent.click(await screen.findByRole('button', { name: 'Reprendre ma réponse' }));
+      expect((await zone()).textContent).toBe('Déjà écrit');
+    });
+
+    it('ne perd pas ce qui s’écrit quand la conversation se relit', async () => {
+      const { rerender } = render(ecran());
+      fireEvent.click(await screen.findByRole('button', { name: 'Répondre' }));
+      (await zone()).innerHTML = 'En train d’écrire';
+      fireEvent.input(await zone());
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ redactions: [redactionMail({ corps: '' })] }),
+      );
+      rerender(ecran({ tour: 1 }));
+      await waitFor(() => expect(fetchConversation).toHaveBeenCalledTimes(2));
+      expect((await zone()).textContent).toBe('En train d’écrire');
+    });
+
+    it('montre un envoi programmé, à modifier avant qu’il parte', async () => {
+      const annuler = vi.fn(() => Promise.resolve());
+      const r = redactionMail({
+        etat: 'a_envoyer',
+        corps: 'Bonjour',
+        envoyerLe: new Date(Date.now() + 86_400_000).toISOString(),
+      });
+      vi.mocked(fetchConversation).mockResolvedValue(conversation({ redactions: [r] }));
+      render(ecran({ envois: envoisMail({ annuler }) }));
+      expect(await screen.findByText(/^Partira demain à/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Modifier avant l’envoi' }));
+      expect(annuler).toHaveBeenCalledWith(r);
+    });
+
+    it('après une coupure, demande si le mail est parti', async () => {
+      const r = redactionMail({ etat: 'a_verifier', erreur: 'La connexion a été coupée.' });
+      vi.mocked(fetchConversation).mockResolvedValue(conversation({ redactions: [r] }));
+      vi.mocked(trancherEnvoi).mockResolvedValue(redactionMail({ corps: 'À renvoyer' }));
+      render(ecran());
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        'La connexion a été coupée.',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Il n’est pas parti, le reprendre' }));
+      expect((await zone()).textContent).toBe('À renvoyer');
+      expect(trancherEnvoi).toHaveBeenCalledWith('demo', 'r1', false);
+    });
+
+    it('dit à qui le mail n’est pas arrivé, jusqu’à ce que ce soit lu', async () => {
+      const erreur = 'Parti, sauf pour lea@acme.example : adresse refusée.';
+      const r = redactionMail({ etat: 'envoye', erreur });
+      vi.mocked(fetchConversation).mockResolvedValue(conversation({ redactions: [r] }));
+      vi.mocked(trancherEnvoi).mockResolvedValue({ ...r, erreur: null });
+      render(ecran());
+      expect((await screen.findByRole('alert')).textContent).toContain(erreur);
+      fireEvent.click(screen.getByRole('button', { name: 'Compris' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(trancherEnvoi).toHaveBeenCalledWith('demo', 'r1', true);
+    });
+
+    it('rouvre la réponse dont l’envoi vient d’être annulé', async () => {
+      const repris = vi.fn();
+      const reprise = redactionMail({ id: 'r9', corps: 'Annulé' });
+      render(ecran({ envois: envoisMail({ reprise, repris }) }));
+      expect((await zone()).textContent).toBe('Annulé');
+      expect(repris).toHaveBeenCalled();
+    });
+
+    it('dit que la réponse ne s’ouvre pas', async () => {
+      vi.mocked(creerRedaction).mockRejectedValue(new Error('coupé'));
+      render(ecran());
+      fireEvent.click(await screen.findByRole('button', { name: 'Répondre' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('ne s’ouvre pas');
+    });
+
+    it('un brouillon de Gmail se finit dans Gmail', async () => {
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ messages: [messageMail('m1'), messageMail('m2', { brouillon: true })] }),
+      );
+      render(ecran());
+      const lien = await screen.findByRole('link', { name: /Finir le brouillon dans Gmail/ });
+      expect(lien.getAttribute('href')).toBe('https://mail.google.com/mail/#all/f1');
+      fireEvent.click(screen.getByRole('button', { name: 'Répondre' }));
+      await zone();
+      expect(creerRedaction).toHaveBeenCalledWith('demo', 'repondre', 'm1');
+    });
   });
 
   it('replie les anciens messages et n’affiche que le contenu du dernier', async () => {

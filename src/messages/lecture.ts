@@ -5,6 +5,7 @@ import { currentInstance } from '../db/columns.js';
 import { chercher, estVisible } from './copie.js';
 import { contactDe, type ContactConversation } from './fiche.js';
 import { lienGmail } from './gmail.js';
+import { compterRedactions, redactionsDe, type RedactionVue } from './redaction.js';
 import {
   mailBoites,
   mailConversations,
@@ -37,6 +38,7 @@ export type PageMails = { aRepondre: LigneMail[]; lignes: LigneMail[]; suite: st
 export type Colonne = {
   nonLus: number;
   suivis: number;
+  // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
   libelles: {
     id: string;
@@ -70,6 +72,8 @@ export type ConversationVue = {
   contact: ContactConversation;
   // Ses derniers échanges, hors celui-ci.
   autres: LigneMail[];
+  // Écrits dans l'OS : en cours, en train de partir, ou partis et pas encore dans la copie.
+  redactions: RedactionVue[];
 };
 
 const PAR_PAGE = 50;
@@ -244,7 +248,7 @@ export async function colonne(tx: Tx): Promise<Colonne> {
   return {
     nonLus: compte?.nonLus ?? 0,
     suivis: compte?.suivis ?? 0,
-    brouillons: compte?.brouillons ?? 0,
+    brouillons: (compte?.brouillons ?? 0) + (await compterRedactions(tx)),
     libelles: libelles
       .map(({ entrepriseId, entreprise, ...l }) => ({
         ...l,
@@ -348,6 +352,7 @@ export async function conversation(
     lien: lienGmail(boite.adresse, boite.cleFil),
     contact,
     autres: contact.etat === 'connu' ? await autresMails(tx, id, contact.id) : [],
+    redactions: await redactionsDe(tx, id),
   };
 }
 

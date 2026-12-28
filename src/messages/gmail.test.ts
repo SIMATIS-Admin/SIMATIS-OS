@@ -67,6 +67,7 @@ describe('Lecteur Gmail', () => {
           h('From', '=?UTF-8?B?w4lsb8Ovc2UgRmljdGl2ZQ==?= <Eloise@Client.example>'),
           h('To', '"Client, Paul" <paul@client.example>, moi@exemple.example'),
           h('Cc', 'undisclosed-recipients:;'),
+          h('Reply-To', 'Accueil <accueil@client.example>'),
           h('Subject', 'Étude =?ISO-8859-1?Q?pr=E9vue_jeudi?='),
           h('Message-ID', '<abc@client.example>'),
           h('In-Reply-To', '<avant@exemple.example>'),
@@ -119,6 +120,7 @@ describe('Lecteur Gmail', () => {
         { nom: null, adresse: 'moi@exemple.example' },
       ],
       cc: [],
+      repondreA: [{ nom: 'Accueil', adresse: 'accueil@client.example' }],
       objet: 'Étude prévue jeudi',
       recuLe: new Date(1790000000000),
       extrait: "L'étude & la suite",
@@ -260,6 +262,13 @@ describe('Lecteur Gmail', () => {
   it('ne prend pas une panne de Google pour des messages illisibles', async () => {
     const g = fauxGoogle(() => refus(500, 'Internal error'));
     await expect(sourceGmail(ctx, g).lire(['a', 'b'])).rejects.toBeInstanceOf(SourceIndisponible);
+  });
+
+  it('un seul message refusé pour toujours n’est pas une panne de Google', async () => {
+    const g = fauxGoogle(() => refus(400, 'Failed precondition'));
+    await expect(sourceGmail(ctx, g).lire(['m1'])).resolves.toMatchObject({
+      illisibles: ['m1'],
+    });
   });
 
   it('commence par les 30 derniers jours, puis prend tout le reste', async () => {
