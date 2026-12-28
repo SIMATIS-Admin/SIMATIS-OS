@@ -20,6 +20,9 @@ afterEach(async () => {
   await rm(dossier, { recursive: true, force: true });
 });
 
+// Faux moteur : le « son » fictif est directement le texte entendu.
+const ecouter = (sons: { audio: Buffer }[]) => sons.map((s) => s.audio.toString()).join(' ');
+
 describe('notes durables et transcription', () => {
   it('conserve le brouillon et le son après un redémarrage, sans dupliquer un morceau renvoyé', async () => {
     await notes.sauver(ID, 'Note de démonstration', '', 0);
@@ -51,17 +54,69 @@ describe('notes durables et transcription', () => {
       ...n!,
       morceaux: n!.morceaux.map((m) => ({ ...m, etat: 'en_cours' })),
     }));
-    const w = new TravailleurAutis(notes, async (son) => son.toString().toUpperCase(), null);
+    const w = new TravailleurAutis(notes, async (sons) => ecouter(sons).toUpperCase(), null);
     await w.reprendre();
     await w.passer();
-    await w.passer();
-    expect((await notes.lire(ID)).texte).toBe('A\n\nB');
+    expect((await notes.lire(ID)).texte).toBe('A B');
     await expect(notes.ajouterAudio(ID, 2, 'audio/mp4', Buffer.from('c'))).rejects.toMatchObject({
       statut: 409,
     });
     await notes.sauver(ID, 'Démo', 'Texte corrigé', (await notes.lire(ID)).revision);
     await w.passer();
     expect((await notes.lire(ID)).texte).toBe('Texte corrigé');
+  });
+  it('transcrit ensemble jusqu’à trois morceaux en attente, sans dépasser la fenêtre du moteur', async () => {
+    await notes.sauver(ID, 'Démo', '', 0);
+    for (const [rang, son] of ['un', 'deux', 'trois', 'quatre'].entries())
+      await notes.ajouterAudio(ID, rang, 'audio/mp4', Buffer.from(son));
+    const lots: number[] = [];
+    const w = new TravailleurAutis(
+      notes,
+      async (sons) => {
+        lots.push(sons.length);
+        return ecouter(sons);
+      },
+      null,
+    );
+    await w.passer();
+    await w.passer();
+    expect(lots).toEqual([3, 1]);
+    const n = await notes.lire(ID);
+    expect(n.morceaux.every((m) => m.etat === 'pret')).toBe(true);
+    expect(n.texte).toBe('un deux trois\n\nquatre');
+  });
+  it('ne regroupe que des morceaux qui se suivent', async () => {
+    await notes.sauver(ID, 'Démo', '', 0);
+    for (const [rang, son] of ['un', 'deux', 'trois'].entries())
+      await notes.ajouterAudio(ID, rang, 'audio/mp4', Buffer.from(son));
+    await notes.modifier(ID, (n) => ({
+      ...n!,
+      morceaux: n!.morceaux.map((m) =>
+        m.rang === 1 ? { ...m, etat: 'pret' as const, texte: 'deux' } : m,
+      ),
+    }));
+    const w = new TravailleurAutis(notes, async (sons) => ecouter(sons), null);
+    await w.passer();
+    expect((await notes.lire(ID)).morceaux.map((m) => m.etat)).toEqual(['pret', 'pret', 'attente']);
+    await w.passer();
+    expect((await notes.lire(ID)).texte).toBe('un\n\ndeux\n\ntrois');
+  });
+  it('isole le morceau illisible d’un lot sans perdre ses voisins', async () => {
+    await notes.sauver(ID, 'Démo', '', 0);
+    for (const [rang, son] of ['un', 'illisible', 'trois'].entries())
+      await notes.ajouterAudio(ID, rang, 'audio/mp4', Buffer.from(son));
+    const w = new TravailleurAutis(
+      notes,
+      async (sons) => {
+        if (ecouter(sons).includes('illisible')) throw new Error('son abîmé');
+        return ecouter(sons);
+      },
+      null,
+    );
+    await w.passer();
+    const n = await notes.lire(ID);
+    expect(n.morceaux.map((m) => m.etat)).toEqual(['pret', 'echec', 'pret']);
+    expect(n.texte).toBe('un\n\ntrois');
   });
   it('garde le son lors d’une erreur de transcription et n’envoie rien spontanément', async () => {
     await notes.sauver(ID, 'Démo', '', 0);
@@ -184,16 +239,17 @@ describe('relecture contextuelle de la note assemblée', () => {
   async function dictee() {
     notes = new NotesAutis(dossier, true);
     await notes.sauver(ID, 'Une idée fictive', '', 0);
-    await notes.ajouterAudio(ID, 0, 'audio/mp4', Buffer.from('Une idée'));
-    await notes.ajouterAudio(ID, 1, 'audio/mp4', Buffer.from('à corriger.'));
-    await notes.terminer(ID, 2);
+    // Quatre morceaux : deux lots, donc un premier passage qui ne finit pas la note.
+    for (const [rang, son] of ['Une', 'idée', 'fictive', 'à corriger.'].entries())
+      await notes.ajouterAudio(ID, rang, 'audio/mp4', Buffer.from(son));
+    await notes.terminer(ID, 4);
   }
   it('attend tous les morceaux, conserve le brut et n’envoie rien au second cerveau', async () => {
     await dictee();
     const appels: string[] = [];
     const w = new TravailleurAutis(
       notes,
-      async (son) => son.toString(),
+      async (sons) => ecouter(sons),
       null,
       async (texte) => {
         appels.push(texte);
@@ -206,11 +262,11 @@ describe('relecture contextuelle de la note assemblée', () => {
       statut: 409,
     });
     await w.passer();
-    expect(appels).toEqual(['Une idée\n\nà corriger.']);
+    expect(appels).toEqual(['Une idée fictive\n\nà corriger.']);
     const n = await notes.lire(ID);
     expect(n.texte).toBe('Une idée à corriger.');
     expect(n.relecture).toEqual({ etat: 'corrige', brut: appels[0] });
-    expect(n.morceaux.map((m) => m.texte)).toEqual(['Une idée', 'à corriger.']);
+    expect(n.morceaux.map((m) => m.texte)).toEqual(['Une idée fictive', '', '', 'à corriger.']);
     expect(n.envoi).toBeUndefined();
     await notes.sauver(ID, n.titre, 'Mon texte personnel.', n.revision);
     await w.passer();
@@ -220,7 +276,7 @@ describe('relecture contextuelle de la note assemblée', () => {
     await dictee();
     const w = new TravailleurAutis(
       notes,
-      async (son) => son.toString(),
+      async (sons) => ecouter(sons),
       null,
       async () => {
         throw new Error('panne privée');
@@ -238,14 +294,14 @@ describe('relecture contextuelle de la note assemblée', () => {
     await reprise.reprendre();
     await reprise.passer();
     expect((await notes.lire(ID)).relecture?.etat).toBe('corrige');
-    expect((await notes.lire(ID)).relecture?.brut).toBe('Une idée\n\nà corriger.');
+    expect((await notes.lire(ID)).relecture?.brut).toBe('Une idée fictive\n\nà corriger.');
     await a.close();
   });
   it('ne remplace pas une nouvelle version arrivée pendant la réponse IA', async () => {
     await dictee();
     const w = new TravailleurAutis(
       notes,
-      async (son) => son.toString(),
+      async (sons) => ecouter(sons),
       null,
       async () => {
         await notes.modifier(ID, (n) => ({
