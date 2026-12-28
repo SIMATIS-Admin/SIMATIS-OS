@@ -142,7 +142,12 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         ouverte={conversation}
         bandeaux={
           <>
-            <Bandeaux slug={slug} etat={etat} basculer={boite.basculer} />
+            <Bandeaux
+              slug={slug}
+              etat={etat}
+              basculer={boite.basculer}
+              onFiltres={() => setReglage({ ecran: 'libelles', nouveau: false })}
+            />
             {pont}
           </>
         }

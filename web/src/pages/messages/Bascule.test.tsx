@@ -21,10 +21,11 @@ import { estCopiee } from './copie.js';
 import { boiteCopiee, colonneMails } from './essais.js';
 import { useBoite } from './useBoite.js';
 
+const filtres = vi.fn();
 function Ecran() {
   const boite = useBoite('demo', true);
   return estCopiee(boite.etat) ? (
-    <Bandeaux slug="demo" etat={boite.etat} basculer={boite.basculer} />
+    <Bandeaux slug="demo" etat={boite.etat} basculer={boite.basculer} onFiltres={filtres} />
   ) : null;
 }
 const texte = () => (document.body.textContent ?? '').replace(/[\u00a0\u202f]/g, ' ');
@@ -128,6 +129,13 @@ describe('Passer de Gmail à Infomaniak', () => {
       render(<Ecran />);
       await act(() => Promise.resolve());
       expect(screen.queryByText('Votre messagerie est passée sur Infomaniak')).toBeNull();
+    });
+
+    it('mène aux filtres, qui ne viennent pas de Gmail', async () => {
+      montrer({ ...finie, retrouves: 12, gardes: 0 });
+      fireEvent.click(await screen.findByRole('button', { name: 'Voir les filtres proposés' }));
+      expect(filtres).toHaveBeenCalledTimes(1);
+      expect(texte()).toContain('Les filtres de Gmail ne suivent pas');
     });
 
     it('quand rien ne manque, le dit', async () => {

@@ -5,7 +5,13 @@ import type { BoiteCopiee } from '../../messages.js';
 import { nombre, pluriel, quandLong } from './textes.js';
 import type { Boite } from './useBoite.js';
 
-type Props = { slug: string; etat: BoiteCopiee; basculer: Boite['basculer'] };
+type Props = {
+  slug: string;
+  etat: BoiteCopiee;
+  basculer: Boite['basculer'];
+  // Vers les filtres proposés.
+  onFiltres: () => void;
+};
 
 const CLE_CLASSER = 'simatis.mails.classer-dans-gmail';
 const CLE_PASSE = 'simatis.mails.passe-sur-infomaniak';
@@ -123,25 +129,43 @@ function Passer({ basculer }: { basculer: Boite['basculer'] }) {
   );
 }
 
-function Passe({ retrouves, gardes, le }: { retrouves: number; gardes: number; le: string }) {
+function Passe({
+  retrouves,
+  gardes,
+  le,
+  onFiltres,
+}: {
+  retrouves: number;
+  gardes: number;
+  le: string;
+  onFiltres: () => void;
+}) {
   const { vu, voir } = useUneFois(CLE_PASSE, le);
   if (vu) return null;
   return (
     <Bandeau
       icone="check"
       titre="Votre messagerie est passée sur Infomaniak"
-      action={<Compris onClick={voir} />}
+      action={
+        <div className="mails-bandeau-gestes">
+          <button type="button" className="btn sm" onClick={onFiltres}>
+            Voir les filtres proposés
+          </button>
+          <Compris onClick={voir} />
+        </div>
+      }
     >
       {pluriel(retrouves, 'mail retrouvé', 'mails retrouvés')}
       {gardes > 0
         ? `, ${nombre(gardes)} gardé${gardes > 1 ? 's' : ''} seulement dans l’OS.`
-        : '. Rien ne manque.'}
+        : '. Rien ne manque.'}{' '}
+      Les filtres de Gmail ne suivent pas : l’OS en propose d’après vos libellés.
     </Bandeau>
   );
 }
 
 // Au-dessus de la liste : ce que l'OS a à dire de la boîte, le plus important seulement.
-export function Bandeaux({ slug, etat, basculer }: Props) {
+export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
   const rappel = useUneFois(CLE_CLASSER, 'vu');
   const { bascule } = etat;
   const panne = etat.erreur !== null || etat.aReconnecter;
@@ -175,7 +199,7 @@ export function Bandeaux({ slug, etat, basculer }: Props) {
           Vous pouvez continuer à lire. Les nouveaux mails arrivent juste après.
         </Bandeau>
       )}
-      {bascule?.etat === 'finie' && <Passe {...bascule} />}
+      {bascule?.etat === 'finie' && <Passe {...bascule} onFiltres={onFiltres} />}
       {!possible && !rappel.vu && (
         <Bandeau action={<Compris onClick={rappel.voir} />}>
           Vous écrivez, répondez et mettez en attente d’ici. Archiver, supprimer et classer arrivent

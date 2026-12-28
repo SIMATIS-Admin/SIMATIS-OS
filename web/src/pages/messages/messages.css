@@ -680,6 +680,12 @@
   margin: 0;
   color: var(--ink-2);
 }
+.mails-bandeau > .mails-bandeau-gestes {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .mails-bandeau.attention {
   background: var(--amber-bg);
 }

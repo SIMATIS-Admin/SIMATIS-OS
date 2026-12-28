@@ -245,6 +245,15 @@ export const modifierLibelle = (slug: string, id: string, l: Partial<ReglagesLib
 export const supprimerLibelle = (slug: string, id: string) =>
   request<object>(libelle(slug, id), { method: 'DELETE' });
 export const fetchFiltres = (slug: string) => request<FiltreMail[]>(mails(slug, '/filtres'));
+// D'après les libellés que les mails portent déjà.
+export type FiltrePropose = {
+  de: string;
+  libelle: { id: string; nom: string };
+  horsBoite: boolean;
+  mails: number;
+};
+export const fetchFiltresProposes = (slug: string) =>
+  request<FiltrePropose[]>(mails(slug, '/filtres/proposes'));
 // Combien de conversations déjà reçues répondent à ce critère.
 export const essayerFiltre = (slug: string, f: Pick<NouveauFiltreMail, 'de' | 'objet'>) =>
   request<{ conversations: number }>(mails(slug, '/filtres/essai'), envoi('POST', f));

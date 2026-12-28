@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FiltreMail, LibelleMail } from '../../messages.js';
+import type { FiltreMail, FiltrePropose, LibelleMail } from '../../messages.js';
 import { libelleMail } from './essais.js';
 import { Filtre } from './Filtres.js';
 import { Libelles } from './Libelles.js';
@@ -10,7 +10,10 @@ type Appel = { method: string; url: string; body: Record<string, unknown> | unde
 let appels: Appel[] = [];
 let libelles: LibelleMail[] = [];
 let filtres: FiltreMail[] = [];
+let proposes: FiltrePropose[] = [];
 let refus: string | null = null;
+// Seulement pour cet expéditeur.
+let refuse: string | null = null;
 let concernees = 0;
 
 // Le serveur fictif garde ce qu'on lui envoie, comme le vrai.
@@ -25,9 +28,10 @@ function faux(url: string, init?: { method?: string; body?: string }) {
       { id: 'e1', nom: 'Acme' },
       { id: 'e2', nom: 'Acme Nord' },
     ]);
+  if (url.endsWith('/proposes')) return rendre(proposes);
   if (method === 'GET') return rendre(filtres);
   if (url.endsWith('/essai')) return rendre({ conversations: concernees });
-  if (refus) return rendre({ error: refus }, 409);
+  if (refus && (!refuse || body?.de === refuse)) return rendre({ error: refus }, 409);
   const id = url.split('/').at(-1);
   if (method === 'DELETE') {
     libelles = libelles.filter((l) => l.id !== id);
@@ -53,6 +57,8 @@ const simple = (texte: string | null | undefined) => (texte ?? '').replaceAll('\
 beforeEach(() => {
   appels = [];
   refus = null;
+  refuse = null;
+  proposes = [];
   concernees = 0;
   libelles = [
     libelleMail('l1', 'Clients/Acme', {
@@ -205,6 +211,87 @@ describe('Libellés', () => {
       horsBoite: true,
       dejaRecus: false,
     });
+  });
+});
+
+describe('Filtres proposés', () => {
+  const ouvrir = () =>
+    render(
+      <Libelles
+        slug="demo"
+        libelles={libelles}
+        onChange={() => Promise.resolve()}
+        onFiltrer={() => undefined}
+      />,
+    );
+  const acme = { id: 'l1', nom: 'Clients/Acme' };
+  const cases = () => screen.getAllByRole<HTMLInputElement>('checkbox');
+  beforeEach(() => {
+    filtres = [];
+    proposes = [
+      { de: '@acme.example', libelle: acme, horsBoite: false, mails: 1240 },
+      {
+        de: 'zoe@banque.example',
+        libelle: { id: 'l2', nom: 'Banque' },
+        horsBoite: true,
+        mails: 9,
+      },
+      { de: 'luc@divers.example', libelle: acme, horsBoite: false, mails: 5 },
+    ];
+  });
+
+  it('crée ceux qui restent cochés', async () => {
+    ouvrir();
+    const groupe = await screen.findByRole('group', { name: 'Proposés d’après vos libellés' });
+    expect(cases().every((c) => c.checked)).toBe(true);
+    expect(simple(groupe.textContent).replaceAll('\u202f', ' ')).toContain(
+      'Un mail de toute adresse @acme.example est rangé dans Clients / Acme. 1 240 mails reçus',
+    );
+    fireEvent.click(cases()[2]!);
+    fireEvent.click(bouton('Créer les 2 filtres'));
+    await waitFor(() => expect(envoyes('POST')).toHaveLength(2));
+    expect(envoyes('POST').map((a) => a.body)).toEqual([
+      {
+        de: '@acme.example',
+        objet: null,
+        libelleId: 'l1',
+        horsBoite: false,
+        dejaRecus: false,
+      },
+      {
+        de: 'zoe@banque.example',
+        objet: null,
+        libelleId: 'l2',
+        horsBoite: true,
+        dejaRecus: false,
+      },
+    ]);
+    // Créés, ils rejoignent la liste ; l'autre reste proposé, toujours décoché.
+    expect(
+      within(await screen.findByRole('list', { name: 'Filtres' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
+    expect(cases().map((c) => c.checked)).toEqual([false]);
+    expect(bouton('Créer les filtres cochés').matches(':disabled')).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('2 filtres créés.');
+  });
+
+  it('un refus se lit, et garde ce qui n’a pas été créé', async () => {
+    ouvrir();
+    await screen.findByRole('group', { name: /Proposés/ });
+    refus = 'Libellé introuvable';
+    refuse = 'zoe@banque.example';
+    fireEvent.click(bouton('Créer les 3 filtres'));
+    expect((await screen.findByRole('alert')).textContent).toContain(refus);
+    await waitFor(() => expect(cases()).toHaveLength(2));
+    expect(cases().map((c) => c.checked)).toEqual([true, true]);
+    expect(bouton('Créer les 2 filtres')).toBeTruthy();
+  });
+
+  it('sans rien à proposer, n’en parle pas', async () => {
+    proposes = [];
+    ouvrir();
+    await waitFor(() => expect(appels.some((a) => a.url.endsWith('/proposes'))).toBe(true));
+    expect(screen.queryByRole('group', { name: /Proposés/ })).toBeNull();
   });
 });
 

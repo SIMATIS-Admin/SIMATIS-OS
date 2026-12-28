@@ -14,6 +14,7 @@ import {
 import { nomEntier } from './Colonne.js';
 import { couleurLibre, COULEURS } from './couleurs.js';
 import { phraseFiltre } from './Filtres.js';
+import { FiltresProposes } from './FiltresProposes.js';
 import { nombre, pluriel, teinteLibelle } from './textes.js';
 import { useEntree } from './useEntree.js';
 import './libelles.css';
@@ -141,6 +142,7 @@ export function Libelles({
         <Icon name="plus" />
         Nouveau filtre
       </button>
+      <FiltresProposes slug={slug} onCree={() => setTour((n) => n + 1)} />
     </div>
   );
 }

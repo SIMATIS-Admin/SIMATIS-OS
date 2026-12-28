@@ -12,7 +12,7 @@ import { useEntree } from './useEntree.js';
 
 const REPOS = 300;
 
-export function phraseFiltre({ de, objet, libelle, horsBoite }: FiltreMail): string {
+export function phraseFiltre({ de, objet, libelle, horsBoite }: Omit<FiltreMail, 'id'>): string {
   const qui = de?.startsWith('@') ? ` de toute adresse ${de}` : de ? ` de ${de}` : '';
   const quoi = objet ? ` avec « ${objet} » dans l’objet` : '';
   const sujet = `Un mail${qui}${qui && quoi ? `,${quoi},` : quoi}`;
