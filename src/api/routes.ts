@@ -1634,7 +1634,7 @@ export function registerApi(
     }),
   );
 
-  const FILTRES = ['tout', 'brouillon', 'tache', 'cerveau', 'traites'];
+  const FILTRES = ['tout', 'brouillon', 'relance', 'tache', 'cerveau', 'traites'];
   type ListeRoute = SlugParams & { Querystring: { filtre?: string } };
   app.get<ListeRoute>(
     '/api/i/:slug/propositions',

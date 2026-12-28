@@ -98,7 +98,12 @@ export function titreProposition(p: Pick<Proposition, 'type' | 'contenu'>): stri
 
 // A pending proposal waits in the Inbox as an "à valider" subject (key: the proposal id).
 export async function sujetPourProposition(tx: Tx, p: Proposition): Promise<void> {
-  const cible = (p.contenu as { contactId?: unknown } | null)?.contactId;
+  const { contactId: cible, tacheIds } = (p.contenu ?? {}) as {
+    contactId?: unknown;
+    tacheIds?: unknown;
+  };
+  // Une relance préparée se lit depuis sa tâche, dans le Cockpit : l'Inbox en serait remplie chaque matin.
+  if (Array.isArray(tacheIds) && tacheIds.length > 0) return;
   // A contact unknown here only loses the link: the proposal itself must still be created.
   const [contact] =
     typeof cible === 'string' && UUID.test(cible)

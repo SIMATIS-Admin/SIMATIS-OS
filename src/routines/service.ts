@@ -77,7 +77,7 @@ const retiree = () => ({
 });
 export const nonRetiree = sql`coalesce(${executions.rapport}->>'cause', '') <> 'pause'`;
 
-// Settings are checked against their bounds (e.g. quotidienne.max: 1 to 50) before being saved.
+// Settings are checked against their bounds (e.g. quotidienne.aRelire: 1 to 50) before being saved.
 export async function modifierRoutine(
   tx: Tx,
   cle: CleRoutine,

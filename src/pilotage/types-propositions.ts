@@ -1,12 +1,15 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { zoned } from '../connecteurs/google/creneaux.js';
 import { connexions } from '../connexions/schema.js';
 import { writeVia, type ConnexionDeps } from '../connexions/service.js';
 import type { Tx } from '../db.js';
 import type { Instance } from '../instances/schema.js';
 import { taches } from '../crm/schema.js';
+import { updateTache } from '../crm/taches.js';
 import { currentInstance } from '../db/columns.js';
 import { registerPropositionType } from '../propositions/registry.js';
+import { marquerFait } from './brief.js';
 
 const uuid = z.uuid().nullish();
 
@@ -20,6 +23,9 @@ export const emailBrouillon = z.object({
   tacheId: uuid,
   origine: z.string().max(200).nullish(),
   controles: z.array(z.string().max(500)).max(20).nullish(),
+  // Relance préparée par la routine : pourquoi relancer, et les tâches auxquelles elle répond.
+  raison: z.string().trim().max(500).nullish(),
+  tacheIds: z.array(z.uuid()).max(50).nullish(),
 });
 
 registerPropositionType({
@@ -34,13 +40,56 @@ registerPropositionType({
       { op: 'draft.create', data: { to: c.to, subject: c.objet, html: c.corps } },
       ctx.deps,
     );
-    if (c.tacheId && !result.simulation) {
+    const ids = [...(c.tacheIds ?? []), ...(c.tacheId ? [c.tacheId] : [])];
+    if (ids.length && !result.simulation) {
       await tx
         .update(taches)
         .set({ prepare: true, updatedAt: new Date() })
-        .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, c.tacheId)));
+        .where(and(eq(taches.instanceId, currentInstance), inArray(taches.id, ids)));
     }
     return result;
+  },
+});
+
+// Une relance que Claude déconseille (réponse reçue, refus, absence) : la raison, et ce que
+// deviennent les tâches de la personne si le pilote est d'accord.
+export const relanceEcartee = z.object({
+  contactId: z.uuid(),
+  // Son adresse : deux fiches qui la partagent sont la même personne.
+  to: z.string().max(320).nullish(),
+  tacheIds: z.array(z.uuid()).min(1).max(50),
+  raison: z.string().trim().min(1).max(500),
+  suite: z.discriminatedUnion('action', [
+    z.object({ action: z.literal('reporter'), date: z.iso.date() }),
+    z.object({ action: z.literal('clore') }),
+  ]),
+  origine: z.string().max(200).nullish(),
+});
+
+registerPropositionType({
+  type: 'relance.ecartee',
+  action: 'tache',
+  schema: relanceEcartee,
+  apply: async (tx, c, ctx) => {
+    let simulation = false;
+    for (const id of c.tacheIds) {
+      // Un report ne change que l'OS, comme dans le Cockpit ; une clôture suit le double verrou.
+      const r =
+        c.suite.action === 'reporter'
+          ? await updateTache(
+              tx,
+              ctx.instance,
+              id,
+              {
+                echeance: zoned(c.suite.date, '09:00', 'Europe/Paris').toISOString(),
+                localSeul: true,
+              },
+              ctx.deps,
+            )
+          : await marquerFait(tx, ctx.instance, id, ctx.deps);
+      if (r && 'simulation' in r && r.simulation) simulation = true;
+    }
+    return { simulation };
   },
 });
 

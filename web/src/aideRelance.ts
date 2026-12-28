@@ -13,6 +13,8 @@ import { etapeRadar } from './radar.js';
 // envoi : l'OS prépare, Marc relit et envoie.
 export type SourceAction = 'retard' | 'aujourdhui' | 'dormante' | 'radar';
 export type Raison = { source: SourceAction; jours: number | null; texte: string };
+type Cible = { contactId: string | null; email: string | null; relance: boolean };
+
 export type ActionRelance = {
   // Clé stable d'une entreprise (ou d'une affaire sans entreprise) : une seule ligne par clé.
   id: string;
@@ -34,6 +36,8 @@ export type ActionRelance = {
   // Slug du mandat concerné, toujours renseigné : sert au filtre « mandats affichés ».
   mandat: string | null;
   tacheIds: string[];
+  // À qui s'adresse chaque tâche : la ligne d'une entreprise peut porter celles de deux collègues.
+  cibles: Record<string, Cible>;
   derniereActivite: string | null;
   // Rien d'autre qu'une tâche en retard depuis plus de 30 jours : probablement périmée.
   ancienne: boolean;
@@ -113,6 +117,7 @@ export function construireFile({
     instance: null,
     mandat,
     tacheIds: [],
+    cibles: {},
     derniereActivite: null,
     ancienne: false,
     tri: [3],
@@ -136,11 +141,19 @@ export function construireFile({
         : 1;
     a.raisons.push({ source: duJourMeme ? 'aujourdhui' : 'retard', jours, texte: t.titre });
     a.tacheIds.push(t.id);
+    a.cibles[t.id] = {
+      contactId: t.contact?.id ?? null,
+      email: t.contact?.email ?? null,
+      relance: t.canal === 'email' && /relanc/i.test(t.titre),
+    };
     a.instance ??= autre;
-    a.contact ??= t.contact?.nom ?? null;
-    a.contactId ??= t.contact?.id ?? null;
-    a.email ??= t.contact?.email ?? null;
-    a.telephone ??= t.contact?.telephone ?? null;
+    // Nom et adresse d'une seule et même personne : « Bonjour Alice » ne part pas chez son collègue.
+    if (t.contact && a.contactId === null) {
+      a.contact = t.contact.nom;
+      a.contactId = t.contact.id;
+      a.email = t.contact.email ?? null;
+      a.telephone = t.contact.telephone ?? null;
+    }
     a.entrepriseId ??= t.entreprise?.id ?? null;
     a.opportuniteId ??= t.opportunite?.id ?? null;
     if (t.canal === 'appel') a.canal = 'appel';
@@ -236,6 +249,7 @@ export function actionsParPersonne(
         ...premiere,
         raisons: actions.flatMap((a) => a.raisons),
         tacheIds: actions.flatMap((a) => a.tacheIds),
+        cibles: Object.assign({}, ...actions.map((a) => a.cibles)) as ActionRelance['cibles'],
       },
     ];
   });
@@ -370,23 +384,59 @@ export function htmlEnTexte(html: string): string {
     .trim();
 }
 
-// Le brouillon que la routine a déjà préparé pour cette action : par tâche liée, sinon par contact.
+// Un texte s'adresse à une personne : le mail écrit pour l'un ne doit jamais s'ouvrir chez l'autre, ni
+// fermer sa tâche. Sans contact connu d'un côté ou de l'autre, rien ne les oppose.
+function pourElle(cible: Omit<Cible, 'relance'>, p: PropositionItem): boolean {
+  const { contactId, to } = p.contenu;
+  if (cible.contactId === null && cible.email === null) return true;
+  if (cible.contactId !== null && contactId === cible.contactId) return true;
+  const adresse = (x: unknown) => (typeof x === 'string' ? x.trim().toLowerCase() : '');
+  if (adresse(to)) return adresse(to) === adresse(cible.email);
+  return !contactId || cible.contactId === null;
+}
+
+const tachesPortees = (p: PropositionItem) =>
+  [p.contenu.tacheId, p.contenu.tacheIds]
+    .flat()
+    .filter((id): id is string => typeof id === 'string');
+
+// Ce que la routine a déjà préparé pour cette action, un mail ou le conseil de ne pas relancer : par
+// tâche liée, sinon le mail du contact.
 export function brouillonPour(
   action: ActionRelance,
   propositions: PropositionItem[],
 ): PropositionItem | null {
-  const brouillons = propositions.filter(
-    (p) => p.type === 'email.brouillon' && p.statut === 'proposee',
+  const attendent = propositions.filter(
+    (p) =>
+      p.statut === 'proposee' && (p.type === 'email.brouillon' || p.type === 'relance.ecartee'),
   );
-  const tache = brouillons.find((p) => {
-    const id = p.contenu.tacheId;
-    return typeof id === 'string' && action.tacheIds.includes(id);
-  });
-  if (tache) return tache;
   return (
-    brouillons.find((p) => action.contactId !== null && p.contenu.contactId === action.contactId) ??
+    attendent.find(
+      (p) => pourElle(action, p) && tachesPortees(p).some((id) => action.tacheIds.includes(id)),
+    ) ??
+    attendent.find(
+      (p) =>
+        p.type === 'email.brouillon' &&
+        // Écrit pour des tâches précises, il ne répond pas à une autre (« Envoyer le devis »).
+        !Array.isArray(p.contenu.tacheIds) &&
+        action.contactId !== null &&
+        p.contenu.contactId === action.contactId,
+    ) ??
     null
   );
+}
+
+// Les tâches de l'action que règle la réponse préparée. Celle d'un collègue reste ouverte, comme une
+// tâche reportée depuis. Un conseil de ne pas relancer ne touche qu'à des relances.
+export function tachesReglees(action: ActionRelance, prepare: PropositionItem | null): string[] {
+  if (!prepare) return action.tacheIds;
+  const portees = tachesPortees(prepare);
+  return action.tacheIds.filter((id) => {
+    const cible = action.cibles[id];
+    if (!cible) return portees.includes(id);
+    if (!pourElle(cible, prepare)) return false;
+    return prepare.type !== 'relance.ecartee' || cible.relance || portees.includes(id);
+  });
 }
 
 // Mandats cochés : une action d'un mandat décoché n'est ni listée ni proposée en séquence.

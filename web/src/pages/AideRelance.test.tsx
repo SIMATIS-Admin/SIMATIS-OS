@@ -361,7 +361,7 @@ describe('AideRelance', () => {
     api.decider.mockResolvedValue({ statut: 'appliquee', resultat: { simulation: true } });
     render(<AideRelance slug="simatis" />);
     fireEvent.click(await screen.findByRole('button', { name: /Retard Fictif/ }));
-    const texte = await screen.findByLabelText<HTMLTextAreaElement>(/Mail préparé par la routine/);
+    const texte = await screen.findByLabelText<HTMLTextAreaElement>(/Mail préparé par Claude/);
     expect(texte.value).toContain('Bonjour Dana,');
     expect(texte.value).toContain('créneaux : mardi, jeudi.');
     expect(api.decider).not.toHaveBeenCalled();
