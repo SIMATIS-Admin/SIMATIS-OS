@@ -44,3 +44,53 @@ it('permet de configurer Anthropic sans exposer la clé et enregistre le choix s
   expect(vue.container.textContent).not.toContain('cle-fictive-anthropic-dediee');
   expect(screen.queryByDisplayValue('cle-fictive-anthropic-dediee')).toBeNull();
 });
+
+it('allume le titre et la synthèse automatiques, en disant ce qui part vers le service', async () => {
+  const etat = {
+    revision: 4,
+    fournisseur: 'openai',
+    actif: true,
+    automatique: false,
+    disponibles: { openai: true, anthropic: false },
+  };
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(etat))
+    .mockResolvedValueOnce(Response.json({ ...etat, revision: 5, automatique: true }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<ReglagesRelecture />);
+  const reglage = await screen.findByRole('checkbox', { name: /Titre et synthèse automatiques/ });
+  expect((reglage as HTMLInputElement).checked).toBe(false);
+  expect(screen.getByText(/votre texte part vers OpenAI/)).toBeTruthy();
+  fireEvent.click(reglage);
+  await screen.findByText('Titre et synthèse automatiques activés, sur tous vos appareils.');
+  // Un seul geste : le réglage s’enregistre sans toucher au service ni à la clé.
+  expect(JSON.parse(fetcher.mock.calls[1]![1]!.body as string)).toEqual({
+    revision: 4,
+    fournisseur: 'openai',
+    automatique: true,
+  });
+  expect((reglage as HTMLInputElement).checked).toBe(true);
+});
+it('laisse le réglage tel quel quand l’enregistrement échoue', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          revision: 4,
+          fournisseur: 'openai',
+          actif: true,
+          automatique: true,
+          disponibles: { openai: true, anthropic: false },
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ error: 'Refus fictif.' }, { status: 409 })),
+  );
+  render(<ReglagesRelecture />);
+  const reglage = await screen.findByRole('checkbox', { name: /Titre et synthèse automatiques/ });
+  fireEvent.click(reglage);
+  await screen.findByText('Refus fictif.');
+  expect((reglage as HTMLInputElement).checked).toBe(true);
+});

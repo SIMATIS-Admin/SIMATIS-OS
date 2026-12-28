@@ -1,3 +1,4 @@
+import { NotesAutisFiche } from './NotesAutisFiche.js';
 import { ConversationMail, regrouperMails } from './ConversationsMail.js';
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import {
@@ -894,6 +895,9 @@ export function Fiche({
               onChange={load}
               onMessage={setMessage}
             />
+            {(kind === 'entreprise' || kind === 'contact') && (
+              <NotesAutisFiche kind={kind} id={id} dateHeure={dateHeure} />
+            )}
             <OutilsConnexes
               slug={slug}
               fiche={data}

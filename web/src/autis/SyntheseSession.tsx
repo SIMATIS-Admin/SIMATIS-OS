@@ -1,5 +1,8 @@
 import { Markdown } from '../cours/Markdown.js';
+import { separerActions } from './actions.js';
 import type { BibliothequeAutis } from './bibliotheque.js';
+import type { Ancre } from './Fenetre.js';
+import { Icone } from './Icone.js';
 import type { Brouillon } from './types.js';
 
 export function SyntheseSession({
@@ -7,14 +10,22 @@ export function SyntheseSession({
   bibliotheque: b,
   occupe,
   executer,
+  creerTache,
 }: {
   note: Brouillon;
   bibliotheque: BibliothequeAutis;
   occupe: boolean;
   executer: (action: () => Promise<void>) => Promise<void>;
+  /** `repere` retrouve la ligne de l’action une fois la fenêtre fermée. */
+  creerTache: (action: string, ancre: Ancre, repere: string) => void;
 }) {
   const s = note.synthese;
   const attente = s?.etat === 'attente' || s?.etat === 'en_cours';
+  const os = b.serveur?.os;
+  const { reste, actions } =
+    s?.texte && os ? separerActions(s.texte) : { reste: s?.texte ?? '', actions: [] };
+  const creee = (action: string) => note.taches?.some((t) => t.action === action);
+  const anciennes = os ? (note.taches ?? []).filter((t) => !actions.includes(t.action)) : [];
   const perimee = !!s?.texte && (note.local || s.revision !== note.revision);
   const generer = (
     <button
@@ -43,7 +54,43 @@ export function SyntheseSession({
               Le texte a changé depuis cette synthèse. Actualisez-la avant de l’utiliser.
             </p>
           )}
-          <Markdown source={s.texte.replace(/^#{1,4} /gm, '### ')} resoudre={() => ''} />
+          <Markdown source={reste.replace(/^#{1,4} /gm, '### ')} resoudre={() => ''} />
+          {!!actions.length && (
+            <>
+              <h3>Prochaines actions</h3>
+              <ul className="autis-actions">
+                {actions.map((action, i) => (
+                  <li key={action} id={`autis-action-${i}`}>
+                    <span>{action}</span>
+                    {creee(action) ? (
+                      <a href={`/#/${os}/taches`} target="_blank" rel="noreferrer">
+                        <Icone nom="check" />
+                        Tâche créée
+                      </a>
+                    ) : (
+                      <button
+                        aria-label={`Créer une tâche : ${action}`}
+                        disabled={!b.connecte || !!note.conflit}
+                        onClick={(e) =>
+                          creerTache(
+                            action,
+                            e.currentTarget.getBoundingClientRect(),
+                            `#autis-action-${i}`,
+                          )
+                        }
+                      >
+                        <Icone nom="plus" />
+                        Tâche
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {!!anciennes.length && (
+            <p>Déjà dans vos tâches : {anciennes.map((t) => t.titre).join(' · ')}</p>
+          )}
           <div className="autis-synthese-actions">
             <button onClick={() => void executer(() => navigator.clipboard.writeText(s.texte))}>
               Copier la synthèse

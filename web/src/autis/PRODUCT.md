@@ -20,7 +20,7 @@ Bibliothèque commune à l’application Mac et au téléphone, avec les mêmes 
 
 ## Capabilities and Constraints
 
-Sauvegarde progressive sur l’appareil et le serveur, transcription locale sur le serveur, file persistante, pause et reprise, fusion réversible avec originaux conservés, renommage, suppression synchronisée, synthèse volontaire et export Markdown versionné et protection contre les doublons. L’utilisateur confirme la destination Inbox. Aucun envoi spontané. Le web ne fournit pas de clavier système iOS ni de garantie d’enregistrement écran verrouillé.
+Sauvegarde progressive sur l’appareil et le serveur, transcription locale sur le serveur, file persistante, pause et reprise, fusion réversible avec originaux conservés, renommage, suppression synchronisée, synthèse sur demande, ou automatique avec le titre si le réglage est allumé, prochaines actions transformées en tâches de l’OS une par une, note rattachée à une fiche de l’OS, export Markdown versionné et protection contre les doublons. L’utilisateur confirme la destination Inbox. Aucun envoi spontané. Le web ne fournit pas de clavier système iOS ni de garantie d’enregistrement écran verrouillé.
 
 ## Brand Commitments
 

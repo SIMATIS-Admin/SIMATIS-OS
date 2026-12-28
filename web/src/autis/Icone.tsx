@@ -19,7 +19,9 @@ export type IconeNom =
   | 'dossier'
   | 'crayon'
   | 'menu'
-  | 'check';
+  | 'check'
+  | 'contact'
+  | 'entreprise';
 export function Icone({ nom }: { nom: IconeNom }) {
   const traits: Record<IconeNom, ReactNode> = {
     micro: (
@@ -92,6 +94,17 @@ export function Icone({ nom }: { nom: IconeNom }) {
     crayon: <path d="m4 16 12-12 4 4L8 20H4Z" />,
     menu: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
     check: <path d="m5 12 4 4L19 6" />,
+    contact: (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
+      </>
+    ),
+    entreprise: (
+      <>
+        <path d="M4 21V4h10v17M14 9h6v12M2 21h20M8 8h2M8 12h2M8 16h2M17 13h.01M17 17h.01" />
+      </>
+    ),
   };
   return (
     <svg
