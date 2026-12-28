@@ -5,6 +5,8 @@ export const BOITE = { user: 'marc@pilote.example', password: 'secret-fictif' };
 
 export type TestImap = {
   serveur: { host: string; port: number; secure: false };
+  // Son serveur d'envoi.
+  portSmtp: number;
   // Drops a raw message in a folder, dated as given (IMAP searches on the arrival date).
   deposer: (dossier: string, brut: string, date: Date, flags?: string[]) => Promise<void>;
   lire: (dossier: string) => Promise<{ flags: string[]; source: string }[]>;
@@ -15,9 +17,9 @@ export type TestImap = {
 export async function startImap(): Promise<TestImap> {
   const container = await new GenericContainer('greenmail/standalone:2.1.3')
     .withEnvironment({
-      GREENMAIL_OPTS: `-Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=marc:${BOITE.password}@pilote.example -Dgreenmail.users.login=email`,
+      GREENMAIL_OPTS: `-Dgreenmail.setup.test.imap -Dgreenmail.setup.test.smtp -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=marc:${BOITE.password}@pilote.example -Dgreenmail.users.login=email`,
     })
-    .withExposedPorts(3143)
+    .withExposedPorts(3143, 3025)
     .withWaitStrategy(Wait.forListeningPorts())
     .start();
   const serveur = {
@@ -44,6 +46,7 @@ export async function startImap(): Promise<TestImap> {
   });
   return {
     serveur,
+    portSmtp: container.getMappedPort(3025),
     deposer: (dossier, brut, date, flags = []) =>
       avec(async (client) => {
         await client.append(dossier, brut.replace(/\r?\n/g, '\r\n'), flags, date);

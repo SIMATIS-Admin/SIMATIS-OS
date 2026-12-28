@@ -18,8 +18,8 @@ import {
   type Message,
 } from '../google/google.js';
 
-// A mailbox read over IMAP (Infomaniak): same reads and the same single write (a draft, never a
-// sent email) as the Gmail connector. One short connection per call, closed when it returns.
+// A mailbox read over IMAP (Infomaniak): same reads as the Gmail connector. Two writes: a draft, and
+// the copy of an email just sent (smtp.ts). One short connection per call, closed when it returns.
 
 export class ImapError extends Error {}
 
@@ -369,4 +369,12 @@ export async function createDraft(
     niveau: 'L1',
   });
   return { draftId: uid === null ? null : String(uid), simulation: false };
+}
+
+// Le serveur d'envoi ne garde rien : c'est à l'OS de ranger la copie dans les mails envoyés.
+export async function rangerEnvoye(ctx: Ctx, brut: Buffer): Promise<boolean> {
+  return avecBoite(ctx.secrets, ctx.instance.nom, async (client) => {
+    const path = await dossier(client, '\\Sent');
+    return path !== null && !!(await client.append(path, brut, ['\\Seen']));
+  });
 }

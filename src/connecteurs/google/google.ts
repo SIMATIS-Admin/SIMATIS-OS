@@ -24,7 +24,7 @@ export type Message = {
   inReplyTo?: string | null;
 };
 
-const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
+export const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const CALENDAR = 'https://www.googleapis.com/calendar/v3';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
