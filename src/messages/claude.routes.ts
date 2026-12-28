@@ -4,6 +4,7 @@ import type { Database } from '../db.js';
 import { withInstance } from '../db/context.js';
 import { getInstanceBySlug, listInstances } from '../instances/service.js';
 import {
+  claudeDe,
   demanderAClaude,
   demandesAClaude,
   fermerClaude,
@@ -31,6 +32,10 @@ export function registerClaudeMailRoutes(app: FastifyInstance, { db }: { db: Dat
       return faire((fn) => withInstance(db, instance.id, fn), id.data, request, reply);
     };
 
+  app.get<Route>(
+    base,
+    surConversation(async (dans, id) => ({ claude: await dans((tx) => claudeDe(tx, id)) })),
+  );
   app.post<Route>(
     base,
     surConversation(async (dans, id, request, reply) => {
@@ -43,21 +48,21 @@ export function registerClaudeMailRoutes(app: FastifyInstance, { db }: { db: Dat
         return reply.code(404).send({ error: 'Cette conversation n’est plus dans votre boîte.' });
       if (suite === 'occupe')
         return reply.code(409).send({ error: 'Claude répond encore : patientez un instant.' });
-      return reply.code(204).send();
+      return { claude: await dans((tx) => claudeDe(tx, id)) };
     }),
   );
   app.delete<Route>(
     base,
-    surConversation(async (dans, id, _request, reply) => {
+    surConversation(async (dans, id) => {
       await dans((tx) => fermerClaude(tx, id));
-      return reply.code(204).send();
+      return { claude: null };
     }),
   );
   app.post<Route>(
     `${base}/avant`,
     surConversation(async (dans, id, _request, reply) =>
       (await dans((tx) => revenirAvantClaude(tx, id)))
-        ? reply.code(204).send()
+        ? { claude: null }
         : reply.code(409).send({ error: 'Le texte d’avant n’est plus disponible.' }),
     ),
   );

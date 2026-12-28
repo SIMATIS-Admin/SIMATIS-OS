@@ -26,6 +26,7 @@ import {
   demanderEnvoi,
   listerRedactions,
   modifierRedaction,
+  retirerSiVide,
   supprimerRedaction,
 } from './redaction.js';
 import type { MessageLu } from './types.js';
@@ -321,6 +322,27 @@ describe('Claude dans les mails', () => {
       await rendre({ mot: 'Voilà.', reponse: TEXTE });
       const [r] = await redactions();
       await dans((tx) => demanderEnvoi(tx, r!.id, {}));
+      expect((await lue()).claude).toBeNull();
+    });
+
+    it('une réponse ouverte sans rien écrire, puis refermée, ne compte pas pour un changement', async () => {
+      const { messages } = await lue();
+      const r = (await dans((tx) =>
+        creerRedaction(tx, { mode: 'repondre', messageId: messages[0]!.id }),
+      ))!;
+      await demander();
+      await dans((tx) => retirerSiVide(tx, r.id));
+      await rendre({ mot: 'Voilà.', reponse: TEXTE });
+      expect(await redactions()).toMatchObject([{ corps: HTML, claude: true }]);
+      expect((await lue()).claude?.erreur).toBeNull();
+    });
+
+    it('le lendemain, l’échange ne se montre plus', async () => {
+      await demander('Résume ce mail');
+      await rendre({ mot: 'Paul demande une date.', reponse: null });
+      await t.owner.pool.query(
+        "update mail_demandes set demande_at = demande_at - interval '25 hours'",
+      );
       expect((await lue()).claude).toBeNull();
     });
 

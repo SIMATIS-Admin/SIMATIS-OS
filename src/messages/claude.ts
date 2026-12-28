@@ -22,6 +22,8 @@ import {
 
 // Passé ce délai, l'exécuteur du poste est tenu pour arrêté.
 export const DELAI_CLAUDE = 15 * 60_000;
+// Le lendemain, ce que Claude disait d'une conversation ne vaut plus.
+const DUREE_ECHANGE = 24 * 3_600_000;
 const SANS_REPONSE = 'Claude n’a pas répondu en 15 minutes. Vérifiez que votre Mac est allumé.';
 const TEXTE_CHANGE =
   'Votre texte a changé pendant que Claude écrivait : il n’y a pas touché. Redemandez-lui si besoin.';
@@ -216,7 +218,7 @@ const attendue = (d: { reponduAt: Date | null; demandeAt: Date }) =>
 
 export async function claudeDe(tx: Tx, conversationId: string): Promise<ClaudeVue | null> {
   const [d] = await tx.select().from(mailDemandes).where(celleDe(conversationId));
-  if (!d) return null;
+  if (!d || Date.now() - d.demandeAt.getTime() > DUREE_ECHANGE) return null;
   const enCours = attendue(d);
   return {
     enCours,
@@ -372,8 +374,10 @@ export async function recevoirDeClaude(
   const { mot, reponse } = rendu;
   if (!reponse?.trim()) return finir({ mot });
   const r = await commencee(tx, conversationId);
-  if (r?.id !== (d.redactionId ?? undefined) || r?.updatedAt.getTime() !== d.versionAt?.getTime())
-    return finir({ erreur: TEXTE_CHANGE });
+  const changee = r
+    ? r.id !== d.redactionId || r.updatedAt.getTime() !== d.versionAt?.getTime()
+    : d.redactionId !== null;
+  if (changee) return finir({ erreur: TEXTE_CHANGE });
   const corps = enHtml(reponse);
   if (r) {
     await ecrire(tx, r.id, corps);

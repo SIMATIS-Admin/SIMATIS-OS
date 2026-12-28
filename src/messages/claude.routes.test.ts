@@ -20,7 +20,12 @@ describe('Claude dans les mails : routes', () => {
 
   const dans = <T>(fn: Parameters<typeof withInstance<T>>[2]) =>
     withInstance(t.app.db, siege.id, fn);
-  const pilote = (method: 'POST' | 'DELETE', suite = '', payload?: object, slug = 'siege') =>
+  const pilote = (
+    method: 'GET' | 'POST' | 'DELETE',
+    suite = '',
+    payload?: object,
+    slug = 'siege',
+  ) =>
     app.inject({
       method,
       url: `/api/i/${slug}/mails/conversations/${conversation}/claude${suite}`,
@@ -62,7 +67,9 @@ describe('Claude dans les mails : routes', () => {
   });
 
   it('demande, réponse de l’exécuteur, brouillon posé', async () => {
-    expect((await pilote('POST', '', { consigne: ' Dis oui ' })).statusCode).toBe(204);
+    expect((await pilote('GET')).json()).toEqual({ claude: null });
+    const demandee = await pilote('POST', '', { consigne: ' Dis oui ' });
+    expect(demandee.json()).toMatchObject({ claude: { enCours: true, consigne: 'Dis oui' } });
     expect((await pilote('POST', '', { consigne: 'Encore' })).statusCode).toBe(409);
     const [d] = await attente();
     expect(d).toMatchObject({ instance: 'siege', conversation, consigne: 'Dis oui' });
@@ -78,7 +85,10 @@ describe('Claude dans les mails : routes', () => {
     expect(await attente()).toEqual([]);
     // Rien à reprendre : il n'y avait pas de texte avant.
     expect((await pilote('POST', '/avant')).statusCode).toBe(409);
-    expect((await pilote('DELETE')).statusCode).toBe(204);
+    expect((await pilote('GET')).json()).toMatchObject({
+      claude: { enCours: false, mot: 'Voilà.' },
+    });
+    expect((await pilote('DELETE')).json()).toEqual({ claude: null });
   });
 
   it('refuse une demande vide, une autre instance, un exécuteur inconnu', async () => {
