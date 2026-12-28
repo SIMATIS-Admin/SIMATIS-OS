@@ -929,7 +929,7 @@ export function Bases({ slug, ouvrir }: { slug: string; ouvrir?: string | undefi
       {fenetre?.quoi === 'entreprises' && (
         <Fenetre
           titre="Chercher des entreprises"
-          sousTitre="Décrivez la cible : l'annuaire des entreprises de l'État fournit la liste, vous choisissez celles à ajouter. Les contacts se trouvent ensuite avec « Rechercher avec Codex »."
+          sousTitre="Décrivez la cible : l'annuaire des entreprises de l'État fournit la liste, vous choisissez celles à ajouter. Les contacts se trouvent ensuite avec « Rechercher avec l’IA »."
           onFermer={fermer}
         >
           <RechercheEntreprises

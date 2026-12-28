@@ -44,4 +44,21 @@ Current week (all models): 71% used · resets Nov 13 at 2pm (Europe/Paris)`,
     expect(resultat.fenetre5h.reinitialiseLe).toBe(new Date(2026, 10, 12, 20, 0).toISOString());
     expect(resultat.hebdomadaire.reinitialiseLe).toBe(new Date(2026, 10, 13, 14, 0).toISOString());
   });
+
+  it('lit la forme de décembre 2026 : durée écoulée en plus, année après le jour', () => {
+    const sortie = [
+      'Current session: 5% used · 24m of 5h · resets Dec 28 at 4:30pm (Europe/Paris)',
+      'Current week (all models): 15% used · day 3 of 7 · resets Jan 1, 2027 at 2pm (Europe/Paris)',
+      'Current week (Fable): 16% used · resets Jan 1, 2027 at 2pm (Europe/Paris)',
+    ].join('\n');
+    const limites = analyserUsageClaude(sortie, new Date(2026, 11, 28, 12));
+    expect(limites.fenetre5h).toEqual({
+      restant: 95,
+      reinitialiseLe: new Date(2026, 11, 28, 16, 30).toISOString(),
+    });
+    expect(limites.hebdomadaire).toEqual({
+      restant: 85,
+      reinitialiseLe: new Date(2027, 0, 1, 14).toISOString(),
+    });
+  });
 });

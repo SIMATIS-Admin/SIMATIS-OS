@@ -26,7 +26,7 @@ const VUES: Record<string, string> = {
   'Propositions et autonomie': 'parametres',
   'Routines et exécuteur': 'parametres',
   Connexions: 'parametres',
-  'Commutateur Claude / Codex': 'parametres',
+  'Interrupteur Claude': 'parametres',
 };
 // Écrans hors menu, donc absents de la liste des écrans construits.
 const HORS_MENU = new Set(['gestion', 'feuille-de-route-os', 'portefeuille']);
@@ -257,7 +257,7 @@ export function moteur(etat: EtatInstance, instance: InstanceSummary): EtapeMote
       nom: 'Exécuteur',
       mention: executeur ? (executeur.actif ? 'en marche' : 'à l’arrêt') : null,
       texte:
-        'Programme du poste qui lance les routines avec Claude Code (ou Codex), avec un accès limité à une seule instance le temps de l’exécution.',
+        'Programme du poste qui lance les routines avec Claude Code, avec un accès limité à une seule instance le temps de l’exécution.',
       vue: 'parametres',
     },
     {
