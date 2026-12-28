@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { fabrique } from '../../test/transfert.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -22,29 +23,8 @@ const lea = { nom: 'Léa Fictive', adresse: 'lea@acme.example' };
 const moi = { nom: 'Moi', adresse: MOI };
 const jour = (n: number) => new Date(Date.UTC(2026, 11, n, 9));
 
-const message = (cle: string, plus: Partial<MessageLu> = {}): MessageLu => ({
-  cle,
-  cleFil: 'fil-1',
-  messageId: `<${cle}@acme.example>`,
-  enReponseA: null,
-  references: [],
-  de: paul,
-  a: [moi],
-  cc: [],
-  objet: 'Étude du site',
-  recuLe: jour(1),
-  extrait: `Extrait ${cle}`,
-  texte: `Texte ${cle}`,
-  html: null,
-  tronque: false,
-  automatique: false,
-  lu: false,
-  suivi: false,
-  emplacements: ['boite'],
-  libelles: [],
-  pieces: [],
-  ...plus,
-});
+const message = (cle: string, plus: Partial<MessageLu> = {}) =>
+  messageFictif(cle, { cleFil: 'fil-1', ...plus });
 
 describe('Copie de la boîte mail', () => {
   let t: TestApp;

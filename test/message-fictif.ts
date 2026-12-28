@@ -1,0 +1,25 @@
+import type { MessageLu } from '../src/messages/types.js';
+
+export const messageFictif = (cle: string, plus: Partial<MessageLu> = {}): MessageLu => ({
+  cle,
+  cleFil: `fil-${cle}`,
+  messageId: `<${cle}@acme.example>`,
+  enReponseA: null,
+  references: [],
+  de: { nom: 'Paul Fictif', adresse: 'paul@acme.example' },
+  a: [{ nom: 'Moi', adresse: 'moi@exemple.example' }],
+  cc: [],
+  objet: 'Étude du site',
+  recuLe: new Date(Date.UTC(2026, 11, 1, 9)),
+  extrait: `Extrait ${cle}`,
+  texte: `Texte ${cle}`,
+  html: null,
+  tronque: false,
+  automatique: false,
+  lu: false,
+  suivi: false,
+  emplacements: ['boite'],
+  libelles: [],
+  pieces: [],
+  ...plus,
+});
