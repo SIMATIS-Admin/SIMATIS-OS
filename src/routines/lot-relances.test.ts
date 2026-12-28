@@ -330,6 +330,27 @@ describe('Lot des relances à préparer', () => {
     expect(r.attendues.size).toBe(0);
   });
 
+  it('le contact d’une tâche corrigé, la réponse préparée pour l’ancien ne vaut plus', async () => {
+    const [a, b] = [await contact('Alice'), await contact('Bruno')];
+    const id = await tache({ contactId: a });
+    await proposer('email.brouillon', {
+      to: 'alice@exemple.test',
+      contactId: a,
+      tacheIds: [id],
+      raison: 'Devis',
+    });
+    await t.owner.db
+      .update(contacts)
+      .set({ email: 'a.nouvelle@exemple.test' })
+      .where(eq(contacts.id, a));
+    expect((await duJour()).pretes).toEqual(new Map([[id, a]]));
+    await t.owner.db.update(taches).set({ contactId: b }).where(eq(taches.id, id));
+    const r = await duJour();
+    expect(r.pretes.size).toBe(0);
+    expect(r.attendues).toEqual(new Map([[id, b]]));
+    expect(await noms()).toEqual(['Bruno']);
+  });
+
   it('deux fiches, une adresse : une seule personne, dans le lot comme au Cockpit', async () => {
     const a = await contact('Alice');
     const double = await contact('Alice bis', ' ALICE@exemple.test ');

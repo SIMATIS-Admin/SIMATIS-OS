@@ -236,14 +236,22 @@ export async function relancesDuJour(
     .where(and(preparee, eq(propositions.statut, 'proposee'), sql`not ${perimee(choix.jour)}`));
   const pretes = new Map(reponses.flatMap((r) => r.ids.map((id) => [id, r.contactId] as const)));
   const attendues = new Map<string, string>();
-  const repondues = new Map(reponses.map((r) => [adresse(r.email), r.contactId]));
+  // Par fiche aussi : son adresse a pu être corrigée depuis.
+  const repondues = new Map(
+    reponses.flatMap((r) => [r.contactId, adresse(r.email)].map((cle) => [cle, r.contactId])),
+  );
   const libres = new Map<string, string>();
   for (const l of await tachesDeMail(tx, choix)) {
     const cle = adresse(l.email);
     // Une tâche échue depuis la préparation : la même réponse vaut pour elle.
-    const deja = repondues.get(cle);
-    if (deja) pretes.set(l.id, deja);
-    else if (l.libre) {
+    const deja = repondues.get(l.contactId) ?? repondues.get(cle);
+    if (deja) {
+      pretes.set(l.id, deja);
+      continue;
+    }
+    // Passée à quelqu'un d'autre, elle n'attend plus la réponse préparée pour l'ancien contact.
+    pretes.delete(l.id);
+    if (l.libre) {
       const contactId = libres.get(cle) ?? l.contactId;
       libres.set(cle, contactId);
       attendues.set(l.id, contactId);

@@ -55,6 +55,8 @@ registerPropositionType({
 // deviennent les tâches de la personne si le pilote est d'accord.
 export const relanceEcartee = z.object({
   contactId: z.uuid(),
+  // Son adresse : deux fiches qui la partagent sont la même personne.
+  to: z.string().max(320).nullish(),
   tacheIds: z.array(z.uuid()).min(1).max(50),
   raison: z.string().trim().min(1).max(500),
   suite: z.discriminatedUnion('action', [

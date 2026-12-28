@@ -59,8 +59,8 @@ Quand Marc ouvre une relance, il trouve un mail écrit pour cette personne, avec
 
 - Une carte « Relire N relances » pour ce qui est prêt. Elle passe devant les relances non préparées.
 - Quand la routine est active dans l'espace, les autres relances vont dans « Plus tard », avec le rythme : « Claude en prépare 8 à la fois ». Un bouton lance la routine. Elles ne prennent plus de temps dans la journée.
-- Quand la routine est en pause, en échec, ou demandée à un Mac éteint, rien ne change par rapport à aujourd'hui.
-- La fenêtre montre la raison de la relance et ce que Claude demande de vérifier. Le mail écrit pour une personne ne s'ouvre jamais chez un collègue de la même entreprise. Pour un « ne pas relancer », elle montre la raison et trois gestes : accepter la suite proposée, relancer quand même, passer.
+- Quand la routine est en pause, en échec, ou demandée à un Mac éteint ou à un Claude déconnecté, rien ne change par rapport à aujourd'hui.
+- La fenêtre montre la raison de la relance et ce que Claude demande de vérifier. Le mail écrit pour une personne ne s'ouvre jamais chez une autre, même si Marc corrige ensuite le contact de la tâche. Il ne ferme que les tâches de cette personne qui sont encore à faire ; un conseil ne touche qu'à ses relances. Pour un « ne pas relancer », elle montre la raison et trois gestes : accepter la suite proposée, relancer quand même, passer.
 
 ## Ce qui ne change pas
 

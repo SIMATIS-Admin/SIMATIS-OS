@@ -21,7 +21,7 @@ export type RelancesEspace = {
 };
 
 // Une tâche n'est « attendue » que si la routine peut vraiment la préparer : en pause, sans
-// messagerie, en échec ou devant un Mac éteint, elle resterait à l'écart de la journée sans que
+// messagerie, en échec, devant un Mac éteint ou un Claude déconnecté, elle resterait à l'écart de la journée sans que
 // personne ne s'en occupe.
 export async function relancesDeLEspace(
   tx: Tx,
@@ -46,11 +46,13 @@ export async function relancesDeLEspace(
     .where(and(eq(executions.instanceId, currentInstance), eq(executions.routine, 'quotidienne')))
     .orderBy(desc(executions.createdAt))
     .limit(1);
+  const { poste, enVie } = await dernierPoste(tx, maintenant);
   const bloquee =
     derniere?.statut === 'echouee' ||
     (derniere?.statut === 'demandee' &&
-      maintenant.getTime() - derniere.depuis.getTime() > PRISE_EN_CHARGE_MS &&
-      !(await dernierPoste(tx, maintenant)).enVie);
+      // Déconnecté ou à sa limite, Claude rend la demande à la file : elle paraît toujours récente.
+      ((poste?.etat && poste.etat.claude !== 'ok') ||
+        (!enVie && maintenant.getTime() - derniere.depuis.getTime() > PRISE_EN_CHARGE_MS)));
   if (!prepare || bloquee) return { pretes, attendues: new Map(), routine: null };
   const preparation =
     derniere?.statut === 'demandee' || derniere?.statut === 'en_cours' ? derniere.statut : null;

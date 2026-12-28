@@ -312,6 +312,15 @@ describe('brouillons préparés par la routine', () => {
     ],
   })[0]!;
 
+  const camille = {
+    id: 'c1',
+    nom: 'Camille Exemple',
+    email: 'camille@exemple.test' as string | null,
+  };
+  const louis = { id: 'c2', nom: 'Louis Exemple', email: 'louis@exemple.test' };
+  const de = (id: string, contact: typeof camille, plus: Partial<TacheVue> = {}) =>
+    tache({ id, contact, entreprise: { id: 'e', nom: 'Fictive' }, ...plus });
+
   it('retrouve le brouillon par tâche liée, sinon par contact, et ignore les traités', () => {
     expect(brouillonPour(action, [proposition({ tacheId: 't1' })])).not.toBeNull();
     expect(brouillonPour(action, [proposition({ contactId: 'c1' })])).not.toBeNull();
@@ -324,16 +333,17 @@ describe('brouillons préparés par la routine', () => {
 
   it('le mail écrit pour un collègue ne s’ouvre jamais chez un autre', () => {
     // La file réunit une entreprise : Camille y porte aussi la tâche de Louis.
-    const deux = { ...action, email: 'camille@exemple.test', tacheIds: ['t1', 't2'] };
+    const deux = construireFile({
+      maintenant,
+      pipeline: pipeline([]),
+      enRetard: [de('t1', camille), de('t2', louis)],
+    })[0]!;
     const pourLouis = proposition({
       contactId: 'c2',
       to: 'louis@exemple.test',
       tacheIds: ['t2'],
     });
-    const conseilLouis = {
-      ...proposition({ contactId: 'c2', tacheIds: ['t2'] }),
-      type: 'relance.ecartee',
-    };
+    const conseilLouis = { ...pourLouis, type: 'relance.ecartee' };
     const pourCamille = proposition({
       contactId: 'c1',
       to: 'camille@exemple.test',
@@ -350,20 +360,54 @@ describe('brouillons préparés par la routine', () => {
     expect(brouillonPour(autreFiche, [pourCamille])).toBe(pourCamille);
   });
 
-  it('au cockpit, une réponse règle toutes les tâches de la personne', () => {
-    const [une] = actionsParPersonne(
-      [['t1', 't3']],
-      {
-        enRetard: ['t1', 't3'].map((id) =>
-          tache({ id, contact: { id: `fiche-${id}`, nom: 'Camille Exemple' } }),
-        ),
-        taches: [],
-      },
-      'simatis',
-    );
-    const p = proposition({ contactId: 'fiche-t1', tacheIds: ['t1', 'reportee'] });
-    expect(brouillonPour(une!, [p])).toBe(p);
-    expect(tachesReglees(une!, p)).toEqual(['t1', 't3', 'reportee']);
+  const auCockpit = (...taches: TacheVue[]) =>
+    actionsParPersonne([taches.map((t) => t.id)], { enRetard: taches, taches: [] }, 'simatis')[0]!;
+
+  it('au cockpit, une réponse règle les deux fiches d’une personne, pas une tâche reportée', () => {
+    const une = auCockpit(de('t1', camille), de('t3', { ...camille, id: 'c9' }));
+    const p = proposition({ contactId: 'c1', to: camille.email, tacheIds: ['t1', 'reportee'] });
+    expect(brouillonPour(une, [p])).toBe(p);
+    // Marc a reporté l'autre lui-même : elle garde sa date.
+    expect(tachesReglees(une, p)).toEqual(['t1', 't3']);
+  });
+
+  it('le contact de la tâche corrigé, le mail écrit pour l’ancien ne s’ouvre plus', () => {
+    const p = proposition({ contactId: 'c1', to: camille.email, tacheIds: ['t1'] });
+    expect(brouillonPour(auCockpit(de('t1', louis)), [p])).toBeNull();
+    // Son adresse seule a changé : c'est bien la même personne.
+    const corrigee = { ...camille, email: 'nouvelle@exemple.test' };
+    expect(brouillonPour(auCockpit(de('t1', corrigee)), [p])).toBe(p);
+  });
+
+  it('une relance préparée ne s’ouvre pas sur une autre tâche de la même personne', () => {
+    const p = proposition({ contactId: 'c1', to: camille.email, tacheIds: ['t1'] });
+    const devis = auCockpit(de('t9', camille, { titre: 'Envoyer le devis' }));
+    expect(brouillonPour(devis, [p])).toBeNull();
+  });
+
+  it('un mail règle ce qui la concerne ; un conseil, ses seules relances', () => {
+    const action = construireFile({
+      maintenant,
+      pipeline: pipeline([]),
+      enRetard: [
+        de('t1', camille),
+        de('t3', camille, { titre: 'Relance n°2' }),
+        de('t4', camille, { titre: 'Appeler Camille', canal: 'appel' }),
+        de('t5', louis),
+      ],
+    })[0]!;
+    const p = proposition({ contactId: 'c1', to: camille.email, tacheIds: ['t1'] });
+    expect(tachesReglees(action, p)).toEqual(['t1', 't3', 't4']);
+    expect(tachesReglees(action, { ...p, type: 'relance.ecartee' })).toEqual(['t1', 't3']);
+  });
+
+  it('une action garde le nom et l’adresse d’une seule personne', () => {
+    const action = construireFile({
+      maintenant,
+      pipeline: pipeline([]),
+      enRetard: [de('t1', { ...camille, email: null }), de('t2', louis)],
+    })[0]!;
+    expect(action).toMatchObject({ contact: 'Camille Exemple', contactId: 'c1', email: null });
   });
 
   it('transforme le HTML en texte lisible sans jamais en garder de balise', () => {

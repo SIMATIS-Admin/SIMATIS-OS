@@ -886,6 +886,9 @@ describe('Aujourdhui', () => {
       });
 
       it('deux fiches d’une même personne : un seul mail, qui règle les deux tâches', async () => {
+        const double = tache('m2');
+        double.contact.email = tache('m1').contact.email;
+        api.fetchTaches.mockResolvedValue({ enRetard: [tache('m1')], taches: [double] });
         api.fetchBrouillonsPrepares.mockResolvedValue([brouillon('m1', { tacheIds: ['m1'] })]);
         const prete = (id: string) => relance(id, { mail: 'prete', personne: 'm1' });
         await afficher(

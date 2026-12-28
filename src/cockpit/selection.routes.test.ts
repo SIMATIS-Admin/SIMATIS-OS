@@ -290,6 +290,11 @@ describe('Cockpit : sélection du jour', () => {
       // Le Mac travaille sur un autre espace : la demande attend son tour.
       await t.owner.db.insert(postes).values({ nom: 'mac-essai', vuLe: new Date() });
       expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });
+      // Claude déconnecté ou à sa limite : personne ne sait quand son tour viendra.
+      for (const claude of ['deconnecte', 'limite'] as const) {
+        await t.owner.db.update(postes).set({ etat: { claude, depuis: new Date().toISOString() } });
+        await aEcrire();
+      }
       await t.owner.db.delete(postes);
       await demandee(1);
       expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });

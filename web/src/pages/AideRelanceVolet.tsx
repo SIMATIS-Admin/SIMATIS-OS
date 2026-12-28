@@ -106,14 +106,15 @@ function ConseilRelance({
     setEnCours(true);
     setErreur(null);
     try {
-      // Une tâche échue depuis le conseil suit le même chemin.
+      // Ce que montre la fenêtre : une tâche échue depuis le conseil suit, une tâche reportée non.
       const portees = conseil.contenu.tacheIds as string[];
-      const enPlus = tacheIds.some((id) => !portees.includes(id));
+      const autres =
+        tacheIds.length !== portees.length || tacheIds.some((id) => !portees.includes(id));
       const r = await decider(
         action.instance?.slug ?? slug,
         conseil.id,
         'valider',
-        enPlus ? { ...conseil.contenu, tacheIds } : undefined,
+        autres ? { ...conseil.contenu, tacheIds } : undefined,
       );
       const resultat = r.resultat as { erreur?: string; simulation?: boolean } | null;
       if (r.statut === 'echec') throw new Error(resultat?.erreur ?? 'raison inconnue');

@@ -451,6 +451,7 @@ registerTool({
         niveau: 'L2',
         contenu: {
           contactId,
+          to: personne.email,
           raison,
           suite,
           tacheIds: personne.taches.map((x) => x.id),
