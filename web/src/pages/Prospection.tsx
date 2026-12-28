@@ -412,7 +412,12 @@ export function Prospection({ slug, ouvrir }: { slug: string; ouvrir?: string | 
                       }
                     </td>
                     <td className="r num">
-                      {Math.max(0, (c.resultat?.brouillons ?? c.brouillons) - (c.envoyes ?? 0))}
+                      {Math.max(
+                        0,
+                        // Une campagne validée en plusieurs fois a déjà un résultat, partiel.
+                        ((c.statut === 'terminee' ? c.resultat?.brouillons : null) ??
+                          c.brouillons) - (c.envoyes ?? 0),
+                      )}
                     </td>
                     <td className="r num">{c.envoyes ?? 0}</td>
                     <td style={{ paddingLeft: 24 }}>

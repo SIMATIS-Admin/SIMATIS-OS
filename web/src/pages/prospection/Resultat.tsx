@@ -11,6 +11,7 @@ export function Resultat({
   onRetour: () => void;
   onRevenir: () => void;
 }) {
+  const restants = resultat.restants ?? 0;
   if (resultat.simulation) {
     return (
       <div className="panel">
@@ -69,8 +70,14 @@ export function Resultat({
             )}
             {resultat.echecs > 0 && (
               <tr>
-                <td>Brouillons refusés par la messagerie</td>
+                <td>Mails non partis : la raison est écrite sur chacun</td>
                 <td className="r num">{resultat.echecs}</td>
+              </tr>
+            )}
+            {restants > 0 && (
+              <tr>
+                <td>Mails encore à relire dans la campagne</td>
+                <td className="r num">{restants}</td>
               </tr>
             )}
           </tbody>
@@ -80,9 +87,16 @@ export function Resultat({
             ? 'Le compteur du jour a monté : vos mails sont partis.'
             : 'Ouvrez vos brouillons dans la messagerie, relisez, signez au besoin et envoyez. Le compteur du jour monte quand vos mails sont partis.'}
         </p>
-        <button className="btn primary" onClick={onRetour}>
-          Retour à la prospection
-        </button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {restants > 0 && (
+            <button className="btn primary" onClick={onRevenir}>
+              Continuer la relecture
+            </button>
+          )}
+          <button className={`btn${restants > 0 ? '' : ' primary'}`} onClick={onRetour}>
+            Retour à la prospection
+          </button>
+        </div>
       </div>
     </div>
   );

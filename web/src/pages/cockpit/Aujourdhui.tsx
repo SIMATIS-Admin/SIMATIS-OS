@@ -442,7 +442,11 @@ export function Aujourdhui({
         attente={!!attente[l.id]}
         premiere={rang === 'premiere'}
         secondaire={rang === 'secondaire'}
-        onLancer={() => setRelances(l.taches)}
+        onLancer={() => {
+          const ecran = l.campagne && l.taches[0]?.ecran;
+          if (ecran) location.hash = ecran;
+          else setRelances(l.taches);
+        }}
         onReporter={() => reporter(l.id, l.taches, quand)}
       >
         {l.taches.map((c) => carte(c, 'secondaire'))}
@@ -860,7 +864,11 @@ function EnCours({
       </p>
       {lien && (
         <a className="aj-lien" href={lien}>
-          {carte.ecran ? 'Revenir à la séance' : 'Ouvrir la fiche'}
+          {carte.campagne
+            ? 'Revenir à la campagne'
+            : carte.ecran
+              ? 'Revenir à la séance'
+              : 'Ouvrir la fiche'}
         </a>
       )}
       {carte.genre === 'sujet' && (

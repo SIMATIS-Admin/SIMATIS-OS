@@ -248,11 +248,12 @@ export function VoletAction({
       // Envoyé : l'action est faite, la suite choisie est planifiée et on passe à la suivante.
       setParti(true);
       await cloturer(suitesMail[suiteMail], true);
-    } catch {
+    } catch (e) {
+      const motif = e instanceof Error ? e.message : String(e);
       setMessage(
         mode === 'envoi'
-          ? 'L’envoi a échoué : rien n’a été clôturé. Réessayez.'
-          : 'La création du brouillon a échoué. Réessayez.',
+          ? `L’envoi a échoué, rien n’a été clôturé. ${motif}`
+          : `La création du brouillon a échoué. ${motif}`,
       );
       setEnCours(false);
     }
