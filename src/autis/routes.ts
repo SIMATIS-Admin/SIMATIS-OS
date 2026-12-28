@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { servirAudio } from './ecoute.js';
+import type { LienOS } from './os.js';
 import { empreinte, ErreurAutis, type NoteAutis, type NotesAutis } from './store.js';
 
 const contenu = z.object({
@@ -14,6 +15,7 @@ const contenu = z.object({
 });
 const idParams = z.object({ id: z.string().uuid() });
 const audioParams = idParams.extend({ rang: z.coerce.number().int().min(0).max(1_000_000) });
+const ficheParams = z.object({ type: z.enum(['entreprise', 'contact']), id: z.string().uuid() });
 const mimes = /^audio\/(mp4|webm|ogg|wav|x-wav|mpeg)(?:;.*)?$/i;
 // La version couvre tout ce que l'appareil reçoit : la révision seule ne bouge ni pendant une
 // transcription, ni au rangement, ni à l'archivage.
@@ -35,10 +37,15 @@ const voir = (n: NoteAutis) => {
 export function registerAutisRoutes(
   app: FastifyInstance,
   notes: NotesAutis,
-  etat: () => { transcription: boolean; cerveau: boolean; relecture?: boolean },
+  etat: () => { transcription: boolean; cerveau: boolean; relecture?: boolean; os?: string },
   cerveauDir?: string,
   reglages?: ReglagesRelecture | null,
+  os?: LienOS | null,
 ) {
+  const lienOS = () => {
+    if (!os) throw new ErreurAutis('Ce carnet n’est pas relié à l’OS.', 503);
+    return os;
+  };
   void app.register(
     (a) => {
       a.addHook('onSend', (_r, reply, payload) => {
@@ -71,11 +78,12 @@ export function registerAutisRoutes(
             revision: z.number().int().min(0),
             fournisseur: fournisseurSchema,
             cle: z.string().trim().min(20).max(500).optional(),
+            automatique: z.boolean().optional(),
           })
           .strict()
           .safeParse(r.body);
         if (!c.success) throw new ErreurAutis('Vérifiez le fournisseur et la clé API saisie.');
-        return reglages.sauver(c.data.revision, c.data.fournisseur, c.data.cle);
+        return reglages.sauver(c.data.revision, c.data.fournisseur, c.data.cle, c.data.automatique);
       });
       a.get('/dossiers', () => notes.dossiers());
       a.put('/dossiers/accueil', async (r) => {
@@ -113,6 +121,58 @@ export function registerAutisRoutes(
       a.post('/notes/:id/dossier', async (r) => {
         const c = z.object({ dossierId: z.string().uuid().nullable() }).parse(r.body);
         return voir(await notes.deplacer(idParams.parse(r.params).id, c.dossierId));
+      });
+      a.get<{ Querystring: { q?: string } }>('/fiches', (r) =>
+        lienOS().chercher(z.string().max(200).catch('').parse(r.query.q)),
+      );
+      a.get('/fiches/:type/:id/notes', async (r) => {
+        const { type, id } = ficheParams.parse(r.params);
+        return (await notes.liste())
+          .filter((n) => n.fiche?.type === type && n.fiche.id === id)
+          .map((n) => ({
+            id: n.id,
+            titre: n.titre,
+            creeLe: n.creeLe,
+            synthese: n.synthese?.etat === 'prete',
+          }));
+      });
+      a.post('/notes/:id/fiche', async (r) => {
+        const { fiche } = z.object({ fiche: ficheParams.nullable() }).parse(r.body);
+        const trouvee = fiche && (await lienOS().trouver(fiche));
+        return voir(
+          await notes.modifier(idParams.parse(r.params).id, (n) => {
+            if (!n) throw new ErreurAutis('Note introuvable.', 404);
+            return { ...n, fiche: trouvee, modifieLe: new Date().toISOString() };
+          }),
+        );
+      });
+      a.post('/notes/:id/taches', async (r) => {
+        const c = z
+          .object({
+            action: z.string().trim().min(1).max(1000),
+            titre: z.string().trim().min(1).max(300),
+            echeance: z.iso.date().nullable(),
+          })
+          .parse(r.body);
+        const lien = lienOS();
+        return voir(
+          // Sous le verrou de la note : un double appui attend, puis trouve la tâche déjà créée.
+          await notes.modifier(idParams.parse(r.params).id, async (n) => {
+            if (!n) throw new ErreurAutis('Note introuvable.', 404);
+            if (n.taches?.some((t) => t.action === c.action)) return n;
+            const id = await lien.creerTache({
+              titre: c.titre,
+              notes: `${c.action}\n\nDepuis la note Autis « ${n.titre || 'Sans titre'} ».`,
+              echeance: c.echeance,
+              fiche: n.fiche,
+            });
+            return {
+              ...n,
+              taches: [...(n.taches ?? []), { action: c.action, id, titre: c.titre }],
+              modifieLe: new Date().toISOString(),
+            };
+          }),
+        );
       });
       a.get('/notes', async () => (await notes.liste()).map(voir));
       a.get('/notes/versions', async () =>

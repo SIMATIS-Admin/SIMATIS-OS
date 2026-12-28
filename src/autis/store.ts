@@ -34,7 +34,23 @@ export type Relecture = {
 };
 export const relectureEnCours = (n: { relecture?: Relecture }) =>
   n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours';
+/**
+ * Vrai tant que la note porte le nom donné à la création. « Note dictée sur Mac » en est absente :
+ * l’application attend la fin de la relecture pour écrire le texte, un titre la retarderait.
+ */
+export const nomAutomatique = (n: { titre: string; creeLe: string }) => {
+  const jour = new Date(n.creeLe).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+  return (
+    ['Note', 'Session', 'Réunion', 'Idée'].some((nature) => n.titre === `${nature} du ${jour}`) ||
+    ['', 'Note vocale'].includes(n.titre)
+  );
+};
+/** Fiche de l’OS à laquelle la note est rattachée ; `nom` évite une lecture à chaque affichage. */
+export type FicheAutis = { type: 'entreprise' | 'contact'; id: string; nom: string };
 export type NoteAutis = {
+  fiche?: FicheAutis | null;
+  /** Tâches créées dans l’OS ; `action` est la ligne de la synthèse, qui empêche les doublons. */
+  taches?: { action: string; id: string; titre: string }[];
   dossierId?: string | null;
   nature?: 'idee' | 'reunion' | 'session';
   parties?: { id: string; titre: string; creeLe: string; debut: number; nombre: number }[];

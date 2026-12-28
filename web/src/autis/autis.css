@@ -647,6 +647,15 @@ p {
   height: 20px;
   accent-color: var(--accent);
 }
+.autis-automatique {
+  align-items: flex-start;
+  margin-top: 24px;
+  line-height: 1.4;
+}
+.autis-automatique input {
+  flex-shrink: 0;
+  margin: 0;
+}
 .autis-choix-ia small {
   display: block;
   margin-top: 6px;
@@ -914,6 +923,84 @@ p {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 16px;
+}
+
+.autis-synthese .autis-actions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.autis-actions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.autis-actions li + li {
+  border-top: 1px solid var(--trait);
+}
+.autis-actions li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.autis-actions button,
+.autis-actions a {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 0.8125rem;
+}
+.autis-actions a {
+  color: var(--positif);
+}
+.autis-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.autis-editeur .autis-fiche {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -8px 0 8px;
+  font-size: 0.875rem;
+}
+.autis-fiche svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--secondaire);
+}
+.autis-fiche a {
+  padding-block: 12px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.autis-entree .autis-entree-detail {
+  display: block;
+  margin: 2px 0 0;
+}
+textarea.autis-champ {
+  line-height: 1.4;
+  resize: none;
+}
+.autis-raccourcis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 16px;
+}
+.autis-raccourcis button {
+  min-height: 44px;
+  font-size: 0.8125rem;
+}
+.autis-raccourcis button[aria-pressed='true'] {
+  background: var(--selection);
+  border-color: var(--accent);
 }
 
 /* Le carnet : dossiers à gauche sur Mac, sur une ligne au téléphone, liste au centre. */

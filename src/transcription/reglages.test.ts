@@ -78,3 +78,39 @@ it('protège la configuration contre les écritures intersites et ne retourne ja
   ).toBe(400);
   await app.close();
 });
+
+it('garde le titre et la synthèse automatiques éteints jusqu’à une demande explicite', async () => {
+  const env = { AUTIS_DATA_DIR: dossier, OPENAI_API_KEY: 'cle-fictive-openai-existante' };
+  const r = new ReglagesRelecture(env);
+  expect(await r.etat()).toMatchObject({ automatique: false });
+  expect(await r.automatique()).toBe(false);
+  expect(await r.sauver(0, 'openai', undefined, true)).toMatchObject({ automatique: true });
+  // Un appareil resté sur l’ancienne version ne connaît pas ce réglage : il ne l’éteint pas.
+  expect(await r.sauver(1, 'openai')).toMatchObject({ automatique: true });
+  expect(await new ReglagesRelecture(env).automatique()).toBe(true);
+  expect(await r.sauver(2, 'openai', undefined, false)).toMatchObject({ automatique: false });
+});
+it('enregistre l’automatisme depuis le carnet', async () => {
+  const app = Fastify();
+  const reglages = new ReglagesRelecture({
+    AUTIS_DATA_DIR: dossier,
+    OPENAI_API_KEY: 'cle-fictive-openai-existante',
+  });
+  registerAutisRoutes(
+    app,
+    new NotesAutis(dossier),
+    () => ({ transcription: true, cerveau: false }),
+    undefined,
+    reglages,
+  );
+  const envoyer = (automatique: unknown) =>
+    app.inject({
+      method: 'PUT',
+      url: '/api/autis/relecture',
+      payload: { revision: 0, fournisseur: 'openai', automatique },
+    });
+  expect((await envoyer('oui')).statusCode).toBe(400);
+  expect((await envoyer(true)).json()).toMatchObject({ automatique: true, revision: 1 });
+  expect(await reglages.automatique()).toBe(true);
+  await app.close();
+});

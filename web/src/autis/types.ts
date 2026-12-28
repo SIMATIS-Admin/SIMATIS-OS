@@ -1,6 +1,10 @@
 export type DossierAutis = { id: string; nom: string; parentId: string | null };
 export type DossiersAutis = { revision: number; dossiers: DossierAutis[]; nomAccueil?: string };
+export type FicheAutis = { type: 'entreprise' | 'contact'; id: string; nom: string };
 export type Note = {
+  /** Fiche de l’OS à laquelle la note est rattachée. */
+  fiche?: FicheAutis | null;
+  taches?: { action: string; id: string; titre: string }[];
   dossierId?: string | null;
   nature?: 'idee' | 'reunion' | 'session';
   parties?: { id: string; titre: string; creeLe: string; debut: number; nombre: number }[];
@@ -48,7 +52,13 @@ export type Brouillon = Note & {
   capture?: { nombre: number; terminee: boolean };
 };
 export type Audio = { cle: string; note: string; rang: number; son: Blob };
-export type EtatServeur = { transcription: boolean; cerveau: boolean; relecture?: boolean };
+export type EtatServeur = {
+  transcription: boolean;
+  cerveau: boolean;
+  relecture?: boolean;
+  /** Espace de l’OS relié au carnet ; absent si le serveur ne l’est pas. */
+  os?: string;
+};
 export class ErreurAPI extends Error {
   constructor(
     message: string,

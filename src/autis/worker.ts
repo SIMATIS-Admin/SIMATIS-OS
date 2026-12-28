@@ -1,13 +1,15 @@
 import { ErreurRelecture, type Relire } from '../transcription/relecture.js';
 import { readFile, rm } from 'node:fs/promises';
 import type { Assembler } from './ecoute.js';
-import { NotesAutis, type Morceau, type NoteAutis } from './store.js';
+import { nomAutomatique, NotesAutis, type Morceau, type NoteAutis } from './store.js';
 
 type Transcrire = (sons: { audio: Buffer; mime: string }[]) => Promise<string>;
 type Exporter = (note: NoteAutis) => Promise<string>;
 // Trois morceaux de 10 s remplissent la fenêtre de 30 s du moteur. Le carnet continue d'envoyer
 // des morceaux courts : une coupure ne fait perdre que les dernières secondes.
 const MORCEAUX_PAR_LOT = 3;
+// Environ deux minutes de parole : en dessous, relire la note va plus vite que lire sa synthèse.
+const TEXTE_LONG = 1500;
 function prochainLot(morceaux: Morceau[]): Morceau[] {
   const debut = morceaux.findIndex((m) => m.etat === 'attente');
   if (debut < 0) return [];
@@ -25,7 +27,15 @@ export class TravailleurAutis {
     private exporter: Exporter | null,
     private relire: Relire | null = null,
     private reunir: Assembler | null = null,
+    private automatique: () => Promise<boolean> = () => Promise.resolve(false),
+    private signaler: (message: string) => void = () => {},
   ) {}
+  /** Dit la cause d’un échec quand elle est présentable ; le détail peut citer la note. */
+  private cause(etape: string, e: unknown) {
+    const connue = e instanceof ErreurRelecture ? e.message : '';
+    this.signaler(`${etape} : ${connue || (e instanceof Error ? e.name : 'erreur inconnue')}`);
+    return connue ? `${connue} ` : '';
+  }
   async reprendre() {
     for (const n of await this.notes.liste())
       await this.notes.modifier(n.id, (actuel) => ({
@@ -150,6 +160,14 @@ export class TravailleurAutis {
           }));
           try {
             const texte = await this.relire(entree, { titre: pret.titre });
+            const enchainer = !!texte.trim() && (await this.automatique().catch(() => false));
+            const titre =
+              enchainer && nomAutomatique(pret)
+                ? await this.relire(texte, { usage: 'titre' }).catch((e: unknown) => {
+                    this.cause('titre', e);
+                    return pret.titre;
+                  })
+                : pret.titre;
             await this.notes.modifier(n.id, (a) => {
               if (
                 a!.revision !== pret.revision ||
@@ -157,11 +175,23 @@ export class TravailleurAutis {
                 a!.relecture?.etat !== 'en_cours'
               )
                 return a!;
+              const revision = a!.revision + 1;
               return {
                 ...a!,
+                // Écrit avec le texte : une version de plus mettrait en conflit une saisie commencée.
+                titre,
                 texte,
                 relecture: { etat: 'corrige', brut },
-                revision: a!.revision + 1,
+                ...(enchainer && texte.length >= TEXTE_LONG
+                  ? {
+                      synthese: {
+                        etat: 'attente' as const,
+                        revision,
+                        texte: a!.synthese?.texte ?? '',
+                      },
+                    }
+                  : {}),
+                revision,
                 modifieLe: new Date().toISOString(),
               };
             });
@@ -175,9 +205,7 @@ export class TravailleurAutis {
                       etat: 'echec',
                       brut,
                       erreur:
-                        (e instanceof ErreurRelecture
-                          ? e.message + ' '
-                          : 'La relecture IA n’a pas abouti. ') +
+                        (this.cause('relecture', e) || 'La relecture IA n’a pas abouti. ') +
                         'Le texte brut et le son sont conservés.',
                     },
                   },
@@ -200,14 +228,14 @@ export class TravailleurAutis {
               ...a!,
               synthese: { etat: 'prete', revision, texte },
             }));
-          } catch {
+          } catch (e) {
+            const cause = this.cause('synthèse', e);
             await this.notes.modifier(n.id, (a) => ({
               ...a!,
               synthese: {
                 ...a!.synthese!,
                 etat: 'echec',
-                erreur:
-                  'La synthèse n’a pas abouti. La transcription et l’audio sont conservés ; réessayez.',
+                erreur: `La synthèse n’a pas abouti. ${cause}La transcription et l’audio sont conservés ; réessayez.`,
               },
             }));
           }
