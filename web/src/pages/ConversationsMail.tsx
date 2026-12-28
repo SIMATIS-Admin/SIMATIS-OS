@@ -15,7 +15,44 @@ export function texteMail(texte: string) {
   return zone.value;
 }
 
-export function documentMail(html: string) {
+type OptionsDocument = {
+  // Images jointes au texte, par identifiant (« cid: »).
+  integrees?: Record<string, string>;
+  // Images restées chez l'expéditeur : les charger lui signale la lecture.
+  distantes?: boolean;
+};
+const domaine = (adresse: string) => {
+  try {
+    return new URL(/^https?:/i.test(adresse) ? adresse : `https://${adresse}`).hostname
+      .toLowerCase()
+      .replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
+const identifiantImage = (src: string) => {
+  const brut = src.replace(/^cid:/i, '');
+  try {
+    return decodeURIComponent(brut);
+  } catch {
+    return brut;
+  }
+};
+// Le texte montre une adresse, le lien mène ailleurs : on écrit le vrai domaine.
+function dire(a: HTMLAnchorElement) {
+  const href = a.getAttribute('href');
+  if (!href) return;
+  a.title = href;
+  const texte = a.textContent?.trim() ?? '';
+  if (!/^https?:/i.test(href) || !/^(https?:\/\/)?[\w-]+(\.[\w-]+)+([/?#]\S*)?$/i.test(texte))
+    return;
+  const montre = domaine(texte);
+  const reel = domaine(href);
+  if (reel && montre !== reel && !reel.endsWith(`.${montre}`)) a.append(` (${reel})`);
+}
+
+// Avec `options`, le document sert la lecture des Mails ; sans, l'historique des fiches.
+export function documentMail(html: string, options?: OptionsDocument) {
   const clean = DOMPurify.sanitize(html, {
     WHOLE_DOCUMENT: true,
     FORBID_TAGS: [
@@ -41,12 +78,22 @@ export function documentMail(html: string) {
     a.setAttribute('target', '_blank');
     a.setAttribute('rel', 'noopener noreferrer');
     if (!/^(https?:|mailto:)/i.test(a.getAttribute('href') ?? '')) a.removeAttribute('href');
+    if (options) dire(a);
   });
   doc.querySelectorAll('img').forEach((img) => {
+    const src = img.getAttribute('src') ?? '';
+    const integree = /^cid:/i.test(src) ? options?.integrees?.[identifiantImage(src)] : undefined;
+    if (integree) img.setAttribute('src', integree);
+    if (options?.distantes && /^https:/i.test(src)) return;
     if (!/^data:image\/(png|jpeg|gif|webp);base64,/i.test(img.getAttribute('src') ?? '')) {
       img.removeAttribute('src');
-      img.setAttribute('alt', img.getAttribute('alt') || 'Image — ouvrir l’original pour la voir');
+      if (!options)
+        img.setAttribute(
+          'alt',
+          img.getAttribute('alt') || 'Image — ouvrir l’original pour la voir',
+        );
     }
+    if (options && !img.hasAttribute('alt')) img.setAttribute('alt', '');
   });
   // Outlook marks the start of quoted history, which continues in sibling nodes.
   const outlook = doc.querySelector('#divRplyFwdMsg');
@@ -74,7 +121,16 @@ export function documentMail(html: string) {
       node.replaceWith(details);
       details.append(summary, node);
     });
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>body{font:14px/1.6 Arial,sans-serif;color:#172b45;margin:16px;overflow-wrap:anywhere}img,table{max-width:100%}details{margin:12px 0}summary{cursor:pointer;color:#62748a}pre{white-space:pre-wrap}</style>${doc.head.innerHTML}</head><body>${doc.body.innerHTML}</body></html>`;
+  if (options) {
+    // Un mail transféré n'est qu'une citation : repliée, on croirait le mail vide.
+    const reste = doc.body.cloneNode(true) as HTMLElement;
+    reste.querySelectorAll('details, style').forEach((n) => n.remove());
+    if (!reste.textContent?.trim() && !reste.querySelector('img[src]'))
+      doc.querySelectorAll('body details').forEach((d) => d.setAttribute('open', ''));
+  }
+  const images = options?.distantes ? 'data: https:' : 'data:';
+  const marge = options ? '0' : '16px';
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; base-uri 'none'; form-action 'none'"><style>body{font:14px/1.6 Arial,sans-serif;color:#172b45;margin:${marge};overflow-wrap:anywhere}img,table{max-width:100%}details{margin:12px 0}summary{cursor:pointer;color:#62748a}pre{white-space:pre-wrap}</style>${doc.head.innerHTML}</head><body>${doc.body.innerHTML}</body></html>`;
 }
 
 export function regrouperMails(events: Evenement[]) {

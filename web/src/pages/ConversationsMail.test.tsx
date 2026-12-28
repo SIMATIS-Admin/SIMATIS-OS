@@ -158,3 +158,74 @@ describe('Conversations mail', () => {
     expect(await screen.findByText('Texte complet')).toBeTruthy();
   });
 });
+
+describe('Document d’un mail', () => {
+  const analyser = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+  const politique = (html: string) =>
+    analyser(html).querySelector('meta[http-equiv]')?.getAttribute('content') ?? '';
+  const PIEGE = `<html><head><meta http-equiv="refresh" content="0;url=https://piege.example/">
+    <base href="https://piege.example/"><link rel="stylesheet" href="https://piege.example/a.css"></head>
+    <body onload="alert(1)"><script>alert(1)</script><img src="x" onerror="alert(1)">
+    <img src="https://piege.example/pixel.gif" alt="Photo"><iframe src="https://piege.example/"></iframe>
+    <form action="https://piege.example/"><input name="mdp"><button>Valider</button></form>
+    <div style="background:url(https://piege.example/fond.png)">Texte du mail</div>
+    <a href="javascript:alert(1)">Annuler</a></body></html>`;
+
+  it.each([undefined, {}])('ne laisse rien d’actif ni de distant (options : %o)', (options) => {
+    const rendu = documentMail(PIEGE, options);
+    const doc = analyser(rendu);
+    expect(doc.querySelectorAll('script,iframe,form,input,button,base,link').length).toBe(0);
+    expect(doc.querySelectorAll('meta[http-equiv]').length).toBe(1);
+    expect(rendu).not.toMatch(/onerror|onload|javascript:|http-equiv="refresh"/i);
+    expect([...doc.images].some((i) => i.hasAttribute('src'))).toBe(false);
+    expect(doc.body.textContent).toContain('Texte du mail');
+    // Un fond en CSS reste écrit, mais la politique du document interdit de le charger.
+    expect(politique(rendu)).toContain("default-src 'none'");
+    expect(politique(rendu)).toMatch(/img-src data:;/);
+  });
+
+  it('affiche les images distantes seulement si on le demande', () => {
+    const rendu = documentMail(PIEGE, { distantes: true });
+    expect(analyser(rendu).querySelector('img[alt="Photo"]')?.getAttribute('src')).toBe(
+      'https://piege.example/pixel.gif',
+    );
+    expect(politique(rendu)).toMatch(/img-src data: https:;/);
+    expect(politique(rendu)).toContain("default-src 'none'");
+  });
+
+  it('met les images du mail à leur place', () => {
+    const image = 'data:image/png;base64,AAAA';
+    const rendu = documentMail(
+      '<img src="cid:photo%401"><img src="cid:absente" alt="Plan"><img src="https://a.example/x.png">',
+      { integrees: { 'photo@1': image } },
+    );
+    const images = [...analyser(rendu).images];
+    expect(images.map((i) => i.getAttribute('src'))).toEqual([image, null, null]);
+    // Une image masquée sans texte ne laisse pas de phrase au milieu du mail.
+    expect(images.map((i) => i.getAttribute('alt'))).toEqual(['', 'Plan', '']);
+  });
+
+  it('dit où mène un lien trompeur', () => {
+    const rendu = documentMail(
+      `<a href="https://piege.example/x">https://banque.example</a>
+       <a href="https://www.acme.example/page">acme.example/page</a>
+       <a href="https://suivi.example/z">Lire la suite</a>`,
+      {},
+    );
+    const liens = [...analyser(rendu).querySelectorAll('a')];
+    expect(liens.map((a) => a.textContent)).toEqual([
+      'https://banque.example (piege.example)',
+      'acme.example/page',
+      'Lire la suite',
+    ]);
+    expect(liens[2]?.getAttribute('title')).toBe('https://suivi.example/z');
+  });
+
+  it('montre un mail transféré, dont tout le texte est cité', () => {
+    const cite = '<div class="gmail_quote">Message transféré, à lire</div>';
+    const replie = (html: string) =>
+      analyser(documentMail(html, {})).querySelector('details')?.hasAttribute('open');
+    expect(replie(cite)).toBe(true);
+    expect(replie(`<p>Ma réponse</p>${cite}`)).toBe(false);
+  });
+});

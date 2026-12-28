@@ -65,3 +65,18 @@ export function teinteLibelle(fond: string | null): string {
   while (contrasteSurBlanc(rvb) < 5.5) rvb = rvb.map((c) => Math.floor(c * 0.92));
   return `#${rvb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
+
+export const initiales = (nom: string) =>
+  nom
+    .split(/\s+/)
+    .filter((mot) => /^\p{L}/u.test(mot))
+    .slice(0, 2)
+    .map((mot) => mot[0])
+    .join('')
+    .toUpperCase();
+export function taille(octets: number): string {
+  if (octets < 1024) return `${octets}${ESPACE}o`;
+  const ko = octets / 1024;
+  const [valeur, unite] = ko < 1024 ? [Math.round(ko), 'Ko'] : [ko / 1024, 'Mo'];
+  return `${valeur.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}${ESPACE}${unite}`;
+}

@@ -21,6 +21,26 @@ export type LigneMail = {
   libelles: string[];
 };
 export type PageMails = { aRepondre: LigneMail[]; lignes: LigneMail[]; suite: string | null };
+export type MessageMail = {
+  id: string;
+  de: Adresse | null;
+  a: Adresse[];
+  cc: Adresse[];
+  recuLe: string;
+  deMoi: boolean;
+  brouillon: boolean;
+  extrait: string;
+  texte: string | null;
+  html: string | null;
+  tronque: boolean;
+  pieces: { id: string; nom: string; type: string; taille: number; integree: boolean }[];
+};
+export type ConversationMail = {
+  ligne: LigneMail;
+  messages: MessageMail[];
+  attendReponse: boolean;
+  lien: string;
+};
 export type LibelleMail = {
   id: string;
   nom: string;
@@ -63,3 +83,19 @@ export const fetchPageMails = (
   for (const [cle, valeur] of Object.entries(o)) if (valeur) params.set(cle, valeur);
   return request<PageMails>(mails(slug, `?${params.toString()}`));
 };
+
+const conversation = (slug: string, id: string) =>
+  mails(slug, `/conversations/${encodeURIComponent(id)}`);
+export const fetchConversation = (slug: string, id: string) =>
+  request<ConversationMail>(conversation(slug, id));
+export const marquerSansReponse = (slug: string, id: string, oui: boolean) =>
+  request<object>(`${conversation(slug, id)}/sans-reponse`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ oui }),
+  });
+// Images placées dans le texte, par identifiant.
+export const fetchImagesMail = (slug: string, id: string) =>
+  request<Record<string, string>>(mails(slug, `/messages/${encodeURIComponent(id)}/images`));
+export const adressePiece = (slug: string, id: string) =>
+  mails(slug, `/pieces/${encodeURIComponent(id)}`);

@@ -1,14 +1,350 @@
-import type { LibelleMail, LigneMail } from '../../messages.js';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ApiError } from '../../api.js';
+import { Icon } from '../../icons.js';
+import {
+  adressePiece,
+  fetchConversation,
+  fetchImagesMail,
+  marquerSansReponse,
+  type Adresse,
+  type ConversationMail,
+  type LibelleMail,
+  type LigneMail,
+  type MessageMail,
+} from '../../messages.js';
+import { CorpsHtml, CorpsTexte } from './Corps.js';
+import { Etiquette } from './Etiquette.js';
+import { Silhouettes } from './Liste.js';
+import { adresseMail } from './onglets.js';
+import { initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
 
 type Props = {
   slug: string;
   id: string;
+  // Conversations de la liste d'où l'on vient, dans l'ordre ; `encore` : elle continue.
   ordre: LigneMail[];
+  encore: boolean;
   libelles: LibelleMail[];
+  // Adresse de la boîte.
+  moi: string;
   tour: number;
   retour: string;
   onSuivante: () => void;
+  onChange: () => void;
 };
-export function Lecture({ id }: Props) {
-  return <section>{id}</section>;
+// Conversations restantes à partir desquelles la suite de la liste se charge.
+const AVANCE = 3;
+
+export function Lecture({
+  slug,
+  id,
+  ordre,
+  encore,
+  libelles,
+  moi,
+  tour,
+  retour,
+  onSuivante,
+  onChange,
+}: Props) {
+  const [lue, setLue] = useState<ConversationMail | null>(null);
+  const [echec, setEchec] = useState<'absente' | 'panne' | null>(null);
+  const [retiree, setRetiree] = useState(false);
+  const [refus, setRefus] = useState(false);
+  const titre = useRef<HTMLHeadingElement>(null);
+  const defile = useRef<HTMLDivElement>(null);
+  const jeton = useRef(0);
+
+  const charger = useCallback(async () => {
+    const mien = ++jeton.current;
+    try {
+      const c = await fetchConversation(slug, id);
+      if (mien !== jeton.current) return;
+      setLue(c);
+      setEchec(null);
+    } catch (e) {
+      if (mien !== jeton.current) return;
+      setEchec(e instanceof ApiError && e.status === 404 ? 'absente' : 'panne');
+    }
+  }, [slug, id]);
+  useEffect(() => {
+    void charger();
+  }, [charger, tour]);
+  const affichee = lue !== null;
+  useLayoutEffect(() => {
+    if (!affichee) return;
+    titre.current?.focus({ preventScroll: true });
+    // Un long fil s'ouvre sur son dernier message, le seul déplié.
+    const d = defile.current;
+    const dernier = d?.querySelector<HTMLElement>('.mails-message:last-of-type');
+    if (d && dernier && dernier.offsetTop > d.clientHeight * 0.7)
+      d.scrollTop = dernier.offsetTop - 12;
+  }, [affichee]);
+
+  const rang = ordre.findIndex((l) => l.id === id);
+  const presqueAuBout = encore && rang >= 0 && rang >= ordre.length - AVANCE;
+  useEffect(() => {
+    if (presqueAuBout) onSuivante();
+    // Une demande par page chargée.
+  }, [presqueAuBout, ordre.length]);
+
+  const repondu = async (sansReponse: boolean) => {
+    setRefus(false);
+    try {
+      await marquerSansReponse(slug, id, sansReponse);
+      setRetiree(sansReponse);
+      onChange();
+    } catch {
+      setRefus(true);
+    }
+  };
+  const aller = (l: LigneMail | undefined) => {
+    if (l) location.hash = adresseMail(slug, l.id);
+  };
+
+  const outils = (
+    <div className="mails-outils">
+      <a
+        className="mails-bouton"
+        href={retour}
+        aria-label="Retour à la liste"
+        title="Retour à la liste"
+      >
+        <Icon name="left" />
+      </a>
+      <span className="mails-pousse" />
+      {rang >= 0 && (
+        <span className="mails-rang">
+          {nombre(rang + 1)} sur {encore && 'plus de '}
+          {nombre(ordre.length)}
+        </span>
+      )}
+      <button
+        type="button"
+        className="mails-bouton"
+        aria-label="Conversation précédente"
+        title="Conversation précédente"
+        disabled={rang <= 0}
+        onClick={() => aller(ordre[rang - 1])}
+      >
+        <Icon name="avant" />
+      </button>
+      <button
+        type="button"
+        className="mails-bouton"
+        aria-label="Conversation suivante"
+        title="Conversation suivante"
+        disabled={rang < 0 || rang >= ordre.length - 1}
+        onClick={() => aller(ordre[rang + 1])}
+      >
+        <Icon name="apres" />
+      </button>
+    </div>
+  );
+
+  if (echec === 'absente' || (echec && !lue))
+    return (
+      <section className="mails-lecture" aria-label="Conversation">
+        {outils}
+        <div className="messages-vide">
+          <h2>
+            {echec === 'absente'
+              ? 'Cette conversation n’est plus dans votre boîte'
+              : 'Cette conversation ne se charge pas'}
+          </h2>
+          <p>
+            {echec === 'absente'
+              ? 'Elle a été supprimée dans Gmail depuis la dernière copie.'
+              : 'Le serveur de l’OS n’a pas répondu.'}
+          </p>
+          {echec === 'absente' ? (
+            <a className="btn" href={retour}>
+              Revenir à la liste
+            </a>
+          ) : (
+            <button type="button" className="btn" onClick={() => void charger()}>
+              Réessayer
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  if (!lue)
+    return (
+      <section className="mails-lecture" aria-label="Conversation">
+        {outils}
+        <Silhouettes />
+      </section>
+    );
+
+  const { ligne, messages, lien } = lue;
+  const attend = lue.attendReponse && !retiree;
+  return (
+    <section className="mails-lecture" aria-label={objetDe(ligne)}>
+      {outils}
+      <div className="mails-defile" ref={defile}>
+        <div className="mails-fil">
+          <header>
+            <h2 ref={titre} tabIndex={-1}>
+              {objetDe(ligne)}
+            </h2>
+            {ligne.suivi && (
+              <span className="mails-suivi">
+                <Icon name="star" />
+                <span className="sr-only">Suivi</span>
+              </span>
+            )}
+            <p>
+              {libelles
+                .filter((l) => ligne.libelles.includes(l.id))
+                .map((l) => (
+                  <Etiquette key={l.id} libelle={l} />
+                ))}
+            </p>
+          </header>
+          {messages.map((m, i) => (
+            <Message
+              key={m.id}
+              slug={slug}
+              m={m}
+              moi={moi}
+              ouvertAuDepart={i === messages.length - 1}
+            />
+          ))}
+          <div className="mails-actions">
+            <a
+              className={`btn${attend ? ' primary' : ''}`}
+              href={lien}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Répondre dans Gmail
+              <Icon name="external" />
+              <span className="sr-only">(nouvel onglet)</span>
+            </a>
+            {attend && (
+              <button type="button" className="btn ghost" onClick={() => void repondu(true)}>
+                Pas de réponse à faire
+              </button>
+            )}
+            {retiree && (
+              <p role="status">
+                <span>Retiré de « À répondre ».</span>{' '}
+                <button type="button" className="mails-lien" onClick={() => void repondu(false)}>
+                  Annuler
+                </button>
+              </p>
+            )}
+          </div>
+          {refus && (
+            <p role="alert" className="mails-erreur">
+              Votre choix n’a pas été enregistré. Réessayez dans un instant.
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const liste = (gens: Adresse[], moi: string) =>
+  gens.map((g) => (g.adresse.toLowerCase() === moi ? 'moi' : nomDe(g))).join(', ');
+const AUCUNE: Record<string, string> = {};
+
+function Message({
+  slug,
+  m,
+  moi,
+  ouvertAuDepart,
+}: {
+  slug: string;
+  m: MessageMail;
+  moi: string;
+  ouvertAuDepart: boolean;
+}) {
+  const [ouvert, setOuvert] = useState(ouvertAuDepart);
+  const [distantes, setDistantes] = useState(false);
+  const [integrees, setIntegrees] = useState(AUCUNE);
+  const [sansImages, setSansImages] = useState(false);
+  const html = m.html ?? '';
+  const aPlacer = ouvert && /cid:/i.test(html) && m.pieces.some((p) => p.integree);
+  useEffect(() => {
+    if (!aPlacer) return;
+    let actuel = true;
+    fetchImagesMail(slug, m.id).then(
+      (images) => actuel && setIntegrees(images),
+      () => actuel && setSansImages(true),
+    );
+    return () => {
+      actuel = false;
+    };
+  }, [slug, m.id, aPlacer]);
+
+  const nom = m.deMoi ? 'Moi' : m.de ? nomDe(m.de) : 'Expéditeur inconnu';
+  const recu = [
+    !m.deMoi && m.de?.nom ? m.de.adresse : '',
+    m.a.length > 0 ? `à ${liste(m.a, moi)}` : '',
+    m.cc.length > 0 ? `copie à ${liste(m.cc, moi)}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const masquees =
+    !distantes && /<img[^>]+src\s*=\s*["']?\s*https:|url\(\s*["']?https:/i.test(html);
+  const pieces = m.pieces.filter((p) => !p.integree);
+
+  return (
+    <article className="mails-message">
+      <button type="button" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
+        <span className={`mails-avatar${m.deMoi ? ' moi' : ''}`} aria-hidden="true">
+          {initiales(m.deMoi && m.de ? nomDe(m.de) : nom) || <Icon name="personne" />}
+        </span>
+        <span className="mails-entete">
+          <b>
+            {nom}
+            {m.brouillon && <em> Brouillon</em>}
+          </b>{' '}
+          <small title={ouvert ? recu : undefined}>{ouvert ? recu : m.extrait}</small>
+        </span>{' '}
+        <time dateTime={m.recuLe}>{quandLong(m.recuLe)}</time>
+      </button>
+      {ouvert && (
+        <div className="mails-corps">
+          {masquees && (
+            <p className="mails-images">
+              <Icon name="info" />
+              <span>Images masquées : les afficher signalerait votre lecture.</span>
+              <button type="button" className="mails-lien" onClick={() => setDistantes(true)}>
+                Afficher les images
+              </button>
+            </p>
+          )}
+          {m.html ? (
+            <CorpsHtml html={m.html} integrees={integrees} distantes={distantes} />
+          ) : m.texte?.trim() ? (
+            <CorpsTexte texte={m.texte} />
+          ) : (
+            <p className="mails-images">Ce mail n’a pas de texte.</p>
+          )}
+          {sansImages && (
+            <p className="mails-images">Les images jointes au texte ne se chargent pas.</p>
+          )}
+          {m.tronque && (
+            <p className="mails-images">Ce mail est très long, la fin se lit dans Gmail.</p>
+          )}
+          {pieces.length > 0 && (
+            <ul className="mails-pieces" aria-label="Pièces jointes">
+              {pieces.map((p) => (
+                <li key={p.id}>
+                  <a href={adressePiece(slug, p.id)} download={p.nom} title={p.nom}>
+                    <Icon name="file" />
+                    <span>{p.nom}</span> <small>{taille(p.taille)}</small>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </article>
+  );
 }

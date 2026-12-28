@@ -115,10 +115,13 @@ export function Mails({ slug, boite, vue, q, conversation }: Props) {
           slug={slug}
           id={conversation}
           ordre={pages.ordre}
+          encore={Boolean(pages.page?.suite)}
+          moi={etat.adresse}
           libelles={libelles}
           tour={boite.tour}
           retour={adresseMails(slug, liste)}
           onSuivante={pages.suivante}
+          onChange={() => void boite.actualiser()}
         />
       )}
     </div>

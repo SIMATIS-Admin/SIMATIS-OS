@@ -1,4 +1,10 @@
-import type { BoiteCopiee, ColonneMails, LibelleMail, LigneMail } from '../../messages.js';
+import type {
+  BoiteCopiee,
+  ColonneMails,
+  LibelleMail,
+  LigneMail,
+  MessageMail,
+} from '../../messages.js';
 
 // Données fictives des tests de l'écran Mails.
 export const ligneMail = (id: string, plus: Partial<LigneMail> = {}): LigneMail => ({
@@ -37,5 +43,20 @@ export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => 
   suivis: 0,
   brouillons: 0,
   libelles: [],
+  ...plus,
+});
+export const messageMail = (id: string, plus: Partial<MessageMail> = {}): MessageMail => ({
+  id,
+  de: { nom: 'Paul Fictif', adresse: 'paul@acme.example' },
+  a: [{ nom: 'Moi', adresse: 'moi@exemple.example' }],
+  cc: [],
+  recuLe: '2026-12-01T09:00:00.000Z',
+  deMoi: false,
+  brouillon: false,
+  extrait: `Extrait ${id}`,
+  texte: `Texte ${id}`,
+  html: null,
+  tronque: false,
+  pieces: [],
   ...plus,
 });
