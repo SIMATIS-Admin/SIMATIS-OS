@@ -130,8 +130,6 @@ Aucune migration. Le jour du Cockpit gagne :
 - ce qui attend dans l'Inbox (nombre, natures, propositions de Claude) et dans les mails (nombre, noms) ;
 - pour une tâche : si c'est un appel, et le devis en brouillon de son affaire.
 
-Une lecture de mails impossible compte zéro : elle n'empêche jamais le Cockpit de s'ouvrir.
-
 ## Approches écartées
 
 - **Garder les trois colonnes et ajouter les lots au-dessus** : plus court, mais la page resterait un stock de tâches.

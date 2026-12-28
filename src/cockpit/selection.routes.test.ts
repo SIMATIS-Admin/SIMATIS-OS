@@ -10,8 +10,11 @@ import { contacts, opportunites, rendezVous, taches } from '../crm/schema.js';
 import { SOURCE_CRM_OS } from '../crm/source.js';
 import { marquerFait } from '../pilotage/brief.js';
 import { withInstance } from '../db/context.js';
+import { devis } from '../conversion/schema.js';
 import { sujets } from '../inbox/schema.js';
+import { compterInbox } from '../inbox/service.js';
 import type { Instance } from '../instances/schema.js';
+import { mailBoites, mailConversations } from '../messages/schema.js';
 import { createInstance } from '../instances/service.js';
 import { reglageParDefaut } from '../prospection/campagnes.js';
 import { prospectionBrouillons, prospectionCampagnes } from '../prospection/schema.js';
@@ -140,6 +143,8 @@ describe('Cockpit : sélection du jour', () => {
       ['B - Marc - Commerce', true],
       ['V - Client fictif x Simatis', false],
     ]);
+    // Un vrai rendez-vous mène à sa fiche ; un créneau réservé n'en a pas.
+    expect(s.agenda.map((a) => a.lien)).toEqual([null, '#/se-propre/fiche/rdv/v']);
     expect(s.off).toBe(false);
     expect(s.candidats[0]?.titre).toBe('Relance fictive');
     // Le créneau terminé, le thème ne joue plus.
@@ -445,9 +450,10 @@ describe('Cockpit : sélection du jour', () => {
         attendees: [{ email: 'moi@exemple.test', self: true, responseStatus: 'declined' }],
       },
     ];
-    expect((await lire()).agenda.map((a) => [a.titre, a.debut])).toEqual([
-      ['os:sans-copie', '2027-01-12T10:00:00.000Z'],
-      ['Copie déplacée', '2027-01-12T14:00:00.000Z'],
+    // La fiche s'ouvre dans l'espace qui porte le rendez-vous, même lu dans Google.
+    expect((await lire()).agenda.map((a) => [a.titre, a.debut, a.lien])).toEqual([
+      ['os:sans-copie', '2027-01-12T10:00:00.000Z', '#/se-propre/fiche/rdv/os%3Asans-copie'],
+      ['Copie déplacée', '2027-01-12T14:00:00.000Z', '#/se-mandat/fiche/rdv/os%3Adeplace'],
     ]);
   });
 
@@ -479,6 +485,113 @@ describe('Cockpit : sélection du jour', () => {
       ),
     );
     expect((await lire()).candidats.map((c) => c.titre)).toEqual(['Sujet autre']);
+  });
+
+  it('dit ce qui attend dans l’Inbox, dans tout le périmètre, comme son compteur', async () => {
+    const deposer = (i: Instance, lignes: Partial<typeof sujets.$inferInsert>[]) =>
+      withInstance(t.owner.db, i.id, (tx) =>
+        tx.insert(sujets).values(
+          lignes.map((l, n) => ({
+            instanceId: i.id,
+            cle: `attente:${n}`,
+            titre: `Entrée ${n}`,
+            type: 'autre' as const,
+            origine: 'os' as const,
+            ...l,
+          })),
+        ),
+      );
+    const tri = {
+      etat: 'propose' as const,
+      decision: 'classer' as const,
+      raison: 'Fictif',
+      proposeLe: DIX_HEURES.toISOString(),
+      doublonDe: null,
+      echeance: null,
+    };
+    await deposer(propre, [
+      { type: 'compte_rendu', origine: 'os' },
+      { type: 'compte_rendu', origine: 'agenda', tri },
+      { type: 'mail_a_repondre', origine: 'linkedin', tri: { ...tri, etat: 'acquitte' } },
+      { type: 'a_valider' },
+      { statut: 'traite' },
+    ]);
+    await deposer(mandat, [{ type: 'autre', origine: 'test-vma' }, { type: 'compte_rendu' }]);
+    const { attente } = (await appel('GET', `jour?jour=${JOUR}`)).body;
+    expect(attente.inbox).toEqual({
+      n: await compterInbox(t.app.db, propre),
+      natures: { visio: 2, compte_rendu: 1, linkedin: 1, a_valider: 1, test: 1 },
+      proposees: 1,
+    });
+    expect(attente.inbox.n).toBe(6);
+  });
+
+  it('nomme ceux qui attendent une réponse dans la boîte du pilote, une fois chacun', async () => {
+    const boite = async (i: Instance, lignes: [string, string | null, boolean][]) =>
+      withInstance(t.owner.db, i.id, async (tx) => {
+        const [b] = await tx
+          .insert(mailBoites)
+          .values({ instanceId: i.id, adresse: `${i.slug}@exemple.test` })
+          .returning({ id: mailBoites.id });
+        await tx.insert(mailConversations).values(
+          lignes.map(([adresse, nom, attendReponse], n) => ({
+            instanceId: i.id,
+            boiteId: b!.id,
+            cleFil: `fil-${n}`,
+            interlocuteurs: [{ adresse, nom }],
+            enBoite: true,
+            attendReponse,
+            dernierAt: new Date(DIX_HEURES.getTime() - n * 3_600_000),
+          })),
+        );
+      });
+    await boite(propre, [
+      ['camille@exemple.test', 'Camille Exemple', true],
+      ['louis@exemple.test', null, true],
+      ['camille@exemple.test', 'Camille Exemple', true],
+      ['nadia@exemple.test', 'Nadia Exemple', false],
+      ['paul@exemple.test', 'Paul Exemple', true],
+      ['rose@exemple.test', 'Rose Exemple', true],
+    ]);
+    await boite(mandat, [['autre@exemple.test', 'Autre Exemple', true]]);
+    const { attente } = (await appel('GET', `jour?jour=${JOUR}`)).body;
+    expect(attente.mails).toEqual({
+      n: 5,
+      noms: ['Camille Exemple', 'louis@exemple.test', 'Paul Exemple'],
+    });
+  });
+
+  it('une tâche de devis ouvre le dernier brouillon de son affaire, jamais un devis parti', async () => {
+    const affaire = async (statuts: ('brouillon' | 'transmis')[]) =>
+      withInstance(t.owner.db, mandat.id, async (tx) => {
+        const base = { instanceId: mandat.id };
+        const [o] = await tx
+          .insert(opportunites)
+          .values({ ...base, titre: 'Affaire au devis', etape: 'detection' })
+          .returning({ id: opportunites.id });
+        const lignes = [];
+        for (const [n, statut] of statuts.entries())
+          lignes.push(
+            ...(await tx
+              .insert(devis)
+              .values({
+                ...base,
+                opportuniteId: o!.id,
+                numero: `${o!.id}-${n}`,
+                statut,
+                createdAt: new Date(DIX_HEURES.getTime() + n * 1000),
+              })
+              .returning({ id: devis.id })),
+          );
+        return { id: o!.id, devis: lignes.map((l) => l.id) };
+      });
+    const avec = await affaire(['brouillon', 'brouillon', 'transmis']);
+    const parti = await affaire(['transmis']);
+    await creer(mandat, 'Devis à finir', { opportuniteId: avec.id });
+    await creer(mandat, 'Devis parti', { opportuniteId: parti.id });
+    const lus = new Map((await lire()).candidats.map((c) => [c.titre, c.ecran]));
+    expect(lus.get('Devis à finir')).toBe(`#/se-mandat/devis/ouvrir/${avec.devis[1]}`);
+    expect(lus.get('Devis parti')).toBeUndefined();
   });
 
   it('report d’un lot : tout ou rien', async () => {

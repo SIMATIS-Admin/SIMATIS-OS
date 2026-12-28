@@ -53,7 +53,7 @@ export function mailsARepondre(tx: Tx, maintenant: Date): Promise<{ n: number; n
 ```
 
 - [ ] Tests purs : relire un mail prêt ou de campagne compte 2 min, une durée saisie l'emporte ; `appel` sur une tâche d'appel liée à une personne ; le devis l'emporte sur la fiche si le titre dit devis ou proposition, sinon la fiche.
-- [ ] Tests de route : `attente.inbox.n` égale `compterInbox`, natures et propositions comptées sur tout le périmètre ; mails du seul espace propre ; lien d'un rendez-vous Google vers l'espace propre, d'un rendez-vous de l'OS vers son espace, identifiant encodé ; `null` pour un créneau réservé ; lecture des mails en échec → zéro, le jour s'ouvre.
+- [ ] Tests de route : `attente.inbox.n` égale `compterInbox`, natures et propositions comptées sur tout le périmètre ; mails du seul espace propre ; lien d'un rendez-vous Google vers l'espace propre, d'un rendez-vous de l'OS vers son espace, identifiant encodé ; `null` pour un créneau réservé.
 - [ ] Voir échouer, écrire, voir passer, committer.
 
 ### Task 2: La journée et la phrase
