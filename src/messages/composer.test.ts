@@ -95,11 +95,23 @@ describe('Composition d’un mail', () => {
     expect(m).toContain('width="420"');
     expect(m).toContain('href="https://exemple.example/?a=1&amp;b=2"');
     expect(m).toContain('alt="Marc &quot;Fictif&quot;"');
-    expect(m).toMatch(/Content-Id: <signature>/i);
+    expect(m).toMatch(/Content-Id: <signature-abc@exemple.example>/i);
     const [texte, signature, citation] = ['À jeudi</p>', 'cid:signature', '<blockquote>'].map((x) =>
       m.indexOf(x),
     );
     expect(texte! < signature! && signature! < citation!).toBe(true);
+  });
+
+  it('ne confond pas sa signature avec celle d’un mail cité', async () => {
+    const signature = { typeMime: 'image/png', contenu: Buffer.from('nouvelle') };
+    const m = await brut({
+      signature: { ...signature, largeur: 480, lien: null, alt: 'S' },
+      citation: '<img src="cid:signature">',
+      images: [{ cid: 'signature', type: 'image/png', contenu: Buffer.from('ancienne') }],
+    });
+    const cids = [...m.matchAll(/^Content-Id: <([^>]+)>/gim)].map((x) => x[1]);
+    expect(cids).toHaveLength(2);
+    expect(new Set(cids).size).toBe(2);
   });
 
   it('joint les pièces sous leur nom accentué, et les images du mail cité', async () => {

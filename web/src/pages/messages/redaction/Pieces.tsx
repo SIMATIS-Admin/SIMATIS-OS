@@ -3,6 +3,7 @@ import { ApiError } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import { joindrePiece, retirerPiece, type RedactionMail } from '../../../messages.js';
 import { taille } from '../textes.js';
+import { estAilleurs, type Gardien } from './gardien.js';
 
 // Même limite que le serveur : au-delà, les messageries refusent le mail.
 const MAX = 20 * 1024 * 1024;
@@ -14,6 +15,7 @@ export function usePieces(
   slug: string,
   r: RedactionMail,
   poser: (plus: Partial<RedactionMail>) => void,
+  gardien: Gardien,
 ) {
   const [ajouts, setAjouts] = useState<Ajout[]>([]);
   const [erreur, setErreur] = useState('');
@@ -21,7 +23,14 @@ export function usePieces(
   const compteur = useRef(0);
   const total = [...r.pieces, ...ajouts].reduce((somme, p) => somme + p.taille, 0);
 
-  const noter = (e: unknown, sinon: string) => setErreur(e instanceof ApiError ? e.message : sinon);
+  const noter = (e: unknown, sinon: string) => {
+    if (estAilleurs(e)) gardien.dire('ailleurs');
+    else setErreur(e instanceof ApiError ? e.message : sinon);
+  };
+  const recevoir = ({ pieces, modifieLe }: RedactionMail) => {
+    poser({ pieces });
+    gardien.voir(modifieLe);
+  };
   const joindre = (fichiers: File[]) => {
     setErreur('');
     let somme = total;
@@ -32,7 +41,7 @@ export function usePieces(
       setAjouts((a) => [...a, ajout]);
       // L'un après l'autre : chaque réponse porte la liste entière.
       file.current = file.current
-        .then(async () => poser({ pieces: (await joindrePiece(slug, r.id, f)).pieces }))
+        .then(async () => recevoir(await joindrePiece(slug, r.id, f, gardien.vu)))
         .catch((e: unknown) => noter(e, `« ${f.name} » n’a pas pu être joint. Réessayez.`))
         .finally(() => setAjouts((a) => a.filter((x) => x.cle !== ajout.cle)));
     }
@@ -40,7 +49,7 @@ export function usePieces(
   const retirer = (id: string) => {
     setErreur('');
     file.current = file.current
-      .then(async () => poser({ pieces: (await retirerPiece(slug, r.id, id)).pieces }))
+      .then(async () => recevoir(await retirerPiece(slug, r.id, id, gardien.vu)))
       .catch((e: unknown) => noter(e, 'La pièce n’a pas été retirée. Réessayez.'));
   };
   return { ajouts, erreur, joindre, retirer };

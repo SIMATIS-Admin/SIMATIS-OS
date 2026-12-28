@@ -10,6 +10,7 @@ vi.mock('../../../messages.js', () => ({
   creerRedaction: vi.fn(),
   modifierRedaction: vi.fn(),
   supprimerRedaction: vi.fn(),
+  retirerSiVide: vi.fn(),
   envoyerRedaction: vi.fn(),
   annulerEnvoi: vi.fn(),
   fetchRedaction: vi.fn(),
@@ -33,6 +34,7 @@ import {
   fetchRedaction,
   fetchRedactions,
   modifierRedaction,
+  retirerSiVide,
   supprimerRedaction,
   type RedactionMail,
 } from '../../../messages.js';
@@ -86,6 +88,7 @@ describe('Écrire depuis les Mails', () => {
     vi.mocked(envoyerRedaction).mockReset();
     vi.mocked(modifierRedaction).mockReset().mockResolvedValue(redactionMail());
     vi.mocked(supprimerRedaction).mockReset().mockResolvedValue({});
+    vi.mocked(retirerSiVide).mockReset().mockResolvedValue({});
     vi.mocked(creerRedaction).mockReset();
   });
   afterEach(() => {
@@ -209,6 +212,25 @@ describe('Écrire depuis les Mails', () => {
     fireEvent.click(bouton('Supprimer le brouillon'));
     await passer(10_000);
     expect(vi.mocked(supprimerRedaction).mock.calls).toEqual([['demo', r.id]]);
+  });
+
+  it('remontre un brouillon fermé vide ici, mais écrit sur un autre écran', async () => {
+    const r = neuve();
+    vi.mocked(creerRedaction).mockResolvedValue(r);
+    await ouvrir({ vue: 'brouillons' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nouveau mail' })[0]!);
+    await passer(0);
+    vi.mocked(retirerSiVide).mockRejectedValue(
+      new ApiError('Modifié ailleurs.', 409, { ailleurs: true }),
+    );
+    vi.mocked(fetchRedactions).mockResolvedValue([
+      { ...r, a: [paul], objet: 'Écrit au téléphone', corps: 'Bonjour' },
+    ]);
+    fireEvent.click(bouton('Garder et fermer'));
+    await passer(1_000);
+    expect(vi.mocked(retirerSiVide).mock.calls).toEqual([['demo', r.id]]);
+    expect(supprimerRedaction).not.toHaveBeenCalled();
+    expect(bouton(/Écrit au téléphone/)).toBeTruthy();
   });
 
   it('range à part ce qui est à finir et ce qui est programmé', async () => {

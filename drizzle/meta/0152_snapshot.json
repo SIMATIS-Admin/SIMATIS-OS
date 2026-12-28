@@ -1,5 +1,5 @@
 {
-  "id": "d0662451-3b4f-40f8-833a-8054d9b17a3d",
+  "id": "11f96f07-52f6-42f7-848f-fac2dd5b1abb",
   "prevId": "4a91c907-1b95-416e-9748-ad0ed538fb82",
   "version": "7",
   "dialect": "postgresql",
@@ -13198,9 +13198,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "piece_id": {
-          "name": "piece_id",
-          "type": "uuid",
+        "cle_message": {
+          "name": "cle_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cle_piece": {
+          "name": "cle_piece",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -13242,19 +13248,6 @@
           "tableTo": "mail_redactions",
           "columnsFrom": [
             "redaction_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mail_redaction_pieces_piece_id_mail_pieces_id_fk": {
-          "name": "mail_redaction_pieces_piece_id_mail_pieces_id_fk",
-          "tableFrom": "mail_redaction_pieces",
-          "tableTo": "mail_pieces",
-          "columnsFrom": [
-            "piece_id"
           ],
           "columnsTo": [
             "id"
@@ -13450,6 +13443,12 @@
         "envoye_at": {
           "name": "envoye_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ecran": {
+          "name": "ecran",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

@@ -1,12 +1,18 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ApiError, urlImageSignature, type SignatureProspection } from '../../../api.js';
 import { Icon } from '../../../icons.js';
-import { creerRedaction, envoyerRedaction, type RedactionMail } from '../../../messages.js';
+import {
+  creerRedaction,
+  envoyerRedaction,
+  fetchRedaction,
+  type RedactionMail,
+} from '../../../messages.js';
 import { CorpsHtml } from '../Corps.js';
 import { Choix, Menu } from '../Menu.js';
 import { nomDe, quandLong } from '../textes.js';
 import { Destinataires } from './Destinataires.js';
 import { Editeur, type PoigneeEditeur } from './Editeur.js';
+import { estAilleurs } from './gardien.js';
 import { Pieces, usePieces } from './Pieces.js';
 import { moments } from './plusTard.js';
 import { useRedaction } from './useRedaction.js';
@@ -34,7 +40,13 @@ const SANS_IMAGE: Record<string, string> = {};
 const PAS_GARDE =
   'Le serveur de l’OS ne répond pas. Votre texte est là : réessayez dans un instant.';
 
-export function Redaction({
+// Une nouvelle version, écrite sur un autre écran, repart d'un éditeur neuf.
+export function Redaction(p: Props) {
+  const [version, setVersion] = useState(p.depart);
+  return <Ecriture key={version.modifieLe} {...p} depart={version} onVersion={setVersion} />;
+}
+
+function Ecriture({
   slug,
   depart,
   forme,
@@ -46,9 +58,10 @@ export function Redaction({
   onPartie,
   onJeter,
   onFermer,
-}: Props) {
+  onVersion,
+}: Props & { onVersion: (r: RedactionMail) => void }) {
   const { r, etat, changer, poser, gardien } = useRedaction(slug, depart);
-  const pieces = usePieces(slug, r, poser);
+  const pieces = usePieces(slug, r, poser, gardien);
   const reponse = r.mode === 'repondre' || r.mode === 'tous';
   const [champs, setChamps] = useState(!reponse);
   const [copies, setCopies] = useState({ cc: depart.cc.length > 0, cci: depart.cci.length > 0 });
@@ -82,18 +95,20 @@ export function Redaction({
     setRefus('');
     try {
       if (!(await gardien.garder())) {
-        if (gardien.etat !== 'ferme') setRefus(PAS_GARDE);
+        if (!gardien.arrete) setRefus(PAS_GARDE);
         return;
       }
-      const partie = await envoyerRedaction(slug, r.id, {
+      const options = {
         ...(le ? { le: le.toISOString() } : {}),
         ...(doutes.length > 0 ? { malgre: true } : {}),
-      });
+      };
+      const partie = await envoyerRedaction(slug, r.id, options, gardien.vu);
       gardien.oublier();
       onPartie(partie);
     } catch (e) {
       const oublis = e instanceof ApiError ? e.corps.aConfirmer : undefined;
-      if (Array.isArray(oublis)) setDoutes(oublis.map(String));
+      if (estAilleurs(e)) gardien.dire('ailleurs');
+      else if (Array.isArray(oublis)) setDoutes(oublis.map(String));
       else setRefus(e instanceof ApiError ? e.message : PAS_GARDE);
     } finally {
       setEnvoi(false);
@@ -110,7 +125,22 @@ export function Redaction({
     }
   };
 
+  const relire = async () => {
+    setRefus('');
+    try {
+      const actuelle = await fetchRedaction(slug, r.id);
+      if (actuelle.etat !== 'brouillon' && actuelle.etat !== 'echec') return gardien.dire('ferme');
+      // Le texte refusé s'oublie ici : l'écran neuf ne doit pas le reprendre.
+      gardien.oublier();
+      onVersion(actuelle);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) gardien.dire('ferme');
+      else setRefus(PAS_GARDE);
+    }
+  };
+
   const signature = signatures.find((s) => s.id === r.signature);
+  const arrete = etat === 'ferme' || etat === 'ailleurs';
   const lien = (nom: string, faire: () => void): ReactNode => (
     <button type="button" className="mails-lien" onClick={faire}>
       {nom}
@@ -288,93 +318,103 @@ export function Redaction({
         )}
       </div>
 
-      {(refus || doutes.length > 0 || r.erreur || etat === 'ferme') && (
-        <div role="alert" className="mails-refus">
-          <Icon name="alerte" />
-          <div>
-            {etat === 'ferme'
-              ? 'Ce mail est déjà parti, ou a été supprimé ailleurs. Copiez votre texte si vous en avez besoin.'
-              : refus || r.erreur}
-            {!refus && doutes.map((d) => <p key={d}>{d}</p>)}
+      <div className="mails-bas">
+        {(refus || doutes.length > 0 || r.erreur || arrete) && (
+          <div role="alert" className="mails-refus">
+            <Icon name="alerte" />
+            <div>
+              {etat === 'ferme'
+                ? 'Ce mail est déjà parti, ou a été supprimé ailleurs. Copiez votre texte si vous en avez besoin.'
+                : refus ||
+                  (etat === 'ailleurs' ? (
+                    <>
+                      Ce mail a été modifié sur un autre écran. Copiez votre texte si vous en avez
+                      besoin. {lien('Voir la dernière version', () => void relire())}
+                    </>
+                  ) : (
+                    r.erreur
+                  ))}
+              {!refus && doutes.map((d) => <p key={d}>{d}</p>)}
+            </div>
           </div>
-        </div>
-      )}
-      <div className="mails-pied">
-        <div className="mails-envoyer">
+        )}
+        <div className="mails-pied">
+          <div className="mails-envoyer">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={envoi || arrete}
+              title="Envoyer (⌘ Entrée)"
+              onClick={() => void envoyer()}
+            >
+              <Icon name="send" />
+              {envoi ? 'Envoi…' : doutes.length > 0 ? 'Envoyer quand même' : 'Envoyer'}
+            </button>
+            <Menu nom="Envoyer plus tard" icone="down" classe="btn primary">
+              {(fermer) => (
+                <>
+                  {moments(new Date()).map((m) => (
+                    <Choix
+                      key={m.nom}
+                      icone="clock"
+                      aide={quandLong(m.le.toISOString())}
+                      onClick={() => programmer(fermer, m.le)}
+                    >
+                      {m.nom}
+                    </Choix>
+                  ))}
+                  <AutreMoment onChoix={(le) => programmer(fermer, le)} />
+                </>
+              )}
+            </Menu>
+          </div>
           <button
             type="button"
-            className="btn primary"
-            disabled={envoi || etat === 'ferme'}
-            title="Envoyer (⌘ Entrée)"
-            onClick={() => void envoyer()}
+            className="mails-bouton"
+            aria-label="Mise en forme"
+            title="Mise en forme"
+            aria-pressed={barre}
+            onClick={() => setBarre(!barre)}
           >
-            <Icon name="send" />
-            {envoi ? 'Envoi…' : doutes.length > 0 ? 'Envoyer quand même' : 'Envoyer'}
+            <Icon name="forme" />
           </button>
-          <Menu nom="Envoyer plus tard" icone="down" classe="btn primary">
-            {(fermer) => (
-              <>
-                {moments(new Date()).map((m) => (
-                  <Choix
-                    key={m.nom}
-                    icone="clock"
-                    aide={quandLong(m.le.toISOString())}
-                    onClick={() => programmer(fermer, m.le)}
-                  >
-                    {m.nom}
-                  </Choix>
-                ))}
-                <AutreMoment onChoix={(le) => programmer(fermer, le)} />
-              </>
-            )}
-          </Menu>
+          <button
+            type="button"
+            className="mails-bouton"
+            aria-label="Joindre un fichier"
+            title="Joindre un fichier"
+            onClick={() => fichiers.current?.click()}
+          >
+            <Icon name="trombone" />
+          </button>
+          <input
+            ref={fichiers}
+            type="file"
+            multiple
+            hidden
+            aria-label="Fichiers à joindre"
+            onChange={(e) => {
+              pieces.joindre([...(e.target.files ?? [])]);
+              // Le même fichier peut être choisi de nouveau.
+              e.target.value = '';
+            }}
+          />
+          <span className="mails-garde" role={etat === 'echec' ? 'status' : undefined}>
+            {etat === 'echec' ? 'Pas encore gardé, nouvel essai…' : etat === 'garde' ? 'Gardé' : ''}
+          </span>
+          <button
+            type="button"
+            className="mails-bouton"
+            aria-label="Supprimer le brouillon"
+            title="Supprimer le brouillon"
+            onClick={() => {
+              gardien.oublier();
+              onJeter(r);
+            }}
+          >
+            <Icon name="trash" />
+          </button>
         </div>
-        <button
-          type="button"
-          className="mails-bouton"
-          aria-label="Mise en forme"
-          title="Mise en forme"
-          aria-pressed={barre}
-          onClick={() => setBarre(!barre)}
-        >
-          <Icon name="forme" />
-        </button>
-        <button
-          type="button"
-          className="mails-bouton"
-          aria-label="Joindre un fichier"
-          title="Joindre un fichier"
-          onClick={() => fichiers.current?.click()}
-        >
-          <Icon name="trombone" />
-        </button>
-        <input
-          ref={fichiers}
-          type="file"
-          multiple
-          hidden
-          aria-label="Fichiers à joindre"
-          onChange={(e) => {
-            pieces.joindre([...(e.target.files ?? [])]);
-            // Le même fichier peut être choisi de nouveau.
-            e.target.value = '';
-          }}
-        />
-        <span className="mails-garde" role={etat === 'echec' ? 'status' : undefined}>
-          {etat === 'echec' ? 'Pas encore gardé, nouvel essai…' : etat === 'garde' ? 'Gardé' : ''}
-        </span>
-        <button
-          type="button"
-          className="mails-bouton"
-          aria-label="Supprimer le brouillon"
-          title="Supprimer le brouillon"
-          onClick={() => {
-            gardien.oublier();
-            onJeter(r);
-          }}
-        >
-          <Icon name="trash" />
-        </button>
       </div>
     </div>
   );

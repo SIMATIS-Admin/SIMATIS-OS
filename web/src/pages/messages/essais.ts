@@ -123,7 +123,7 @@ export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
   signatures: [],
   setSignatures: rien,
   ecrits: [],
-  jetes: [],
+  jete: () => false,
   fenetre: null,
   taille: 'normale',
   setTaille: rien,

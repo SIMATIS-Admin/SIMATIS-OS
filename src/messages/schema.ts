@@ -308,6 +308,8 @@ export const mailRedactions = pgTable(
     erreur: text('erreur'),
     cleEnvoyee: text('cle_envoyee'),
     envoyeAt: date('envoye_at'),
+    // Le dernier à avoir écrit : un autre écran, resté sur l'ancienne version, ne l'écrase pas.
+    ecran: text('ecran'),
   },
   (t) => [
     index('mail_redactions_etat_idx').on(t.instanceId, t.etat, t.envoyerAt),
@@ -328,9 +330,11 @@ export const mailRedactionPieces = pgTable(
     nom: text('nom').notNull(),
     type: text('type').notNull(),
     taille: integer('taille').notNull(),
-    // Une pièce ajoutée par le pilote, ou celle d'un mail transféré, relue au moment de l'envoi.
+    // Une pièce ajoutée par le pilote, ou celle d'un mail transféré, relue au moment de l'envoi. Ses
+    // clés sont celles du fournisseur : la copie recrée ses propres lignes à chaque relecture.
     contenu: bytea('contenu'),
-    pieceId: uuid('piece_id').references(() => mailPieces.id, { onDelete: 'cascade' }),
+    cleMessage: text('cle_message'),
+    clePiece: text('cle_piece'),
   },
   (t) => [
     index('mail_redaction_pieces_redaction_idx').on(t.redactionId),

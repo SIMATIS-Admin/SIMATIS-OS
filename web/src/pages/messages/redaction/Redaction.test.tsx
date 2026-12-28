@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../messages.js', () => ({
   modifierRedaction: vi.fn(),
-  supprimerRedaction: vi.fn(),
+  retirerSiVide: vi.fn(),
+  fetchRedaction: vi.fn(),
   envoyerRedaction: vi.fn(),
   creerRedaction: vi.fn(),
   joindrePiece: vi.fn(),
@@ -17,10 +18,11 @@ import {
   chercherPersonnes,
   creerRedaction,
   envoyerRedaction,
+  fetchRedaction,
   joindrePiece,
   modifierRedaction,
   retirerPiece,
-  supprimerRedaction,
+  retirerSiVide,
   type RedactionMail,
 } from '../../../messages.js';
 import { redactionMail, signatureMail } from '../essais.js';
@@ -33,6 +35,8 @@ const onJeter = vi.fn();
 const onFermer = vi.fn();
 const commande = vi.fn();
 let n = 0;
+// La version des mails d'essai.
+const VU = redactionMail().modifieLe;
 
 type Props = Partial<Parameters<typeof Redaction>[0]>;
 const ouvrir = (r: Partial<RedactionMail> = {}, p: Props = {}) =>
@@ -69,7 +73,8 @@ beforeEach(() => {
   modifier.mockReset().mockResolvedValue(redactionMail());
   envoyer.mockReset().mockResolvedValue(redactionMail({ etat: 'a_envoyer' }));
   vi.mocked(chercherPersonnes).mockReset().mockResolvedValue([]);
-  vi.mocked(supprimerRedaction).mockReset().mockResolvedValue({});
+  vi.mocked(retirerSiVide).mockReset().mockResolvedValue({});
+  vi.mocked(fetchRedaction).mockReset();
   for (const f of [onPartie, onJeter, onFermer, commande]) f.mockReset();
   // jsdom n'a pas l'édition de texte du navigateur.
   document.execCommand = commande;
@@ -96,7 +101,7 @@ describe('Répondre', () => {
     fireEvent.keyDown(texte(), { key: 'Enter', metaKey: true });
     await waitFor(() => expect(onPartie).toHaveBeenCalledTimes(1));
     expect(modifier.mock.calls[0]?.[2]).toEqual({ corps: '<div>Bonjour Paul</div>' });
-    expect(envoyer.mock.calls[0]?.slice(1)).toEqual([`r${n}`, {}]);
+    expect(envoyer.mock.calls[0]?.slice(1)).toEqual([`r${n}`, {}, VU]);
   });
 
   it('n’envoie rien tant que le texte n’est pas gardé', async () => {
@@ -108,6 +113,43 @@ describe('Répondre', () => {
     expect(envoyer).not.toHaveBeenCalled();
     expect(texte().textContent).toBe('Bonjour');
     expect(screen.getByText('Pas encore gardé, nouvel essai…')).toBeTruthy();
+  });
+
+  it('dit qu’un autre écran a écrit, et montre la dernière version', async () => {
+    modifier.mockRejectedValue(new ApiError('Modifié ailleurs.', 409, { ailleurs: true }));
+    ouvrir({ corps: 'Bonjour' });
+    ecrire('Bonjour Paul');
+    fireEvent.click(bouton('Envoyer'));
+    expect((await screen.findByRole('alert')).textContent).toContain('sur un autre écran');
+    expect(envoyer).not.toHaveBeenCalled();
+    // Le texte reste, à copier au besoin.
+    expect(texte().textContent).toBe('Bonjour Paul');
+    expect(bouton('Envoyer')).toHaveProperty('disabled', true);
+    const autre = { id: `r${n}`, corps: 'Bonjour Léa', modifieLe: '2026-12-02T08:00:00.000Z' };
+    vi.mocked(fetchRedaction).mockResolvedValue(redactionMail(autre));
+    modifier.mockReset().mockResolvedValue(redactionMail(autre));
+    fireEvent.click(bouton('Voir la dernière version'));
+    await waitFor(() => expect(texte().textContent).toBe('Bonjour Léa'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    ecrire('Bonjour Léa, merci');
+    fireEvent.click(bouton('Envoyer'));
+    await waitFor(() => expect(onPartie).toHaveBeenCalledTimes(1));
+    expect(modifier.mock.calls[0]?.slice(2)).toEqual([
+      { corps: 'Bonjour Léa, merci' },
+      autre.modifieLe,
+    ]);
+  });
+
+  it('n’envoie pas un texte que cet écran n’a pas montré', async () => {
+    envoyer.mockRejectedValue(new ApiError('Modifié ailleurs.', 409, { ailleurs: true }));
+    ouvrir({ corps: 'Bonjour' });
+    fireEvent.click(bouton('Envoyer'));
+    expect(await screen.findByRole('button', { name: 'Voir la dernière version' })).toBeTruthy();
+    vi.mocked(fetchRedaction).mockResolvedValue(redactionMail({ etat: 'envoye' }));
+    fireEvent.click(bouton('Voir la dernière version'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Ce mail est déjà parti'),
+    );
   });
 
   it('demande confirmation pour un oubli, et oublie l’avertissement dès qu’on corrige', async () => {
@@ -147,8 +189,8 @@ describe('Répondre', () => {
     ouvrir().unmount();
     const vide = `r${n}`;
     ouvrir({ corps: '<div>Bonjour</div>' }).unmount();
-    await waitFor(() => expect(supprimerRedaction).toHaveBeenCalledWith('demo', vide));
-    expect(supprimerRedaction).not.toHaveBeenCalledWith('demo', `r${n}`);
+    await waitFor(() => expect(retirerSiVide).toHaveBeenCalledWith('demo', vide));
+    expect(retirerSiVide).not.toHaveBeenCalledWith('demo', `r${n}`);
   });
 
   it('Échap ferme, la corbeille jette', () => {

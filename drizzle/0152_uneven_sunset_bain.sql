@@ -10,7 +10,8 @@ CREATE TABLE "mail_redaction_pieces" (
 	"type" text NOT NULL,
 	"taille" integer NOT NULL,
 	"contenu" "bytea",
-	"piece_id" uuid
+	"cle_message" text,
+	"cle_piece" text
 );
 --> statement-breakpoint
 ALTER TABLE "mail_redaction_pieces" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -40,7 +41,8 @@ CREATE TABLE "mail_redactions" (
 	"tentatives" integer DEFAULT 0 NOT NULL,
 	"erreur" text,
 	"cle_envoyee" text,
-	"envoye_at" timestamp with time zone
+	"envoye_at" timestamp with time zone,
+	"ecran" text
 );
 --> statement-breakpoint
 ALTER TABLE "mail_redactions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -51,7 +53,6 @@ ALTER TABLE "prospection_signatures" ADD COLUMN "alt" text DEFAULT 'Signature' N
 ALTER TABLE "prospection_signatures" ADD COLUMN "defaut_reponse" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "mail_redaction_pieces" ADD CONSTRAINT "mail_redaction_pieces_instance_id_instances_id_fk" FOREIGN KEY ("instance_id") REFERENCES "public"."instances"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mail_redaction_pieces" ADD CONSTRAINT "mail_redaction_pieces_redaction_id_mail_redactions_id_fk" FOREIGN KEY ("redaction_id") REFERENCES "public"."mail_redactions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "mail_redaction_pieces" ADD CONSTRAINT "mail_redaction_pieces_piece_id_mail_pieces_id_fk" FOREIGN KEY ("piece_id") REFERENCES "public"."mail_pieces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mail_redactions" ADD CONSTRAINT "mail_redactions_instance_id_instances_id_fk" FOREIGN KEY ("instance_id") REFERENCES "public"."instances"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mail_redactions" ADD CONSTRAINT "mail_redactions_boite_id_mail_boites_id_fk" FOREIGN KEY ("boite_id") REFERENCES "public"."mail_boites"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mail_redactions" ADD CONSTRAINT "mail_redactions_conversation_id_mail_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."mail_conversations"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
@@ -63,4 +64,6 @@ CREATE INDEX "mail_redactions_conversation_idx" ON "mail_redactions" USING btree
 CREATE POLICY "mail_redaction_pieces_instance_isolation" ON "mail_redaction_pieces" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "mail_redactions_instance_isolation" ON "mail_redactions" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);--> statement-breakpoint
 -- La signature déjà choisie sert aussi aux réponses, tant que le pilote n’en choisit pas une autre.
-UPDATE "prospection_signatures" SET "defaut_reponse" = "defaut";
+UPDATE "prospection_signatures" SET "defaut_reponse" = "defaut";--> statement-breakpoint
+-- Les mails déjà copiés n’ont pas leur adresse de réponse : la boîte se relit en entier.
+UPDATE "mail_boites" SET "repere" = NULL;

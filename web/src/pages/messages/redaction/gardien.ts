@@ -1,20 +1,24 @@
 import { ApiError } from '../../../api.js';
-import { modifierRedaction, supprimerRedaction, type RetoucheMail } from '../../../messages.js';
+import { modifierRedaction, retirerSiVide, type RetoucheMail } from '../../../messages.js';
 
 const PAUSE = 800;
 const ENCORE = 4_000;
 // Le temps de voir si l'écran quitté est aussitôt rouvert.
 const DEPART = 300;
 
-// `ferme` : le mail est parti ou supprimé, plus rien ne s'y change.
-export type EtatGarde = 'garde' | 'en_cours' | 'echec' | 'ferme';
+// `ferme` : le mail est parti ou supprimé, plus rien ne s'y change. `ailleurs` : un autre écran y a
+// écrit, celui-ci n'écrase rien tant qu'il n'a pas montré la dernière version.
+export type EtatGarde = 'garde' | 'en_cours' | 'echec' | 'ferme' | 'ailleurs';
+export const estAilleurs = (e: unknown) => e instanceof ApiError && e.corps.ailleurs === true;
 
 // Garde un brouillon au fil de la frappe. Il vit hors de l'écran : fermer la réponse pendant une
 // coupure ne perd ni le texte, ni les essais suivants.
-class Gardien {
+export class Gardien {
   // Ce que le serveur n'a pas encore.
   attend: RetoucheMail = {};
   etat: EtatGarde = 'garde';
+  // Date de la version montrée ici.
+  vu = '';
   private file: Promise<boolean> = Promise.resolve(true);
   private minuteur: ReturnType<typeof setTimeout> | undefined;
   private depart: ReturnType<typeof setTimeout> | undefined;
@@ -33,9 +37,18 @@ class Gardien {
     };
   }
 
-  private dire(etat: EtatGarde) {
+  dire(etat: EtatGarde) {
     this.etat = etat;
     this.ecoute?.(etat);
+  }
+
+  get arrete() {
+    return this.etat === 'ferme' || this.etat === 'ailleurs';
+  }
+
+  // Un texte pas encore gardé repose sur la version d'avant : il ne passe pas pour l'avoir vue.
+  voir(modifieLe: string) {
+    if (Object.keys(this.attend).length === 0 && modifieLe > this.vu) this.vu = modifieLe;
   }
 
   private plusTard(delai: number) {
@@ -44,7 +57,7 @@ class Gardien {
   }
 
   noter(retouche: RetoucheMail) {
-    if (this.etat === 'ferme') return;
+    if (this.arrete) return;
     this.attend = { ...this.attend, ...retouche };
     if (this.etat !== 'echec') this.dire('en_cours');
     this.plusTard(PAUSE);
@@ -59,18 +72,19 @@ class Gardien {
   }
 
   private async envoyer(): Promise<boolean> {
-    if (this.etat === 'ferme') return false;
+    if (this.arrete) return false;
     const envoi = this.attend;
     if (Object.keys(envoi).length === 0) return true;
     this.attend = {};
     try {
-      await modifierRedaction(this.slug, this.id, envoi);
+      this.vu = (await modifierRedaction(this.slug, this.id, envoi, this.vu)).modifieLe;
       if (Object.keys(this.attend).length === 0) this.dire('garde');
       return true;
     } catch (e) {
       // Une frappe plus récente l'emporte.
       this.attend = { ...envoi, ...this.attend };
-      if (e instanceof ApiError && (e.status === 404 || e.status === 409)) this.dire('ferme');
+      if (estAilleurs(e)) this.dire('ailleurs');
+      else if (e instanceof ApiError && (e.status === 404 || e.status === 409)) this.dire('ferme');
       else {
         this.dire('echec');
         this.plusTard(ENCORE);
@@ -85,7 +99,7 @@ class Gardien {
     clearTimeout(this.minuteur);
     this.depart = setTimeout(() => {
       this.oublier();
-      supprimerRedaction(this.slug, this.id).catch(() => undefined);
+      retirerSiVide(this.slug, this.id).catch(() => undefined);
     }, DEPART);
   }
 
@@ -95,7 +109,9 @@ class Gardien {
     clearTimeout(this.depart);
     this.attend = {};
     this.etat = 'ferme';
-    gardiens.delete(`${this.slug}/${this.id}`);
+    const cle = `${this.slug}/${this.id}`;
+    // Le mail a pu être rouvert depuis, avec un autre gardien.
+    if (gardiens.get(cle) === this) gardiens.delete(cle);
   }
 }
 

@@ -14,7 +14,7 @@ import { startPlanification } from './routines/planification.js';
 import { startRelevePartenaires } from './partenaires/releve.js';
 import { startPartagePlan } from './plan-action/partage-minuterie.js';
 import { startEnvois } from './messages/envoi.js';
-import { startCopieMails } from './messages/passage.js';
+import { startCopieMails, technique } from './messages/passage.js';
 import { startReports } from './messages/reporter.js';
 import { ouvrirBoite } from './messages/routes.js';
 import { startReleveSite } from './site/releve.js';
@@ -143,7 +143,7 @@ try {
     secretsDir: config.secretsDir,
     realWrites: config.realWrites,
     ouvrir: ouvrirBoite(db, config.secretsDir),
-    onError: (err) => app.log.warn({ err }, 'mail sending pass failed'),
+    onError: (err) => app.log.warn({ probleme: technique(err) }, 'mail sending pass failed'),
   });
   stopReports = startReports(db, {
     realWrites: config.realWrites,

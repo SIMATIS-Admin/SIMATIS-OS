@@ -134,8 +134,8 @@ export function Lecture({
     if (l) location.hash = adresseMail(slug, l.id);
   };
   /* ---------- Écrire ---------- */
-  const { reprise, repris, jetes } = envois;
-  const redactions = lue?.redactions.filter((r) => !jetes.includes(r.id)) ?? [];
+  const { reprise, repris, jete } = envois;
+  const redactions = lue?.redactions.filter((r) => !jete(r)) ?? [];
   const remplacer = (r: RedactionMail) =>
     setLue(
       (l) =>

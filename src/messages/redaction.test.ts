@@ -101,6 +101,14 @@ describe('Rédactions', () => {
     expect((await creer('repondre', 'm1')).a).toEqual([lea]);
   });
 
+  it('répond au prospect quand un formulaire écrit depuis l’adresse du pilote', async () => {
+    await recevoir(messageFictif('m1', { de: moi, a: [moi], repondreA: [lea] }));
+    expect((await creer('repondre', 'm1')).a).toEqual([lea]);
+    // Une adresse de réponse qui est la sienne ne remplace pas l'expéditeur.
+    await recevoir(messageFictif('m2', { cleFil: 'f2', de: paul, a: [moi], repondreA: [moi] }));
+    expect((await creer('repondre', 'm2')).a).toEqual([paul]);
+  });
+
   it('répond à tous, sans s’écrire à soi-même ni deux fois à la même personne', async () => {
     await recevoir(
       messageFictif('m1', {
@@ -166,6 +174,42 @@ describe('Rédactions', () => {
       corps: '<p>Bonjour</p>',
       a: [paul, lea],
     });
+  });
+
+  it('garde le texte, mais ni les adresses ni la citation, en répondant à un autre mail du fil', async () => {
+    const heure = (h: number) => new Date(Date.UTC(2026, 11, 28, h));
+    const html = '<p>Entre nous</p>';
+    await recevoir(
+      messageFictif('m1', { cleFil: 'f', de: paul, a: [moi], html, recuLe: heure(7) }),
+    );
+    const premier = await creer('repondre', 'm1');
+    await modifier(premier.id, { corps: '<p>Bonjour</p>' });
+    await recevoir(
+      messageFictif('m2', {
+        cleFil: 'f',
+        de: lea,
+        a: [moi, zoe],
+        html: '<p>Pour tous</p>',
+        references: ['<m1@acme.example>'],
+        recuLe: heure(8),
+      }),
+    );
+    const suite = await creer('tous', 'm2');
+    expect(suite).toMatchObject({
+      id: premier.id,
+      mode: 'tous',
+      corps: '<p>Bonjour</p>',
+      a: [lea, zoe],
+      source: (await messageDe('m2')).id,
+    });
+    expect(suite.citation).toContain('Pour tous');
+    expect(suite.citation).not.toContain('Entre nous');
+    const { rows } = await t.owner.pool.query('select en_reponse_a, refs from mail_redactions');
+    expect(rows).toEqual([
+      { en_reponse_a: '<m2@acme.example>', refs: ['<m1@acme.example>', '<m2@acme.example>'] },
+    ]);
+    // Le même bouton, sur un autre mail : la réponse change aussi de destinataire.
+    expect(await creer('repondre', 'm1')).toMatchObject({ id: premier.id, a: [paul] });
   });
 
   it('propose la signature des nouveaux messages, ou celle des réponses', async () => {

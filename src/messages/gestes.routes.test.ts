@@ -146,12 +146,15 @@ describe('Gestes : routes et report', () => {
   });
 
   it('ne note au journal ni objet ni adresse', async () => {
-    const depuis = new Date();
+    // L'heure de la base, en texte : celle d'ici n'est pas à la même milliseconde.
+    const { rows: avant } = await t.owner.pool.query<{ at: string | null }>(
+      'select max(at)::text as at from journal',
+    );
     await poster('gestes', { ids: await ids(), geste: 'corbeille' });
     await poster('gestes', { ids: await ids(), geste: 'lu' });
     const { rows } = await t.owner.pool.query<{ action: string; details: object }>(
-      'select action, details from journal where at >= $1',
-      [depuis],
+      "select action, details from journal where at > coalesce($1, '-infinity')::timestamptz",
+      [avant[0]?.at],
     );
     expect(rows).toEqual([{ action: 'Mails : 2 conversation(s), corbeille', details: {} }]);
   });

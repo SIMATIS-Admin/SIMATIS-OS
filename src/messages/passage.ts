@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, ne } from 'drizzle-orm';
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -11,7 +11,7 @@ import {
   recalculer,
   retirerMessages,
 } from './copie.js';
-import { mailBoites, mailLibelles, mailMessages, type Boite } from './schema.js';
+import { mailBoites, mailLibelles, mailMessages, mailRedactions, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
 // Un message complet coûte 60 unités sur les 6 000 que Google accorde par minute : 60 messages par
@@ -34,6 +34,7 @@ const FIN = 'fin';
 class CopieEffacee extends Error {}
 export class EspaceSansBoite extends Error {}
 export class AutreBoite extends Error {}
+export class PasEncorePartis extends Error {}
 
 const deLaBoite = (id: string) =>
   and(eq(mailBoites.instanceId, currentInstance), eq(mailBoites.id, id));
@@ -69,11 +70,22 @@ export async function creerBoite(
   });
 }
 
-// Efface la copie, jamais la boîte chez le fournisseur.
+// Efface la copie, jamais la boîte chez le fournisseur. Ce qui a été écrit ici n'existe nulle part
+// ailleurs : tant que ce n'est pas parti, la copie reste.
 export async function effacerBoite(db: Database, instance: Instance): Promise<void> {
-  await withInstance(db, instance.id, (tx) =>
-    tx.delete(mailBoites).where(eq(mailBoites.instanceId, currentInstance)),
-  );
+  await withInstance(db, instance.id, async (tx) => {
+    const n = await tx.$count(
+      mailRedactions,
+      and(eq(mailRedactions.instanceId, currentInstance), ne(mailRedactions.etat, 'envoye')),
+    );
+    if (n > 0)
+      throw new PasEncorePartis(
+        n === 1
+          ? 'Un mail écrit ici n’est pas encore parti. Envoyez-le ou supprimez-le d’abord.'
+          : `${n} mails écrits ici ne sont pas encore partis. Envoyez-les ou supprimez-les d’abord.`,
+      );
+    await tx.delete(mailBoites).where(eq(mailBoites.instanceId, currentInstance));
+  });
 }
 
 // Le message d'une erreur de base cite les valeurs écrites, donc du contenu de mail : on n'en garde

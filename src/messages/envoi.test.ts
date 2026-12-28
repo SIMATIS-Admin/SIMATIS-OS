@@ -8,7 +8,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { ajouterSignature } from '../prospection/signatures.js';
-import { rangerMessages, recalculer } from './copie.js';
+import { rangerMessages, recalculer, retirerMessages } from './copie.js';
 import { reprendreEnvois, startEnvois, tournerEnvois } from './envoi.js';
 import { boiteDe, creerBoite } from './passage.js';
 import {
@@ -299,6 +299,39 @@ describe('Envoi des mails', () => {
     await tourner(plus(3));
     expect(contenu(partis[0])).toContain(Buffer.from('un devis').toString('base64'));
     expect(contenu(partis[0])).toMatch(/Content-Id: <logo@x>/i);
+  });
+
+  it('un transfert programmé garde sa pièce quand la copie relit le mail d’origine', async () => {
+    const piece = { type: 'application/pdf', taille: 7, cid: null };
+    const m1 = messageFictif('m1', { pieces: [{ cle: '1', nom: 'Devis.pdf', ...piece }] });
+    await recevoir(m1);
+    const id = await preparer('transferer', 'm1');
+    await demander(id, plus(60));
+    // Lu, ou archivé au téléphone : la copie range ce mail de nouveau.
+    await recevoir({ ...m1, lu: true, emplacements: [] });
+    expect((await lire(id))?.pieces.map((p) => p.nom)).toEqual(['Devis.pdf']);
+    const demandes: unknown[] = [];
+    source = {
+      pieces: (cle, cles) => {
+        demandes.push([cle, cles]);
+        return Promise.resolve(new Map([['1', Buffer.from('un devis')]]));
+      },
+    };
+    await tourner(plus(60));
+    expect(demandes).toEqual([['m1', ['1']]]);
+    expect(contenu(partis[0])).toContain(Buffer.from('un devis').toString('base64'));
+  });
+
+  it('un transfert dont l’original a été supprimé ne part pas sans sa pièce', async () => {
+    const piece = { type: 'application/pdf', taille: 7, cid: null };
+    await recevoir(messageFictif('m1', { pieces: [{ cle: '1', nom: 'Devis.pdf', ...piece }] }));
+    const id = await preparer('transferer', 'm1');
+    await demander(id, plus(60));
+    await dans(async (tx) => retirerMessages(tx, (await boiteDe(tx))!, ['m1']));
+    source = { pieces: () => Promise.resolve(new Map()) };
+    await tourner(plus(60));
+    expect(partis).toEqual([]);
+    expect((await lire(id))?.erreur).toContain('Devis.pdf');
   });
 
   it('ne laisse pas partir un transfert dont la pièce a disparu', async () => {

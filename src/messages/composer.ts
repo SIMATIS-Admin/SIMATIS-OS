@@ -1,6 +1,6 @@
 import MailComposer from 'nodemailer/lib/mail-composer';
 import { htmlEnTexte } from '../connecteurs/google/google.js';
-import { sansDanger } from '../prospection/redaction.js';
+import { sansDanger } from '../mail/sans-danger.js';
 import { signatureHtml } from '../prospection/signatures.js';
 import type { Adresse } from './types.js';
 
@@ -45,7 +45,11 @@ const enTexte = (html: string) =>
     .trim();
 
 export function composer(m: AComposer): Promise<Buffer> {
-  const signature = m.signature ? signatureHtml(m.signature) : '';
+  // Propre à ce mail : un mail cité peut porter une signature de l'OS, sous le même nom.
+  const cid = `signature-${m.messageId.replace(/[<>]/g, '')}`;
+  const signature = m.signature
+    ? signatureHtml(m.signature).replace('cid:signature', `cid:${cid}`)
+    : '';
   const corps = sansDanger(m.corps);
   const citation = sansDanger(m.citation);
   const texte = [enTexte(corps), enTexte(citation)].filter(Boolean).join('\n\n');
@@ -64,7 +68,7 @@ export function composer(m: AComposer): Promise<Buffer> {
       ...(m.signature
         ? [
             {
-              cid: 'signature',
+              cid,
               filename: `signature.${m.signature.typeMime === 'image/png' ? 'png' : 'jpg'}`,
               contentType: m.signature.typeMime,
               contentDisposition: 'inline' as const,

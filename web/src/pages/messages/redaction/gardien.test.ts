@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../messages.js', () => ({
   modifierRedaction: vi.fn(),
-  supprimerRedaction: vi.fn(),
+  retirerSiVide: vi.fn(),
 }));
 
 import { ApiError } from '../../../api.js';
-import { modifierRedaction, supprimerRedaction } from '../../../messages.js';
+import { modifierRedaction, retirerSiVide } from '../../../messages.js';
 import { redactionMail } from '../essais.js';
 import { gardienDe, type EtatGarde } from './gardien.js';
 
@@ -25,7 +25,7 @@ describe('Le brouillon se garde tout seul', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     modifier.mockReset().mockResolvedValue(redactionMail());
-    vi.mocked(supprimerRedaction).mockReset().mockResolvedValue({});
+    vi.mocked(retirerSiVide).mockReset().mockResolvedValue({});
   });
   afterEach(() => vi.useRealTimers());
 
@@ -38,7 +38,7 @@ describe('Le brouillon se garde tout seul', () => {
     await passer(700);
     expect(modifier).not.toHaveBeenCalled();
     await passer(200);
-    expect(modifier.mock.calls).toEqual([['demo', id, { corps: 'Bonjour', objet: 'Point' }]]);
+    expect(modifier.mock.calls).toEqual([['demo', id, { corps: 'Bonjour', objet: 'Point' }, '']]);
     expect(etats.at(-1)).toBe('garde');
   });
 
@@ -101,9 +101,51 @@ describe('Le brouillon se garde tout seul', () => {
     g.quitter(true);
     gardienDe('demo', id).suivre(() => undefined);
     await passer(1_000);
-    expect(supprimerRedaction).not.toHaveBeenCalled();
+    expect(retirerSiVide).not.toHaveBeenCalled();
     g.quitter(true);
     await passer(1_000);
-    expect(vi.mocked(supprimerRedaction).mock.calls).toEqual([['demo', id]]);
+    expect(vi.mocked(retirerSiVide).mock.calls).toEqual([['demo', id]]);
+  });
+
+  it('dit au serveur quelle version il a sous les yeux', async () => {
+    const { g, id } = nouveau();
+    g.voir('2026-12-01T10:00:00.000Z');
+    modifier.mockResolvedValue(redactionMail({ modifieLe: '2026-12-01T10:05:00.000Z' }));
+    g.noter({ corps: '1' });
+    await g.garder();
+    g.noter({ corps: '2' });
+    await g.garder();
+    expect(modifier.mock.calls.map((c) => c[3])).toEqual([
+      '2026-12-01T10:00:00.000Z',
+      '2026-12-01T10:05:00.000Z',
+    ]);
+    // Une liste plus ancienne ne le fait pas reculer.
+    g.voir('2026-12-01T10:01:00.000Z');
+    expect(g.vu).toBe('2026-12-01T10:05:00.000Z');
+    // Un texte pas encore gardé repose sur la version d'avant : rouvrir n'y change rien.
+    modifier.mockRejectedValue(new Error('coupé'));
+    g.noter({ corps: '3' });
+    await g.garder();
+    gardienDe('demo', id).voir('2026-12-01T11:00:00.000Z');
+    expect(g.vu).toBe('2026-12-01T10:05:00.000Z');
+    g.oublier();
+  });
+
+  it('s’arrête quand un autre écran a écrit, sans perdre le texte', async () => {
+    const { g, id, etats } = nouveau();
+    modifier.mockRejectedValue(new ApiError('Modifié ailleurs.', 409, { ailleurs: true }));
+    g.noter({ corps: 'Bonjour' });
+    expect(await g.garder()).toBe(false);
+    g.noter({ corps: 'Bonjour Paul' });
+    await passer(20_000);
+    expect(modifier).toHaveBeenCalledTimes(1);
+    expect(etats.at(-1)).toBe('ailleurs');
+    // Rouvert, il repart de la dernière version.
+    g.oublier();
+    const neuf = gardienDe('demo', id);
+    expect(neuf).not.toBe(g);
+    // L'écran quitté finit de se fermer après l'ouverture du suivant.
+    g.oublier();
+    expect(gardienDe('demo', id)).toBe(neuf);
   });
 });
