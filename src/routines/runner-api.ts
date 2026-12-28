@@ -194,6 +194,7 @@ export function registerRunnerApi(
             cerveau:
               ROUTINES.find((r) => r.cle === e.routine)?.cerveau === true &&
               instance.type !== 'prospect',
+            methode: e.routine === 'quotidienne' && instance.type === 'propre',
           },
         });
       }

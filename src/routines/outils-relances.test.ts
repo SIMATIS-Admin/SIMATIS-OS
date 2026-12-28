@@ -15,6 +15,7 @@ import { creneauxCites } from '../mail/creneaux-cites.js';
 import { createToken } from '../mcp/tokens.js';
 import { deciderProposition } from '../pilotage/validations.js';
 import { propositions } from '../propositions/schema.js';
+import { OUTILS_RELANCE } from '../runner/runner.js';
 import { modifierRoutine } from './service.js';
 
 type Reponse = { isError?: boolean; content: { text: string }[] };
@@ -97,6 +98,11 @@ describe('Outils de la relance quotidienne', () => {
     (await t.owner.db.select().from(taches).where(eq(taches.id, id)))[0]!;
   const decider = (id: string) =>
     deciderProposition(t.app.db, instance, id, { decision: 'valider' }, reglages);
+
+  it('l’OS offre bien chaque outil ouvert à Claude pour cette routine', async () => {
+    const offerts = (await client.listTools()).tools.map((x) => `mcp__simatis__${x.name}`);
+    expect(offerts).toEqual(expect.arrayContaining(OUTILS_RELANCE));
+  });
 
   it('lot_relances donne les personnes, avec des créneaux différents pour chacune', async () => {
     for (const nom of ['Alice', 'Bruno', 'Carole']) await tache(await personne(nom));

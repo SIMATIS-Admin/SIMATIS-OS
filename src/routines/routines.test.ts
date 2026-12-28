@@ -342,7 +342,7 @@ describe('Routines Claude', () => {
       // Stands in for Claude: reads the MCP config it was given and runs the routine with it.
       lancer: async (commande, args) => {
         expect(commande).toBe('faux-claude');
-        expect(args).toContain('mcp__simatis__*');
+        expect(args[args.indexOf('--allowedTools') + 1]).toContain('mcp__simatis__lot_relances');
         expect(args.join(' ')).toContain(executionId);
         const config = JSON.parse(
           await readFile(args[args.indexOf('--mcp-config') + 1] ?? '', 'utf8'),
@@ -567,6 +567,20 @@ describe('Routines Claude', () => {
     } finally {
       await rm(dossier, { recursive: true, force: true });
     }
+  });
+
+  it('runner: the pilot’s own writing method goes with his own follow-ups, never a mandate’s', async () => {
+    const propre = await demander('simatis', 'quotidienne');
+    const mandat = await demander('aquaterra', 'quotidienne');
+    const demandes = (await (
+      await fetch(`${base}/api/runner/demandes`, {
+        headers: { authorization: `Bearer ${runnerToken}` },
+      })
+    ).json()) as { id: string; methode: boolean }[];
+    expect(demandes.find((d) => d.id === propre)?.methode).toBe(true);
+    expect(demandes.find((d) => d.id === mandat)?.methode).toBe(false);
+    // Laisse la file vide pour les essais suivants.
+    await lancements(undefined);
   });
 
   it('runner: launches without files and says so when the folder is missing', async () => {
