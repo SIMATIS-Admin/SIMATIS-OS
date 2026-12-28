@@ -35,6 +35,9 @@ export type Panne = Exclude<EtatPoste['claude'], 'ok'>;
 const PAUSE_MS = 10 * 60_000;
 const RELIRE_MS = 10 * 60_000;
 
+// `enCours` : partie vers l'OS, qui n'a pas encore répondu.
+type FinARendre = { chemin: string; corps: object; depuis: number; enCours?: boolean };
+
 // Mémoire de l'exécuteur entre deux passages : l'état de Claude et les exécutions en main.
 export function suivrePoste() {
   let etat: EtatPoste | undefined;
@@ -54,7 +57,7 @@ export function suivrePoste() {
   return {
     enMain: new Set<string>(),
     // Fins que l'OS n'a pas reçues : toujours en main, renvoyées au signe de vie suivant.
-    aRendre: new Map<string, { chemin: string; corps: object; depuis: number }>(),
+    aRendre: new Map<string, FinARendre>(),
     etat: () => etat,
     enPause: (le: Date) => le.getTime() < repriseLe,
     // La session ne se relit que de loin en loin, sauf quand on attend son retour.
@@ -86,8 +89,8 @@ export function suivrePoste() {
     },
     // Plus rien à lancer après la pause : aucune routine ne viendra dire que la panne est passée.
     fileVide(le: Date) {
-      if (le.getTime() < repriseLe || (etat?.claude === 'deconnecte' && !refusee)) return;
-      refusee = null;
+      // Une connexion refusée, elle, ne revient qu'avec une nouvelle session ou une routine réussie.
+      if (le.getTime() < repriseLe || etat?.claude === 'deconnecte') return;
       passer('ok', le, etat?.expireLe);
     },
     reussite(le: Date) {

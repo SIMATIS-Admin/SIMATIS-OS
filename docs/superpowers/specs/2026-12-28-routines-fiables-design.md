@@ -31,7 +31,7 @@ Hypothèse non prouvée : un lancement coupé par la veille pendant le renouvell
 - Une demande reste ouverte jusqu'à ce que l'exécuteur la prenne. Le lendemain, une demande de la veille est fermée avec la cause `mac`.
 - Exception : l'envoi SalesNav garde l'abandon à 15 minutes. Il agit chez un tiers, dans des horaires choisis : il ne doit jamais partir longtemps après le clic.
 - L'exécuteur ne prend rien pendant un réveil de maintenance (le Mac n'a alors pas d'affichage : `pmset -g systemstate` ne cite pas « Graphics »). Réponse illisible : on considère le Mac éveillé.
-- Mettre une routine en pause retire sa demande en attente.
+- Mettre une routine en pause retire sa demande en attente (cause `pause`). Ce n'est ni un passage ni un échec : rien ne la suit, et elle repart si on la réactive dans la journée.
 - Une demande du pilote passe avant celles de la planification, et la liste est relue après chaque routine.
 
 ### Claude déconnecté, limite atteinte, réseau coupé
@@ -86,7 +86,7 @@ Direction graphique : charte actuelle, icônes sobres, aucun emoji. Référence 
 ## Données
 
 - `postes.etat` (jsonb, une migration) : état de Claude (`ok`, `deconnecte`, `limite`, `reseau`), depuis quand, date d'expiration de la session.
-- `rapport.cause` (jsonb existant) : `mac`, `interrompue`, `delai`, `arret`, `skill`, `engagement`, `connexion`, `rien`. Absente des anciennes exécutions : elles s'affichent comme avant et ne sont jamais refaites.
+- `rapport.cause` (jsonb existant) : `mac`, `interrompue`, `delai`, `arret`, `skill`, `engagement`, `connexion`, `rien`, `pause`. Absente des anciennes exécutions : elles s'affichent comme avant et ne sont jamais refaites.
 
 ## Hors périmètre
 

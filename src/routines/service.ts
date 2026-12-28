@@ -60,6 +60,23 @@ export async function getRoutine(tx: Tx, cle: CleRoutine): Promise<Routine> {
   return routine;
 }
 
+// Demande retirée par une mise en pause : ni un passage ni un échec. À la réactivation, la routine
+// repart comme si rien n'avait été demandé.
+const retiree = () => ({
+  statut: 'terminee' as const,
+  debut: null,
+  fin: new Date(),
+  etapes: [],
+  rapport: {
+    fait: ['Mise en pause avant son passage.'],
+    attente: [],
+    echec: [],
+    cause: 'pause' as const,
+  },
+  updatedAt: new Date(),
+});
+export const nonRetiree = sql`coalesce(${executions.rapport}->>'cause', '') <> 'pause'`;
+
 // Settings are checked against their bounds (e.g. quotidienne.max: 1 to 50) before being saved.
 export async function modifierRoutine(
   tx: Tx,
@@ -79,17 +96,7 @@ export async function modifierRoutine(
   if (change.actif === false)
     await tx
       .update(executions)
-      .set({
-        statut: 'terminee',
-        fin: new Date(),
-        rapport: {
-          fait: ['Mise en pause avant son passage.'],
-          attente: [],
-          echec: [],
-          cause: 'rien',
-        },
-        updatedAt: new Date(),
-      })
+      .set(retiree())
       .where(
         and(
           eq(executions.instanceId, currentInstance),
@@ -248,9 +255,10 @@ export async function echouerExecution(
 export async function remettreEnAttente(tx: Tx, id: string): Promise<Execution> {
   const current = await getExecution(tx, id);
   if (current.statut !== 'en_cours') return current;
+  const { actif } = await getRoutine(tx, current.routine);
   const [row] = await tx
     .update(executions)
-    .set({ statut: 'demandee', debut: null, etapes: [], updatedAt: new Date() })
+    .set(actif ? { statut: 'demandee', debut: null, etapes: [], updatedAt: new Date() } : retiree())
     .where(eq(executions.id, id))
     .returning();
   return row ?? current;

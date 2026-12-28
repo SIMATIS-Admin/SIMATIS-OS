@@ -3,7 +3,7 @@ import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { lignesConso } from '../ia/conso/console.js';
 import { journal } from '../journal/schema.js';
-import { executions, type Execution } from '../routines/schema.js';
+import { executions, type CauseExecution, type Execution } from '../routines/schema.js';
 
 export type NiveauConsole = 'ok' | 'info' | 'attention' | 'erreur';
 
@@ -26,6 +26,7 @@ const MAX_LIGNES = 300;
 const MAX_LIGNES_CONSO = 200;
 // Same threshold as the runner's silence: after it, a request nobody took is worth a warning.
 export const SANS_REPONSE_MS = 2 * 60_000;
+const SANS_LANCEMENT = new Set<CauseExecution>(['rien', 'connexion', 'pause']);
 
 type LigneJournal = typeof journal.$inferSelect;
 
@@ -43,7 +44,7 @@ const enJournal = (e: LigneJournal): LigneConsole => ({
 function enRoutine(x: Execution, maintenant: Date): LigneConsole[] {
   const base = { source: 'routine' as const, acteur: `routine:${x.routine}` };
   // Jamais lancée, faute de travail : une ligne suffit.
-  if (x.statut === 'terminee' && (x.rapport?.cause === 'rien' || x.rapport?.cause === 'connexion'))
+  if (x.statut === 'terminee' && x.rapport?.cause && SANS_LANCEMENT.has(x.rapport.cause))
     return [
       {
         ...base,

@@ -622,13 +622,17 @@ const RENDRE_PENDANT_MS = 3_600_000;
 // sinon l'OS la croirait interrompue et une demande remise en attente serait perdue.
 async function rendre(api: ClientOs, suivi: SuiviPoste, id: string): Promise<void> {
   const fin = suivi.aRendre.get(id);
-  // Retirée avant l'envoi : le signe de vie et la série ne la rendent pas deux fois.
-  if (!fin || !suivi.aRendre.delete(id)) return;
+  // Le signe de vie et la série tournent en même temps : un seul des deux la rend, et elle reste
+  // annoncée en main jusqu'à la réponse.
+  if (!fin || fin.enCours) return;
+  fin.enCours = true;
   try {
     await api(fin.chemin, fin.corps);
+    suivi.aRendre.delete(id);
   } catch (error) {
-    if (!(error instanceof Refus) && Date.now() - fin.depuis < RENDRE_PENDANT_MS)
-      suivi.aRendre.set(id, fin);
+    fin.enCours = false;
+    if (error instanceof Refus || Date.now() - fin.depuis >= RENDRE_PENDANT_MS)
+      suivi.aRendre.delete(id);
     throw error;
   }
 }
@@ -730,6 +734,8 @@ async function executerDemande(
   } catch {
     return; // Started by another runner meanwhile.
   }
+  // L'OS la proposait : il avait reçu sa fin précédente, seule la réponse s'était perdue.
+  suivi.aRendre.delete(d.id);
   // Revokes the token; a run left open without a report is marked failed.
   const finir = (fin: FinRoutine = {}) => {
     suivi.aRendre.set(d.id, {

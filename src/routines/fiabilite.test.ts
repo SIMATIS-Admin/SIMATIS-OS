@@ -6,6 +6,7 @@ import { opportunites, taches } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { sujets } from '../inbox/schema.js';
 import { createInstance } from '../instances/service.js';
 import { resume, ROUTINES } from './params.js';
 import { planifier } from './planification.js';
@@ -140,13 +141,99 @@ describe('Routines fiables', () => {
       await seulement();
       expect(await lire(attend)).toMatchObject({
         statut: 'terminee',
-        rapport: { cause: 'rien', fait: ['Mise en pause avant son passage.'], echec: [] },
+        rapport: { cause: 'pause', fait: ['Mise en pause avant son passage.'], echec: [] },
       });
       await seulement('inbox');
       const tourne = await demander('inbox', a('07:00'));
       await dans((tx) => demarrerExecution(tx, tourne));
       await seulement();
       expect((await lire(tourne)).statut).toBe('en_cours');
+    });
+
+    it('réactivée dans la journée, elle est redemandée : la pause n’est pas un passage', async () => {
+      await planifier(t.app.db, a('06:31'));
+      await seulement();
+      await seulement('inbox');
+      expect(await planifier(t.app.db, a('12:00'))).toBe(1);
+      expect((await toutes('inbox')).map((e) => e.statut).sort()).toEqual(['demandee', 'terminee']);
+    });
+
+    it('le tri et le nettoyage ne suivent pas une routine retirée par la pause', async () => {
+      await dans((tx) =>
+        tx.insert(sujets).values({
+          instanceId: i.id,
+          type: 'mail_a_repondre',
+          titre: 'Entrée fictive',
+          origine: 'os',
+        }),
+      );
+      await dans((tx) =>
+        tx.insert(taches).values({
+          instanceId: i.id,
+          titre: 'Relance fictive',
+          canal: 'email',
+          echeance: a('08:00'),
+        }),
+      );
+      await seulement('inbox', 'quotidienne', 'tri', 'nettoyage');
+      await planifier(t.app.db, a('07:01'));
+      await seulement('tri', 'nettoyage');
+      await planifier(t.app.db, a('07:02'));
+      expect(await toutes('tri')).toEqual([]);
+      expect(await toutes('nettoyage')).toEqual([]);
+    });
+
+    it.each([
+      ['tri', 'inbox'],
+      ['nettoyage', 'quotidienne'],
+    ] as const)('%s : réactivé, il suit encore la routine du jour', async (cle, suivie) => {
+      await dans(async (tx) => {
+        await tx.insert(sujets).values({
+          instanceId: i.id,
+          type: 'mail_a_repondre',
+          titre: 'Entrée fictive',
+          origine: 'os',
+        });
+        await tx.insert(taches).values({
+          instanceId: i.id,
+          titre: 'Relance fictive',
+          canal: 'email',
+          echeance: a('08:00'),
+        });
+      });
+      await seulement(suivie, cle);
+      const id = await demander(suivie, a('06:30'));
+      await dans(async (tx) => {
+        await demarrerExecution(tx, id);
+        await terminerExecution(tx, id, { fait: ['Fait'], attente: [], echec: [] }, 'test');
+        // Avant l'heure de la base, qui date les demandes suivantes.
+        await tx
+          .update(executions)
+          .set({ fin: a('06:40') })
+          .where(eq(executions.id, id));
+      });
+      await planifier(t.app.db, a('06:41'));
+      expect(await toutes(cle)).toMatchObject([{ statut: 'demandee' }]);
+      await seulement(suivie);
+      await seulement(suivie, cle);
+      await planifier(t.app.db, a('06:50'));
+      expect((await toutes(cle)).map((e) => e.statut).sort()).toEqual(['demandee', 'terminee']);
+    });
+
+    it('un nouvel essai retiré par la pause repart à la réactivation', async () => {
+      await echouer(await demander('inbox', a('06:30')), a('06:40'), 'interrompue');
+      await planifier(t.app.db, a('06:46'));
+      await seulement();
+      await seulement('inbox');
+      expect(await planifier(t.app.db, a('08:00'))).toBe(1);
+    });
+
+    it('en pause pendant qu’elle tourne, puis remise : elle ne repart pas malgré la pause', async () => {
+      const id = await demander('inbox', a('06:30'));
+      await dans((tx) => demarrerExecution(tx, id));
+      await seulement();
+      await dans((tx) => remettreEnAttente(tx, id));
+      expect(await lire(id)).toMatchObject({ statut: 'terminee', rapport: { cause: 'pause' } });
     });
 
     it('remettre en attente rouvre une exécution prise, pas une exécution finie', async () => {
