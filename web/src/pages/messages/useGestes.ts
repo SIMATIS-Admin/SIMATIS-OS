@@ -18,6 +18,13 @@ import type { Pages } from './usePages.js';
 
 const raison = (e: unknown, sinon: string) => (e instanceof ApiError ? e.message : sinon);
 
+// Un refus reste jusqu'à ce qu'on le ferme, et n'efface pas de quoi revenir sur ce qui a réussi.
+const joindre = (avant: Fait | null, f: Fait): Fait => {
+  if (!avant || (!avant.refus && !f.refus)) return f;
+  if (f.refus && !f.texte) return { ...avant, refus: f.refus };
+  return { refus: avant.refus, ...f };
+};
+
 export type Gestes = ReturnType<typeof useGestes>;
 
 // Classe des conversations : l'effet se voit tout de suite, s'annonce, et s'annule.
@@ -25,9 +32,9 @@ export function useGestes(slug: string, { actualiser }: Boite, couvrir: Pages['c
   const [fait, setFait] = useState<Fait | null>(null);
   // Heure du dernier geste annoncé : la touche Z annule le plus récent, geste ou envoi.
   const le = useRef(0);
-  const annoncer = useCallback((f: Fait | null) => {
+  const annoncer = useCallback((f: Fait) => {
     le.current = Date.now();
-    setFait(f);
+    setFait((avant) => joindre(avant, f));
   }, []);
 
   const annuler = useCallback(
@@ -74,15 +81,13 @@ export function useGestes(slug: string, { actualiser }: Boite, couvrir: Pages['c
       void actualiser();
       if (!muet) {
         const texte = faits > 0 ? dit(geste, faits, new Date()) : '';
-        annoncer(
-          texte || refus !== undefined
-            ? {
-                texte,
-                ...(refus === undefined ? {} : { refus }),
-                ...(lots.length > 0 ? { annuler: () => annuler(lots) } : {}),
-              }
-            : null,
-        );
+        // Une étoile se voit : elle laisse en place ce qui s'annule encore.
+        if (texte || refus !== undefined)
+          annoncer({
+            texte,
+            ...(refus === undefined ? {} : { refus }),
+            ...(lots.length > 0 ? { annuler: () => annuler(lots) } : {}),
+          });
       }
       return refus === undefined;
     },

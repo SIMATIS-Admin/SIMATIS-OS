@@ -217,8 +217,103 @@ describe('Demander à Claude dans une conversation', () => {
     render(ecran());
     fireEvent.click(await screen.findByRole('button', { name: 'Ne plus attendre' }));
     await champ();
-    expect(fermerClaude).toHaveBeenCalledWith('demo', 'b');
+    expect(fermerClaude).toHaveBeenCalledWith('demo', 'b', true);
     expect(bouton('Répondre').disabled).toBe(false);
+  });
+
+  it('la réponse arrivée pendant un transfert ne prend ni l’écran ni le clavier', async () => {
+    const transfert = redactionMail({
+      id: 't1',
+      mode: 'transferer',
+      a: [],
+      corps: 'Mon transfert',
+    });
+    const prete = redactionMail({ id: 'r1', corps: '<p>Réponse de Claude</p>', claude: true });
+    vi.mocked(creerRedaction).mockResolvedValue(transfert);
+    render(ecran());
+    await demander('Dis oui');
+    await screen.findByText('Claude relit la conversation');
+    fireEvent.click(bouton('Transférer'));
+    (await texte()).focus();
+    lire({ claude: claude({ mot: 'J’ai dit oui.' }), redactions: [transfert, prete] });
+    vi.mocked(fetchClaude).mockResolvedValue({ claude: claude({ mot: 'J’ai dit oui.' }) });
+    revenir();
+    await screen.findByText('J’ai dit oui.');
+    expect((await texte()).textContent).toBe('Mon transfert');
+    expect(document.activeElement).toBe(await texte());
+    // Le transfert refermé, la réponse prête prend sa place.
+    fireEvent.keyDown(await texte(), { key: 'Escape' });
+    await waitFor(async () => expect((await texte()).textContent).toBe('Réponse de Claude'));
+  });
+
+  it('quelques mots de Claude ne rouvrent pas un brouillon à lui seul', async () => {
+    const mien = redactionMail({ id: 'r1', corps: 'Mon brouillon' });
+    const transfert = redactionMail({
+      id: 't1',
+      mode: 'transferer',
+      a: [],
+      corps: 'Mon transfert',
+    });
+    lire({ claude: claude({ enCours: true }), redactions: [transfert, mien] });
+    render(ecran());
+    expect((await texte()).textContent).toBe('Mon transfert');
+    lire({ claude: claude({ mot: 'Paul veut une date.' }), redactions: [transfert, mien] });
+    vi.mocked(fetchClaude).mockResolvedValue({ claude: claude({ mot: 'Paul veut une date.' }) });
+    await waitFor(() => {
+      revenir();
+      expect(screen.getByText('Paul veut une date.')).toBeTruthy();
+    });
+    expect((await texte()).textContent).toBe('Mon transfert');
+  });
+
+  it('ne plus attendre trop tard montre la réponse, avec le texte d’avant à un clic', async () => {
+    lire({
+      claude: claude({ enCours: true }),
+      redactions: [redactionMail({ corps: 'Mon texte' })],
+    });
+    render(ecran());
+    const arrivee = claude({ mot: 'Raccourci.', avant: '<p>Mon texte</p>' });
+    vi.mocked(fermerClaude).mockResolvedValue({ claude: arrivee });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ne plus attendre' }));
+    expect(fermerClaude).toHaveBeenCalledWith('demo', 'b', true);
+    lire({
+      claude: arrivee,
+      redactions: [
+        redactionMail({ corps: 'Court', claude: true, modifieLe: '2026-12-01T10:05:00.000Z' }),
+      ],
+    });
+    expect(await screen.findByRole('button', { name: 'Revenir au texte d’avant' })).toBeTruthy();
+    await waitFor(async () => expect((await texte()).textContent).toBe('Court'));
+  });
+
+  it('ne plus attendre qui échoue le dit, et l’attente reste', async () => {
+    lire({
+      claude: claude({ enCours: true }),
+      redactions: [redactionMail({ corps: 'Mon texte' })],
+    });
+    render(ecran());
+    vi.mocked(fermerClaude).mockRejectedValue(new Error('Le serveur ne répond pas.'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ne plus attendre' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Le serveur ne répond pas.');
+    expect(bouton('Ne plus attendre')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Votre réponse' }).hasAttribute('inert')).toBe(true);
+  });
+
+  it('le clavier suit la demande, et la réponse s’annonce', async () => {
+    render(ecran());
+    (await champ()).focus();
+    await demander('Résume');
+    const attendre = await screen.findByRole('button', { name: 'Ne plus attendre' });
+    await waitFor(() => expect(document.activeElement).toBe(attendre));
+    const annonce = screen.getAllByRole('status').find((x) => x.textContent === '')!;
+    lire({ claude: claude({ mot: 'Paul veut une date.' }) });
+    vi.mocked(fetchClaude).mockResolvedValue({ claude: claude({ mot: 'Paul veut une date.' }) });
+    revenir();
+    await screen.findByText('Paul veut une date.');
+    // La zone était là avant : c'est ce qui la fait lire à voix haute.
+    expect(annonce.isConnected).toBe(true);
+    await waitFor(() => expect(annonce.textContent).toBe('Claude a répondu.'));
+    expect(document.activeElement).toBe(await champ());
   });
 
   it('se tait devant un mail automatique, et dit quand Claude est à l’arrêt', async () => {

@@ -50,6 +50,16 @@ export function DemandeClaude({
     onChange(null);
     fermerClaude(slug, id).catch(() => undefined);
   };
+  const renoncer = async () => {
+    setRefus('');
+    try {
+      const { claude: arrivee } = await fermerClaude(slug, id, true);
+      if (arrivee) relire(false);
+      else onChange(null);
+    } catch (e) {
+      setRefus(dire(e));
+    }
+  };
   const revenir = async () => {
     setRefus('');
     try {
@@ -61,7 +71,7 @@ export function DemandeClaude({
     }
   };
   const mot = claude?.mot ?? (claude?.avant ? 'Claude a repris votre texte.' : null);
-  const alerte = refus || claude?.erreur;
+  const alerte = refus || (enCours ? null : claude?.erreur);
   return (
     <div className="inbox-demande">
       {mot && !enCours && (
@@ -73,7 +83,7 @@ export function DemandeClaude({
           )}
         </Mot>
       )}
-      {alerte && !enCours && (
+      {alerte && (
         <p role="alert" className="inbox-alerte">
           <Icon name="alerte" />
           {alerte}
@@ -94,7 +104,7 @@ export function DemandeClaude({
               return dire(e);
             }
           },
-          renoncer: fermer,
+          renoncer: () => void renoncer(),
         }}
         portee={{ entree: id }}
         aide="Demander à Claude"

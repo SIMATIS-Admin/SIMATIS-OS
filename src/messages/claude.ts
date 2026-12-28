@@ -282,9 +282,16 @@ export async function demanderAClaude(
   return 'demandee';
 }
 
-// Le pilote n'attend plus, ou a lu la réponse.
+// Le pilote a lu la réponse.
 export async function fermerClaude(tx: Tx, conversationId: string): Promise<void> {
   await tx.delete(mailDemandes).where(celleDe(conversationId));
+}
+
+// Le pilote n'attend plus. Déjà là sans qu'il l'ait vue, la réponse reste : elle seule garde le
+// texte qu'elle a remplacé.
+export async function nePlusAttendre(tx: Tx, conversationId: string): Promise<ClaudeVue | null> {
+  await tx.delete(mailDemandes).where(and(celleDe(conversationId), isNull(mailDemandes.reponduAt)));
+  return claudeDe(tx, conversationId);
 }
 
 export async function revenirAvantClaude(tx: Tx, conversationId: string): Promise<boolean> {

@@ -309,13 +309,18 @@ function Reglages({
             <button
               type="button"
               className="btn primary"
-              autoFocus
               disabled={enCours}
               onClick={() => void agir(() => supprimerLibelle(slug, l.id))}
             >
               Supprimer
             </button>
-            <button type="button" className="btn ghost" onClick={() => setConfirmer(false)}>
+            {/* Le clavier part d'ici : un double appui sur Entrée ne supprime rien. */}
+            <button
+              type="button"
+              className="btn ghost"
+              autoFocus
+              onClick={() => setConfirmer(false)}
+            >
               Garder
             </button>
           </div>

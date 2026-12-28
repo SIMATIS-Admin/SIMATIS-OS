@@ -8,13 +8,14 @@ import {
   demanderAClaude,
   demandesAClaude,
   fermerClaude,
+  nePlusAttendre,
   recevoirDeClaude,
   revenirAvantClaude,
 } from './claude.js';
 
 // Côté pilote : demander, ne plus attendre, revenir au texte d'avant.
 export function registerClaudeMailRoutes(app: FastifyInstance, { db }: { db: Database }): void {
-  type Route = { Params: { slug: string; id: string } };
+  type Route = { Params: { slug: string; id: string }; Querystring: { attente?: string } };
   const base = '/api/i/:slug/mails/conversations/:id/claude';
   const surConversation =
     (
@@ -53,7 +54,8 @@ export function registerClaudeMailRoutes(app: FastifyInstance, { db }: { db: Dat
   );
   app.delete<Route>(
     base,
-    surConversation(async (dans, id) => {
+    surConversation(async (dans, id, request) => {
+      if (request.query.attente) return { claude: await dans((tx) => nePlusAttendre(tx, id)) };
       await dans((tx) => fermerClaude(tx, id));
       return { claude: null };
     }),

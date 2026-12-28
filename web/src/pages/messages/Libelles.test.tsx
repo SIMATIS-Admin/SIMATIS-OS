@@ -175,6 +175,8 @@ describe('Libellés', () => {
     const question = simple(document.querySelector('.libelles-confirmer')?.textContent);
     expect(question).toContain('Ses 12 conversations restent dans vos mails');
     expect(question).toContain('Son filtre est supprimé avec lui');
+    // Un double appui sur Entrée ne supprime rien.
+    await waitFor(() => expect(document.activeElement).toBe(bouton('Garder')));
     fireEvent.click(bouton('Supprimer'));
     await waitFor(() => expect(envoyes('DELETE')[0]?.url).toBe('mails/libelles/l1'));
     await waitFor(() => expect(change).toHaveBeenCalled());

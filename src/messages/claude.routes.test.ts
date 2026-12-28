@@ -91,6 +91,19 @@ describe('Claude dans les mails : routes', () => {
     expect((await pilote('DELETE')).json()).toEqual({ claude: null });
   });
 
+  it('ne plus attendre n’efface pas une réponse déjà là', async () => {
+    await pilote('POST', '', { consigne: 'Oui' });
+    expect((await pilote('DELETE', '?attente=1')).json()).toEqual({ claude: null });
+    expect(await attente()).toEqual([]);
+    await pilote('POST', '', { consigne: 'Oui' });
+    const [d] = await attente();
+    await rendre({ instance: 'siege', conversation, demandeLe: d!.demandeLe, mot: 'Voilà.' });
+    expect((await pilote('DELETE', '?attente=1')).json()).toMatchObject({
+      claude: { enCours: false, mot: 'Voilà.' },
+    });
+    expect((await pilote('GET')).json()).toMatchObject({ claude: { mot: 'Voilà.' } });
+  });
+
   it('refuse une demande vide, une autre instance, un exécuteur inconnu', async () => {
     expect((await pilote('POST', '', { consigne: '  ' })).statusCode).toBe(400);
     expect((await pilote('POST', '', { consigne: 'Oui' }, 'autre')).statusCode).toBe(404);
