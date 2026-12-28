@@ -134,17 +134,21 @@ export class NotesAutis {
   async liste() {
     await mkdir(path.join(this.dossier, 'notes'), { recursive: true });
     const fichiers = await readdir(path.join(this.dossier, 'notes'));
+    return this.lirePlusieurs(
+      fichiers.filter((f) => /^[0-9a-f-]+\.json$/i.test(f)).map((f) => f.slice(0, -5)),
+    );
+  }
+  /** Une note supprimée entre-temps est simplement absente du résultat. */
+  async lirePlusieurs(ids: string[]) {
     const notes = await Promise.all(
-      fichiers
-        .filter((f) => /^[0-9a-f-]+\.json$/i.test(f))
-        .map(async (f) => {
-          try {
-            return await this.lire(f.slice(0, -5));
-          } catch (e) {
-            if (e instanceof ErreurAutis && [404, 410].includes(e.statut)) return null;
-            throw e;
-          }
-        }),
+      ids.map(async (id) => {
+        try {
+          return await this.lire(id);
+        } catch (e) {
+          if (e instanceof ErreurAutis && [404, 410].includes(e.statut)) return null;
+          throw e;
+        }
+      }),
     );
     return notes
       .filter((n): n is NoteAutis => n !== null)

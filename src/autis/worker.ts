@@ -1,9 +1,20 @@
 import { ErreurRelecture, type Relire } from '../transcription/relecture.js';
 import { readFile } from 'node:fs/promises';
-import { NotesAutis, type NoteAutis } from './store.js';
+import { NotesAutis, type Morceau, type NoteAutis } from './store.js';
 
-type Transcrire = (audio: Buffer, mime: string) => Promise<string>;
+type Transcrire = (sons: { audio: Buffer; mime: string }[]) => Promise<string>;
 type Exporter = (note: NoteAutis) => Promise<string>;
+// Trois morceaux de 10 s remplissent la fenêtre de 30 s du moteur. Le carnet continue d'envoyer
+// des morceaux courts : une coupure ne fait perdre que les dernières secondes.
+const MORCEAUX_PAR_LOT = 3;
+function prochainLot(morceaux: Morceau[]): Morceau[] {
+  const debut = morceaux.findIndex((m) => m.etat === 'attente');
+  if (debut < 0) return [];
+  const lot = morceaux.slice(debut, debut + MORCEAUX_PAR_LOT);
+  const fin = lot.findIndex((m) => m.etat !== 'attente');
+  return fin < 0 ? lot : lot.slice(0, fin);
+}
+
 export class TravailleurAutis {
   private actif = false;
   constructor(
@@ -30,60 +41,64 @@ export class TravailleurAutis {
           : {}),
       }));
   }
+  private async transcrireLot(id: string, rangs: number[]): Promise<boolean> {
+    const changer = (suite: (m: Morceau) => Partial<Morceau>) => (m: Morceau) =>
+      rangs.includes(m.rang) ? { ...m, ...suite(m) } : m;
+    const { morceaux } = await this.notes.modifier(id, (a) => ({
+      ...a!,
+      morceaux: a!.morceaux.map(changer(() => ({ etat: 'en_cours', erreur: undefined }))),
+    }));
+    try {
+      const texte = await this.transcrire!(
+        await Promise.all(
+          rangs.map(async (rang) => ({
+            audio: await readFile(this.notes.audio(id, rang)),
+            mime: morceaux.find((m) => m.rang === rang)!.mime,
+          })),
+        ),
+      );
+      await this.notes.modifier(id, (a) => {
+        // Le texte du lot est porté par son premier morceau ; les suivants n'ajoutent rien.
+        const suite = a!.morceaux.map(
+          changer((m) => ({ etat: 'pret', texte: m.rang === rangs[0] ? texte : '' })),
+        );
+        return {
+          ...a!,
+          morceaux: suite,
+          texte: [
+            a!.baseCapture?.texte,
+            ...suite.filter((m) => m.rang >= (a!.baseCapture?.nombre ?? 0)).map((m) => m.texte),
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+          revision: a!.revision + 1,
+          modifieLe: new Date().toISOString(),
+        };
+      });
+      return true;
+    } catch {
+      await this.notes.modifier(id, (a) => ({
+        ...a!,
+        morceaux: a!.morceaux.map(
+          changer(() => ({
+            etat: 'echec',
+            erreur: 'La transcription a échoué. Le son est conservé ; vous pouvez réessayer.',
+          })),
+        ),
+      }));
+      return false;
+    }
+  }
   async passer() {
     if (this.actif) return;
     this.actif = true;
     try {
       for (const n of await this.notes.liste()) {
         if (this.transcrire) {
-          const morceau = n.morceaux.find((m) => m.etat === 'attente');
-          if (morceau) {
-            await this.notes.modifier(n.id, (a) => ({
-              ...a!,
-              morceaux: a!.morceaux.map((m) =>
-                m.rang === morceau.rang ? { ...m, etat: 'en_cours' } : m,
-              ),
-            }));
-            try {
-              const texte = await this.transcrire(
-                await readFile(this.notes.audio(n.id, morceau.rang)),
-                morceau.mime,
-              );
-              await this.notes.modifier(n.id, (a) => {
-                const morceaux = a!.morceaux.map((m) =>
-                  m.rang === morceau.rang ? { ...m, etat: 'pret' as const, texte } : m,
-                );
-                return {
-                  ...a!,
-                  morceaux,
-                  texte: [
-                    a!.baseCapture?.texte,
-                    ...morceaux
-                      .filter((m) => m.rang >= (a!.baseCapture?.nombre ?? 0))
-                      .map((m) => m.texte),
-                  ]
-                    .filter(Boolean)
-                    .join('\n\n'),
-                  revision: a!.revision + 1,
-                  modifieLe: new Date().toISOString(),
-                };
-              });
-            } catch {
-              await this.notes.modifier(n.id, (a) => ({
-                ...a!,
-                morceaux: a!.morceaux.map((m) =>
-                  m.rang === morceau.rang
-                    ? {
-                        ...m,
-                        etat: 'echec',
-                        erreur:
-                          'La transcription a échoué. Le son est conservé ; vous pouvez réessayer.',
-                      }
-                    : m,
-                ),
-              }));
-            }
-          }
+          const lot = prochainLot(n.morceaux).map((m) => m.rang);
+          // Un son abîmé ne doit pas condamner ses voisins : le lot refusé est repris un par un.
+          if (lot.length && !(await this.transcrireLot(n.id, lot)) && lot.length > 1)
+            for (const rang of lot) await this.transcrireLot(n.id, [rang]);
         }
         const pret = await this.notes.lire(n.id);
         if (

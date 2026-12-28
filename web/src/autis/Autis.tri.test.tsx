@@ -45,7 +45,9 @@ function carnet(titres = ['Alpha fictif', 'Bravo fictif', 'Charlie fictif'], cad
   });
   const repondre = (url: string, options?: RequestInit): Promise<unknown> => {
     if (url === '/etat') return Promise.resolve({ transcription: true, cerveau: true });
-    if (url === '/notes') return Promise.resolve([...distantes.values()]);
+    const versionnees = [...distantes.values()].map((n) => ({ ...n, version: JSON.stringify(n) }));
+    if (url === '/notes/versions') return Promise.resolve(versionnees);
+    if (url === '/notes/lire') return Promise.resolve(versionnees);
     if (url === '/dossiers') return Promise.resolve(dossiers);
     const corps = JSON.parse((options?.body as string) ?? '{}') as Record<string, string>;
     const dossier = /^\/dossiers\/(.+)$/.exec(url);
