@@ -12,6 +12,9 @@ export class BibliothequeAutis {
   connecte = false;
   message = '';
   private synchronisation: Promise<void> | null = null;
+  // Versions dont seuls la transcription et l'envoi ont été repris, le texte local étant protégé.
+  // Gardées à part de `version` : la note entière reste à relire une fois la protection levée.
+  private apercues = new Map<string, string>();
   private ecriture: Promise<void> = Promise.resolve();
   constructor(
     private stockage: Stockage,
@@ -171,17 +174,7 @@ export class BibliothequeAutis {
         );
         await this.enregistrer(retour);
       }
-      const distantes = await this.appeler<Note[]>('/notes');
-      const ids = new Set(distantes.map((n) => n.id));
-      for (const n of this.notes.values()) {
-        if (!ids.has(n.id) && !n.local && !n.conflit && !n.capture) await this.retirerNote(n.id);
-      }
-      for (const n of distantes) {
-        const local = this.notes.get(n.id);
-        if (local?.local || local?.conflit || local?.capture) {
-          await this.enregistrer({ ...local, morceaux: n.morceaux, envoi: n.envoi });
-        } else await this.enregistrer(n);
-      }
+      await this.recevoir();
       this.dossiers = await this.appeler<DossiersAutis>('/dossiers');
       await this.stockage.sauverDossiers?.(this.dossiers);
       this.connecte = true;
@@ -190,6 +183,33 @@ export class BibliothequeAutis {
       if (e instanceof ErreurAPI && e.statut !== 503) this.message = e.message;
     }
     this.notifier();
+  }
+  // Appelé toutes les trois secondes : seules les notes qui ont changé sont téléchargées.
+  private async recevoir() {
+    const versions = await this.appeler<{ id: string; version: string }[]>('/notes/versions');
+    const ids = new Set(versions.map((n) => n.id));
+    for (const n of this.notes.values()) {
+      if (!ids.has(n.id) && !n.local && !n.conflit && !n.capture) await this.retirerNote(n.id);
+    }
+    const protegee = (n?: Brouillon) => !!(n?.local || n?.conflit || n?.capture);
+    const changees = versions.filter(({ id, version }) => {
+      const n = this.notes.get(id);
+      return version !== (protegee(n) ? this.apercues.get(id) : n?.version);
+    });
+    if (!changees.length) return;
+    for (const n of await this.appeler<Note[]>(
+      '/notes/lire',
+      json({ ids: changees.map((c) => c.id) }),
+    )) {
+      const local = this.notes.get(n.id);
+      if (local && protegee(local)) {
+        await this.enregistrer({ ...local, morceaux: n.morceaux, envoi: n.envoi });
+        if (n.version) this.apercues.set(n.id, n.version);
+      } else {
+        await this.enregistrer(n);
+        this.apercues.delete(n.id);
+      }
+    }
   }
   private async retirerNote(id: string) {
     await this.stockage.supprimer(id);

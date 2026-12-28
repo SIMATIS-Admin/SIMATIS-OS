@@ -22,7 +22,11 @@ async function prise(titre: string, son: string) {
   await notes.sauver(id, titre, '', 0, 'session');
   await notes.ajouterAudio(id, 0, 'audio/mp4', Buffer.from(son));
   await notes.terminer(id, 1);
-  const w = new TravailleurAutis(notes, (audio) => Promise.resolve(audio.toString()), null);
+  const w = new TravailleurAutis(
+    notes,
+    (sons) => Promise.resolve(sons.map((s) => s.audio.toString()).join(' ')),
+    null,
+  );
   await w.passer();
   return notes.lire(id);
 }
@@ -83,7 +87,11 @@ it('reprend la même session en conservant le texte corrigé et le titre choisi'
   await notes.continuer(a.id, renomme.revision);
   await notes.ajouterAudio(a.id, 1, 'audio/mp4', Buffer.from('Nouvelle prise.'));
   await notes.terminer(a.id, 2);
-  const w = new TravailleurAutis(notes, (audio) => Promise.resolve(audio.toString()), null);
+  const w = new TravailleurAutis(
+    notes,
+    (sons) => Promise.resolve(sons.map((s) => s.audio.toString()).join(' ')),
+    null,
+  );
   await w.passer();
   const suite = await notes.lire(a.id);
   expect(suite.texte).toBe('Texte corrigé.\n\nNouvelle prise.');
