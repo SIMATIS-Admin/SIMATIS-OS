@@ -195,7 +195,7 @@ it('retrouve la recherche et la ligne au retour de la note', async () => {
   fireEvent.change(titre, { target: { value: 'Bravo renommé' } });
   fireEvent.blur(titre);
   await waitFor(() => expect(b.notes.get('n1')?.titre).toBe('Bravo renommé'));
-  await clic('À trier');
+  await clic('Résultats');
   expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('bravo');
   expect(ouvrir('Alpha fictif')).toBeNull();
   expect(document.activeElement).toBe(ouvrir('Bravo renommé'));
@@ -235,12 +235,14 @@ it('revient à tous les enregistrements si le dossier affiché disparaît', asyn
   vue.rerender(<Autis bibliotheque={b} />);
   await screen.findByRole('heading', { level: 1, name: 'Tous les enregistrements' });
 });
-it('garde au téléphone les deux enregistrements et les dossiers au-dessus de la liste', async () => {
+it('garde au téléphone un seul bouton d’enregistrement, sous la liste, et les dossiers au-dessus', async () => {
   const { b } = carnet(undefined, '');
   render(<Autis bibliotheque={b} />);
   await waitFor(() => expect(ouvrir('Alpha fictif')).toBeTruthy());
-  expect(screen.getByRole('button', { name: 'Enregistrer une session' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Dicter une idée' })).toBeTruthy();
+  const bouton = screen.getByRole('button', { name: 'Enregistrer' });
+  const suit = (e: Element) =>
+    !!(e.compareDocumentPosition(bouton) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(suit(ouvrir('Charlie fictif')!)).toBe(true);
   await clic('Ouvrir Tous');
   expect(screen.getAllByText(/· À trier$/)).toHaveLength(3);
 });

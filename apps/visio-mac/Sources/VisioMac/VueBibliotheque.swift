@@ -7,15 +7,19 @@ import WebKit
 struct VueBibliotheque: View {
     @ObservedObject var modele: Modele
     var body: some View {
-        CarnetWebAutis(url: adresseAvecCadre, surCapture: { modele.captureCarnet = $0 })
+        CarnetWebAutis(url: adresseAvecCadre, demandesReglages: modele.demandesReglages,
+                       surCapture: { modele.captureCarnet = $0 },
+                       surDuree: { modele.recalerCarnet(secondes: $0) })
             .background(AutisIdentite.surface)
     }
 
     private var adresseAvecCadre: URL {
         var adresse = URLComponents(url: modele.adresseNotes, resolvingAgainstBaseURL: false)!
         var parametres = adresse.queryItems ?? []
-        parametres.removeAll { $0.name == "cadre" }
+        parametres.removeAll { ["cadre", "reglages"].contains($0.name) }
         parametres.append(URLQueryItem(name: "cadre", value: "mac"))
+        // Les réglages s'ouvrent depuis ceux de l'appli : le carnet retire son propre bouton.
+        parametres.append(URLQueryItem(name: "reglages", value: "appli"))
         adresse.queryItems = parametres
         return adresse.url ?? modele.adresseNotes
     }
@@ -23,12 +27,15 @@ struct VueBibliotheque: View {
 
 private struct CarnetWebAutis: NSViewRepresentable {
     let url: URL
+    let demandesReglages: Int
     let surCapture: (Bool) -> Void
-    func makeCoordinator() -> Coordinateur { Coordinateur(surCapture: surCapture) }
+    let surDuree: (Int) -> Void
+    func makeCoordinator() -> Coordinateur { Coordinateur(surCapture: surCapture, surDuree: surDuree) }
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.userContentController.add(context.coordinator, name: "autisCapture")
+        configuration.userContentController.add(context.coordinator, name: "autisDuree")
         let vue = WKWebView(frame: .zero, configuration: configuration)
         vue.navigationDelegate = context.coordinator
         vue.uiDelegate = context.coordinator
@@ -38,6 +45,10 @@ private struct CarnetWebAutis: NSViewRepresentable {
         return vue
     }
     func updateNSView(_ vue: WKWebView, context: Context) {
+        if context.coordinator.demandesReglages != demandesReglages {
+            context.coordinator.demandesReglages = demandesReglages
+            vue.evaluateJavaScript("window.dispatchEvent(new Event('autis-reglages'))")
+        }
         // Aucun rechargement au rythme des publications SwiftUI : il ferait perdre la saisie.
         guard context.coordinator.demande != url else { return }
         context.coordinator.demande = url
@@ -46,11 +57,19 @@ private struct CarnetWebAutis: NSViewRepresentable {
     }
     @MainActor final class Coordinateur: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let surCapture: (Bool) -> Void
-        init(surCapture: @escaping (Bool) -> Void) { self.surCapture = surCapture }
+        let surDuree: (Int) -> Void
+        var demandesReglages = 0
+        init(surCapture: @escaping (Bool) -> Void, surDuree: @escaping (Int) -> Void) {
+            self.surCapture = surCapture
+            self.surDuree = surDuree
+        }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.name == "autisCapture", let url = message.frameInfo.request.url, memeOrigine(url),
-                  let actif = message.body as? Bool else { return }
-            surCapture(actif)
+            guard let url = message.frameInfo.request.url, memeOrigine(url) else { return }
+            switch message.name {
+            case "autisCapture": if let actif = message.body as? Bool { surCapture(actif) }
+            case "autisDuree": if let secondes = message.body as? Int { surDuree(secondes) }
+            default: break
+            }
         }
         var hote: URL?
         var demande: URL?

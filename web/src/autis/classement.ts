@@ -21,18 +21,31 @@ export function quand(iso: string, maintenant = new Date()) {
   });
   return `${jour} ${date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
 }
-export const typeNote = (n: Brouillon) =>
-  n.sourceVisio
-    ? 'Visio'
-    : n.nature === 'session'
-      ? 'Session'
-      : n.nature === 'reunion'
-        ? 'Réunion'
-        : 'Idée';
+export function dureeLisible(secondes: number) {
+  if (secondes < 60) return `${secondes} s`;
+  const minutes = Math.round(secondes / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const reste = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
+}
+export function chrono(secondes: number) {
+  const deux = (n: number) => String(n).padStart(2, '0');
+  const heures = Math.floor(secondes / 3600);
+  return `${heures ? `${heures}:` : ''}${deux(Math.floor(secondes / 60) % 60)}:${deux(secondes % 60)}`;
+}
+export const dureeNote = (n: Brouillon) => n.ecoute?.secondes ?? n.sourceVisio?.secondes;
+
+/** Ce qui situe une note sous son nom : une visio se signale, le reste se reconnaît à sa durée. */
+export function contexteNote(n: Brouillon) {
+  const duree = dureeNote(n);
+  return [n.sourceVisio && 'Visio', quand(n.creeLe), duree && dureeLisible(duree)]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 /** Vrai tant que le nom est celui donné à la création : il ne distingue pas deux prises du même jour. */
 export const nomAutomatique = (n: Brouillon) =>
-  /^(Session|Réunion|Idée) du /.test(n.titre) &&
+  /^(Note|Session|Réunion|Idée) du /.test(n.titre) &&
   n.titre.endsWith(` du ${new Date(n.creeLe).toLocaleDateString('fr-FR')}`);
 export const nomAffiche = (n: Brouillon) =>
   nomAutomatique(n) ? `${n.titre.split(' du ')[0]} · ${quand(n.creeLe)}` : n.titre || 'Sans titre';

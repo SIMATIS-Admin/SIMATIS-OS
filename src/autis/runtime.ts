@@ -11,6 +11,7 @@ import { NotesAutis } from './store.js';
 import { ExportCerveauAutis } from './cerveau.js';
 import { registerAutisRoutes } from './routes.js';
 import { TravailleurAutis } from './worker.js';
+import { assemblerEcoute } from './ecoute.js';
 
 export async function registerAutis(
   app: FastifyInstance,
@@ -74,6 +75,9 @@ export async function registerAutis(
     relire
       ? (texte, contexte) => relire(texte, { ...contexte, instance: env.AUTIS_VISIOS_INSTANCE })
       : null,
+    outils
+      ? (entrees, sortie) => assemblerEcoute(entrees, sortie, outils.ffmpeg, lancerDictee)
+      : null,
   );
   await travailleur.reprendre();
   let minuteur: ReturnType<typeof setInterval> | undefined;
@@ -95,6 +99,9 @@ export async function registerAutis(
       void travailleur
         .passer()
         .catch(() => app.log.error('Autis : traitement différé, les notes sont conservées.'));
+      void travailleur
+        .assembler()
+        .catch(() => app.log.warn('Autis : écoute différée, les sons sont conservés.'));
     };
     minuteur = setInterval(passer, 2000);
     minuteur.unref();

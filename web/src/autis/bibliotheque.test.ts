@@ -152,7 +152,7 @@ describe('synchronisation Autis', () => {
     expect(s.morceaux.map((url) => url.split('/').at(-1))).toEqual(['0', '1']);
     expect(await stockage.audio()).toHaveLength(0);
     expect(reprise.notes.get(id)?.capture).toBeUndefined();
-    expect(reprise.message).toContain('interrompue');
+    expect(reprise.message).toContain('interrompu');
   });
   it('préserve le brouillon lors d’une modification concurrente et permet de le copier en nouvelle note', async () => {
     const stockage = new Memoire();
