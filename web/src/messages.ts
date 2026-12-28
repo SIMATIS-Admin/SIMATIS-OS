@@ -3,7 +3,15 @@ import { request } from './api.js';
 // Copie de la boîte mail (src/messages). Mêmes formes que côté serveur.
 export type Adresse = { nom: string | null; adresse: string };
 export type VueMails =
-  'boite' | 'suivis' | 'envoyes' | 'brouillons' | 'tous' | 'spam' | 'corbeille' | `l:${string}`;
+  | 'boite'
+  | 'suivis'
+  | 'attente'
+  | 'envoyes'
+  | 'brouillons'
+  | 'tous'
+  | 'spam'
+  | 'corbeille'
+  | `l:${string}`;
 export type FiltreMails = 'tous' | 'nonlus' | 'pj';
 export type LigneMail = {
   id: string;
@@ -17,10 +25,36 @@ export type LigneMail = {
   nonLu: boolean;
   suivi: boolean;
   enBoite: boolean;
+  spam: boolean;
+  corbeille: boolean;
+  // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
+  attente: string | null;
   pieces: boolean;
   libelles: string[];
 };
-export type PageMails = { aRepondre: LigneMail[]; lignes: LigneMail[]; suite: string | null };
+export type PageMails = {
+  revenues: LigneMail[];
+  aRepondre: LigneMail[];
+  lignes: LigneMail[];
+  suite: string | null;
+};
+export type GesteMail =
+  | {
+      geste:
+        | 'archiver'
+        | 'boite'
+        | 'corbeille'
+        | 'restaurer'
+        | 'spam'
+        | 'pas_spam'
+        | 'lu'
+        | 'non_lu'
+        | 'suivre'
+        | 'ne_plus_suivre';
+    }
+  | { geste: 'libeller'; ajouter: string[]; retirer: string[] }
+  // null : la ramène tout de suite.
+  | { geste: 'attente'; jusqua: string | null };
 export type MessageMail = {
   id: string;
   de: Adresse | null;
@@ -39,12 +73,24 @@ export type ConversationMail = {
   ligne: LigneMail;
   messages: MessageMail[];
   attendReponse: boolean;
-  lien: string;
+  // Vers Gmail, tant que la boîte y est.
+  lien: string | null;
   contact: ContactConversation;
   // Ses derniers échanges, hors celui-ci.
   autres: LigneMail[];
   // Écrits dans l'OS : en cours, en train de partir, ou partis et pas encore dans la copie.
   redactions: RedactionMail[];
+  claude: ClaudeMail | null;
+};
+// Le dernier échange avec Claude au sujet de la conversation.
+export type ClaudeMail = {
+  enCours: boolean;
+  consigne: string;
+  // Ce qu'il dit au pilote.
+  mot: string | null;
+  erreur: string | null;
+  // Le texte que le sien a remplacé.
+  avant: string | null;
 };
 export type ModeRedaction = 'nouveau' | 'repondre' | 'tous' | 'transferer';
 export type RedactionMail = {
@@ -63,6 +109,8 @@ export type RedactionMail = {
   etat: 'brouillon' | 'a_envoyer' | 'envoi' | 'envoye' | 'echec' | 'a_verifier';
   envoyerLe: string | null;
   erreur: string | null;
+  // Écrit par Claude, et pas encore retouché.
+  claude: boolean;
   modifieLe: string;
   pieces: { id: string; nom: string; type: string; taille: number }[];
 };
@@ -90,6 +138,7 @@ export type LibelleMail = {
 export type ColonneMails = {
   nonLus: number;
   suivis: number;
+  attente: number;
   // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
   libelles: LibelleMail[];
@@ -106,6 +155,9 @@ export type EtatBoite =
       releveLe: string | null;
       erreur: string | null;
       aReconnecter: boolean;
+      // Archiver, jeter, libeller. `raison` : pourquoi non, ou pourquoi pas encore chez le
+      // fournisseur ; `enAttente` : les mails qu'il n'a pas encore reçus.
+      classement: { possible: boolean; raison: string | null; enAttente: number };
     };
 export type BoiteCopiee = Extract<EtatBoite, { copies: number }>;
 
@@ -129,6 +181,63 @@ export const fetchPageMails = (
   for (const [cle, valeur] of Object.entries(o)) if (valeur) params.set(cle, valeur);
   return request<PageMails>(mails(slug, `?${params.toString()}`));
 };
+
+// Classe des conversations entières, 200 à la fois. `lot` : de quoi annuler, pendant dix minutes.
+export const GESTES_MAX = 200;
+export const classerMails = (slug: string, ids: string[], geste: GesteMail) =>
+  request<{ lot: string; faits: number }>(mails(slug, '/gestes'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ids, ...geste }),
+  });
+export const annulerGeste = (slug: string, lot: string) =>
+  request<object>(mails(slug, '/gestes/annuler'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ lot }),
+  });
+
+export type FiltreMail = {
+  id: string;
+  // Une adresse, ou toute une société : « @acme.example ».
+  de: string | null;
+  objet: string | null;
+  libelle: { id: string; nom: string } | null;
+  horsBoite: boolean;
+};
+export type NouveauFiltreMail = {
+  de: string | null;
+  objet: string | null;
+  libelleId: string | null;
+  horsBoite: boolean;
+  // Classe aussi les mails que la boîte a déjà.
+  dejaRecus: boolean;
+};
+type ReglagesLibelle = { nom: string; fond: string | null; entrepriseId: string | null };
+const envoi = (method: string, corps: unknown): RequestInit => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(corps),
+});
+const libelle = (slug: string, id: string) => mails(slug, `/libelles/${encodeURIComponent(id)}`);
+export const creerLibelle = (
+  slug: string,
+  l: Pick<ReglagesLibelle, 'nom' | 'fond'> & Partial<ReglagesLibelle>,
+) => request<{ id: string }>(mails(slug, '/libelles'), envoi('POST', l));
+export const modifierLibelle = (slug: string, id: string, l: Partial<ReglagesLibelle>) =>
+  request<object>(libelle(slug, id), envoi('PATCH', l));
+// Ses mails restent, ici comme dans leur dossier au téléphone.
+export const supprimerLibelle = (slug: string, id: string) =>
+  request<object>(libelle(slug, id), { method: 'DELETE' });
+export const fetchFiltres = (slug: string) => request<FiltreMail[]>(mails(slug, '/filtres'));
+// Combien de conversations déjà reçues répondent à ce critère.
+export const essayerFiltre = (slug: string, f: Pick<NouveauFiltreMail, 'de' | 'objet'>) =>
+  request<{ conversations: number }>(mails(slug, '/filtres/essai'), envoi('POST', f));
+// `lot` annule le filtre et ce qu'il a classé, comme pour un geste.
+export const creerFiltre = (slug: string, f: NouveauFiltreMail) =>
+  request<{ id: string; lot: string; faits: number }>(mails(slug, '/filtres'), envoi('POST', f));
+export const supprimerFiltre = (slug: string, id: string) =>
+  request<object>(mails(slug, `/filtres/${encodeURIComponent(id)}`), { method: 'DELETE' });
 
 const conversation = (slug: string, id: string) =>
   mails(slug, `/conversations/${encodeURIComponent(id)}`);
@@ -167,6 +276,17 @@ const json = (method: string, corps: unknown, vu?: string): RequestInit => ({
 });
 // Au-delà, le navigateur refuse de finir un envoi après la fermeture de la page.
 const LIMITE_KEEPALIVE = 60_000;
+
+type EchangeClaude = { claude: ClaudeMail | null };
+const claude = (slug: string, id: string) => `${conversation(slug, id)}/claude`;
+export const fetchClaude = (slug: string, id: string) => request<EchangeClaude>(claude(slug, id));
+export const demanderClaude = (slug: string, id: string, consigne: string) =>
+  request<EchangeClaude>(claude(slug, id), json('POST', { consigne }));
+// `attente` : le pilote n'attend plus. Une réponse déjà arrivée est alors rendue, pas effacée.
+export const fermerClaude = (slug: string, id: string, attente = false) =>
+  request<EchangeClaude>(`${claude(slug, id)}${attente ? '?attente=1' : ''}`, { method: 'DELETE' });
+export const revenirAvantClaude = (slug: string, id: string) =>
+  request<EchangeClaude>(`${claude(slug, id)}/avant`, { method: 'POST' });
 
 export const fetchRedactions = (slug: string) =>
   request<RedactionMail[]>(mails(slug, '/redactions'));

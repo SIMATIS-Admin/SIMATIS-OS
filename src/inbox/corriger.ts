@@ -5,6 +5,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
+import { poserReponses } from '../messages/claude.js';
 import { sujets, type TypeSujet } from './schema.js';
 import { chargerSujet, choixDuPilote, SujetRefuse, vueSujet, type SujetVue } from './service.js';
 
@@ -82,6 +83,7 @@ export async function corrigerSujet(
           : {}),
       })
       .where(eq(sujets.id, id));
+    if (brouillon !== undefined) await poserReponses(tx);
     if (corrige)
       await logEvent(tx, {
         acteur: 'pilote',

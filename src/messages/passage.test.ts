@@ -1,4 +1,4 @@
-import { asc } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { FausseBoite } from '../../test/fausse-boite.js';
@@ -240,7 +240,7 @@ describe('Passages de la copie', () => {
     expect(await cles()).toEqual(['m000', 'm001']);
     expect(await boite()).toMatchObject({
       aReconnecter: true,
-      erreur: `Google est connecté à un autre compte. Reconnectez ${MOI} dans Paramètres > Connexions.`,
+      erreur: `La messagerie branchée est celle d’un autre compte. Reconnectez ${MOI} dans Paramètres > Connexions.`,
     });
     source.recevoir(messageFictif('suite'));
     await passe();
@@ -357,5 +357,49 @@ describe('Passages de la copie', () => {
     await effacerBoite(t.app.db, siege);
     await tournerCopies(t.app.db, ouvrir, () => undefined, minute(1));
     expect(ouvrir).toHaveBeenCalledTimes(1);
+  });
+
+  it('ne relit pas un mail déjà copié qui a seulement été lu ou rangé', async () => {
+    remplir(3);
+    await passe();
+    const etats: string[][] = [];
+    const avecEtats = Object.assign(new FausseBoite(), {
+      messages: source.messages,
+      etats: (cles: string[]) => {
+        etats.push(cles);
+        return Promise.resolve(
+          cles.map((cle) => ({
+            cle,
+            lu: true,
+            suivi: false,
+            emplacements: [],
+            libelles: [],
+            libellesQuittes: [],
+          })),
+        );
+      },
+      changements: () => Promise.resolve({ touches: ['m001', 'neuf'], supprimes: [], repere: '9' }),
+    });
+    avecEtats.recevoir(messageFictif('neuf'));
+    await passe(avecEtats);
+    expect(etats).toEqual([['m001']]);
+    expect(avecEtats.lectures).toEqual([['neuf']]);
+    const [c] = await dans((tx) =>
+      tx.select().from(mailConversations).where(eq(mailConversations.cleFil, 'fil-m001')),
+    );
+    expect(c).toMatchObject({ enBoite: false, nonLus: 0 });
+    expect((await boite()).repere).toBe('9');
+  });
+
+  it('ne mélange pas la boîte d’un fournisseur avec la copie d’un autre', async () => {
+    remplir(2);
+    await passe();
+    const ailleurs = new FausseBoite();
+    ailleurs.fournisseur = 'infomaniak';
+    ailleurs.recevoir(messageFictif('x'));
+    await passe(ailleurs);
+    expect(await cles()).toEqual(['m000', 'm001']);
+    expect(await boite()).toMatchObject({ aReconnecter: true });
+    expect((await boite()).erreur).toMatch(/autre fournisseur/);
   });
 });

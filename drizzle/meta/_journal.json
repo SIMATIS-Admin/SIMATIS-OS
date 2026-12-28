@@ -1072,6 +1072,34 @@
       "when": 1798475534811,
       "tag": "0152_uneven_sunset_bain",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798476183139,
+      "tag": "0153_tranquil_gunslinger",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1798477658003,
+      "tag": "0154_famous_korvac",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1798478757481,
+      "tag": "0155_perpetual_domino",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1798481329856,
+      "tag": "0156_whole_firelord",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, not, or, sql, type SQL } 
 import { contactEmails, entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { claudeDe, type ClaudeVue } from './claude.js';
 import { chercher, estVisible } from './copie.js';
 import { contactDe, type ContactConversation } from './fiche.js';
 import { lienGmail } from './gmail.js';
@@ -17,7 +18,15 @@ import {
 import { IMAGES_AFFICHABLES, type Adresse } from './types.js';
 
 export type VueMails =
-  'boite' | 'suivis' | 'envoyes' | 'brouillons' | 'tous' | 'spam' | 'corbeille' | `l:${string}`;
+  | 'boite'
+  | 'suivis'
+  | 'attente'
+  | 'envoyes'
+  | 'brouillons'
+  | 'tous'
+  | 'spam'
+  | 'corbeille'
+  | `l:${string}`;
 export type FiltreMails = 'tous' | 'nonlus' | 'pj';
 export type LigneMail = {
   id: string;
@@ -31,13 +40,23 @@ export type LigneMail = {
   nonLu: boolean;
   suivi: boolean;
   enBoite: boolean;
+  spam: boolean;
+  corbeille: boolean;
+  // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
+  attente: string | null;
   pieces: boolean;
   libelles: string[];
 };
-export type PageMails = { aRepondre: LigneMail[]; lignes: LigneMail[]; suite: string | null };
+export type PageMails = {
+  revenues: LigneMail[];
+  aRepondre: LigneMail[];
+  lignes: LigneMail[];
+  suite: string | null;
+};
 export type Colonne = {
   nonLus: number;
   suivis: number;
+  attente: number;
   // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
   libelles: {
@@ -68,27 +87,42 @@ export type ConversationVue = {
   ligne: LigneMail;
   messages: MessageVue[];
   attendReponse: boolean;
-  lien: string;
+  // Vers Gmail, tant que la boîte y est.
+  lien: string | null;
   contact: ContactConversation;
   // Ses derniers échanges, hors celui-ci.
   autres: LigneMail[];
   // Écrits dans l'OS : en cours, en train de partir, ou partis et pas encore dans la copie.
   redactions: RedactionVue[];
+  // Le dernier échange avec Claude à son sujet.
+  claude: ClaudeVue | null;
 };
 
 const PAR_PAGE = 50;
+const MAX_ATTENTE = 500;
 const JOURS_A_REPONDRE = 30;
 const JOUR = 86_400_000;
 
 const deLInstance = eq(mailConversations.instanceId, currentInstance);
 const visible = and(eq(mailConversations.spam, false), eq(mailConversations.corbeille, false))!;
 
+const enAttente = (maintenant: Date): SQL =>
+  sql`coalesce(${mailConversations.attenteJusqua} > ${maintenant.toISOString()}::timestamptz, false)`;
+const revenue = (maintenant: Date): SQL =>
+  sql`coalesce(${mailConversations.attenteJusqua} <= ${maintenant.toISOString()}::timestamptz, false)`;
+// Une conversation revenue y est, même archivée ou seulement envoyée : c'est ce que le pilote a demandé.
+const dansLaBoite = (maintenant: Date): SQL =>
+  and(
+    visible,
+    not(enAttente(maintenant)),
+    or(eq(mailConversations.enBoite, true), revenue(maintenant)),
+  )!;
+
 // Le dernier mot vient d'une personne qui s'adresse au pilote, il y a peu, et le pilote n'a pas dit
 // qu'il n'y avait rien à répondre depuis.
 const attend = (maintenant: Date): SQL =>
   and(
-    visible,
-    eq(mailConversations.enBoite, true),
+    dansLaBoite(maintenant),
     eq(mailConversations.attendReponse, true),
     gte(mailConversations.dernierAt, new Date(maintenant.getTime() - JOURS_A_REPONDRE * JOUR)),
     or(
@@ -97,10 +131,12 @@ const attend = (maintenant: Date): SQL =>
     ),
   )!;
 
-function dansLaVue(vue: VueMails): SQL {
+function dansLaVue(vue: VueMails, maintenant: Date): SQL {
   switch (vue) {
     case 'boite':
-      return and(visible, eq(mailConversations.enBoite, true))!;
+      return dansLaBoite(maintenant);
+    case 'attente':
+      return and(visible, enAttente(maintenant))!;
     case 'suivis':
       return and(visible, eq(mailConversations.suivi, true))!;
     case 'envoyes':
@@ -136,15 +172,23 @@ const colonnesLigne = {
   nonLus: mailConversations.nonLus,
   suivi: mailConversations.suivi,
   enBoite: mailConversations.enBoite,
+  spam: mailConversations.spam,
+  corbeille: mailConversations.corbeille,
+  attente: mailConversations.attenteJusqua,
   pieces: mailConversations.pieces,
 };
 
-async function lireLignes(tx: Tx, condition: SQL, limite?: number): Promise<LigneMail[]> {
+async function lireLignes(
+  tx: Tx,
+  condition: SQL,
+  limite?: number,
+  ordre: SQL = desc(mailConversations.dernierAt),
+): Promise<LigneMail[]> {
   const requete = tx
     .select(colonnesLigne)
     .from(mailConversations)
     .where(and(deLInstance, condition))
-    .orderBy(desc(mailConversations.dernierAt), desc(mailConversations.id));
+    .orderBy(ordre, desc(mailConversations.id));
   const lignes = await (limite === undefined ? requete : requete.limit(limite));
   if (lignes.length === 0) return [];
   const portes = await tx
@@ -166,9 +210,10 @@ async function lireLignes(tx: Tx, condition: SQL, limite?: number): Promise<Lign
       ),
     );
   portes.sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-  return lignes.map(({ dernierAt, nonLus, ...l }) => ({
+  return lignes.map(({ dernierAt, nonLus, attente, ...l }) => ({
     ...l,
     dernierLe: dernierAt.toISOString(),
+    attente: attente?.toISOString() ?? null,
     nonLu: nonLus > 0,
     libelles: portes.filter((p) => p.conversationId === l.id).map((p) => p.libelleId),
   }));
@@ -194,28 +239,54 @@ export async function pageMails(
   const conditions: SQL[] = [];
   if (q) {
     const trouvees = await chercher(tx, q);
-    if (trouvees.length === 0) return { aRepondre: [], lignes: [], suite: null };
+    if (trouvees.length === 0) return { revenues: [], aRepondre: [], lignes: [], suite: null };
     conditions.push(visible, inArray(mailConversations.id, trouvees));
-  } else conditions.push(dansLaVue(o.vue));
+  } else conditions.push(dansLaVue(o.vue, maintenant));
   if (o.filtre === 'nonlus') conditions.push(sql`${mailConversations.nonLus} > 0`);
   if (o.filtre === 'pj') conditions.push(eq(mailConversations.pieces, true));
-  if (deuxParties) conditions.push(not(attend(maintenant)));
+  if (deuxParties) conditions.push(not(attend(maintenant)), not(revenue(maintenant)));
   const depuis = lireSuite(o.suite);
   if (depuis) conditions.push(depuis);
 
+  // Les prochaines à revenir d'abord : elles sont peu nombreuses, sans page suivante.
+  if (o.vue === 'attente' && !q)
+    return {
+      revenues: [],
+      aRepondre: [],
+      lignes: await lireLignes(
+        tx,
+        and(...conditions)!,
+        MAX_ATTENTE,
+        asc(mailConversations.attenteJusqua),
+      ),
+      suite: null,
+    };
+
   const lignes = await lireLignes(tx, and(...conditions)!, PAR_PAGE + 1);
   const montrees = lignes.slice(0, PAR_PAGE);
+  const devant = deuxParties && !depuis;
   return {
-    aRepondre: deuxParties && !depuis ? await lireLignes(tx, attend(maintenant)) : [],
+    revenues: devant
+      ? await lireLignes(
+          tx,
+          and(visible, revenue(maintenant))!,
+          undefined,
+          desc(mailConversations.attenteJusqua),
+        )
+      : [],
+    aRepondre: devant
+      ? await lireLignes(tx, and(attend(maintenant), not(revenue(maintenant)))!)
+      : [],
     lignes: montrees,
     suite: lignes.length > PAR_PAGE ? ecrireSuite(montrees.at(-1)!) : null,
   };
 }
 
-export async function colonne(tx: Tx): Promise<Colonne> {
+export async function colonne(tx: Tx, maintenant = new Date()): Promise<Colonne> {
   const [compte] = await tx
     .select({
-      nonLus: sql<number>`count(*) filter (where ${mailConversations.enBoite} and ${mailConversations.nonLus} > 0)::int`,
+      nonLus: sql<number>`count(*) filter (where ${dansLaBoite(maintenant)} and ${mailConversations.nonLus} > 0)::int`,
+      attente: sql<number>`count(*) filter (where ${enAttente(maintenant)})::int`,
       suivis: sql<number>`count(*) filter (where ${mailConversations.suivi})::int`,
       brouillons: sql<number>`count(*) filter (where ${mailConversations.brouillon})::int`,
     })
@@ -248,6 +319,7 @@ export async function colonne(tx: Tx): Promise<Colonne> {
   return {
     nonLus: compte?.nonLus ?? 0,
     suivis: compte?.suivis ?? 0,
+    attente: compte?.attente ?? 0,
     brouillons: (compte?.brouillons ?? 0) + (await compterRedactions(tx)),
     libelles: libelles
       .map(({ entrepriseId, entreprise, ...l }) => ({
@@ -271,6 +343,7 @@ export async function conversation(
     .select({
       adresse: mailBoites.adresse,
       alias: mailBoites.alias,
+      fournisseur: mailBoites.fournisseur,
       cleFil: mailConversations.cleFil,
       choisi: mailConversations.contactId,
       attendReponse: sql<boolean>`(${attend(maintenant)})`,
@@ -349,10 +422,11 @@ export async function conversation(
         })),
     })),
     attendReponse: boite.attendReponse,
-    lien: lienGmail(boite.adresse, boite.cleFil),
+    lien: boite.fournisseur === 'gmail' ? lienGmail(boite.adresse, boite.cleFil) : null,
     contact,
     autres: contact.etat === 'connu' ? await autresMails(tx, id, contact.id) : [],
     redactions: await redactionsDe(tx, id),
+    claude: await claudeDe(tx, id),
   };
 }
 
@@ -403,26 +477,6 @@ export async function sansReponse(tx: Tx, id: string, vuJusqua: Date | null): Pr
     .where(and(deLInstance, eq(mailConversations.id, id)))
     .returning({ id: mailConversations.id });
   return faites.length > 0;
-}
-
-export async function relierLibelle(
-  tx: Tx,
-  id: string,
-  entrepriseId: string | null,
-): Promise<boolean> {
-  if (entrepriseId !== null) {
-    const connue = await tx
-      .select({ id: entreprises.id })
-      .from(entreprises)
-      .where(and(eq(entreprises.instanceId, currentInstance), eq(entreprises.id, entrepriseId)));
-    if (connue.length === 0) return false;
-  }
-  const faits = await tx
-    .update(mailLibelles)
-    .set({ entrepriseId, updatedAt: new Date() })
-    .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.id, id)))
-    .returning({ id: mailLibelles.id });
-  return faits.length > 0;
 }
 
 export type PieceADonner = { cleMessage: string; cle: string; nom: string };

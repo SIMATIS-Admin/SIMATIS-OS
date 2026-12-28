@@ -55,11 +55,14 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
   const [annonce, setAnnonce] = useState<Annoncee | null>(null);
   const [, setTic] = useState(0);
   const affichee = useRef<Annoncee | null>(null);
+  // Heure de la dernière chose annoncée ici : la touche Z annule la plus récente, envoi ou geste.
+  const le = useRef(0);
   const { actualiser, relever, tour } = boite;
 
   const annoncer = useCallback((a: Annoncee | null) => {
     const avant = affichee.current;
     affichee.current = a;
+    le.current = Date.now();
     setAnnonce(a);
     avant?.fini?.();
   }, []);
@@ -212,7 +215,8 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
         const { a, cc, cci, objet, corps, citation, signature } = r;
         const gardien = gardienDe(slug, r.id);
         gardien.voir(r.modifieLe);
-        gardien.noter({ a, cc, cci, objet, corps, citation, signature });
+        const texte = r.claude ? {} : { corps };
+        gardien.noter({ a, cc, cci, objet, ...texte, citation, signature });
         reprendre(r);
         return Promise.resolve();
       },
@@ -245,6 +249,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
     reprise,
     repris: useCallback(() => setReprise(null), []),
     fait,
+    le,
     nouveau,
     reprendre,
     partie,

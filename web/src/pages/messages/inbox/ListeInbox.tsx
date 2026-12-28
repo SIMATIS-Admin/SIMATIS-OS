@@ -9,12 +9,13 @@ import {
 import type { SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import { Modal } from '../../Overlay.js';
+import { Bouton, Case } from '../Boutons.js';
 import { Choix, Menu } from '../Menu.js';
 import { adresseEntree, adresseOnglet, NOUVELLE } from '../onglets.js';
 import { useTouches } from '../useTouches.js';
 import { pluriel } from '../textes.js';
 import type { Gestes } from './gestes.js';
-import { Bouton, Case, Ligne } from './Ligne.js';
+import { Ligne } from './Ligne.js';
 import { MenuAttente, MenuEcheance, MenuTache } from './MenusInbox.js';
 import { Rangement } from './Rangement.js';
 import {

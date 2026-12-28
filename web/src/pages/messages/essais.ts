@@ -1,5 +1,6 @@
 import type { SignatureProspection } from '../../api.js';
 import type { Envois } from './redaction/useEnvois.js';
+import type { Gestes } from './useGestes.js';
 import type {
   BoiteCopiee,
   ColonneMails,
@@ -23,6 +24,9 @@ export const ligneMail = (id: string, plus: Partial<LigneMail> = {}): LigneMail 
   nonLu: false,
   suivi: false,
   enBoite: true,
+  spam: false,
+  corbeille: false,
+  attente: null,
   pieces: false,
   libelles: [],
   ...plus,
@@ -50,11 +54,13 @@ export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   releveLe: new Date().toISOString(),
   erreur: null,
   aReconnecter: false,
+  classement: { possible: true, raison: null, enAttente: 0 },
   ...plus,
 });
 export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => ({
   nonLus: 0,
   suivis: 0,
+  attente: 0,
   brouillons: 0,
   libelles: [],
   ...plus,
@@ -82,6 +88,7 @@ export const conversationMail = (plus: Partial<ConversationMail> = {}): Conversa
   contact: { etat: 'aucun' },
   autres: [],
   redactions: [],
+  claude: null,
   ...plus,
 });
 export const redactionMail = (plus: Partial<RedactionMail> = {}): RedactionMail => ({
@@ -99,6 +106,7 @@ export const redactionMail = (plus: Partial<RedactionMail> = {}): RedactionMail 
   etat: 'brouillon',
   envoyerLe: null,
   erreur: null,
+  claude: false,
   modifieLe: '2026-12-01T10:00:00.000Z',
   pieces: [],
   ...plus,
@@ -119,6 +127,16 @@ export const signatureMail = (
   ...plus,
 });
 const rien = () => undefined;
+export const gestesMail = (plus: Partial<Gestes> = {}): Gestes => ({
+  fait: null,
+  le: { current: 0 },
+  faire: () => Promise.resolve(true),
+  creer: () => Promise.resolve('neuf'),
+  filtrer: () => Promise.resolve(),
+  revenir: () => Promise.resolve(),
+  fini: rien,
+  ...plus,
+});
 export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
   signatures: [],
   setSignatures: rien,
@@ -130,6 +148,7 @@ export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
   reprise: null,
   repris: rien,
   fait: null,
+  le: { current: 0 },
   nouveau: () => Promise.resolve(),
   reprendre: rien,
   partie: rien,

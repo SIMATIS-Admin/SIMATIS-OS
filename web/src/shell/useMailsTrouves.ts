@@ -14,7 +14,10 @@ export function useMailsTrouves(slug: string, mot: string, actif: boolean): Trou
     const chercher = async () => {
       if (!(await aUneCopie(slug)) || !vivant) return null;
       const page = await fetchPageMails(slug, { vue: 'boite', q: mot });
-      return { mot, lignes: [...page.aRepondre, ...page.lignes].slice(0, PREMIERS) };
+      return {
+        mot,
+        lignes: [...page.revenues, ...page.aRepondre, ...page.lignes].slice(0, PREMIERS),
+      };
     };
     const minuteur = window.setTimeout(() => {
       chercher().then(

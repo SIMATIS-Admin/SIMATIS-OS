@@ -37,6 +37,8 @@ import { registerProspectionRoutes } from './prospection/routes.js';
 import { registerSalesnavRoutes } from './salesnav/routes.js';
 import { registerInboxRoutes } from './inbox/routes.js';
 import { taireErreurs } from './messages/erreurs.js';
+import { registerGestesRoutes } from './messages/gestes.routes.js';
+import { registerClaudeMailRoutes } from './messages/claude.routes.js';
 import { registerRedactionRoutes } from './messages/redaction.routes.js';
 import { ouvrirBoite, registerMessagesRoutes } from './messages/routes.js';
 import { registerVisioRoutes } from './visio/routes.js';
@@ -341,8 +343,14 @@ export function buildApp({
   registerInboxRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   void app.register((mails, _options, pret) => {
     taireErreurs(mails);
-    registerMessagesRoutes(mails, { db, ouvrir: ouvrirBoite(db, secretsDir, googleFetch) });
+    registerMessagesRoutes(mails, {
+      db,
+      ouvrir: ouvrirBoite(db, secretsDir, googleFetch),
+      realWrites,
+    });
+    registerGestesRoutes(mails, { db });
     registerRedactionRoutes(mails, { db });
+    registerClaudeMailRoutes(mails, { db });
     pret();
   });
   registerVisioRoutes(app, { db, secretsDir, realWrites, googleFetch, hote: visioNomHote });

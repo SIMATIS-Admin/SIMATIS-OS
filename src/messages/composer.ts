@@ -1,5 +1,5 @@
 import MailComposer from 'nodemailer/lib/mail-composer';
-import { htmlEnTexte } from '../connecteurs/google/google.js';
+import { htmlEnTexte } from '../mail/en-texte.js';
 import { sansDanger } from '../mail/sans-danger.js';
 import { signatureHtml } from '../prospection/signatures.js';
 import type { Adresse } from './types.js';
@@ -39,7 +39,8 @@ export const enveloppe = (m: Pick<AComposer, 'a' | 'cc' | 'cci'> & { de: Adresse
   to: [...new Set([...m.a, ...m.cc, ...m.cci].map((g) => g.adresse))],
 });
 
-const enTexte = (html: string) =>
+// Le texte d'un mail, paragraphes compris.
+export const texteDuMail = (html: string) =>
   htmlEnTexte(html.replace(/<\/p>/gi, '</p>\n'))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -52,7 +53,7 @@ export function composer(m: AComposer): Promise<Buffer> {
     : '';
   const corps = sansDanger(m.corps);
   const citation = sansDanger(m.citation);
-  const texte = [enTexte(corps), enTexte(citation)].filter(Boolean).join('\n\n');
+  const texte = [texteDuMail(corps), texteDuMail(citation)].filter(Boolean).join('\n\n');
   return new MailComposer({
     ...(m.de ? { from: gens([m.de])[0]! } : {}),
     to: gens(m.a),

@@ -12,7 +12,7 @@ type MailCite = {
   html: string | null;
 };
 
-const echapper = (texte: string) =>
+export const echapper = (texte: string) =>
   texte.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const personne = (p: Adresse) =>
   echapper(p.nom?.trim() ? `${p.nom.trim()} <${p.adresse}>` : p.adresse);

@@ -45,7 +45,8 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
     });
   }
   if (url.endsWith('/mails/etat')) return json(boite);
-  if (url.includes('/mails?')) return json({ aRepondre: [], lignes: mails, suite: null });
+  if (url.includes('/mails?'))
+    return json({ revenues: [], aRepondre: [], lignes: mails, suite: null });
   if (url.includes('portee=mandats'))
     return json({
       echecs,

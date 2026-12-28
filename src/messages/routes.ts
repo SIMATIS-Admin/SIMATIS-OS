@@ -11,13 +11,13 @@ import { getInstanceBySlug } from '../instances/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { choisirContact } from './fiche.js';
 import { sourceGmail } from './gmail.js';
+import { sourceInfomaniak } from './infomaniak/source.js';
 import {
   colonne,
   conversation,
   imagesIntegrees,
   pageMails,
   pieceADonner,
-  relierLibelle,
   sansReponse,
   type VueMails,
 } from './lecture.js';
@@ -29,16 +29,17 @@ import {
   passer,
   PasEncorePartis,
 } from './passage.js';
+import { classementDe, type Classement } from './reporter.js';
 import { mailMessages } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
 export type OuvrirBoite = (instance: Instance) => Promise<SourceMail>;
-export type MessagesDeps = { db: Database; ouvrir: OuvrirBoite };
+export type MessagesDeps = { db: Database; ouvrir: OuvrirBoite; realWrites: boolean };
 
 export type EtatBoite =
-  // Pas l'espace de Marc, ou aucune boîte Gmail branchée.
+  // Pas l'espace de Marc, ou aucune boîte branchée.
   | { etat: 'indisponible'; raison: 'espace' | 'connexion' }
-  // null : Google ne répond pas pour dire l'adresse.
+  // null : le fournisseur ne répond pas pour dire l'adresse.
   | { etat: 'a_copier'; adresse: string | null }
   | {
       etat: 'copie' | 'a_jour';
@@ -50,26 +51,28 @@ export type EtatBoite =
       releveLe: string | null;
       erreur: string | null;
       aReconnecter: boolean;
+      classement: Classement;
     };
 
-async function gmailBranche(tx: Tx): Promise<boolean> {
+async function messagerieBranchee(tx: Tx): Promise<SourceMail['fournisseur'] | null> {
   const [c] = await tx
     .select({ fournisseur: connexions.fournisseur, etat: connexions.etat })
     .from(connexions)
     .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
-  return c?.fournisseur === 'gmail' && c.etat !== 'non_configuree';
+  if (!c || c.etat === 'non_configuree') return null;
+  return c.fournisseur === 'gmail' || c.fournisseur === 'infomaniak' ? c.fournisseur : null;
 }
 
 // Une source neuve à chaque appel : Marc peut s'être reconnecté entre-temps.
 export const ouvrirBoite =
   (db: Database, secretsDir: string, googleFetch?: FetchLike): OuvrirBoite =>
   async (instance) => {
-    if (!(await withInstance(db, instance.id, gmailBranche)))
-      throw new SourceIndisponible('Aucune boîte Gmail n’est branchée.', true);
-    return sourceGmail(
-      { instance, secrets: await loadInstanceSecrets(secretsDir, instance.slug) },
-      googleFetch ? { fetch: googleFetch } : {},
-    );
+    const fournisseur = await withInstance(db, instance.id, messagerieBranchee);
+    if (!fournisseur) throw new SourceIndisponible('Aucune boîte mail n’est branchée.', true);
+    const ctx = { instance, secrets: await loadInstanceSecrets(secretsDir, instance.slug) };
+    return fournisseur === 'infomaniak'
+      ? sourceInfomaniak(ctx, db)
+      : sourceGmail(ctx, googleFetch ? { fetch: googleFetch } : {});
   };
 
 export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise<EtatBoite> {
@@ -81,10 +84,15 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       .select({ n: sql<number>`count(*)::int` })
       .from(mailMessages)
       .where(and(eq(mailMessages.instanceId, currentInstance), eq(mailMessages.boiteId, boite.id)));
-    return { boite, copies: compte?.n ?? 0, branchee: await gmailBranche(tx) };
+    return {
+      boite,
+      copies: compte?.n ?? 0,
+      branchee: (await messagerieBranchee(tx)) !== null,
+      classement: await classementDe(tx, instance, boite, deps.realWrites),
+    };
   });
   if (copie) {
-    const { boite, copies, branchee } = copie;
+    const { boite, copies, branchee, classement } = copie;
     return {
       etat: boite.copieFinieAt ? 'a_jour' : 'copie',
       adresse: boite.adresse,
@@ -94,6 +102,7 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       releveLe: boite.releveAt?.toISOString() ?? null,
       erreur: boite.erreur,
       aReconnecter: boite.aReconnecter || !branchee,
+      classement,
     };
   }
   try {
@@ -107,7 +116,7 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
   }
 }
 
-const VUES = ['boite', 'suivis', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
+const VUES = ['boite', 'suivis', 'attente', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
 const pageSchema = z.object({
   vue: z
     .custom<VueMails>(
@@ -185,7 +194,7 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
 
   app.get<Slug>(
     '/api/i/:slug/mails/colonne',
-    surInstance((instance) => withInstance(db, instance.id, colonne)),
+    surInstance((instance) => withInstance(db, instance.id, (tx) => colonne(tx))),
   );
 
   app.get<Element>(
@@ -216,20 +225,6 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
       return fait
         ? reply.code(204).send()
         : reply.code(404).send({ error: 'Conversation ou contact introuvable' });
-    }),
-  );
-
-  app.put<Element>(
-    '/api/i/:slug/mails/libelles/:id',
-    surElement(async ({ instance, id, body, reply }) => {
-      const demande = z.object({ entrepriseId: z.uuid().nullable() }).safeParse(body);
-      if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
-      const fait = await withInstance(db, instance.id, (tx) =>
-        relierLibelle(tx, id, demande.data.entrepriseId),
-      );
-      return fait
-        ? reply.code(204).send()
-        : reply.code(404).send({ error: 'Libellé ou entreprise introuvable' });
     }),
   );
 
@@ -290,7 +285,8 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
         return reply.code(409).send({ error: 'Les mails ne se copient que dans Mon activité.' });
       try {
         const source = await ouvrir(instance);
-        await creerBoite(db, instance, (await source.profil()).adresse);
+        const { adresse } = await source.profil();
+        await creerBoite(db, instance, adresse, source.fournisseur);
         // La copie prend des heures : la réponse n'attend même pas le premier lot.
         void passer(db, instance, source, new Date(), { toutDeSuite: true }).then(
           (probleme) =>

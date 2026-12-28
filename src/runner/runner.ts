@@ -1,6 +1,7 @@
 import { passerPreparations } from './devis-preparation.js';
 import { passerBrouillons } from './plan-brouillon.js';
 import { passerAssistantInbox } from './inbox-assistant.js';
+import { passerReponsesMail } from './mails-reponses.js';
 import { passerConversations } from './plan-conversation.js';
 import { causeArret, claudeEstConnecte, lireStatutClaude, messageArret } from './arret.js';
 import {
@@ -966,6 +967,15 @@ export async function tourAssistantInbox(opts: RunnerOptions): Promise<number> {
   if (!(await moteurChoisi(api)).engage) return 0;
   // La voix de Marc vient de sa skill de rédaction, quand le poste l'a ; sans elle, Claude s'en passe.
   return passerAssistantInbox(api, opts.claude, lancerClaudeTexte, Date.now, () =>
+    lireSkill('naturelle'),
+  );
+}
+
+// « Demander à Claude » dans une conversation : il écrit un brouillon, le pilote l'envoie.
+export async function tourReponsesMail(opts: RunnerOptions): Promise<number> {
+  const api = clientOs(opts);
+  if (!(await moteurChoisi(api)).engage) return 0;
+  return passerReponsesMail(api, opts.claude, lancerClaudeTexte, Date.now, () =>
     lireSkill('naturelle'),
   );
 }
@@ -2870,6 +2880,18 @@ function main() {
       });
   };
   setInterval(passeAssistant, 5_000);
+
+  let occupeMail = false;
+  const passeMail = () => {
+    if (occupeMail) return;
+    occupeMail = true;
+    tourReponsesMail(opts)
+      .catch((err: unknown) => console.error('runner :', err instanceof Error ? err.message : err))
+      .finally(() => {
+        occupeMail = false;
+      });
+  };
+  setInterval(passeMail, 5_000);
 
   // Le pilote attend la retouche à l'écran.
   let occupeRetouche = false;

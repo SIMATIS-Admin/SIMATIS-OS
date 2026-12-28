@@ -37,7 +37,7 @@ export function adresseMails(slug: string, o: { vue?: string; q?: string } = {})
 }
 export const adresseMail = (slug: string, id: string) => `#/${slug}/messages/mail/${id}`;
 
-const VUES = ['boite', 'suivis', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
+const VUES = ['boite', 'suivis', 'attente', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
 // Une adresse abîmée ouvre la boîte de réception plutôt qu'une erreur.
 export const lireVue = (v: string | null | undefined): VueMails =>
   v && (VUES.includes(v) || /^l:[\w-]+$/.test(v)) ? (v as VueMails) : 'boite';

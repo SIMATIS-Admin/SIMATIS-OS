@@ -8,12 +8,14 @@ import {
   type RedactionMail,
 } from '../../../messages.js';
 import { CorpsHtml } from '../Corps.js';
+import { Claude } from '../inbox/Rangement.js';
 import { Choix, Menu } from '../Menu.js';
 import { nomDe, quandLong } from '../textes.js';
 import { Destinataires } from './Destinataires.js';
 import { Editeur, type PoigneeEditeur } from './Editeur.js';
 import { estAilleurs } from './gardien.js';
 import { Pieces, usePieces } from './Pieces.js';
+import { estVide } from './nettoyer.js';
 import { moments } from './plusTard.js';
 import { useRedaction } from './useRedaction.js';
 
@@ -29,6 +31,10 @@ type Props = {
   plusieurs?: boolean;
   // Mise au point du clavier à l'ouverture.
   auto?: boolean;
+  // Claude réécrit ce texte : y toucher en même temps perdrait l'un des deux.
+  occupe?: boolean;
+  // Le texte devient vide, ou cesse de l'être.
+  onVide?: (vide: boolean) => void;
   // Barre de la fenêtre, avec de quoi la fermer.
   entete?: (fermer: () => void) => ReactNode;
   onPartie: (r: RedactionMail) => void;
@@ -54,6 +60,8 @@ function Ecriture({
   signatures,
   plusieurs = false,
   auto = true,
+  occupe = false,
+  onVide,
   entete,
   onPartie,
   onJeter,
@@ -82,6 +90,9 @@ function Ecriture({
     if (auto && forme === 'reponse') cadre.current?.scrollIntoView?.({ block: 'nearest' });
     // À l'ouverture seulement.
   }, []);
+
+  const vide = estVide(r.corps);
+  useEffect(() => onVide?.(vide), [vide, onVide]);
 
   const retoucher: typeof changer = (retouche) => {
     setRefus('');
@@ -157,6 +168,7 @@ function Ecriture({
       className={`mails-redaction ${forme}${survol ? ' survol' : ''}`}
       role="group"
       aria-label={reponse ? 'Votre réponse' : 'Votre mail'}
+      inert={occupe}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
@@ -242,6 +254,12 @@ function Ecriture({
           </p>
         )}
 
+        {r.claude && (
+          <p className="mails-prete">
+            <Claude />
+            Écrit par Claude, à relire
+          </p>
+        )}
         <Editeur
           depart={r.corps}
           barre={barre}

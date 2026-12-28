@@ -8,6 +8,7 @@ import {
   type ReponseCampagne,
 } from '../../../api.js';
 import { corrigerSujet } from '../../../inbox.js';
+import { Icon } from '../../../icons.js';
 import { adresseMail } from '../onglets.js';
 import { DejaFait, Dehors, lienWeb, Pied, Principal, useDecision, useEnvoi } from './Pied.js';
 import { useBrouillon, type EtatBrouillon } from './useBrouillon.js';
@@ -261,8 +262,19 @@ export function ReponseMail() {
     );
   };
 
+  // Copiée dans l'OS, la conversation se répond d'ici.
+  const versMails = (nom: string) => (
+    <>
+      <a className="btn primary" href={fil!}>
+        <Icon name="repondre" />
+        {nom}
+      </a>
+      <DejaFait />
+    </>
+  );
   let decision: ReactNode;
-  if (brouillon)
+  if (fil && prete) decision = versMails('Relire et envoyer');
+  else if (brouillon)
     decision = (
       <>
         <Dehors principal href={brouillon}>
@@ -293,6 +305,7 @@ export function ReponseMail() {
         <DejaFait />
       </>
     );
+  else if (fil) decision = versMails('Répondre');
   else
     decision = lien ? (
       <>
@@ -307,7 +320,7 @@ export function ReponseMail() {
 
   return (
     <>
-      {fil && (
+      {fil && campagne && !prete && (
         <a className="mails-lien inbox-fil" href={fil}>
           Lire la conversation dans vos mails
         </a>
@@ -323,10 +336,16 @@ export function ReponseMail() {
         <Lettre
           nom="Votre réponse"
           prepare={!modifie}
-          texte={brouillon ? prete.texte : texte}
+          texte={brouillon && !fil ? prete.texte : texte}
           etat={etat}
-          aide={brouillon ? 'Elle se corrige dans Gmail' : 'À coller dans Gmail'}
-          onChange={brouillon ? undefined : ecrire}
+          aide={
+            fil
+              ? 'Elle se corrige dans vos mails'
+              : brouillon
+                ? 'Elle se corrige dans Gmail'
+                : 'À coller dans Gmail'
+          }
+          onChange={fil || brouillon ? undefined : ecrire}
         >
           {prete.objet && <p className="inbox-objet">{prete.objet}</p>}
         </Lettre>

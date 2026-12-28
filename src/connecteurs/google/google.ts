@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SyncCtx } from '../../connexions/types.js';
 import { logEvent } from '../../journal/service.js';
+import { htmlEnTexte } from '../../mail/en-texte.js';
 import { adressesDe, estAutomatique } from '../envoi-automatique.js';
 import type { Intervalle } from './creneaux.js';
 import { accessToken, GoogleError, type FetchLike } from './oauth.js';
@@ -493,18 +494,6 @@ async function messageAvecApi(
   };
 }
 
-export const htmlEnTexte = (html: string): string =>
-  html
-    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&quot;/g, '"');
-
 // Text of the last message of a thread, whole: the Inbox keeps it so that a reply is written from
 // the message itself, not from Gmail's 200-character snippet. Plain text, else the HTML stripped.
 export async function texteDuFil(
@@ -524,7 +513,9 @@ export async function texteDuFil(
   return (
     texte
       ?.replace(/\r/g, '')
-      .replace(/[ \t]+\n/g, '\n')
+      .split('\n')
+      .map((ligne) => ligne.trimEnd())
+      .join('\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim() || null
   );

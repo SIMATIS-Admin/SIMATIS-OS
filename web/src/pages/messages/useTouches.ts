@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
-const CHAMP = 'input, textarea, select, [contenteditable="true"]';
+// Une case cochée garde le curseur : rien ne s'y écrit.
+const CHAMP = 'input:not([type="checkbox"]), textarea, select, [contenteditable="true"]';
 const AU_DESSUS = '[role="dialog"], [role="menu"], .aj-plus-liste:not([hidden]), .mails-menu';
 
 // Les touches de Gmail. `faire` rend false quand la touche n'est pas pour lui.
