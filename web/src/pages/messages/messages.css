@@ -1743,7 +1743,7 @@
   color: var(--red);
   font-weight: 600;
 }
-.main .mails-ligne > button {
+.main .mails-ecrite > button {
   display: grid;
   grid-template-columns: 18px 172px minmax(0, 1fr) auto 72px;
   align-items: center;
@@ -1758,10 +1758,10 @@
   text-align: left;
   cursor: pointer;
 }
-.main .mails-ligne > button:hover {
+.main .mails-ecrite > button:hover {
   background: var(--surface-hover);
 }
-.main .mails-ligne > button:focus-visible {
+.main .mails-ecrite > button:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: -3px;
 }
@@ -1830,7 +1830,7 @@
     width: 100%;
     padding: 0 0 4px 58px;
   }
-  .main .mails-ligne > button {
+  .main .mails-ecrite > button {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 10px;
     padding: 11px 14px;

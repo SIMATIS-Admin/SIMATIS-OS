@@ -99,7 +99,7 @@ function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => 
   const programme = estProgramme(r);
   const quand = programme ? r.envoyerLe! : r.modifieLe;
   return (
-    <li className="mails-ligne">
+    <li className="mails-ligne mails-ecrite">
       <button type="button" data-mail={`ecrit-${r.id}`} onClick={onReprendre}>
         <span className="mails-suivi" />
         <span className="mails-qui">
