@@ -20,6 +20,13 @@
   gap: 4px;
   padding-bottom: 4px;
 }
+/* Posée sur l'image des ambiances, la date ne se lirait pas. */
+:root[data-ambiance]:not([data-ambiance='classique']) .mails-fraicheur {
+  margin-bottom: 6px;
+  padding: 0 4px;
+  border-radius: 12px;
+  background: var(--white);
+}
 .mails-fraicheur > p {
   margin: 0 4px 0 0;
   color: var(--red);
@@ -1072,14 +1079,18 @@
   }
   /* Le bouton porte déjà le nom du dossier ouvert. */
   .mails-outils h2.mails-titre {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 @media (max-width: 767px) {
   .main .content:has(> .messages.pleine) {
     padding: 12px 0 0;
   }
-  .messages.pleine .messages-onglets {
+  .messages.pleine .messages-tete {
     padding: 0 12px;
   }
   .messages.pleine .messages-feuille {
