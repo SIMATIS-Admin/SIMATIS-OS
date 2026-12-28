@@ -46,12 +46,12 @@ export async function messageArret(
 // Fin de la sortie d'un Claude arrêté en erreur. Ces trois causes passent : la demande peut attendre.
 // Une surcharge du service se lit d'abord : son message cite aussi la limite d'usage, pour l'écarter.
 const PANNES: [Panne, RegExp][] = [
-  ['reseau', /overloaded|temporarily limiting requests/i],
+  ['reseau', /overloaded|temporarily limiting requests|API Error: 5\d\d/i],
   [
     'deconnecte',
     /session expired|oauth|\/login|login (expired|reached its time limit)|not logged in|invalid api key|authentication_error/i,
   ],
-  ['limite', /usage limit|limit reached|hit your .{0,20}limit|out of extra usage/i],
+  ['limite', /usage limit|limit reached|hit your .{0,20}limit|out of (extra )?usage/i],
   [
     'reseau',
     /connection error|request timed out|fetch failed|unable to connect|ENOTFOUND|ECONNREFUSED|ECONNRESET/i,

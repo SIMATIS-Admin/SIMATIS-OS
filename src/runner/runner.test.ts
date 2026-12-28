@@ -826,6 +826,57 @@ describe('attendre plutôt qu’échouer', () => {
       },
     );
 
+    it('renvoi en cours : un autre signe de vie la dit toujours en main, sans la renvoyer', async () => {
+      const os = osFictif([uneDemande(1)]);
+      const { etat, fetch } = coupure(os);
+      const o = options(os, { fetch });
+      await expect(tour(o)).rejects.toThrow();
+      etat.fin = 'ok';
+      let liberer = () => {};
+      const lent = new Promise<void>((r) => (liberer = r));
+      const envois: string[] = [];
+      const lente = (async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/fin')) {
+          envois.push(url);
+          await lent;
+        }
+        return fetch(url, init);
+      }) as unknown as typeof globalThis.fetch;
+      const premier = battement({ ...o, fetch: lente });
+      await vi.waitFor(() => expect(envois).toHaveLength(1));
+      await battement({ ...o, fetch: lente });
+      expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([uuid(1)]);
+      liberer();
+      await premier;
+      expect(envois).toHaveLength(1);
+      expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+    });
+
+    it('reçue sans que la réponse revienne : reprise, l’ancienne fin ne la coupe pas', async () => {
+      const os = osFictif([uneDemande(1)]);
+      let repond = false;
+      const fetch = (async (url: string, init?: RequestInit) => {
+        const reponse = await os.fetch(url, init);
+        if (url.endsWith('/fin') && !repond) throw new TypeError('fetch failed');
+        return reponse;
+      }) as unknown as typeof globalThis.fetch;
+      const o = options(os, { fetch, lancer: quiDit('API Error: Connection error.') });
+      await expect(tour(o)).rejects.toThrow();
+      o.suivi.enPause = () => false;
+      let pendant = -1;
+      await tour({
+        ...o,
+        lancer: async () => {
+          const avant = os.vers('/fin').length;
+          repond = true;
+          await battement(o);
+          pendant = os.vers('/fin').length - avant;
+          return 0;
+        },
+      });
+      expect(pendant).toBe(0);
+    });
+
     it('jamais reçue : oubliée au bout d’une heure, le serveur l’aura fermée', async () => {
       const os = osFictif([uneDemande(1)]);
       const { fetch } = coupure(os);

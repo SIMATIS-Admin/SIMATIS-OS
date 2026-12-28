@@ -89,6 +89,9 @@ describe('causeArret', () => {
     ['Repeated 529 Overloaded errors', 'reseau'],
     ['Request timed out. Check your internet connection and proxy settings', 'reseau'],
     ['Server is temporarily limiting requests (not your usage limit)', 'reseau'],
+    ["You're out of usage credits", 'limite'],
+    ['Your org is out of usage', 'limite'],
+    ['API Error: 500 Internal server error', 'reseau'],
     ['Un outil a rendu une erreur.', null],
     ['', null],
   ])('« %s » : %s', (sortie, attendu) => {
@@ -148,6 +151,14 @@ describe('suivrePoste', () => {
     expect(s.etat()?.claude).toBe('limite');
     s.fileVide(a(11));
     expect(s.etat()?.claude).toBe('ok');
+  });
+
+  it('session refusée par Claude : une file vide ne la rétablit pas', () => {
+    const s = suivrePoste();
+    s.session({ connecte: true, expireLe: 'ancienne' }, a(0));
+    s.panne('deconnecte', a(1));
+    s.fileVide(a(30));
+    expect(s.etat()?.claude).toBe('deconnecte');
   });
 
   it('déconnecté pour de bon : une file vide n’y change rien', () => {

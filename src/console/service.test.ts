@@ -87,6 +87,26 @@ describe('fusionnerConsole', () => {
     ]);
   });
 
+  it('une demande retirée par une mise en pause tient en une ligne', () => {
+    const { lignes } = fusionnerConsole(
+      [],
+      [
+        run({
+          routine: 'inbox',
+          rapport: {
+            fait: ['Mise en pause avant son passage.'],
+            attente: [],
+            echec: [],
+            cause: 'pause',
+          },
+        }),
+      ],
+    );
+    expect(lignes.map((l) => l.texte)).toEqual([
+      'Routine « inbox » pas lancée. Mise en pause avant son passage.',
+    ]);
+  });
+
   it('une demande sans réponse part au réveil du Mac, sauf un envoi SalesNav', () => {
     const texte = (routine: Execution['routine']) =>
       fusionnerConsole(

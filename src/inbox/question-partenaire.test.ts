@@ -13,6 +13,7 @@ import { messagesPartenaires, partenaires, relaisSorties } from '../partenaires/
 import { traiterEnveloppe, type RelaisDeps } from '../partenaires/service.js';
 import { planifier } from '../routines/planification.js';
 import { executions } from '../routines/schema.js';
+import { modifierRoutine } from '../routines/service.js';
 import { questionsEnAttente } from './questions-partenaire.js';
 import { repondrePartage } from './reponse-partage-auto.js';
 import { sujets } from './schema.js';
@@ -220,5 +221,10 @@ describe('Question d’un partenaire arrivée par le relais', () => {
     await recevoir('Alpes OS · Fictif');
     await planifier(t.app.db);
     expect(await runs()).toHaveLength(2);
+    // Mise en pause avant de partir, puis réactivée : la question attend toujours sa réponse.
+    for (const actif of [false, true])
+      await withInstance(t.app.db, propre.id, (tx) => modifierRoutine(tx, 'question', { actif }));
+    await planifier(t.app.db);
+    expect((await runs()).filter((e) => e.statut === 'demandee')).toHaveLength(1);
   });
 });

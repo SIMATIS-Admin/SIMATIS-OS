@@ -25,6 +25,7 @@ import {
   demanderExecution,
   getRoutine,
   listerRoutines,
+  nonRetiree,
   noterSansLancer,
 } from './service.js';
 
@@ -110,6 +111,7 @@ async function nettoyerApresRelance(
     .where(
       and(
         eq(executions.instanceId, currentInstance),
+        nonRetiree,
         eq(executions.routine, 'quotidienne'),
         eq(executions.statut, 'terminee'),
         gte(executions.fin, debutJour),
@@ -124,6 +126,7 @@ async function nettoyerApresRelance(
     .where(
       and(
         eq(executions.instanceId, currentInstance),
+        nonRetiree,
         eq(executions.routine, 'nettoyage'),
         gte(executions.createdAt, relance.fin),
       ),
@@ -144,6 +147,7 @@ async function trierApresInbox(tx: Tx, debutJour: Date): Promise<number> {
     .where(
       and(
         eq(executions.instanceId, currentInstance),
+        nonRetiree,
         eq(executions.routine, 'inbox'),
         eq(executions.statut, 'terminee'),
         gte(executions.fin, debutJour),
@@ -158,6 +162,7 @@ async function trierApresInbox(tx: Tx, debutJour: Date): Promise<number> {
     .where(
       and(
         eq(executions.instanceId, currentInstance),
+        nonRetiree,
         eq(executions.routine, 'tri'),
         gte(executions.createdAt, inbox.fin),
       ),
@@ -176,7 +181,13 @@ async function repondreAuxQuestions(tx: Tx, maintenant: Date): Promise<number> {
   const [dernier] = await tx
     .select({ statut: executions.statut, createdAt: executions.createdAt })
     .from(executions)
-    .where(and(eq(executions.instanceId, currentInstance), eq(executions.routine, 'question')))
+    .where(
+      and(
+        eq(executions.instanceId, currentInstance),
+        nonRetiree,
+        eq(executions.routine, 'question'),
+      ),
+    )
     .orderBy(desc(executions.createdAt))
     .limit(1);
   const nouvelle = !dernier || attente.some((q) => q.recueLe > dernier.createdAt);
@@ -215,7 +226,13 @@ async function reprendre(tx: Tx, debutJour: Date, maintenant: Date): Promise<num
   const duJour = await tx
     .select()
     .from(executions)
-    .where(and(eq(executions.instanceId, currentInstance), gte(executions.createdAt, debutJour)))
+    .where(
+      and(
+        eq(executions.instanceId, currentInstance),
+        nonRetiree,
+        gte(executions.createdAt, debutJour),
+      ),
+    )
     .orderBy(desc(executions.createdAt));
   let creees = 0;
   for (const routine of await listerRoutines(tx)) {
@@ -256,6 +273,7 @@ export async function planifier(db: Database, maintenant = new Date()): Promise<
           .where(
             and(
               eq(executions.instanceId, currentInstance),
+              nonRetiree,
               eq(executions.routine, r.cle),
               eq(executions.demandePar, PLANIFIE),
               gte(executions.createdAt, debutJour),
