@@ -1940,6 +1940,24 @@
     width: 48px;
     height: 36px;
   }
+  .mails-pied {
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 4px 0;
+  }
+  .mails-garde {
+    min-width: 0;
+    padding: 0 4px;
+  }
+  /* « Envoyer quand même » ou un essai en cours : trop long pour tenir avec les outils. */
+  .mails-refus + .mails-pied .mails-envoyer,
+  .mails-garde[role='status'] {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+  .mails-refus + .mails-pied .mails-envoyer > .btn {
+    flex: 1;
+  }
   .mails-dest {
     flex-wrap: wrap;
   }
