@@ -162,8 +162,7 @@ describe('Routes des rédactions', () => {
       envoyerLe: le,
     });
     expect((await appeler('GET', 'colonne')).json<Colonne>()).toMatchObject({
-      brouillons: 0,
-      programmes: 1,
+      brouillons: 1,
     });
   });
 
@@ -201,7 +200,6 @@ describe('Routes des rédactions', () => {
     expect(vue.json<ConversationVue>().redactions.map((x) => x.id)).toEqual([r.id]);
     expect((await appeler('GET', 'colonne')).json<Colonne>()).toMatchObject({
       brouillons: 1,
-      programmes: 0,
     });
   });
 

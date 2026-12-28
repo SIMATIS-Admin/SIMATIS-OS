@@ -17,6 +17,9 @@ vi.mock('../../messages.js', () => ({
   actualiserBoite: vi.fn(),
   effacerBoite: vi.fn(),
   fetchPageMails: vi.fn(),
+  creerRedaction: vi.fn(),
+  fetchRedaction: vi.fn(),
+  fetchRedactions: vi.fn(() => Promise.resolve([])),
 }));
 
 import {

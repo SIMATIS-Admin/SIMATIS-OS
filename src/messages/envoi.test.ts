@@ -13,10 +13,13 @@ import { reprendreEnvois, startEnvois, tournerEnvois } from './envoi.js';
 import { boiteDe, creerBoite } from './passage.js';
 import {
   ajouterPiece,
+  compterRedactions,
   creerRedaction,
   demanderEnvoi,
   lireRedaction,
+  listerRedactions,
   modifierRedaction,
+  trancher,
   type Mode,
 } from './redaction.js';
 import { SourceIndisponible, type MessageLu, type SourceMail } from './types.js';
@@ -173,6 +176,25 @@ describe('Envoi des mails', () => {
     expect(await lire(id)).toMatchObject({ etat: 'a_verifier' });
     expect(await tourner(plus(90))).toBe(0);
     expect(partis).toHaveLength(1);
+  });
+
+  it('garde un mail parti avec une adresse refusée tant que le pilote ne l’a pas lu', async () => {
+    const id = await preparer();
+    await demander(id);
+    repondre = () => Promise.resolve({ cle: 'g1', refusees: ['lea@acme.example'] });
+    await tourner(plus(1));
+    const reserve = 'Parti, sauf pour lea@acme.example : adresse refusée.';
+    expect(await lire(id)).toMatchObject({ etat: 'envoye', erreur: reserve });
+    await recevoir(messageFictif('g1', { emplacements: ['envoyes'], recuLe: plus(1) }));
+    await tourner(plus(2));
+    expect(await lire(id)).toMatchObject({ erreur: reserve });
+    expect((await dans(listerRedactions)).map((r) => r.id)).toEqual([id]);
+    expect(await dans(compterRedactions)).toBe(1);
+    // Déjà parti : il ne peut pas redevenir un brouillon.
+    expect(await dans((tx) => trancher(tx, id, false))).toBe('fermee');
+    expect(await dans((tx) => trancher(tx, id, true))).toMatchObject({ erreur: null });
+    await tourner(plus(3));
+    expect(await lire(id)).toBeNull();
   });
 
   it('un arrêt de l’OS pendant l’envoi laisse le mail à vérifier', async () => {

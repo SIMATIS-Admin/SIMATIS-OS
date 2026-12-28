@@ -40,7 +40,6 @@ export type Colonne = {
   suivis: number;
   // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
-  programmes: number;
   libelles: {
     id: string;
     nom: string;
@@ -246,12 +245,10 @@ export async function colonne(tx: Tx): Promise<Colonne> {
     .where(and(deLInstance, visible))
     .groupBy(mailMessageLibelles.libelleId);
   const parLibelle = new Map(comptes.map((l) => [l.libelleId, l]));
-  const ecrits = await compterRedactions(tx);
   return {
     nonLus: compte?.nonLus ?? 0,
     suivis: compte?.suivis ?? 0,
-    brouillons: (compte?.brouillons ?? 0) + ecrits.brouillons,
-    programmes: ecrits.programmes,
+    brouillons: (compte?.brouillons ?? 0) + (await compterRedactions(tx)),
     libelles: libelles
       .map(({ entrepriseId, entreprise, ...l }) => ({
         ...l,

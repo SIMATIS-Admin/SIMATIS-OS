@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../icons.js';
+import { Annonce } from './Annonce.js';
 import type { BoiteCopiee, FiltreMails, VueMails } from '../../messages.js';
 import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
 import { Lecture } from './Lecture.js';
@@ -7,8 +8,11 @@ import { Liste, Silhouettes } from './Liste.js';
 import { adresseMails } from './onglets.js';
 import { nombre, quandLong } from './textes.js';
 import { estCopiee } from './copie.js';
+import { Fenetre } from './redaction/Fenetre.js';
+import { useEnvois } from './redaction/useEnvois.js';
 import type { Boite } from './useBoite.js';
 import { usePages } from './usePages.js';
+import { useTouches } from './useTouches.js';
 
 type Props = {
   slug: string;
@@ -20,10 +24,10 @@ type Props = {
   pont?: ReactNode;
 };
 
-const CLE_LECTURE_SEULE = 'simatis.mails.lecture-seule';
+const CLE_CLASSER = 'simatis.mails.classer-dans-gmail';
 function dejaVu(): boolean {
   try {
-    return localStorage.getItem(CLE_LECTURE_SEULE) !== null;
+    return localStorage.getItem(CLE_CLASSER) !== null;
   } catch {
     return true;
   }
@@ -47,7 +51,15 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const [colonneOuverte, setColonneOuverte] = useState(false);
   const boutonColonne = useRef<HTMLButtonElement>(null);
   const demande = { ...liste, filtre };
-  const pages = usePages(slug, demande, estCopiee(etat), boite.tour);
+  const copiee = estCopiee(etat);
+  const pages = usePages(slug, demande, copiee, boite.tour);
+  const envois = useEnvois(slug, boite, copiee);
+  useTouches(copiee, (touche) => {
+    if (touche !== 'c' && touche !== 'z') return false;
+    if (touche === 'c') void envois.nouveau();
+    else envois.revenir();
+    return true;
+  });
 
   if (!etat)
     return boite.echec ? (
@@ -95,6 +107,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         colonne={colonne}
         ouverte={colonneOuverte}
         onFermer={fermer}
+        onEcrire={() => void envois.nouveau()}
       />
       {colonneOuverte && (
         <button
@@ -111,6 +124,9 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         pages={pages}
         libelles={libelles}
         enCopie={etat.etat === 'copie'}
+        ecrits={envois.ecrits}
+        onReprendre={envois.reprendre}
+        onEcrire={() => void envois.nouveau()}
         ouverte={conversation}
         bandeaux={
           <>
@@ -134,10 +150,21 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           libelles={libelles}
           tour={boite.tour}
           retour={adresseMails(slug, liste)}
+          envois={envois}
           onSuivante={pages.suivante}
           onChange={() => void boite.actualiser()}
         />
       )}
+      {envois.fenetre && (
+        <Fenetre
+          key={envois.fenetre.id}
+          slug={slug}
+          moi={etat.adresse}
+          r={envois.fenetre}
+          envois={envois}
+        />
+      )}
+      <Annonce fait={envois.fait} onAnnuler={envois.revenir} onFini={envois.fini} />
     </div>
   );
 }
@@ -211,7 +238,7 @@ function Bandeaux({ slug, etat }: { slug: string; etat: BoiteCopiee }) {
   const [vu, setVu] = useState(dejaVu);
   const compris = () => {
     try {
-      localStorage.setItem(CLE_LECTURE_SEULE, 'vu');
+      localStorage.setItem(CLE_CLASSER, 'vu');
     } catch {
       // Fenêtre privée : le rappel reviendra à la prochaine visite.
     }
@@ -228,7 +255,8 @@ function Bandeaux({ slug, etat }: { slug: string; etat: BoiteCopiee }) {
             </button>
           }
         >
-          Ici, vous lisez seulement : ouvrir un mail ne le marque pas comme lu dans Gmail.
+          Vous écrivez et répondez d’ici. Archiver, classer et marquer comme lu arrivent avec
+          Infomaniak : en attendant, cela se fait dans Gmail.
         </Bandeau>
       )}
       {panne && (

@@ -154,7 +154,7 @@ describe('Répondre', () => {
   it('Échap ferme, la corbeille jette', () => {
     ouvrir({ corps: 'Bonjour' });
     fireEvent.keyDown(texte(), { key: 'Escape' });
-    expect(onFermer).toHaveBeenCalledTimes(1);
+    expect(onFermer.mock.calls[0]?.[0]).toMatchObject({ corps: 'Bonjour' });
     fireEvent.click(bouton('Supprimer le brouillon'));
     expect(onJeter.mock.calls[0]?.[0]).toMatchObject({ id: `r${n}`, corps: 'Bonjour' });
   });

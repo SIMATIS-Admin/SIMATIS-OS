@@ -7,10 +7,11 @@ import {
   type RefObject,
 } from 'react';
 import { Icon } from '../../icons.js';
-import type { FiltreMails, LibelleMail, LigneMail } from '../../messages.js';
+import type { FiltreMails, LibelleMail, LigneMail, RedactionMail } from '../../messages.js';
 import { Etiquette } from './Etiquette.js';
 import { adresseMail } from './onglets.js';
-import { interlocuteur, objetDe, pluriel, quandCourt } from './textes.js';
+import { estDouteux, estProgramme } from './redaction/useEnvois.js';
+import { interlocuteur, nomDe, objetDe, pluriel, quandCourt, quandLong } from './textes.js';
 import type { DemandeListe, Pages } from './usePages.js';
 import { useTouches } from './useTouches.js';
 
@@ -26,11 +27,14 @@ function Ligne({
   l,
   libelles,
   archive,
+  commencee,
 }: {
   slug: string;
   l: LigneMail;
   libelles: LibelleMail[];
   archive: boolean;
+  // Une réponse écrite dans l'OS attend dans cette conversation.
+  commencee: boolean;
 }) {
   // Le client compte plus que le reste.
   const vues = [...libelles]
@@ -61,6 +65,7 @@ function Ligne({
           <b>{objetDe(l)}</b> <span>{l.extrait}</span>
         </span>
         <span className="mails-marques">
+          {commencee && <span className="mails-note commencee">Brouillon</span>}
           {archive && !l.enBoite && <span className="mails-note">Archivé</span>}
           {vues.map((x) => (
             <Etiquette key={x.id} libelle={x} />
@@ -88,6 +93,41 @@ function Ligne({
   );
 }
 
+// Un mail écrit dans l'OS et pas encore parti.
+function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => void }) {
+  const qui = [...r.a, ...r.cc, ...r.cci].map(nomDe).join(', ');
+  const programme = estProgramme(r);
+  const quand = programme ? r.envoyerLe! : r.modifieLe;
+  return (
+    <li className="mails-ligne">
+      <button type="button" data-mail={`ecrit-${r.id}`} onClick={onReprendre}>
+        <span className="mails-suivi" />
+        <span className="mails-qui">
+          <span>{qui ? `À : ${qui}` : 'Sans destinataire'}</span>
+        </span>
+        <span className="mails-quoi">
+          <b>{objetDe(r)}</b> <span>{enTexte(r.corps)}</span>
+        </span>
+        <span className="mails-marques">
+          {programme && <span className="mails-note">{quandLong(quand)}</span>}
+          {r.etat === 'echec' && <span className="mails-note commencee">Pas parti</span>}
+          {estDouteux(r) && <span className="mails-note commencee">À vérifier</span>}
+          {r.pieces.length > 0 && (
+            <>
+              <Icon name="trombone" />
+              <span className="sr-only">Pièce jointe</span>
+            </>
+          )}
+        </span>
+        {!programme && <time dateTime={quand}>{quandCourt(quand)}</time>}
+      </button>
+    </li>
+  );
+}
+const enTexte = (html: string) =>
+  new DOMParser().parseFromString(html.replace(/<(br|\/(p|div|li))\b/gi, ' $&'), 'text/html').body
+    .textContent;
+
 type Props = {
   slug: string;
   titre: string;
@@ -96,6 +136,10 @@ type Props = {
   libelles: LibelleMail[];
   // La première copie n'est pas finie : une vue vide ne prouve rien.
   enCopie: boolean;
+  // Écrits dans l'OS et pas encore partis.
+  ecrits: RedactionMail[];
+  onReprendre: (r: RedactionMail) => void;
+  onEcrire: () => void;
   // Conversation affichée à la place de la liste, qui garde alors ses pages et sa hauteur.
   ouverte?: string;
   bandeaux?: ReactNode;
@@ -112,6 +156,9 @@ export function Liste({
   pages,
   libelles,
   enCopie,
+  ecrits,
+  onReprendre,
+  onEcrire,
   ouverte,
   bandeaux,
   boutonColonne,
@@ -211,6 +258,21 @@ export function Liste({
     return true;
   });
 
+  const enCours = new Set(ecrits.map((r) => r.conversation));
+  const aFinir = vue === 'brouillons' && !q && filtre === 'tous' ? ecrits : [];
+  const groupe = (nom: string, liste: RedactionMail[]) =>
+    liste.length > 0 && (
+      <>
+        <h3>
+          {nom} <span>{liste.length}</span>
+        </h3>
+        <ul>
+          {liste.map((r) => (
+            <LigneEcrite key={r.id} r={r} onReprendre={() => onReprendre(r)} />
+          ))}
+        </ul>
+      </>
+    );
   const lignes = (liste: LigneMail[]) => (
     <ul>
       {liste.map((l) => (
@@ -218,6 +280,7 @@ export function Liste({
           key={l.id}
           slug={slug}
           l={l}
+          commencee={enCours.has(l.id)}
           archive={q !== '' || vue === 'tous' || vue.startsWith('l:')}
           libelles={libelles.filter((x) => l.libelles.includes(x.id) && `l:${x.id}` !== vue)}
         />
@@ -242,6 +305,15 @@ export function Liste({
           <Icon name="down" />
         </button>
         <span className="mails-pousse" />
+        <button
+          type="button"
+          className="mails-bouton mails-nouveau"
+          aria-label="Nouveau mail"
+          title="Nouveau mail (C)"
+          onClick={onEcrire}
+        >
+          <Icon name="edit" />
+        </button>
         {FILTRES.map((f) => (
           <button
             key={f.filtre}
@@ -294,7 +366,15 @@ export function Liste({
               </button>
             </div>
           )}
-          {page && ordre.length === 0 && <Vide demande={demande} enCopie={enCopie} />}
+          {groupe(
+            'À finir',
+            aFinir.filter((r) => !estProgramme(r)),
+          )}
+          {groupe('Programmés', aFinir.filter(estProgramme))}
+          {aFinir.length > 0 && page && page.lignes.length > 0 && <h3>Dans votre boîte</h3>}
+          {page && ordre.length + aFinir.length === 0 && (
+            <Vide demande={demande} enCopie={enCopie} />
+          )}
           {page && page.aRepondre.length > 0 && (
             <>
               <h3>
@@ -357,7 +437,7 @@ function Vide({
         : vue === 'boite'
           ? ['Votre boîte est vide', 'Tout est lu et classé. Les nouveaux mails arriveront ici.']
           : vue === 'brouillons'
-            ? ['Aucun brouillon', 'Un mail commencé dans Gmail se retrouve ici.']
+            ? ['Aucun brouillon', 'Un mail commencé et pas envoyé se retrouve ici.']
             : ['Rien ici', 'Aucune conversation dans cette vue pour l’instant.'];
   return (
     <div className="messages-vide">

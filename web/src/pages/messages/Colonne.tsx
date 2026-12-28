@@ -24,9 +24,10 @@ type Props = {
   colonne: ColonneMails | null;
   ouverte: boolean;
   onFermer: () => void;
+  onEcrire: () => void;
 };
 
-export function Colonne({ slug, vue, colonne, ouverte, onFermer }: Props) {
+export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire }: Props) {
   const [tout, setTout] = useState(false);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -95,6 +96,18 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer }: Props) {
         onFermer();
       }}
     >
+      <button
+        type="button"
+        className="btn primary inbox-ajouter"
+        title="Nouveau mail (C)"
+        onClick={() => {
+          onFermer();
+          onEcrire();
+        }}
+      >
+        <Icon name="edit" />
+        Nouveau mail
+      </button>
       <div>{DOSSIERS.slice(0, TOUJOURS).map(dossier)}</div>
       {groupe(
         'Clients',

@@ -7,6 +7,10 @@ export type Fait = {
   // Ce qui a été refusé, et pourquoi. L'annonce reste alors jusqu'à ce qu'on la ferme.
   refus?: string;
   annuler?: () => Promise<Fait | void>;
+  // Décompte affiché après le texte, et jamais lu à voix haute.
+  compte?: string;
+  // Reste affiché tant que ce qu'il annonce dure.
+  tenir?: boolean;
 };
 
 const DUREE = 8_000;
@@ -22,7 +26,7 @@ export function Annonce({
   onFini: () => void;
 }) {
   const [tenue, setTenue] = useState(false);
-  const passe = fait !== null && !fait.refus && !tenue;
+  const passe = fait !== null && !fait.refus && !fait.tenir && !tenue;
   useEffect(() => {
     if (!passe) return;
     const minuteur = window.setTimeout(onFini, DUREE);
@@ -37,7 +41,14 @@ export function Annonce({
       onFocus={() => setTenue(true)}
       onBlur={() => setTenue(false)}
     >
-      <div role="status">{fait?.texte && <p>{fait.texte}</p>}</div>
+      <div role="status">
+        {fait?.texte && (
+          <p>
+            {fait.texte}
+            {fait.compte && <span aria-hidden="true"> {fait.compte}</span>}
+          </p>
+        )}
+      </div>
       {fait?.refus && <p role="alert">{fait.refus}</p>}
       {fait && (
         <div className="mails-annonce-a">
@@ -46,9 +57,16 @@ export function Annonce({
               Annuler
             </button>
           )}
-          <button type="button" className="fermer" aria-label="Fermer ce message" onClick={onFini}>
-            <Icon name="x" />
-          </button>
+          {!fait.tenir && (
+            <button
+              type="button"
+              className="fermer"
+              aria-label="Fermer ce message"
+              onClick={onFini}
+            >
+              <Icon name="x" />
+            </button>
+          )}
         </div>
       )}
     </div>

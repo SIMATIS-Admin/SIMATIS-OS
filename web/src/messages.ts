@@ -92,8 +92,6 @@ export type ColonneMails = {
   suivis: number;
   // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
-  // Mails qui partiront seuls, plus tard.
-  programmes: number;
   libelles: LibelleMail[];
 };
 export type EtatBoite =

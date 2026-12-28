@@ -4,6 +4,7 @@ import { Icon } from '../../icons.js';
 import {
   adressePiece,
   choisirContact,
+  creerRedaction,
   fetchConversation,
   fetchImagesMail,
   marquerSansReponse,
@@ -12,11 +13,17 @@ import {
   type LibelleMail,
   type LigneMail,
   type MessageMail,
+  type ModeRedaction,
+  type RedactionMail,
 } from '../../messages.js';
 import { CorpsHtml, CorpsTexte } from './Corps.js';
 import { Etiquette } from './Etiquette.js';
 import { Silhouettes } from './Liste.js';
 import { adresseMail } from './onglets.js';
+import { Ecrit } from './redaction/Ecrit.js';
+import { Redaction } from './redaction/Redaction.js';
+import { seModifie, type Envois } from './redaction/useEnvois.js';
+import { sansContenu } from './redaction/useRedaction.js';
 import { aUnRetard, Volet } from './Volet.js';
 import { useFiche, useVolet } from './useFiche.js';
 import { useTouches } from './useTouches.js';
@@ -33,6 +40,7 @@ type Props = {
   moi: string;
   tour: number;
   retour: string;
+  envois: Envois;
   onSuivante: () => void;
   onChange: () => void;
 };
@@ -48,6 +56,7 @@ export function Lecture({
   moi,
   tour,
   retour,
+  envois,
   onSuivante,
   onChange,
 }: Props) {
@@ -57,6 +66,11 @@ export function Lecture({
   const [refus, setRefus] = useState(false);
   const [volet, setVolet] = useVolet();
   const [demandee, setDemandee] = useState(false);
+  // Le mail en train de s'écrire sous la conversation. `auto` : le pilote vient de le demander.
+  const [ecrite, setEcrite] = useState<{ r: RedactionMail; auto: boolean } | null>(null);
+  // Refermés par le pilote : ils ne se rouvrent pas tout seuls à la relecture suivante.
+  const [refermes, setRefermes] = useState<string[]>([]);
+  const [muette, setMuette] = useState(false);
   const boutonFiche = useRef<HTMLButtonElement>(null);
   const titre = useRef<HTMLHeadingElement>(null);
   const defile = useRef<HTMLDivElement>(null);
@@ -119,7 +133,69 @@ export function Lecture({
   const aller = (l: LigneMail | undefined) => {
     if (l) location.hash = adresseMail(slug, l.id);
   };
+  /* ---------- Écrire ---------- */
+  const { reprise, repris, jetes } = envois;
+  const redactions = lue?.redactions.filter((r) => !jetes.includes(r.id)) ?? [];
+  const remplacer = (r: RedactionMail) =>
+    setLue(
+      (l) =>
+        l && {
+          ...l,
+          redactions: l.redactions.some((x) => x.id === r.id)
+            ? l.redactions.map((x) => (x.id === r.id ? r : x))
+            : [...l.redactions, r],
+        },
+    );
+  useEffect(() => {
+    if (reprise?.conversation !== id) return;
+    setEcrite({ r: reprise, auto: true });
+    repris();
+  }, [reprise, repris, id]);
+  // Une réponse commencée se retrouve là où on l'a laissée.
+  const commencee = redactions.find((r) => seModifie(r) && !refermes.includes(r.id));
+  const ouverte = ecrite ?? (commencee && !reprise ? { r: commencee, auto: false } : null);
+  // Quitter la conversation garde le texte : la liste des brouillons se relit ensuite.
+  const enCours = useRef(false);
+  enCours.current = ouverte !== null;
+  const { relireBientot } = envois;
+  useEffect(
+    () => () => {
+      if (enCours.current) relireBientot();
+    },
+    [relireBientot],
+  );
+  const laissee = ouverte ? undefined : redactions.find(seModifie);
+  const cible = lue?.messages.filter((m) => !m.brouillon).at(-1);
+  const ecrire = async (mode: ModeRedaction) => {
+    if (!cible) return;
+    setMuette(false);
+    try {
+      setEcrite({ r: await creerRedaction(slug, mode, cible.id), auto: true });
+    } catch {
+      setMuette(true);
+    }
+  };
+  const autour = new Set(
+    [...(cible?.de ? [cible.de] : []), ...(cible?.a ?? []), ...(cible?.cc ?? [])]
+      .map((g) => g.adresse.toLowerCase())
+      .filter((adresse) => adresse !== moi.toLowerCase()),
+  );
+  const plusieurs = autour.size > 1;
+  const quitter = (r: RedactionMail) => {
+    setEcrite(null);
+    if (sansContenu(r))
+      setLue((l) => l && { ...l, redactions: l.redactions.filter((x) => x.id !== r.id) });
+    else remplacer(r);
+    setRefermes((x) => [...x, r.id]);
+    titre.current?.focus({ preventScroll: true });
+  };
+
   useTouches(true, (touche) => {
+    const mode = { r: 'repondre', a: plusieurs ? 'tous' : 'repondre', f: 'transferer' }[touche];
+    if (mode) {
+      if (!ouverte) void ecrire(mode as ModeRedaction);
+      return true;
+    }
     if (touche === 'j' || touche === 'k') {
       if (rang >= 0) aller(ordre[rang + (touche === 'j' ? 1 : -1)]);
       return true;
@@ -222,6 +298,23 @@ export function Lecture({
     );
 
   const { ligne, messages, lien } = lue;
+  const bouton = (
+    mode: ModeRedaction,
+    nom: string,
+    icone: string,
+    touche: string,
+    fort = false,
+  ) => (
+    <button
+      type="button"
+      className={`btn${fort ? ' primary' : ''}`}
+      title={`${nom} (${touche})`}
+      onClick={() => void ecrire(mode)}
+    >
+      <Icon name={icone} />
+      {nom}
+    </button>
+  );
   const attend = lue.attendReponse && !retiree;
   return (
     <>
@@ -256,18 +349,71 @@ export function Lecture({
                 ouvertAuDepart={i === messages.length - 1}
               />
             ))}
+            {redactions
+              .filter((r) => !seModifie(r) && r.id !== ouverte?.r.id)
+              .map((r) => (
+                <Ecrit
+                  key={r.id}
+                  slug={slug}
+                  r={r}
+                  onModifier={(x) => void envois.annuler(x)}
+                  onChange={(x) => {
+                    remplacer(x);
+                    if (seModifie(x)) setEcrite({ r: x, auto: true });
+                    onChange();
+                  }}
+                />
+              ))}
+            {ouverte && (
+              <Redaction
+                key={ouverte.r.id}
+                slug={slug}
+                depart={ouverte.r}
+                forme="reponse"
+                moi={moi}
+                signatures={envois.signatures}
+                plusieurs={plusieurs}
+                auto={ouverte.auto}
+                onPartie={(r) => {
+                  setEcrite(null);
+                  remplacer(r);
+                  titre.current?.focus({ preventScroll: true });
+                  envois.partie(r);
+                }}
+                onJeter={(r) => {
+                  setEcrite(null);
+                  titre.current?.focus({ preventScroll: true });
+                  envois.jeter(r);
+                }}
+                onFermer={quitter}
+              />
+            )}
             <div className="mails-actions">
-              <a
-                className={`btn${attend ? ' primary' : ''}`}
-                href={lien}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Répondre dans Gmail
-                <Icon name="external" />
-                <span className="sr-only">(nouvel onglet)</span>
-              </a>
-              {attend && (
+              {!ouverte && laissee && (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => setEcrite({ r: laissee, auto: true })}
+                >
+                  <Icon name="edit" />
+                  Reprendre {laissee.mode === 'transferer' ? 'le transfert' : 'ma réponse'}
+                </button>
+              )}
+              {!ouverte && cible && (
+                <>
+                  {bouton('repondre', 'Répondre', 'repondre', 'R', attend && !laissee)}
+                  {plusieurs && bouton('tous', 'Répondre à tous', 'repondreTous', 'A')}
+                  {bouton('transferer', 'Transférer', 'transferer', 'F')}
+                </>
+              )}
+              {messages.some((m) => m.brouillon) && (
+                <a className="btn" href={lien} target="_blank" rel="noopener noreferrer">
+                  Finir le brouillon dans Gmail
+                  <Icon name="external" />
+                  <span className="sr-only">(nouvel onglet)</span>
+                </a>
+              )}
+              {attend && !ouverte && (
                 <button type="button" className="btn ghost" onClick={() => void repondu(true)}>
                   Pas de réponse à faire
                 </button>
@@ -281,6 +427,11 @@ export function Lecture({
                 </p>
               )}
             </div>
+            {muette && (
+              <p role="alert" className="mails-erreur">
+                Votre réponse ne s’ouvre pas. Réessayez dans un instant.
+              </p>
+            )}
             {refus && (
               <p role="alert" className="mails-erreur">
                 Votre choix n’a pas été enregistré. Réessayez dans un instant.

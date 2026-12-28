@@ -264,6 +264,13 @@ describe('Lecteur Gmail', () => {
     await expect(sourceGmail(ctx, g).lire(['a', 'b'])).rejects.toBeInstanceOf(SourceIndisponible);
   });
 
+  it('un seul message refusé pour toujours n’est pas une panne de Google', async () => {
+    const g = fauxGoogle(() => refus(400, 'Failed precondition'));
+    await expect(sourceGmail(ctx, g).lire(['m1'])).resolves.toMatchObject({
+      illisibles: ['m1'],
+    });
+  });
+
   it('commence par les 30 derniers jours, puis prend tout le reste', async () => {
     const recherches: string[] = [];
     const g = fauxGoogle((c, p) => {

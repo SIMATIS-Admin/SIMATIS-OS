@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { EnvoiRefuse, type MailBrut, type MailParti } from '../connecteurs/envoi-refuse.js';
 import { getConnector, writeVia, type ConnexionDeps } from '../connexions/service.js';
 import type { Database, Tx } from '../db.js';
@@ -286,7 +286,11 @@ async function rapprocher(db: Database, instance: Instance): Promise<void> {
     tx.delete(mailRedactions).where(
       and(
         eq(mailRedactions.instanceId, currentInstance),
-        inArray(mailRedactions.etat, ['envoye', 'a_verifier']),
+        // Une adresse refusée reste affichée jusqu'à ce que le pilote l'ait lue.
+        or(
+          eq(mailRedactions.etat, 'a_verifier'),
+          and(eq(mailRedactions.etat, 'envoye'), isNull(mailRedactions.erreur)),
+        ),
         sql`exists (
           select 1 from ${mailMessages} m
           where m.instance_id = ${mailRedactions.instanceId}

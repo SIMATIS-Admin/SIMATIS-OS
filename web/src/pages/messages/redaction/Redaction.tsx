@@ -23,9 +23,12 @@ type Props = {
   plusieurs?: boolean;
   // Mise au point du clavier à l'ouverture.
   auto?: boolean;
+  // Barre de la fenêtre, avec de quoi la fermer.
+  entete?: (fermer: () => void) => ReactNode;
   onPartie: (r: RedactionMail) => void;
   onJeter: (r: RedactionMail) => void;
-  onFermer: () => void;
+  // Avec le texte tel qu'il est écrit.
+  onFermer: (r: RedactionMail) => void;
 };
 const SANS_IMAGE: Record<string, string> = {};
 const PAS_GARDE =
@@ -39,6 +42,7 @@ export function Redaction({
   signatures,
   plusieurs = false,
   auto = true,
+  entete,
   onPartie,
   onJeter,
   onFermer,
@@ -54,12 +58,15 @@ export function Redaction({
   const [refus, setRefus] = useState('');
   const [doutes, setDoutes] = useState<string[]>([]);
   const [survol, setSurvol] = useState(false);
+  const cadre = useRef<HTMLDivElement>(null);
   const editeur = useRef<PoigneeEditeur>(null);
   const fichiers = useRef<HTMLInputElement>(null);
   const idObjet = useId();
   const versTexte = auto && (reponse || r.a.length > 0);
   useEffect(() => {
     if (versTexte) editeur.current?.focus();
+    // jsdom ne sait pas défiler.
+    if (auto && forme === 'reponse') cadre.current?.scrollIntoView?.({ block: 'nearest' });
     // À l'ouverture seulement.
   }, []);
 
@@ -116,6 +123,7 @@ export function Redaction({
 
   return (
     <div
+      ref={cadre}
       className={`mails-redaction ${forme}${survol ? ' survol' : ''}`}
       role="group"
       aria-label={reponse ? 'Votre réponse' : 'Votre mail'}
@@ -125,7 +133,7 @@ export function Redaction({
           void envoyer();
         } else if (e.key === 'Escape' && !e.defaultPrevented) {
           e.stopPropagation();
-          onFermer();
+          onFermer(r);
         }
       }}
       onDragOver={(e) => {
@@ -143,6 +151,7 @@ export function Redaction({
         pieces.joindre([...e.dataTransfer.files]);
       }}
     >
+      {entete?.(() => onFermer(r))}
       <div className="mails-redaction-corps">
         {champs ? (
           <div className="mails-champs">

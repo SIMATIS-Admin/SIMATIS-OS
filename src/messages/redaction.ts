@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { prospectionSignatures } from '../prospection/schema.js';
@@ -100,13 +100,16 @@ export async function lireRedaction(tx: Tx, id: string): Promise<RedactionVue | 
 }
 
 // Tout ce qui n'est pas encore parti.
+// Un mail parti ne regarde plus le pilote, sauf si une adresse l'a refusé.
+const aRegarder = or(ne(mailRedactions.etat, 'envoye'), isNotNull(mailRedactions.erreur));
+
 export async function listerRedactions(tx: Tx): Promise<RedactionVue[]> {
   return vues(
     tx,
     await tx
       .select()
       .from(mailRedactions)
-      .where(and(eq(mailRedactions.instanceId, currentInstance), ne(mailRedactions.etat, 'envoye')))
+      .where(and(eq(mailRedactions.instanceId, currentInstance), aRegarder))
       .orderBy(desc(mailRedactions.updatedAt), desc(mailRedactions.id)),
   );
 }
@@ -392,12 +395,22 @@ export async function trancher(
     .update(mailRedactions)
     .set({
       ...(parti
-        ? { etat: 'envoye' as const, envoyeAt: new Date() }
+        ? { etat: 'envoye' as const, envoyeAt: sql`coalesce(${mailRedactions.envoyeAt}, now())` }
         : { etat: 'brouillon' as const, envoyerAt: null }),
       erreur: null,
       updatedAt: new Date(),
     })
-    .where(and(celle(id), eq(mailRedactions.etat, 'a_verifier')))
+    .where(
+      and(
+        celle(id),
+        parti
+          ? or(
+              eq(mailRedactions.etat, 'a_verifier'),
+              and(eq(mailRedactions.etat, 'envoye'), isNotNull(mailRedactions.erreur)),
+            )
+          : eq(mailRedactions.etat, 'a_verifier'),
+      ),
+    )
     .returning();
   if (!r) return (await lireRedaction(tx, id)) ? 'fermee' : null;
   if (parti)
@@ -428,16 +441,15 @@ export async function redactionsDe(tx: Tx, conversationId: string): Promise<Reda
   );
 }
 
-// Combien attendent le pilote, et combien partiront seuls à l'heure dite.
-export async function compterRedactions(
-  tx: Tx,
-): Promise<{ brouillons: number; programmes: number }> {
-  const [n] = await tx
-    .select({
-      brouillons: sql<number>`(count(*) filter (where ${mailRedactions.etat} in ('brouillon', 'echec', 'a_verifier')))::int`,
-      programmes: sql<number>`(count(*) filter (where ${mailRedactions.etat} = 'a_envoyer' and ${mailRedactions.envoyerAt} > now() + interval '15 seconds'))::int`,
-    })
-    .from(mailRedactions)
-    .where(eq(mailRedactions.instanceId, currentInstance));
-  return n!;
+// Ce qui attend le pilote : à finir, à vérifier, refusé par une adresse, ou programmé. Les dix secondes pour annuler n'en font
+// pas un mail programmé.
+export async function compterRedactions(tx: Tx): Promise<number> {
+  const { rows } = await tx.execute<{ n: number }>(sql`
+    select count(*)::int as n from ${mailRedactions}
+    where ${mailRedactions.instanceId} = ${currentInstance}
+      and (${mailRedactions.etat} in ('brouillon', 'echec', 'a_verifier')
+        or (${mailRedactions.etat} = 'envoye' and ${mailRedactions.erreur} is not null)
+        or (${mailRedactions.etat} = 'a_envoyer'
+          and ${mailRedactions.envoyerAt} > now() + interval '15 seconds'))`);
+  return rows[0]!.n;
 }

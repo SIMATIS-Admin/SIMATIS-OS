@@ -1,4 +1,5 @@
 import type { SignatureProspection } from '../../api.js';
+import type { Envois } from './redaction/useEnvois.js';
 import type {
   BoiteCopiee,
   ColonneMails,
@@ -55,7 +56,6 @@ export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => 
   nonLus: 0,
   suivis: 0,
   brouillons: 0,
-  programmes: 0,
   libelles: [],
   ...plus,
 });
@@ -116,5 +116,27 @@ export const signatureMail = (
   largeur: 420,
   lien: null,
   alt: '',
+  ...plus,
+});
+const rien = () => undefined;
+export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
+  signatures: [],
+  ecrits: [],
+  jetes: [],
+  fenetre: null,
+  taille: 'normale',
+  setTaille: rien,
+  reprise: null,
+  repris: rien,
+  fait: null,
+  nouveau: () => Promise.resolve(),
+  reprendre: rien,
+  partie: rien,
+  jeter: rien,
+  fermerFenetre: rien,
+  relireBientot: rien,
+  annuler: () => Promise.resolve(),
+  revenir: rien,
+  fini: rien,
   ...plus,
 });
