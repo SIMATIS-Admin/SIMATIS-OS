@@ -66,6 +66,12 @@ export function teinteLibelle(fond: string | null): string {
   return `#${rvb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
+// Image placée hors du mail, dont le chargement préviendrait l'expéditeur. Lu balise par balise :
+// une seule expression sur tout le texte repartirait de chaque « <img » et figerait l'écran.
+export const imagesDistantes = (html: string) =>
+  /url\(\s*["']?https:/i.test(html) ||
+  html.split('<').some((balise) => /^img\b[^>]*?\ssrc\s*=\s*["']?\s*https:/i.test(balise));
+
 export const initiales = (nom: string) =>
   nom
     .split(/\s+/)

@@ -12,7 +12,7 @@ import {
   mailMessages,
   mailPieces,
 } from './schema.js';
-import type { Adresse } from './types.js';
+import { IMAGES_AFFICHABLES, type Adresse } from './types.js';
 
 export type VueMails =
   'boite' | 'suivis' | 'envoyes' | 'brouillons' | 'tous' | 'spam' | 'corbeille' | `l:${string}`;
@@ -324,16 +324,12 @@ export async function conversation(
   };
 }
 
-// « Pas de réponse à faire », ou son annulation. Rien ne change dans la boîte mail.
-export async function sansReponse(
-  tx: Tx,
-  id: string,
-  oui: boolean,
-  maintenant = new Date(),
-): Promise<boolean> {
+// « Pas de réponse à faire », jusqu'au dernier mail que le pilote a vu : celui qui arrive pendant
+// qu'il décide remet la conversation devant. `null` annule. Rien ne change dans la boîte mail.
+export async function sansReponse(tx: Tx, id: string, vuJusqua: Date | null): Promise<boolean> {
   const faites = await tx
     .update(mailConversations)
-    .set({ sansReponseAt: oui ? maintenant : null })
+    .set({ sansReponseAt: vuJusqua })
     .where(and(deLInstance, eq(mailConversations.id, id)))
     .returning({ id: mailConversations.id });
   return faites.length > 0;
@@ -370,8 +366,6 @@ export async function pieceADonner(tx: Tx, id: string): Promise<PieceADonner | n
   return p ?? null;
 }
 
-// Jamais de SVG : il peut porter un script.
-const IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const MAX_IMAGES = 5_000_000;
 
 export async function imagesIntegrees(
@@ -397,7 +391,8 @@ export async function imagesIntegrees(
   return {
     cleMessage: message.cle,
     images: pieces.flatMap(({ cle, cid, type, taille }) => {
-      if (cid === null || !IMAGES.includes(type) || total + taille > MAX_IMAGES) return [];
+      if (cid === null || !IMAGES_AFFICHABLES.includes(type) || total + taille > MAX_IMAGES)
+        return [];
       total += taille;
       return [{ cle, cid, type }];
     }),

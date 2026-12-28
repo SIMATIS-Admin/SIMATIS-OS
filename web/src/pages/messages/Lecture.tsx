@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api.js';
 import { Icon } from '../../icons.js';
 import {
@@ -16,7 +16,7 @@ import { CorpsHtml, CorpsTexte } from './Corps.js';
 import { Etiquette } from './Etiquette.js';
 import { Silhouettes } from './Liste.js';
 import { adresseMail } from './onglets.js';
-import { initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
+import { imagesDistantes, initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
 
 type Props = {
   slug: string;
@@ -91,7 +91,8 @@ export function Lecture({
   const repondu = async (sansReponse: boolean) => {
     setRefus(false);
     try {
-      await marquerSansReponse(slug, id, sansReponse);
+      // Jusqu'au dernier mail affiché : celui qui arriverait entre-temps attend encore.
+      await marquerSansReponse(slug, id, sansReponse && lue ? lue.ligne.dernierLe : null);
       setRetiree(sansReponse);
       onChange();
     } catch {
@@ -288,8 +289,10 @@ function Message({
   ]
     .filter(Boolean)
     .join(', ');
-  const masquees =
-    !distantes && /<img[^>]+src\s*=\s*["']?\s*https:|url\(\s*["']?https:/i.test(html);
+  const masquees = useMemo(
+    () => ouvert && !distantes && imagesDistantes(html),
+    [ouvert, distantes, html],
+  );
   const pieces = m.pieces.filter((p) => !p.integree);
 
   return (

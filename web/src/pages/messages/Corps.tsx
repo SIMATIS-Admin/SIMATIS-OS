@@ -20,7 +20,14 @@ export function CorpsHtml({ html, integrees, distantes }: Html) {
     const doc = f?.contentDocument;
     if (!f || !doc?.body || typeof ResizeObserver === 'undefined') return;
     const { body, documentElement: racine } = doc;
+    const hauteur = () => Math.ceil(body.getBoundingClientRect().height);
     const ajuster = () => {
+      // Mesuré dans une fenêtre de hauteur nulle : un mail réglé sur la hauteur de la fenêtre
+      // (`100vh`) grandirait sinon à chaque mesure. La marge garde sa place à l'écran pendant ce
+      // temps, pour que la conversation ne saute pas.
+      f.style.paddingBottom = `${f.offsetHeight}px`;
+      f.style.height = '0px';
+      racine.style.overflowY = 'hidden';
       body.style.transform = '';
       body.style.width = '';
       const echelle = Math.max(ECHELLE_MIN, Math.min(1, f.clientWidth / racine.scrollWidth));
@@ -29,12 +36,14 @@ export function CorpsHtml({ html, integrees, distantes }: Html) {
         body.style.transform = `scale(${echelle})`;
         body.style.transformOrigin = '0 0';
       }
-      f.style.height = `${Math.ceil(body.getBoundingClientRect().height)}px`;
+      const voulue = hauteur();
+      f.style.height = `${voulue}px`;
+      f.style.paddingBottom = '';
+      if (hauteur() > voulue) racine.style.overflowY = 'auto';
     };
     // Marges du premier et du dernier paragraphe comprises dans la hauteur.
     body.style.display = 'flow-root';
     body.style.height = 'auto';
-    racine.style.overflowY = 'hidden';
     ajuster();
     const suivi = new ResizeObserver(ajuster);
     suivi.observe(body);

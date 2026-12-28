@@ -80,6 +80,22 @@ export type AppDeps = {
   hotesAutorises?: string[];
 };
 
+// Ce qui est cherché dans l'OS (un nom, une phrase d'un mail) ne va pas dans le journal.
+function sansRecherches(logger: FastifyServerOptions['logger']): FastifyServerOptions['logger'] {
+  if (typeof logger !== 'object') return logger;
+  return {
+    ...logger,
+    serializers: {
+      req: (r) => ({
+        method: r.method,
+        url: r.url.split('?', 1)[0],
+        host: r.host,
+        remoteAddress: r.ip,
+      }),
+    },
+  };
+}
+
 export function buildApp({
   pool,
   db,
@@ -106,7 +122,7 @@ export function buildApp({
 }: AppDeps): FastifyInstance {
   // Les identifiants d'événements d'agenda issus d'une invitation (Teams, Outlook) dépassent 250
   // caractères : au-delà de la limite par défaut (100), la route répondait « introuvable ».
-  const app = Fastify({ logger, routerOptions: { maxParamLength: 600 } });
+  const app = Fastify({ logger: sansRecherches(logger), routerOptions: { maxParamLength: 600 } });
   registerOriginGuard(app, hotesAutorises);
   registerHealth(app, { pool, version, backupStatusFile });
   registerLimitesIARoutes(app, limitesIAFile);

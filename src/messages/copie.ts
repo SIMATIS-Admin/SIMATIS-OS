@@ -18,19 +18,41 @@ const MAX_RECHERCHE = 200_000;
 const MAX_EN_TETE = 800;
 
 // PostgreSQL refuse le caractère nul, que certains mails contiennent.
-const propre = (s: string, max: number) => s.replaceAll('\u0000', '').slice(0, max);
+// Il refuse aussi la moitié d'un emoji, que la coupe peut laisser.
+const propre = (s: string, max: number) => s.replaceAll('\u0000', '').slice(0, max).toWellFormed();
 const enTete = (s: string | null) => (s === null ? null : propre(s, MAX_EN_TETE));
 const adresse = (a: Adresse): Adresse => ({
   nom: enTete(a.nom),
   adresse: propre(a.adresse, MAX_EN_TETE),
 });
 
-const enTexte = (html: string) =>
-  html
-    .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<\/?(b|i|u|em|strong|span|a|font)\b[^>]*>/gi, '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ');
+const EN_LIGNE = ['b', 'i', 'u', 'em', 'strong', 'span', 'a', 'font'];
+
+// Un seul parcours, jamais d'expression qui repart de chaque « < » : un mail fabriqué exprès
+// bloquerait tout l'OS pendant des minutes.
+export function enTexte(html: string): string {
+  const morceaux: string[] = [];
+  let ici = 0;
+  while (ici < html.length) {
+    const ouvre = html.indexOf('<', ici);
+    const ferme = ouvre < 0 ? -1 : html.indexOf('>', ouvre);
+    if (ferme < 0) {
+      morceaux.push(html.slice(ici));
+      break;
+    }
+    morceaux.push(html.slice(ici, ouvre));
+    const nom = /^<\/?([a-z0-9]+)/i.exec(html.slice(ouvre, ouvre + 12))?.[1]?.toLowerCase() ?? '';
+    if (!EN_LIGNE.includes(nom)) morceaux.push(' ');
+    ici = ferme + 1;
+    if ((nom === 'style' || nom === 'script') && html[ouvre + 1] !== '/') {
+      const fin = new RegExp(`</${nom}`, 'gi');
+      fin.lastIndex = ici;
+      const suite = fin.exec(html) ? html.indexOf('>', fin.lastIndex) : -1;
+      ici = suite < 0 ? html.length : suite + 1;
+    }
+  }
+  return morceaux.join('').replace(/&nbsp;/g, ' ');
+}
 
 // Mots nus, sans accents ni ponctuation : la même règle pour ce qui est rangé et ce qui est cherché.
 export const normaliser = (texte: string): string =>
@@ -51,7 +73,9 @@ function texteDeRecherche(m: MessageLu): string {
       [m.objet ?? '', ...personnes, ...m.pieces.map((p) => p.nom), corps].join(' '),
       MAX_RECHERCHE,
     ),
-  ).slice(0, MAX_RECHERCHE);
+  )
+    .slice(0, MAX_RECHERCHE)
+    .toWellFormed();
 }
 
 // Range ou met à jour des messages ; rend les conversations touchées, à passer à `recalculer`.

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { creerMonde, fabrique, liensCroises, type Monde } from '../../test/transfert.js';
+import { supprimerLocalement } from '../crm/suppression.js';
+import { withInstance } from '../db/context.js';
 import { executerTransfert } from './executer.js';
 import type { TypeObjet } from './types.js';
 
@@ -74,6 +76,38 @@ describe('executerTransfert : déplacement', () => {
       [contact, m.a.id],
     );
     expect(h.rows.map((x) => x.titre).join(' ')).toContain('Déplacé depuis l’instance Siège');
+  });
+
+  it('détache les mails : la fiche déplacée peut encore être supprimée', async () => {
+    const entreprise = await f.entreprise(m.siege, 'Acme');
+    const contact = await f.contact(m.siege, 'Paul Fictif');
+    const boite = await f.insere(m.siege, 'mail_boites', 'adresse', ['moi@exemple.example']);
+    await f.insere(m.siege, 'mail_libelles', 'boite_id, cle, nom, entreprise_id', [
+      boite,
+      'L1',
+      'Clients/Acme',
+      entreprise,
+    ]);
+    await f.insere(m.siege, 'mail_conversations', 'boite_id, cle_fil, dernier_at, contact_id', [
+      boite,
+      'f1',
+      new Date().toISOString(),
+      contact,
+    ]);
+    await deplacer('entreprise', entreprise);
+    await deplacer('contact', contact);
+    expect(await liensCroises(t)).toBe(0);
+    for (const [table, colonne] of [
+      ['mail_libelles', 'entreprise_id'],
+      ['mail_conversations', 'contact_id'],
+    ])
+      expect((await t.owner.pool.query(`select ${colonne} as lien from ${table}`)).rows).toEqual([
+        { lien: null },
+      ]);
+    await withInstance(t.app.db, m.a.id, async (tx) => {
+      await supprimerLocalement(tx, { kind: 'entreprise', id: entreprise });
+      await supprimerLocalement(tx, { kind: 'contact', id: contact });
+    });
   });
 
   it('suffixe la clé d’une entrée dont la clé existe déjà dans la cible', async () => {

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { LigneMail } from '../../messages.js';
-import { heure, interlocuteur, quandCourt, quandLong, teinteLibelle } from './textes.js';
+import {
+  heure,
+  imagesDistantes,
+  interlocuteur,
+  quandCourt,
+  quandLong,
+  teinteLibelle,
+} from './textes.js';
 
 // Les heures portent des espaces insécables.
 const simple = (texte: string) => texte.replaceAll('\u00a0', ' ');
@@ -62,6 +69,22 @@ describe('Dates', () => {
     expect(long(new Date(2026, 11, 27, 9, 12))).toBe('hier à 9 h 12');
     expect(long(new Date(2026, 11, 3, 9))).toBe('3 décembre à 9 h');
     expect(long(new Date(2025, 10, 3, 9))).toBe('3 novembre 2025 à 9 h');
+  });
+});
+
+describe('Images distantes d’un mail', () => {
+  it.each([
+    ['<p>Bonjour</p><img alt="" src="https://images.example/a.png">', true],
+    ['<IMG width=1 SRC = https://images.example/a.png>', true],
+    ['<td style="background:url( \'https://images.example/f.png\')">', true],
+    ['<img src="cid:logo@x"><a href="https://exemple.example">site</a>', false],
+    ['<img alt="logo"> src="https://exemple.example"', false],
+  ])('%s', (html, attendu) => expect(imagesDistantes(html)).toBe(attendu));
+
+  it.each(['<img ', '<img src', 'url( '])('ne fige pas l’écran sur « %s » répété', (motif) => {
+    const debut = performance.now();
+    imagesDistantes(motif.repeat(Math.ceil(1_000_000 / motif.length)));
+    expect(performance.now() - debut).toBeLessThan(1000);
   });
 });
 
