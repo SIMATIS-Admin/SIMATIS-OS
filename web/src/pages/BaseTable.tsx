@@ -556,7 +556,7 @@ export function BaseTable({
           </strong>
           {ia?.disponible && (
             <button className="btn sm" disabled={occupe} onClick={() => setLancement(true)}>
-              Rechercher avec Codex
+              Rechercher avec l’IA
             </button>
           )}
           <button

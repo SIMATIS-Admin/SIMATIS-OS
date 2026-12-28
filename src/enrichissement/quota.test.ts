@@ -70,19 +70,14 @@ describe('expliquerEchec', () => {
     expect(e.erreur).toBe('Quota ChatGPT presque épuisé.');
     expect(e.quotaBas).toBe(true);
   });
-  it('distingue un Codex muet d’un Codex qui échoue, sans prétendre connaître la cause', () => {
-    const muet = expliquerEchec(
-      new ErreurIA('Le programme Codex local n’a pas répondu.', true),
-      null,
-    );
+  it('distingue un exécuteur muet d’une recherche qui échoue, sans prétendre connaître la cause', () => {
+    const muet = expliquerEchec(new ErreurIA('L’exécuteur du Mac n’a pas répondu.', true), null);
     expect(muet.bilan).toContain('n’a pas répondu');
     expect(muet.quotaBas).toBe(false);
-    const echec = expliquerEchec(
-      new ErreurIA('La recherche Codex a échoué sur le Mac.', true),
-      null,
-    );
+    const echec = expliquerEchec(new ErreurIA('La recherche a échoué sur le Mac.', true), null);
     expect(echec.bilan).toContain('sans en donner la cause');
-    expect(echec.bilan).toContain('quota');
+    expect(echec.bilan).toContain('quota Claude');
+    expect(echec.bilan).toContain('connexion');
     const autre = expliquerEchec(new Error('boom'), null);
     expect(autre.bilan).toBe('Recherche interrompue par une erreur interne.');
     expect(autre.erreur).not.toContain('boom');

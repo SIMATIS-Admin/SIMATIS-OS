@@ -113,13 +113,12 @@ describe('Console (journal en lecture seule)', () => {
     await screen.findByText('Test de VMA reçu : ACME non rangé');
 
     expect(await screen.findByText('Claude')).toBeTruthy();
-    expect(screen.getByText('ChatGPT')).toBeTruthy();
+    expect(screen.queryByText('ChatGPT')).toBeNull();
     expect(screen.getByText('72 %')).toBeTruthy();
     expect(screen.getByText('28 %')).toBeTruthy();
-    expect(screen.getByText('84 %')).toBeTruthy();
-    expect(screen.getByText('63 %')).toBeTruthy();
-    expect(screen.getAllByText('5 h')).toHaveLength(2);
-    expect(screen.getAllByText('Sem.')).toHaveLength(2);
+    expect(screen.queryByText('84 %')).toBeNull();
+    expect(screen.getAllByText('5 h')).toHaveLength(1);
+    expect(screen.getAllByText('Sem.')).toHaveLength(1);
     expect(screen.queryByRole('log')).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Déplier la console'));
@@ -127,10 +126,9 @@ describe('Console (journal en lecture seule)', () => {
     expect(screen.getByText('Claude')).toBeTruthy();
     expect(screen.getByText('72 % restant')).toBeTruthy();
     expect(screen.getByText('28 % restant')).toBeTruthy();
-    expect(screen.getByText('84 % restant')).toBeTruthy();
-    expect(screen.getByText('63 % restant')).toBeTruthy();
-    expect(screen.getAllByText('Fenêtre 5 h')).toHaveLength(2);
-    expect(screen.getAllByText('Hebdomadaire')).toHaveLength(2);
+    expect(screen.queryByText('84 % restant')).toBeNull();
+    expect(screen.getAllByText('Fenêtre 5 h')).toHaveLength(1);
+    expect(screen.getAllByText('Hebdomadaire')).toHaveLength(1);
     expect(screen.queryByText('Sem.')).toBeNull();
     expect(screen.getAllByText('Test de VMA reçu : ACME non rangé')).toHaveLength(1);
 
@@ -149,7 +147,7 @@ describe('Console (journal en lecture seule)', () => {
     expect(localStorage.getItem('console-ouverte')).toBe('0');
   });
 
-  it('squeezes the two gauges to the right to widen the log, and remembers it', async () => {
+  it('squeezes the gauge to the right to widen the log, and remembers it', async () => {
     render(<Console slug="simatis" />);
     await screen.findByText('Test de VMA reçu : ACME non rangé');
     fireEvent.click(screen.getByLabelText('Déplier la console'));
@@ -157,9 +155,8 @@ describe('Console (journal en lecture seule)', () => {
     fireEvent.click(screen.getByLabelText('Replier les jauges IA'));
     expect(screen.queryByText('72 % restant')).toBeNull();
     expect(screen.getByText('72 %')).toBeTruthy();
-    expect(screen.getByText('84 %')).toBeTruthy();
-    expect(screen.getAllByText('5')).toHaveLength(2);
-    expect(screen.getAllByText('H')).toHaveLength(2);
+    expect(screen.getAllByText('5')).toHaveLength(1);
+    expect(screen.getAllByText('H')).toHaveLength(1);
     expect(screen.getByRole('log')).toBeTruthy();
     expect(localStorage.getItem('console-jauges-repliees')).toBe('1');
     fireEvent.click(screen.getByLabelText('Déplier les jauges IA'));
@@ -172,10 +169,10 @@ describe('Console (journal en lecture seule)', () => {
     render(<Console slug="simatis" />);
     await screen.findByText('Test de VMA reçu : ACME non rangé');
     expect(await screen.findByText('72 %')).toBeTruthy();
-    expect(screen.getAllByText('H')).toHaveLength(2);
+    expect(screen.getAllByText('H')).toHaveLength(1);
     expect(screen.queryByText('Sem.')).toBeNull();
     fireEvent.click(screen.getByLabelText('Déplier les jauges IA'));
-    expect(await screen.findAllByText('Sem.')).toHaveLength(2);
+    expect(await screen.findAllByText('Sem.')).toHaveLength(1);
     expect(localStorage.getItem('console-jauges-repliees')).toBe('0');
   });
 

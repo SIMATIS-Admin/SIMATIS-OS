@@ -30,21 +30,14 @@ describe('EngagementIA', () => {
     vi.unstubAllGlobals();
   });
 
-  it("allume les IA engagées et grise les autres, indépendamment l'une de l'autre", async () => {
+  it('ne propose que Claude, et enregistre sa mise de côté', async () => {
     render(<EngagementIA />);
     const claude = screen.getByRole('button', { name: 'Claude' });
-    const chatgpt = screen.getByRole('button', { name: 'ChatGPT' });
-    await waitFor(() => expect(chatgpt.getAttribute('aria-pressed')).toBe('false'));
-    expect(claude.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(chatgpt);
-    expect(chatgpt.getAttribute('aria-pressed')).toBe('true');
-    expect(claude.getAttribute('aria-pressed')).toBe('true');
-    await waitFor(() => expect(enregistre).toEqual([{ chatgptEngage: true }]));
+    expect(screen.queryByRole('button', { name: 'ChatGPT' })).toBeNull();
+    await waitFor(() => expect(claude.getAttribute('aria-pressed')).toBe('true'));
     fireEvent.click(claude);
     expect(claude.getAttribute('aria-pressed')).toBe('false');
-    await waitFor(() =>
-      expect(enregistre).toEqual([{ chatgptEngage: true }, { claudeEngage: false }]),
-    );
+    await waitFor(() => expect(enregistre).toEqual([{ claudeEngage: false }]));
   });
 
   it("revient en arrière si le changement n'est pas enregistré", async () => {
