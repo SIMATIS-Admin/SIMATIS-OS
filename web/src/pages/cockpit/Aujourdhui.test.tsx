@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CandidatCockpit, JourCockpit, SelectionCockpit } from '../../api.js';
+import type { BilanRoutines, CandidatCockpit, JourCockpit, SelectionCockpit } from '../../api.js';
 
 const api = vi.hoisted(() => ({
   annulerReportDuJour: vi.fn(),
@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   choisirMandatDuJour: vi.fn(),
   createTache: vi.fn(),
   envoyerMailRelanceProspection: vi.fn(),
+  fetchBilanRoutines: vi.fn(),
   fetchBrouillonsPrepares: vi.fn(),
   fetchFiche: vi.fn(),
   fetchJourCockpit: vi.fn(),
@@ -22,6 +23,7 @@ const api = vi.hoisted(() => ({
   marquerTacheFaite: vi.fn(),
   masquerRelance: vi.fn(),
   mettreEnCours: vi.fn(),
+  reconnecterClaude: vi.fn(),
   remettreSujet: vi.fn(),
   reporterTachesDuJour: vi.fn(),
   updateTache: vi.fn(),
@@ -450,6 +452,110 @@ describe('Aujourdhui', () => {
     expect(
       within(fenetre).getByRole('link', { name: 'Voir les rendez-vous' }).getAttribute('href'),
     ).toBe('#/simatis/rendez-vous');
+  });
+
+  describe('routines bloquées', () => {
+    const bilan = (b: Partial<BilanRoutines> = {}): BilanRoutines => ({
+      jour: JOUR,
+      blocage: null,
+      enAttente: 0,
+      echecs: [],
+      espaces: [],
+      ...b,
+    });
+    const echec = (routine: string, espace: string) => ({
+      slug: 'mandat-a',
+      espace,
+      routine,
+      detail: 'Panne fictive',
+    });
+
+    it('Claude déconnecté passe en tête ; un clic ouvre la connexion sur le Mac', async () => {
+      api.fetchBilanRoutines.mockResolvedValue(
+        bilan({ blocage: { type: 'deconnecte', depuis: a('05:10') }, enAttente: 4 }),
+      );
+      api.reconnecterClaude.mockResolvedValue({ ok: true });
+      await afficher(jour({}, { agenda: 'erreur' }));
+      expect(
+        await screen.findByText('Claude est déconnecté depuis 6 h 10 : 4 routines attendent.'),
+      ).toBeTruthy();
+      expect(screen.queryByText(/^Agenda indisponible :/)).toBeNull();
+      fireEvent.click(bouton('Reconnecter Claude'));
+      expect(await screen.findByText(/^La page de connexion s’ouvre sur le Mac/)).toBeTruthy();
+      expect(api.reconnecterClaude).toHaveBeenCalledWith('simatis');
+      expect(bouton('Rouvrir la page')).toBeTruthy();
+    });
+
+    it('une nouvelle déconnexion repart de zéro, sans le message du clic précédent', async () => {
+      const deconnecte = (depuis: string) =>
+        bilan({ blocage: { type: 'deconnecte', depuis }, enAttente: 1 });
+      vi.useFakeTimers({ now: new Date(a('09:00')), shouldAdvanceTime: true });
+      api.fetchBilanRoutines.mockResolvedValue(deconnecte(a('05:10')));
+      api.reconnecterClaude.mockResolvedValue({ ok: true });
+      await afficher();
+      fireEvent.click(await screen.findByRole('button', { name: 'Reconnecter Claude' }));
+      await screen.findByText(/^La page de connexion s’ouvre/);
+      api.fetchBilanRoutines.mockResolvedValue(deconnecte(a('08:30')));
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(
+        screen.getByText('Claude est déconnecté depuis 9 h 30 : 1 routine attend.'),
+      ).toBeTruthy();
+    });
+
+    it('Mac muet au moment du clic : la raison remplace l’attente', async () => {
+      api.fetchBilanRoutines.mockResolvedValue(
+        bilan({ blocage: { type: 'deconnecte', depuis: a('05:10') } }),
+      );
+      api.reconnecterClaude.mockRejectedValue(new Error('Le Mac ne répond pas.'));
+      await afficher();
+      fireEvent.click(await screen.findByRole('button', { name: 'Reconnecter Claude' }));
+      expect(await screen.findByText('Le Mac ne répond pas.')).toBeTruthy();
+      expect(bouton('Reconnecter Claude')).toBeTruthy();
+    });
+
+    it.each([
+      ['limite', 1, 'Limite d’usage de Claude atteinte : 1 routine attend et partira toute seule.'],
+      [
+        'reseau',
+        2,
+        'Le Mac n’arrive pas à joindre Claude : 2 routines attendent. Nouvel essai toutes les 10 minutes.',
+      ],
+      ['mac', 3, 'Le Mac ne répond plus depuis 6 h 10 : 3 routines partiront à son réveil.'],
+    ] as const)('%s : le dit, sans geste à faire', async (type, enAttente, texte) => {
+      api.fetchBilanRoutines.mockResolvedValue(
+        bilan({ blocage: { type, depuis: a('05:10') }, enAttente }),
+      );
+      await afficher();
+      const alerte = (await screen.findByText(texte)).closest('.aj-alerte') as HTMLElement;
+      expect(within(alerte).queryByRole('button')).toBeNull();
+    });
+
+    it('routines en échec : nomme la seule, compte les autres, et mène au détail', async () => {
+      api.fetchBilanRoutines.mockResolvedValue(
+        bilan({ echecs: [echec('Routine Inbox', 'Mandat Alpha')] }),
+      );
+      await afficher();
+      expect(await screen.findByText('Routine Inbox : échec pour Mandat Alpha.')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Voir les routines' }).getAttribute('href')).toBe(
+        '#/simatis/parametres/onglet/routines',
+      );
+      cleanup();
+      api.fetchBilanRoutines.mockResolvedValue(
+        bilan({ echecs: [echec('Routine Inbox', 'A'), echec('Revue hebdomadaire', 'B')] }),
+      );
+      await afficher();
+      expect(await screen.findByText('2 routines en échec aujourd’hui.')).toBeTruthy();
+    });
+
+    it('bilan illisible ou sans problème : aucune alerte', async () => {
+      api.fetchBilanRoutines.mockRejectedValueOnce(new Error('panne fictive'));
+      await afficher();
+      expect(document.querySelector('.aj-alerte')).toBeNull();
+      cleanup();
+      api.fetchBilanRoutines.mockResolvedValue(bilan());
+      await afficher();
+      expect(document.querySelector('.aj-alerte')).toBeNull();
+    });
   });
 
   it('programme indisponible : « Réessayer » relit, l’Inbox et « Plus » restent ouverts', async () => {

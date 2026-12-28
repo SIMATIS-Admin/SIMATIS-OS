@@ -3,7 +3,14 @@ import { passerBrouillons } from './plan-brouillon.js';
 import { passerAssistantInbox } from './inbox-assistant.js';
 import { passerConversations } from './plan-conversation.js';
 import { causeArret, claudeEstConnecte, lireStatutClaude, messageArret } from './arret.js';
-import { lireConnexion, macEveille, suivrePoste, type Session, type SuiviPoste } from './poste.js';
+import {
+  lireConnexion,
+  macEveille,
+  ouvrirConnexion,
+  suivrePoste,
+  type Session,
+  type SuiviPoste,
+} from './poste.js';
 import { lancerDictee, passerDictees } from './dictee.js';
 import { passerRetouches } from './marketing-retouches.js';
 import { consigneMatiere, OUTILS_PUBLICATIONS, SKILL_PUBLICATIONS } from './marketing-sources.js';
@@ -68,6 +75,8 @@ export type RunnerOptions = {
   eveille?: () => Promise<boolean>;
   // Session Claude du poste (défaut : `claude auth status`).
   connexion?: () => Promise<Session>;
+  // Ouvre la page de connexion de Claude sur ce poste (défaut : `claude auth login`).
+  reconnecter?: () => void;
   // Mémoire partagée entre les séries et le signe de vie.
   suivi?: SuiviPoste;
   // Tells whether Claude is still signed in on this workstation (default: `claude auth status`).
@@ -616,7 +625,12 @@ const lireSession = (opts: RunnerOptions) =>
 async function signaler(api: ClientOs, opts: RunnerOptions, suivi: SuiviPoste): Promise<Poste> {
   const poste = await (opts.poste ?? (() => decrirePoste(opts.claude)))();
   if (suivi.aRelire(new Date())) suivi.session(await lireSession(opts), new Date());
-  await api('/api/runner/presence', { ...poste, enMain: [...suivi.enMain], etat: suivi.etat() });
+  const { reconnecter } = await api<{ reconnecter?: boolean }>('/api/runner/presence', {
+    ...poste,
+    enMain: [...suivi.enMain],
+    etat: suivi.etat(),
+  });
+  if (reconnecter) (opts.reconnecter ?? (() => ouvrirConnexion(opts.claude)))();
   return poste;
 }
 

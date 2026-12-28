@@ -744,6 +744,22 @@ describe('attendre plutôt qu’échouer', () => {
     expect([...suivi.enMain]).toEqual([]);
   });
 
+  it('ouvre la connexion de Claude quand l’OS le demande, au signe de vie comme en série', async () => {
+    const os = osFictif([]);
+    let ouvertures = 0;
+    const fetch = ((url: string, init?: RequestInit) =>
+      url.endsWith('/presence')
+        ? Promise.resolve(Response.json({ ok: true, reconnecter: true }))
+        : os.fetch(url, init)) as unknown as typeof globalThis.fetch;
+    const o = options(os, { fetch, reconnecter: () => (ouvertures += 1) });
+    await battement(o);
+    expect(ouvertures).toBe(1);
+    await tour(o);
+    expect(ouvertures).toBe(2);
+    await battement(options(os, { reconnecter: () => (ouvertures += 1) }));
+    expect(ouvertures).toBe(2);
+  });
+
   it('dit à Claude quelles connexions manquent, pour qu’il n’en fasse pas un échec', () => {
     expect(prompt(uneDemande(1, { absentes: ['agenda'] }))).toMatch(
       /Non branché dans cet espace, c'est normal : agenda\./,

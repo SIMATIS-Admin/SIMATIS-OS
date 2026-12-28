@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { causeArret } from './arret.js';
-import { lireConnexion, macEveille, suivrePoste } from './poste.js';
+import { lireConnexion, macEveille, ouvrirConnexion, suivrePoste } from './poste.js';
 
 const rend = (texte: string) => () => Promise.resolve(texte);
 const a = (min: number) => new Date(Date.UTC(2026, 9, 8, 6, min));
@@ -32,6 +35,40 @@ describe('lireConnexion', () => {
     expect(await lireConnexion(rend('{"loggedIn":true,"loginExpiresAt":"bientôt"}'))).toEqual({
       connecte: true,
     });
+  });
+});
+
+describe('ouvrirConnexion', () => {
+  it('lance la connexion de Claude ; un second clic remplace la première', async () => {
+    const dossier = await mkdtemp(path.join(tmpdir(), 'faux-claude-'));
+    const journal = path.join(dossier, 'journal');
+    const claude = path.join(dossier, 'claude');
+    await writeFile(
+      claude,
+      `#!/bin/sh\ntrap 'echo fermee >> "${journal}"; exit 0' TERM\necho "$*" >> "${journal}"\nwhile :; do sleep 0.05; done\n`,
+      { mode: 0o755 },
+    );
+    const lignes = async () =>
+      (await readFile(journal, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+    try {
+      ouvrirConnexion(claude);
+      await vi.waitFor(async () => expect(await lignes()).toEqual(['auth login --claudeai']));
+      ouvrirConnexion(claude);
+      await vi.waitFor(async () =>
+        expect((await lignes()).sort()).toEqual([
+          'auth login --claudeai',
+          'auth login --claudeai',
+          'fermee',
+        ]),
+      );
+    } finally {
+      // Un clic sur une commande absente ferme la précédente et ne fait rien tomber.
+      ouvrirConnexion(path.join(dossier, 'absent'));
+      await vi.waitFor(async () =>
+        expect((await lignes()).filter((l) => l === 'fermee')).toHaveLength(2),
+      );
+      await rm(dossier, { recursive: true, force: true });
+    }
   });
 });
 

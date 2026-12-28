@@ -1857,6 +1857,36 @@ export type Sante = {
 };
 export const fetchSante = (slug: string) => getJson<Sante>(inst(slug, 'routines/sante'));
 
+// Une préparation du matin dans un espace (src/routines/bilan.ts).
+export type CaseRoutine = {
+  cle: 'inbox' | 'tri' | 'quotidienne' | 'nettoyage';
+  etat:
+    | 'fait'
+    | 'rien'
+    | 'connexion'
+    | 'cours'
+    | 'attente'
+    | 'prevu'
+    | 'echec'
+    | 'repos'
+    | 'pause'
+    | 'demande';
+  heure: string | null;
+  detail: string | null;
+};
+export type BilanRoutines = {
+  jour: string;
+  blocage: { type: 'deconnecte' | 'limite' | 'reseau' | 'mac'; depuis: string | null } | null;
+  enAttente: number;
+  echecs: { slug: string; espace: string; routine: string; detail: string | null }[];
+  espaces: { slug: string; nom: string; cases: CaseRoutine[] }[];
+};
+export const fetchBilanRoutines = (slug: string) =>
+  getJson<BilanRoutines>(inst(slug, 'routines/bilan'));
+// Ouvre sur le Mac la page de connexion de Claude.
+export const reconnecterClaude = (slug: string) =>
+  sendJson<{ ok: true }>('POST', inst(slug, 'routines/reconnecter'), {});
+
 export type KindFiche = 'affaire' | 'contact' | 'entreprise';
 export type Evenement = {
   id: string;

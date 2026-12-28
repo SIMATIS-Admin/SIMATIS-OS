@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoutinesParametres } from './parametres/Routines.js';
 
@@ -7,6 +7,9 @@ type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let polls = 0;
 let liste: unknown[] = [];
+let bilan: object = {};
+const JAMAIS_VU = { actif: false, poste: null as string | null, vuLe: null as string | null };
+let executeur = JAMAIS_VU;
 
 const routine = {
   cle: 'quotidienne',
@@ -32,7 +35,6 @@ const execution = (statut: string, extra: object = {}) => ({
 });
 
 const sante = {
-  executeur: { actif: false, poste: null, vuLe: null },
   routines: [
     {
       cle: 'quotidienne',
@@ -66,6 +68,41 @@ const sante = {
   ],
 };
 
+const uneCase = (cle: string, etat: string, heure: string | null = null, detail = '') => ({
+  cle,
+  etat,
+  heure,
+  detail: detail || null,
+});
+const BILAN = {
+  jour: '2026-10-09',
+  blocage: null,
+  enAttente: 0,
+  echecs: [],
+  espaces: [
+    {
+      slug: 'demo',
+      nom: 'Atelier Fictif',
+      cases: [
+        uneCase('inbox', 'fait', '2026-10-09T05:11:00Z'),
+        uneCase('tri', 'rien'),
+        uneCase('quotidienne', 'connexion', null, 'Messagerie non branchée : rien à rédiger.'),
+        uneCase('nettoyage', 'prevu'),
+      ],
+    },
+    {
+      slug: 'b',
+      nom: 'Mandat B',
+      cases: [
+        uneCase('inbox', 'echec', '2026-10-09T05:12:00Z', 'Skill absente'),
+        uneCase('tri', 'repos', null, 'Non fait'),
+        uneCase('quotidienne', 'prevu', '2026-10-09T07:30:00Z'),
+        uneCase('nettoyage', 'repos'),
+      ],
+    },
+  ],
+};
+
 function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   const method = init?.method ?? 'GET';
   calls.push({ url, method, body: init?.body ? (JSON.parse(init.body) as unknown) : undefined });
@@ -83,10 +120,13 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
           }),
     );
   }
+  if (url.endsWith('/routines/reconnecter')) return json({ ok: true });
+  if (url.endsWith('/routines/bilan')) return json(bilan);
   if (url.endsWith('/routines/sante')) {
     const [base] = sante.routines;
     return json({
       ...sante,
+      executeur,
       routines: (liste as { cle: string; nom: string }[]).map((r) => ({
         ...base,
         cle: r.cle,
@@ -103,6 +143,8 @@ describe('Routines Claude screens', () => {
     calls = [];
     polls = 0;
     liste = [routine];
+    bilan = BILAN;
+    executeur = JAMAIS_VU;
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
   afterEach(() => {
@@ -118,6 +160,59 @@ describe('Routines Claude screens', () => {
     expect(screen.getByText(/s'arrête ici : messagerie non branchée/)).toBeTruthy();
     fireEvent.click(screen.getByText('Brancher dans Connexions'));
     expect(onConnexions).toHaveBeenCalled();
+  });
+
+  it('« Ce matin » : une ligne par espace, avec l’heure ou la raison', async () => {
+    bilan = {
+      ...BILAN,
+      echecs: [
+        { slug: 'b', espace: 'Mandat B', routine: 'Routine Inbox', detail: 'Skill absente' },
+      ],
+    };
+    render(<RoutinesParametres slug="demo" />);
+    const table = await screen.findByRole('table', { name: 'Ce matin' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((c) => c.textContent),
+    ).toEqual(['Espace', 'Messages lus', 'Inbox triée', 'Relances rédigées', 'Tâches repérées']);
+    const lignes = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((l) => [...l.children].map((c) => c.textContent));
+    expect(lignes).toEqual([
+      ['Atelier Fictif', 'Fait à 7 h 11', 'Rien à faire', 'Connexion à brancher', 'Prévu ensuite'],
+      ['Mandat B', 'Échec', 'Non fait', 'Prévu à 9 h 30', 'Pas aujourd’hui'],
+    ]);
+    expect(screen.getByText('Skill absente')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('1 routine en échec aujourd’hui.');
+  });
+
+  it('le bandeau dit l’état réel et propose de reconnecter Claude', async () => {
+    bilan = {
+      ...BILAN,
+      blocage: { type: 'deconnecte', depuis: '2026-10-09T04:10:00Z' },
+      enAttente: 2,
+    };
+    render(<RoutinesParametres slug="demo" />);
+    expect(await screen.findByText(/^Claude est déconnecté/)).toBeTruthy();
+    expect(screen.queryByText(/partent à l'heure/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnecter Claude' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/reconnecter'))).toBe(true),
+    );
+  });
+
+  it('tant que le bilan n’est pas lu, le bandeau n’annonce pas que tout va bien', async () => {
+    const lire = globalThis.fetch;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      url.endsWith('/routines/bilan') ? new Promise(() => undefined) : lire(url, init),
+    );
+    executeur = { actif: true, poste: 'Mac', vuLe: '2026-10-09T06:00:00Z' };
+    render(<RoutinesParametres slug="demo" />);
+    const bandeau = await screen.findByRole('status');
+    expect(bandeau.className).not.toContain('green');
+    expect(bandeau.textContent).toContain('Le Mac répond.');
   });
 
   it('saves a setting as soon as it changes', async () => {

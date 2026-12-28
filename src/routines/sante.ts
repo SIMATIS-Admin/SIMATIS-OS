@@ -66,10 +66,14 @@ const CONNEXION_CLAUDE: Record<
   },
 };
 
+export async function dernierPoste(db: Executor, maintenant: Date) {
+  const [poste] = await db.select().from(postes).orderBy(desc(postes.vuLe)).limit(1);
+  return { poste, enVie: !!poste && maintenant.getTime() - poste.vuLe.getTime() < PRESENCE_MS };
+}
+
 // What each routine needs to run, checked one by one: runner, Claude Code, skill, connections.
 export async function santeRoutines(db: Executor, instance: Instance, maintenant = new Date()) {
-  const [poste] = await db.select().from(postes).orderBy(desc(postes.vuLe)).limit(1);
-  const enVie = !!poste && maintenant.getTime() - poste.vuLe.getTime() < PRESENCE_MS;
+  const { poste, enVie } = await dernierPoste(db, maintenant);
 
   return withInstance(db, instance.id, async (tx) => {
     const routines = (await listerRoutines(tx)).filter((r) => concerne(r.cle, instance));

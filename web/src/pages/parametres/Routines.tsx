@@ -8,7 +8,9 @@ import {
   type Sante,
   type SanteRoutine,
 } from '../../api.js';
+import { texteEchecs, useBilanRoutines } from '../../bilanRoutines.js';
 import { Icon } from '../../icons.js';
+import { Matin } from './Matin.js';
 
 const HEURES = ['6h00', '6h30', '7h00', '7h30', '8h00', '8h30', '9h00'];
 type Champ =
@@ -385,6 +387,7 @@ export function RoutinesParametres({
   const [list, setList] = useState<RoutineInfo[] | null>(null);
   const [sante, setSante] = useState<Sante | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { bilan, alerte } = useBilanRoutines(slug);
   const load = useCallback(() => {
     fetchRoutines(slug).then(setList, (e: unknown) => setError(String(e)));
     fetchSante(slug).then(setSante, (e: unknown) => setError(String(e)));
@@ -393,24 +396,39 @@ export function RoutinesParametres({
   if (error) return <div className="empty">{error}</div>;
   if (!list || !sante) return null;
   const pretes = sante.routines.filter((r) => r.feu === 'ok').length;
+  const jamaisVu = !sante.executeur.vuLe;
+  const echecs = bilan?.echecs.length ?? 0;
+  const pret = sante.executeur.actif && pretes > 0 && !alerte && !echecs;
+  const ton = !bilan ? 'blue' : pret ? 'green' : 'amber';
+  const etatPoste = sante.executeur.actif
+    ? bilan
+      ? 'Le Mac et Claude répondent.'
+      : 'Le Mac répond.'
+    : jamaisVu
+      ? "L'exécuteur n'a jamais tourné sur le Mac : les routines sont demandées mais personne ne les lance."
+      : 'Le Mac ne répond pas : les prochaines routines partiront à son réveil.';
   return (
     <>
-      <div
-        className={`alert ${sante.executeur.actif ? 'green' : 'amber'}`}
-        style={{ marginBottom: 18 }}
-      >
-        <Icon name={sante.executeur.actif ? 'check' : 'info'} />
+      <div className={`alert rt-bandeau ${ton}`} style={{ marginBottom: 18 }} role="status">
+        <Icon name={ton === 'green' ? 'check' : 'info'} />
         <div>
           <b>
             {pretes} routine{pretes > 1 ? 's' : ''} sur {sante.routines.length} prête
             {pretes > 1 ? 's' : ''}.
           </b>{' '}
-          {sante.executeur.actif
-            ? `L'exécuteur tourne sur ${sante.executeur.poste ?? 'ce poste'} : les routines partent à l'heure.`
-            : "L'exécuteur ne tourne pas sur l'ordinateur de l'OS : les routines sont demandées mais personne ne les lance."}
-          {!sante.executeur.actif && <AideExecuteur />}
+          <span>{alerte?.texte ?? etatPoste}</span>
+          {echecs > 0 && <span> {texteEchecs(echecs)}</span>}
+          {alerte?.agir && (
+            <div>
+              <button className="btn sm" onClick={alerte.agir}>
+                {alerte.action}
+              </button>
+            </div>
+          )}
+          {jamaisVu && <AideExecuteur />}
         </div>
       </div>
+      {bilan && <Matin bilan={bilan} />}
       <div className="grid g2">
         {list.map((r) => {
           const s = sante.routines.find((x) => x.cle === r.cle);
