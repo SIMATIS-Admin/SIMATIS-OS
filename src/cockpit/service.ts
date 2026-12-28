@@ -12,6 +12,7 @@ import type { Database, Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
+import { aDecider } from '../inbox/service.js';
 import { instances, type Instance } from '../instances/schema.js';
 import { listInstances, perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
@@ -184,7 +185,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
         .where(
           and(
             eq(sujets.instanceId, currentInstance),
-            eq(sujets.statut, 'a_traiter'),
+            aDecider,
             // Une proposition se valide ou s'écarte dans l'Inbox : elle n'a pas de case à cocher.
             ne(sujets.type, 'a_valider'),
           ),

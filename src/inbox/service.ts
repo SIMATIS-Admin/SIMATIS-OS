@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { demander, RunnerInjoignable, type Operation, type Resultat } from '../cerveau/file.js';
 import { writeVia, type ConnexionDeps } from '../connexions/service.js';
 import { contacts, entreprises } from '../crm/schema.js';
@@ -13,6 +13,7 @@ import { logEvent } from '../journal/service.js';
 import { estEchange, miroirVersRelais, repondreParRelais } from '../partenaires/echanges.js';
 import { enrichirPropositions } from '../pilotage/validations.js';
 import { propositions } from '../propositions/schema.js';
+import { filDuSujet } from './contenu.js';
 import { deposerSujet } from './depot.js';
 import {
   destinataireLivreBlanc,
@@ -27,6 +28,8 @@ import {
   SOURCE_MANUELLE,
   sujets,
   type CompteRenduPrepare,
+  type DecisionTri,
+  type IssueSujet,
   type OrigineSujet,
   type ReponsePreparee,
   type StatutSujet,
@@ -35,7 +38,12 @@ import {
 } from './schema.js';
 
 export type FiltreInbox =
+  // Tout ce qui est à décider maintenant.
   | 'tout'
+  // La même chose, avec ce qui est en attente.
+  | 'ouvertes'
+  // Ce qui a été traité ou classé depuis un mois.
+  | 'closes'
   | 'mails'
   | 'devis'
   | 'diagnostics'
@@ -45,6 +53,8 @@ export type FiltreInbox =
   | 'sans_suite';
 export const FILTRES_INBOX: FiltreInbox[] = [
   'tout',
+  'ouvertes',
+  'closes',
   'mails',
   'devis',
   'diagnostics',
@@ -79,7 +89,28 @@ export type SujetVue = {
   statut: StatutSujet;
   tacheId: string | null;
   createdAt: string;
+  // Arrivée du message d'origine quand on la connaît, sinon du dépôt.
+  recuLe: string;
   traiteAt: string | null;
+  traitePar: string | null;
+  issue: IssueSujet | null;
+  // Entrées rangées du même geste.
+  lot: string | null;
+  suivi: boolean;
+  jamaisOuverte: boolean;
+  // Mise en attente ; passée, l'entrée est de retour.
+  revientLe: string | null;
+  brouillon: string | null;
+  reponseCopieeLe: string | null;
+  // Conversation de messagerie d'où vient l'entrée.
+  fil: string | null;
+  // Ce que Claude propose d'en faire, tant que le pilote n'a rien décidé.
+  tri: {
+    decision: DecisionTri;
+    raison: string;
+    echeance: string | null;
+    doublonDe: { id: string; titre: string } | null;
+  } | null;
   contact: { id: string; nom: string } | null;
   entreprise: { id: string; nom: string } | null;
   // Instance the subject lives in: the overview of Mon activité shows it as a badge.
@@ -105,6 +136,23 @@ export type SujetVue = {
 };
 
 export class SujetRefuse extends Error {}
+
+// Une entrée décidée seule ne fait partie d'aucun rangement : le remettre ne la rouvre pas.
+export const clos = (par = 'pilote') => {
+  const maintenant = new Date();
+  return { traiteAt: maintenant, traitePar: par, updatedAt: maintenant, lot: null };
+};
+// Handled again later, it must be reported again into the second brain.
+export const rouvert = (maintenant = new Date()) => ({
+  statut: 'a_traiter' as const,
+  issue: null,
+  traiteAt: null,
+  traitePar: null,
+  reporteAt: null,
+  revientLe: null,
+  lot: null,
+  updatedAt: maintenant,
+});
 
 // Le pilote a décidé lui-même pour cette entrée : le tri ne la proposera plus.
 export const choixDuPilote = (): TriSujet => ({ etat: 'ecarte', le: new Date().toISOString() });
@@ -174,6 +222,15 @@ async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise
           ),
         )
     : [];
+  const doublees = rows.flatMap(({ sujet: { tri } }) =>
+    tri?.etat === 'propose' && tri.doublonDe ? [tri.doublonDe] : [],
+  );
+  const titres = doublees.length
+    ? await tx
+        .select({ id: sujets.id, titre: sujets.titre })
+        .from(sujets)
+        .where(and(eq(sujets.instanceId, currentInstance), inArray(sujets.id, doublees)))
+    : [];
   return rows.map(({ sujet: s, contactNom, entrepriseNom }) => ({
     id: s.id,
     type: s.type,
@@ -189,7 +246,27 @@ async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise
     statut: s.statut,
     tacheId: s.tacheId,
     createdAt: s.createdAt.toISOString(),
+    recuLe: (s.recuLe ?? s.createdAt).toISOString(),
     traiteAt: s.traiteAt?.toISOString() ?? null,
+    traitePar: s.traitePar,
+    issue: s.issue,
+    lot: s.lot,
+    suivi: s.suivi,
+    jamaisOuverte: s.ouvertLe === null,
+    revientLe: s.revientLe?.toISOString() ?? null,
+    brouillon: s.brouillon,
+    reponseCopieeLe: s.reponseCopieeLe?.toISOString() ?? null,
+    fil: filDuSujet(s),
+    tri:
+      s.statut === 'a_traiter' && s.tri?.etat === 'propose'
+        ? {
+            decision: s.tri.decision,
+            raison: s.tri.raison,
+            echeance: s.tri.echeance,
+            doublonDe:
+              titres.find((d) => d.id === (s.tri as { doublonDe?: string }).doublonDe) ?? null,
+          }
+        : null,
     contact: s.contactId && contactNom ? { id: s.contactId, nom: contactNom } : null,
     entreprise: s.entrepriseId && entrepriseNom ? { id: s.entrepriseId, nom: entrepriseNom } : null,
     instance: { slug: instance.slug, nom: instance.nom, couleur: instance.config.couleur ?? null },
@@ -213,11 +290,22 @@ async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise
   }));
 }
 
+export const aDecider = and(
+  eq(sujets.statut, 'a_traiter'),
+  or(isNull(sujets.revientLe), lte(sujets.revientLe, sql`now()`)),
+);
+
 const condition = (filtre: FiltreInbox): SQL | undefined => {
+  if (filtre === 'ouvertes') return eq(sujets.statut, 'a_traiter');
+  if (filtre === 'closes')
+    return and(
+      ne(sujets.statut, 'a_traiter'),
+      gt(sujets.traiteAt, sql`now() - interval '30 days'`),
+    );
   if (filtre === 'traites') return inArray(sujets.statut, ['tache', 'traite']);
   if (filtre === 'sans_suite') return eq(sujets.statut, 'sans_suite');
   const types = TYPES_FILTRE[filtre];
-  return and(eq(sujets.statut, 'a_traiter'), types ? inArray(sujets.type, types) : undefined);
+  return and(aDecider, types ? inArray(sujets.type, types) : undefined);
 };
 
 // Each instance is read in its own isolated transaction; nothing bypasses Row-Level Security.
@@ -231,8 +319,8 @@ export async function listInbox(
       withInstance(db, i.id, (tx) => vues(tx, i, condition(filtre))),
     ),
   );
-  const clos = filtre === 'traites' || filtre === 'sans_suite';
-  return parInstance.flat().sort(clos ? parTraitement : trierInbox);
+  const fermees = ['traites', 'sans_suite', 'closes'].includes(filtre);
+  return parInstance.flat().sort(fermees ? parTraitement : trierInbox);
 }
 
 export async function compterInbox(db: Executor, instance: Instance): Promise<number> {
@@ -242,7 +330,7 @@ export async function compterInbox(db: Executor, instance: Instance): Promise<nu
         const [row] = await tx
           .select({ n: count() })
           .from(sujets)
-          .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.statut, 'a_traiter')));
+          .where(and(eq(sujets.instanceId, currentInstance), aDecider));
         return row?.n ?? 0;
       }),
     ),
@@ -288,6 +376,8 @@ export async function ajouterSujetTx(
     echeance: saisie.echeance ?? null,
     priorite: saisie.priorite,
   });
+  // Écrite par le pilote : elle n'est pas nouvelle pour lui.
+  await tx.update(sujets).set({ ouvertLe: new Date() }).where(eq(sujets.id, id));
   await logEvent(tx, {
     acteur: 'pilote',
     action: `Sujet ajouté : ${saisie.titre}`,
@@ -329,6 +419,7 @@ export async function marquerTraite(
   db: Executor,
   instance: Instance,
   id: string,
+  issue: IssueSujet = 'fait',
 ): Promise<SujetVue | null> {
   return withInstance(db, instance.id, async (tx) => {
     const s = await charger(tx, id);
@@ -337,7 +428,7 @@ export async function marquerTraite(
     if (s.statut !== 'a_traiter') throw new SujetRefuse('Sujet déjà traité.');
     await tx
       .update(sujets)
-      .set({ statut: 'traite', traiteAt: new Date(), traitePar: 'pilote', updatedAt: new Date() })
+      .set({ statut: 'traite', issue, ...clos() })
       .where(eq(sujets.id, id));
     await logEvent(tx, {
       acteur: 'pilote',
@@ -347,6 +438,10 @@ export async function marquerTraite(
     return vue(tx, instance, id);
   });
 }
+
+// La réponse ou le livre blanc est chez son destinataire : rouvrir l'entrée ferait écrire deux fois.
+export const partie = (s: { issue: IssueSujet | null }) =>
+  s.issue === 'reponse' || s.issue === 'livre_blanc';
 
 // Back to the list; a task created from it stays where it is.
 export async function remettreATraiter(
@@ -358,18 +453,11 @@ export async function remettreATraiter(
     const s = await charger(tx, id);
     if (!s) return null;
     if (s.type === 'a_valider') throw new SujetRefuse('Une proposition décidée ne revient pas.');
+    if (partie(s)) throw new SujetRefuse('Un message parti ne se reprend pas.');
     if (s.statut === 'a_traiter') throw new SujetRefuse('Sujet déjà à traiter.');
     await tx
       .update(sujets)
-      // Handled again later, it must be reported again into the second brain.
-      .set({
-        statut: 'a_traiter',
-        traiteAt: null,
-        traitePar: null,
-        reporteAt: null,
-        updatedAt: new Date(),
-        tri: choixDuPilote(),
-      })
+      .set({ ...rouvert(), tri: choixDuPilote() })
       .where(eq(sujets.id, id));
     await logEvent(tx, {
       acteur: 'pilote',
@@ -428,9 +516,7 @@ export async function transformerEnTache(
       .set({
         statut: 'tache',
         tacheId: tache.id,
-        traiteAt: new Date(),
-        traitePar: 'pilote',
-        updatedAt: new Date(),
+        ...clos(),
       })
       .where(eq(sujets.id, id));
     await logEvent(tx, {
@@ -485,7 +571,7 @@ export async function envoyerLivreBlanc(
     }
     await tx
       .update(sujets)
-      .set({ statut: 'traite', traiteAt: new Date(), traitePar: 'pilote', updatedAt: new Date() })
+      .set({ statut: 'traite', issue: 'livre_blanc', ...clos() })
       .where(eq(sujets.id, id));
     await logEvent(tx, {
       acteur: 'pilote',
@@ -577,7 +663,7 @@ async function deposerReponse(
     if (actuel?.statut === 'a_traiter') {
       await tx
         .update(sujets)
-        .set({ statut: 'traite', traiteAt: new Date(), traitePar: par, updatedAt: new Date() })
+        .set({ statut: 'traite', issue: 'reponse', ...clos(par) })
         .where(eq(sujets.id, id));
       await logEvent(tx, {
         acteur: par,

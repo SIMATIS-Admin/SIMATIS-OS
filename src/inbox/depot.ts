@@ -3,6 +3,8 @@ import { contacts, entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import type { Proposition } from '../propositions/schema.js';
+import { decaler, jourDe, ouvre } from '../pilotage/realisees.js';
+import { PREFIXE_PARTAGE, PREFIXE_RELAIS } from './questions-partenaire.js';
 import { PRIORITE_DEFAUT, sujets, type OrigineSujet, type TypeSujet } from './schema.js';
 
 export type DepotSujet = {
@@ -22,6 +24,21 @@ export type DepotSujet = {
 };
 
 export class SujetInvalide extends Error {}
+
+// Midi UTC : le même jour à Paris, été comme hiver.
+export function lendemainOuvre(date: Date): Date {
+  let jour = decaler(jourDe(date), 1);
+  while (!ouvre(jour)) jour = decaler(jour, 1);
+  return new Date(`${jour}T12:00:00Z`);
+}
+
+// Un message LinkedIn ou la question d'un partenaire : quelqu'un attend. Sans date, l'entrée
+// tomberait tout en bas de la liste. Le site pose la sienne, celle qu'il promet.
+const attendReponse = (d: DepotSujet) =>
+  d.type === 'mail_a_repondre' &&
+  (d.origine === 'linkedin' ||
+    d.origine === 'partenaire' ||
+    [PREFIXE_PARTAGE, PREFIXE_RELAIS].some((p) => d.sourceId.startsWith(p)));
 
 // Drops a subject in the current instance's Inbox. A key already used creates nothing, whatever
 // the status of the existing subject: a checked subject never comes back.
@@ -56,7 +73,7 @@ export async function deposerSujet(
       source: d.source,
       sourceId: d.sourceId,
       lien: d.lien ?? null,
-      echeance: d.echeance ?? null,
+      echeance: d.echeance ?? (attendReponse(d) ? lendemainOuvre(d.recuLe ?? new Date()) : null),
       recuLe: d.recuLe ?? null,
       priorite: d.priorite ?? PRIORITE_DEFAUT,
       contactId: d.contactId ?? null,
@@ -126,7 +143,13 @@ export async function cloreSujetProposition(
 ): Promise<void> {
   await tx
     .update(sujets)
-    .set({ statut: 'traite', traiteAt: new Date(), traitePar: par, updatedAt: new Date() })
+    .set({
+      statut: 'traite',
+      issue: 'fait',
+      traiteAt: new Date(),
+      traitePar: par,
+      updatedAt: new Date(),
+    })
     .where(
       and(
         eq(sujets.instanceId, currentInstance),

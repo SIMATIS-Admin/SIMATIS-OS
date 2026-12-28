@@ -19,6 +19,7 @@ import {
   type DecisionTri,
   type OrigineSujet,
   type Sujet,
+  type TriPropose as Propose,
   type TriSujet,
   type TypeSujet,
 } from './schema.js';
@@ -28,8 +29,7 @@ import { SujetRefuse, transformerEnTache } from './service.js';
 export const TRI_MAX = 200;
 const RESUME_MAX = 1500;
 
-type Propose = Extract<TriSujet, { etat: 'propose' | 'acquitte' }>;
-const propose = (t: TriSujet | null): Propose | null => (t?.etat === 'propose' ? t : null);
+export const propose = (t: TriSujet | null): Propose | null => (t?.etat === 'propose' ? t : null);
 
 // What the sort has to look at: open entries it never saw, and those that changed since its
 // proposal. An entry the pilot decided on himself (`ecarte`) never comes back.
@@ -328,7 +328,7 @@ export async function triEnAttente(db: Executor, instance: Instance): Promise<Tr
 export type ResultatTri = { faits: string[]; refuses: { id: string; raison: string }[] };
 
 // Runs `fn` in each instance of the scope on the entries it holds; what no instance holds is refused.
-async function parEspace(
+export async function parEspace(
   db: Executor,
   instance: Instance,
   ids: string[],
@@ -352,7 +352,39 @@ async function parEspace(
   return resultat;
 }
 
-const acquitte = (t: Propose): TriSujet => ({ ...t, etat: 'acquitte' });
+export const acquitte = (t: Propose): TriSujet => ({ ...t, etat: 'acquitte' });
+
+// Crée la tâche, puis marque l'entrée. Rend la raison d'un refus, ou null.
+export async function enTache(
+  db: Executor,
+  i: Instance,
+  s: Sujet,
+  tache: { titre: string; echeance: string | null },
+  deps: ConnexionDeps,
+  marque: Partial<Pick<Sujet, 'tri' | 'lot'>>,
+): Promise<string | null> {
+  try {
+    const liens = { contactId: s.contactId, entrepriseId: s.entrepriseId };
+    const r = await transformerEnTache(db, i, s.id, { ...tache, ...liens }, deps);
+    if (!r) return 'Entrée introuvable.';
+    if ('simulation' in r) return r.message;
+    await withInstance(db, i.id, (tx) =>
+      tx
+        .update(sujets)
+        .set(marque)
+        .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, s.id))),
+    );
+    return null;
+  } catch (error) {
+    if (
+      error instanceof SujetRefuse ||
+      error instanceof CrmIndisponible ||
+      error instanceof TacheInvalide
+    )
+      return error.message;
+    throw error;
+  }
+}
 
 // Applies the proposal of each entry: filed away, or turned into a task. Entries the sort leaves to
 // the pilot (`repondre`, `a_voir`) have nothing to acknowledge.
@@ -398,39 +430,11 @@ export async function acquitterTri(
   });
   // Each task in its own transaction: one refused by the CRM does not undo the others.
   for (const { i, s, t } of aCreer) {
-    try {
-      const r = await transformerEnTache(
-        db,
-        i,
-        s.id,
-        {
-          titre: s.titre,
-          echeance: t.echeance,
-          contactId: s.contactId,
-          entrepriseId: s.entrepriseId,
-        },
-        deps,
-      );
-      if (!r) resultat.refuses.push({ id: s.id, raison: 'Entrée introuvable.' });
-      else if ('simulation' in r) resultat.refuses.push({ id: s.id, raison: r.message });
-      else {
-        await withInstance(db, i.id, (tx) =>
-          tx
-            .update(sujets)
-            .set({ tri: acquitte(t) })
-            .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, s.id))),
-        );
-        resultat.faits.push(s.id);
-      }
-    } catch (error) {
-      if (
-        !(error instanceof SujetRefuse) &&
-        !(error instanceof CrmIndisponible) &&
-        !(error instanceof TacheInvalide)
-      )
-        throw error;
-      resultat.refuses.push({ id: s.id, raison: error.message });
-    }
+    const raison = await enTache(db, i, s, { titre: s.titre, echeance: t.echeance }, deps, {
+      tri: acquitte(t),
+    });
+    if (raison) resultat.refuses.push({ id: s.id, raison });
+    else resultat.faits.push(s.id);
   }
   return resultat;
 }
@@ -452,6 +456,21 @@ export function ecarterTri(db: Executor, instance: Instance, ids: string[]): Pro
 
 // A task nobody touched since the acknowledgement created it, and that lives in the OS only.
 const TOUCHEE_MS = 2000;
+
+// Retire la tâche si elle est encore telle que créée. Vrai quand elle reste.
+export async function tacheGardee(tx: Tx, id: string): Promise<boolean> {
+  const [tache] = await tx
+    .select()
+    .from(taches)
+    .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, id)));
+  if (!tache) return false;
+  const intacte =
+    tache.source === 'natif' &&
+    !tache.faitAt &&
+    tache.updatedAt.getTime() - tache.createdAt.getTime() < TOUCHEE_MS;
+  if (intacte) await tx.delete(taches).where(eq(taches.id, id));
+  return !intacte;
+}
 
 export type ResultatAnnulation = ResultatTri & { tachesGardees: number };
 
@@ -487,17 +506,7 @@ export async function annulerTri(
         })
         .where(eq(sujets.id, s.id));
       if (s.tacheId) {
-        const [tache] = await tx
-          .select()
-          .from(taches)
-          .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, s.tacheId)));
-        const intacte =
-          tache &&
-          tache.source === 'natif' &&
-          !tache.faitAt &&
-          tache.updatedAt.getTime() - tache.createdAt.getTime() < TOUCHEE_MS;
-        if (intacte) await tx.delete(taches).where(eq(taches.id, s.tacheId));
-        else if (tache) tachesGardees += 1;
+        if (await tacheGardee(tx, s.tacheId)) tachesGardees += 1;
       }
       revenues.push(s.id);
     }

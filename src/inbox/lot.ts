@@ -6,7 +6,7 @@ import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { sujets } from './schema.js';
-import { choixDuPilote } from './service.js';
+import { choixDuPilote, clos, partie, rouvert } from './service.js';
 
 export type ActionLot =
   | { action: 'sans_suite' }
@@ -30,7 +30,10 @@ type Ligne = typeof sujets.$inferSelect;
 function refus(s: Ligne, action: ActionLot['action']): string | null {
   if (s.type === 'a_valider') return 'Validez ou écartez la proposition.';
   if (action === 'modifier') return null;
-  if (action === 'a_traiter') return s.statut === 'a_traiter' ? 'Entrée déjà à traiter.' : null;
+  if (action === 'a_traiter') {
+    if (partie(s)) return 'Un message parti ne se reprend pas.';
+    return s.statut === 'a_traiter' ? 'Entrée déjà à traiter.' : null;
+  }
   return s.statut === 'a_traiter' ? null : 'Entrée déjà traitée.';
 }
 
@@ -43,17 +46,12 @@ const valeurs = (a: ActionLot) => {
       updatedAt: now,
       tri: choixDuPilote(),
     };
-  if (a.action === 'a_traiter')
-    // Handled again later, it must be reported again into the second brain.
-    return {
-      statut: 'a_traiter' as const,
-      traiteAt: null,
-      traitePar: null,
-      reporteAt: null,
-      updatedAt: now,
-      tri: choixDuPilote(),
-    };
-  return { statut: a.action, traiteAt: now, traitePar: 'pilote', updatedAt: now };
+  if (a.action === 'a_traiter') return { ...rouvert(now), tri: choixDuPilote() };
+  return {
+    statut: a.action,
+    ...clos(),
+    issue: a.action === 'traite' ? ('fait' as const) : null,
+  };
 };
 
 // One action on many entries. Mon activité shows entries of several instances: each one is
