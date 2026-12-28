@@ -31,12 +31,13 @@ Hypothèse non prouvée : un lancement coupé par la veille pendant le renouvell
 - Une demande reste ouverte jusqu'à ce que l'exécuteur la prenne. Le lendemain, une demande de la veille est fermée avec la cause `mac`.
 - Exception : l'envoi SalesNav garde l'abandon à 15 minutes. Il agit chez un tiers, dans des horaires choisis : il ne doit jamais partir longtemps après le clic.
 - L'exécuteur ne prend rien pendant un réveil de maintenance (le Mac n'a alors pas d'affichage : `pmset -g systemstate` ne cite pas « Graphics »). Réponse illisible : on considère le Mac éveillé.
+- Mettre une routine en pause retire sa demande en attente.
 - Une demande du pilote passe avant celles de la planification, et la liste est relue après chaque routine.
 
 ### Claude déconnecté, limite atteinte, réseau coupé
 
 - Avant une série, l'exécuteur vérifie la connexion (`claude auth status`). Déconnecté : il ne lance rien et le dit à l'OS.
-- Si Claude s'arrête en erreur, la fin de sa sortie est lue. Session expirée, limite d'usage ou réseau : la demande est **remise en attente**, la série s'arrête, et l'exécuteur réessaie 10 minutes plus tard. Toute autre erreur est un échec, avec la cause `arret`.
+- Si Claude s'arrête en erreur, la fin de sa sortie est lue. Session expirée, limite d'usage ou réseau : la demande est **remise en attente**, la série s'arrête, et l'exécuteur réessaie 10 minutes plus tard. Si des étapes étaient déjà faites, elle est fermée comme `interrompue` et compte pour un essai. Toute autre erreur est un échec, avec la cause `arret`.
 - La sortie de Claude n'est jamais envoyée à l'OS : seule la catégorie l'est.
 
 ### Routine figée
@@ -49,6 +50,7 @@ Hypothèse non prouvée : un lancement coupé par la veille pendant le renouvell
 ### Nouvel essai
 
 - Seulement pour une exécution demandée par la planification et finie avec la cause `interrompue` ou `arret`, 5 minutes après sa fin, 2 fois par jour au plus et par routine.
+- Jamais au-delà de 50 minutes (cause `delai`), ni quand il ne manque que le rapport d'une routine entamée : la refaire doublerait son travail.
 - Jamais après un lancement plus récent du pilote. Jamais pour SalesNav. La routine « Question d'un partenaire » garde sa propre règle.
 
 ### Rien à faire
@@ -84,7 +86,7 @@ Direction graphique : charte actuelle, icônes sobres, aucun emoji. Référence 
 ## Données
 
 - `postes.etat` (jsonb, une migration) : état de Claude (`ok`, `deconnecte`, `limite`, `reseau`), depuis quand, date d'expiration de la session.
-- `rapport.cause` (jsonb existant) : `mac`, `interrompue`, `arret`, `skill`, `engagement`, `connexion`, `rien`. Absente des anciennes exécutions : elles s'affichent comme avant et ne sont jamais refaites.
+- `rapport.cause` (jsonb existant) : `mac`, `interrompue`, `delai`, `arret`, `skill`, `engagement`, `connexion`, `rien`. Absente des anciennes exécutions : elles s'affichent comme avant et ne sont jamais refaites.
 
 ## Hors périmètre
 

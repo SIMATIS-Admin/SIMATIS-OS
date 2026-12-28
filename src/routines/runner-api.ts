@@ -47,6 +47,7 @@ import {
   demarrerExecution,
   echouerExecution,
   fermerOrphelines,
+  getExecution,
   getRoutine,
   remettreEnAttente,
   RoutineInconnue,
@@ -204,7 +205,7 @@ export function registerRunnerApi(
     instance: z.string(),
     tokenId: z.uuid().optional(),
     erreur: z.string().max(2000).optional(),
-    cause: z.enum(['interrompue', 'arret', 'skill', 'engagement']).optional(),
+    cause: z.enum(['interrompue', 'delai', 'arret', 'skill', 'engagement']).optional(),
     // Rien n'a été fait et la cause va passer : la demande reprend sa place.
     remettre: z.boolean().optional(),
   });
@@ -242,17 +243,34 @@ export function registerRunnerApi(
     if (!parsed.success || !instance) return reply.code(404).send({ error: 'Instance inconnue' });
     if (parsed.data.tokenId) await revokeToken(db, parsed.data.tokenId);
     const { erreur, cause, remettre } = parsed.data;
-    const execution = await withInstance(db, instance.id, (tx) =>
-      remettre
-        ? remettreEnAttente(tx, request.params.id)
-        : echouerExecution(
+    let execution;
+    try {
+      execution = await withInstance(db, instance.id, async (tx) => {
+        const { id } = request.params;
+        const entamee = (await getExecution(tx, id)).etapes.some((e) => e.statut === 'fait');
+        if (remettre && !entamee) return remettreEnAttente(tx, id);
+        if (remettre)
+          return echouerExecution(
             tx,
-            request.params.id,
-            erreur ?? "La routine s'est arrêtée sans rapport.",
+            id,
+            'Claude s’est arrêté en cours de route : limite d’usage, connexion ou réseau.',
             'runner',
-            cause ?? 'arret',
-          ),
-    );
+            'interrompue',
+          );
+        // Seul le rapport manque à une routine entamée : la refaire doublerait son travail.
+        const parDefaut = erreur || !entamee ? 'arret' : undefined;
+        return echouerExecution(
+          tx,
+          id,
+          erreur ?? "La routine s'est arrêtée sans rapport.",
+          'runner',
+          cause ?? parDefaut,
+        );
+      });
+    } catch (error) {
+      if (error instanceof RoutineInconnue) return reply.code(404).send({ error: error.message });
+      throw error;
+    }
     return { statut: execution.statut };
   });
 

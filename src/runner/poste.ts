@@ -53,6 +53,8 @@ export function suivrePoste() {
 
   return {
     enMain: new Set<string>(),
+    // Fins que l'OS n'a pas reçues : toujours en main, renvoyées au signe de vie suivant.
+    aRendre: new Map<string, { chemin: string; corps: object; depuis: number }>(),
     etat: () => etat,
     enPause: (le: Date) => le.getTime() < repriseLe,
     // La session ne se relit que de loin en loin, sauf quand on attend son retour.
@@ -62,23 +64,31 @@ export function suivrePoste() {
       luLe = le.getTime();
       if (!connecte) {
         refusee = null;
+        // Rien ne part tant que la session est fermée : la pause n'a plus lieu d'être ensuite.
+        repriseLe = 0;
         passer('deconnecte', le, undefined);
         return;
       }
-      if (refusee && refusee.expireLe !== expireLe) {
+      if (refusee && expireLe && refusee.expireLe !== expireLe) {
         refusee = null;
         repriseLe = 0;
         passer('ok', le, expireLe);
         return;
       }
       const enPanne = !!refusee || etat?.claude === 'limite' || etat?.claude === 'reseau';
-      passer(enPanne && etat ? etat.claude : 'ok', le, expireLe);
+      passer(enPanne && etat ? etat.claude : 'ok', le, expireLe ?? etat?.expireLe);
     },
     // Ce qu'un lancement a montré : Claude ne peut pas travailler, on réessaiera plus tard.
     panne(claude: Panne, le: Date) {
       if (claude === 'deconnecte') refusee = { expireLe: etat?.expireLe };
       repriseLe = le.getTime() + PAUSE_MS;
       passer(claude, le, etat?.expireLe);
+    },
+    // Plus rien à lancer après la pause : aucune routine ne viendra dire que la panne est passée.
+    fileVide(le: Date) {
+      if (le.getTime() < repriseLe || (etat?.claude === 'deconnecte' && !refusee)) return;
+      refusee = null;
+      passer('ok', le, etat?.expireLe);
     },
     reussite(le: Date) {
       refusee = null;

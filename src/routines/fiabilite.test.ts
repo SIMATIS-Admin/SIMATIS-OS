@@ -9,7 +9,7 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { resume, ROUTINES } from './params.js';
 import { planifier } from './planification.js';
-import { executions, type CauseExecution, type CleRoutine } from './schema.js';
+import { executions, routines, type CauseExecution, type CleRoutine } from './schema.js';
 import {
   demanderExecution,
   demarrerExecution,
@@ -135,6 +135,20 @@ describe('Routines fiables', () => {
       expect(await lire(id)).toMatchObject({ statut: 'echouee', rapport: { cause: 'mac' } });
     });
 
+    it('mettre une routine en pause retire sa demande en attente, pas ce qui tourne', async () => {
+      const attend = await demander('inbox', a('06:30'));
+      await seulement();
+      expect(await lire(attend)).toMatchObject({
+        statut: 'terminee',
+        rapport: { cause: 'rien', fait: ['Mise en pause avant son passage.'], echec: [] },
+      });
+      await seulement('inbox');
+      const tourne = await demander('inbox', a('07:00'));
+      await dans((tx) => demarrerExecution(tx, tourne));
+      await seulement();
+      expect((await lire(tourne)).statut).toBe('en_cours');
+    });
+
     it('remettre en attente rouvre une exécution prise, pas une exécution finie', async () => {
       const id = await demander('inbox', a('06:30'));
       await dans((tx) => demarrerExecution(tx, id));
@@ -223,7 +237,7 @@ describe('Routines fiables', () => {
       }
     });
 
-    it.each([['skill'], ['connexion'], ['engagement'], [undefined]] as const)(
+    it.each([['skill'], ['connexion'], ['engagement'], ['delai'], [undefined]] as const)(
       'cause « %s » : pas de nouvel essai, il ne changerait rien',
       async (cause) => {
         await echouer(await demander('inbox', a('06:30')), a('06:40'), cause);
@@ -231,6 +245,22 @@ describe('Routines fiables', () => {
         expect(await toutes('inbox')).toHaveLength(1);
       },
     );
+
+    it('jamais la question d’un partenaire, qui a sa propre reprise, ni un envoi SalesNav', async () => {
+      for (const cle of ['question', 'salesnav'] as const) {
+        await seulement(cle);
+        await echouer(await demander(cle, a('06:30')), a('06:40'), 'interrompue');
+        await planifier(t.app.db, a('08:00'));
+        expect(await toutes(cle)).toHaveLength(1);
+      }
+    });
+
+    it('jamais une routine mise en pause depuis', async () => {
+      await echouer(await demander('inbox', a('06:30')), a('06:40'), 'interrompue');
+      await seulement();
+      await planifier(t.app.db, a('08:00'));
+      expect(await toutes('inbox')).toHaveLength(1);
+    });
 
     it('le pilote a relancé depuis : son lancement fait foi', async () => {
       await echouer(await demander('inbox', a('06:30')), a('06:40'), 'interrompue');
@@ -307,6 +337,26 @@ describe('Routines fiables', () => {
           .values({ instanceId: i.id, titre: 'Affaire fictive', etape: 'qualification' });
       });
       expect(await planifier(t.app.db, lundi)).toBe(1);
+    });
+
+    it('une skill propre à l’espace cherche peut-être ailleurs : elle est lancée', async () => {
+      await seulement('quotidienne');
+      await dans((tx) =>
+        tx
+          .update(routines)
+          .set({ skill: 'relance-fictive' })
+          .where(eq(routines.cle, 'quotidienne')),
+      );
+      try {
+        expect(await planifier(t.app.db, a('07:01'))).toBe(1);
+      } finally {
+        await dans((tx) =>
+          tx
+            .update(routines)
+            .set({ skill: 'relance-quotidienne' })
+            .where(eq(routines.cle, 'quotidienne')),
+        );
+      }
     });
 
     it('un lancement du pilote part toujours', async () => {

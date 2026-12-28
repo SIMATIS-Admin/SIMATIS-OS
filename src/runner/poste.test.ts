@@ -22,8 +22,8 @@ describe('macEveille', () => {
 describe('lireConnexion', () => {
   it('lit la connexion et la fin de la session', async () => {
     expect(
-      await lireConnexion(rend('{"loggedIn":true,"loginExpiresAt":"2027-01-25T20:44:10.101Z"}')),
-    ).toEqual({ connecte: true, expireLe: '2027-01-25T20:44:10.101Z' });
+      await lireConnexion(rend('{"loggedIn":true,"loginExpiresAt":"2030-01-01T00:00:00.000Z"}')),
+    ).toEqual({ connecte: true, expireLe: '2030-01-01T00:00:00.000Z' });
     expect(await lireConnexion(rend('{"loggedIn":false}'))).toEqual({ connecte: false });
   });
 
@@ -46,6 +46,12 @@ describe('causeArret', () => {
     ['API Error: Connection error.', 'reseau'],
     ['TypeError: fetch failed', 'reseau'],
     ['getaddrinfo ENOTFOUND api.anthropic.com', 'reseau'],
+    ['Your claude.ai login expired. Run /login to sign in again.', 'deconnecte'],
+    ['This login reached its time limit.', 'deconnecte'],
+    ["You're out of extra usage · resets 3pm", 'limite'],
+    ['Repeated 529 Overloaded errors', 'reseau'],
+    ['Request timed out. Check your internet connection and proxy settings', 'reseau'],
+    ['Server is temporarily limiting requests (not your usage limit)', 'reseau'],
     ['Un outil a rendu une erreur.', null],
     ['', null],
   ])('« %s » : %s', (sortie, attendu) => {
@@ -75,6 +81,43 @@ describe('suivrePoste', () => {
     expect(s.etat()?.depuis).toBe(a(1).toISOString());
     s.reussite(a(25));
     expect(s.etat()).toEqual({ claude: 'ok', depuis: a(25).toISOString() });
+  });
+
+  it('déconnecté puis reconnecté : la pause tombe aussitôt', () => {
+    const s = suivrePoste();
+    s.panne('limite', a(0));
+    s.session({ connecte: false }, a(1));
+    s.session({ connecte: true, expireLe: 'nouvelle' }, a(2));
+    expect(s.enPause(a(2))).toBe(false);
+    expect(s.etat()?.claude).toBe('ok');
+  });
+
+  it('une réponse illisible de Claude n’est pas une nouvelle session', () => {
+    const s = suivrePoste();
+    s.session({ connecte: true, expireLe: 'ancienne' }, a(0));
+    s.panne('deconnecte', a(1));
+    s.session({ connecte: true }, a(2));
+    expect(s.etat()?.claude).toBe('deconnecte');
+    expect(s.enPause(a(2))).toBe(true);
+    // Et l'ancienne session, relue ensuite, n'en est toujours pas une.
+    s.session({ connecte: true, expireLe: 'ancienne' }, a(3));
+    expect(s.etat()?.claude).toBe('deconnecte');
+  });
+
+  it('plus rien à faire après la pause : l’état ne reste pas en panne tout le week-end', () => {
+    const s = suivrePoste();
+    s.panne('limite', a(0));
+    s.fileVide(a(5));
+    expect(s.etat()?.claude).toBe('limite');
+    s.fileVide(a(11));
+    expect(s.etat()?.claude).toBe('ok');
+  });
+
+  it('déconnecté pour de bon : une file vide n’y change rien', () => {
+    const s = suivrePoste();
+    s.session({ connecte: false }, a(0));
+    s.fileVide(a(30));
+    expect(s.etat()?.claude).toBe('deconnecte');
   });
 
   it('session refusée alors que Claude se dit connecté : seule une nouvelle session la rétablit', () => {

@@ -512,6 +512,9 @@ export async function argumentsClaude(
   return { args: ['-p', texte, ...base, outils, '--add-dir', cerveau], cwd: cerveau };
 }
 
+// L'OS a répondu non : recommencer n'y changerait rien. Une panne du serveur (5xx) n'en est pas un.
+class Refus extends Error {}
+
 // Calls the OS's runner API with the runner token.
 const clientOs = (opts: RunnerOptions) => {
   const doFetch = opts.fetch ?? fetch;
@@ -522,7 +525,7 @@ const clientOs = (opts: RunnerOptions) => {
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!res.ok) throw new Error(`${chemin} : ${res.status}`);
+    if (!res.ok) throw new (res.status < 500 ? Refus : Error)(`${chemin} : ${res.status}`);
     return (await res.json()) as T;
   };
 };
@@ -612,11 +615,36 @@ export async function tourCerveau(opts: RunnerOptions): Promise<number> {
 const lireSession = (opts: RunnerOptions) =>
   opts.connexion ? opts.connexion() : lireConnexion(lireStatutClaude(opts.claude));
 
+// Au-delà, l'OS a fermé lui-même l'exécution.
+const RENDRE_PENDANT_MS = 3_600_000;
+
+// Rend une exécution finie. Réseau coupé ou serveur en redémarrage : elle sera rendue plus tard,
+// sinon l'OS la croirait interrompue et une demande remise en attente serait perdue.
+async function rendre(api: ClientOs, suivi: SuiviPoste, id: string): Promise<void> {
+  const fin = suivi.aRendre.get(id);
+  // Retirée avant l'envoi : le signe de vie et la série ne la rendent pas deux fois.
+  if (!fin || !suivi.aRendre.delete(id)) return;
+  try {
+    await api(fin.chemin, fin.corps);
+  } catch (error) {
+    if (!(error instanceof Refus) && Date.now() - fin.depuis < RENDRE_PENDANT_MS)
+      suivi.aRendre.set(id, fin);
+    throw error;
+  }
+}
+
 // Signe de vie : ce que le poste offre, l'état de Claude et les routines en main.
 async function signaler(api: ClientOs, opts: RunnerOptions, suivi: SuiviPoste): Promise<Poste> {
   const poste = await (opts.poste ?? (() => decrirePoste(opts.claude)))();
+  for (const id of [...suivi.aRendre.keys()])
+    // L'échec est déjà connu : il ne doit pas priver l'OS du signe de vie.
+    await rendre(api, suivi, id).catch(() => undefined);
   if (suivi.aRelire(new Date())) suivi.session(await lireSession(opts), new Date());
-  await api('/api/runner/presence', { ...poste, enMain: [...suivi.enMain], etat: suivi.etat() });
+  await api('/api/runner/presence', {
+    ...poste,
+    enMain: [...suivi.enMain, ...suivi.aRendre.keys()],
+    etat: suivi.etat(),
+  });
   return poste;
 }
 
@@ -631,7 +659,7 @@ const SORTIE_GARDEE = 4_000;
 
 type FinRoutine = {
   erreur?: string;
-  cause?: 'interrompue' | 'arret' | 'skill' | 'engagement';
+  cause?: 'interrompue' | 'delai' | 'arret' | 'skill' | 'engagement';
   remettre?: true;
 };
 
@@ -639,18 +667,23 @@ type FinRoutine = {
 // reste ou retourne dans la file : elle partira d'elle-même.
 export async function tour(opts: RunnerOptions): Promise<number> {
   const suivi = opts.suivi ?? suivrePoste();
-  if (!(await (opts.eveille ?? macEveille)())) return 0;
+  const eveille = opts.eveille ?? macEveille;
+  if (!(await eveille())) return 0;
   const lancer = opts.lancer ?? lancerProcessus;
   const api = clientOs(opts);
 
   const poste = await signaler(api, opts, suivi);
   await deposerCarte(api, opts.cerveau);
   const vues = new Set<string>();
-  while (!suivi.enPause(new Date())) {
+  // Le capot peut se refermer entre deux routines : l'éveil se revérifie avant chacune.
+  while (!suivi.enPause(new Date()) && (await eveille())) {
     // Relue à chaque fois : une demande du pilote n'attend pas la fin de la série.
     const demandes = await api<Demande[]>('/api/runner/demandes');
     const d = demandes.find((x) => !vues.has(x.id));
-    if (!d) break;
+    if (!d) {
+      if (!demandes.length) suivi.fileVide(new Date());
+      break;
+    }
     vues.add(d.id);
     const { moteur, engage } = await moteurChoisi(api);
     if (engage && moteur === 'claude') {
@@ -698,12 +731,14 @@ async function executerDemande(
     return; // Started by another runner meanwhile.
   }
   // Revokes the token; a run left open without a report is marked failed.
-  const finir = (fin: FinRoutine = {}) =>
-    api(`/api/runner/executions/${d.id}/fin`, {
-      instance: d.instance,
-      tokenId: demarre.tokenId,
-      ...fin,
+  const finir = (fin: FinRoutine = {}) => {
+    suivi.aRendre.set(d.id, {
+      chemin: `/api/runner/executions/${d.id}/fin`,
+      corps: { instance: d.instance, tokenId: demarre.tokenId, ...fin },
+      depuis: Date.now(),
     });
+    return rendre(api, suivi, d.id);
+  };
   if (!engage) {
     await finir({
       erreur: NON_ENGAGE(moteur, "la routine n'a pas été lancée."),
@@ -767,7 +802,7 @@ async function executerDemande(
     if (code === CODE_DELAI)
       fin = {
         erreur: `${NOM_MOTEUR[moteur]} a été arrêté : la routine dépassait ${DELAI_ROUTINE_MS / 60_000} minutes.`,
-        cause: 'interrompue',
+        cause: 'delai',
       };
     else if (code === CODE_VEILLE)
       fin = {

@@ -75,6 +75,28 @@ export async function modifierRoutine(
     .set({ actif: change.actif ?? current.actif, params, updatedAt: new Date() })
     .where(eq(routines.id, current.id))
     .returning();
+  // Une demande peut attendre le Mac toute la journée : en pause, elle ne doit plus partir.
+  if (change.actif === false)
+    await tx
+      .update(executions)
+      .set({
+        statut: 'terminee',
+        fin: new Date(),
+        rapport: {
+          fait: ['Mise en pause avant son passage.'],
+          attente: [],
+          echec: [],
+          cause: 'rien',
+        },
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(executions.instanceId, currentInstance),
+          eq(executions.routine, cle),
+          eq(executions.statut, 'demandee'),
+        ),
+      );
   const nom = ROUTINES.find((r) => r.cle === cle)?.nom ?? cle;
   await logEvent(tx, {
     acteur: 'pilote',

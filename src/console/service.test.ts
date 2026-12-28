@@ -94,17 +94,17 @@ describe('fusionnerConsole', () => {
         [run({ routine, statut: 'demandee', fin: null })],
         new Date('2026-10-22T08:03:00Z'),
       ).lignes.at(-1)?.texte;
-    expect(texte('inbox')).toMatch(/partira à son réveil/);
+    expect(texte('inbox')).toMatch(/partira toute seule/);
     expect(texte('salesnav')).toMatch(/abandonnée au bout de 15 minutes/);
   });
 
   it('warns when a request nobody took stays unanswered for two minutes', () => {
     const demandee = run({ statut: 'demandee', fin: null });
     const avant = fusionnerConsole([], [demandee], new Date('2026-10-22T08:01:00Z'));
-    expect(avant.lignes.some((l) => /ne répond pas/.test(l.texte))).toBe(false);
+    expect(avant.lignes.some((l) => /attend/.test(l.texte))).toBe(false);
     const apres = fusionnerConsole([], [demandee], new Date('2026-10-22T08:03:00Z'));
     expect(apres.lignes.at(-1)).toMatchObject({ niveau: 'attention' });
-    expect(apres.lignes.at(-1)?.texte).toMatch(/ne répond pas/);
+    expect(apres.lignes.at(-1)?.texte).toMatch(/attend/);
     expect(apres.enCours).toBe(true);
   });
 

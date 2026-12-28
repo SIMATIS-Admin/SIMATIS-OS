@@ -71,8 +71,8 @@ function enRoutine(x: Execution, maintenant: Date): LigneConsole[] {
       niveau: 'attention',
       texte:
         x.routine === 'salesnav'
-          ? 'Le Mac ne répond pas : la demande sera abandonnée au bout de 15 minutes.'
-          : 'Le Mac ne répond pas : la demande partira à son réveil.',
+          ? 'La demande attend le Mac : elle sera abandonnée au bout de 15 minutes.'
+          : 'La demande attend le Mac ou Claude : elle partira toute seule.',
     });
   }
   if (x.statut === 'en_cours' && x.debut) {
