@@ -136,13 +136,13 @@ describe('La copie lue comme une messagerie', () => {
       (await creerRedaction(tx, { mode: 'nouveau' }))!,
       (await creerRedaction(tx, { mode: 'nouveau' }))!,
     ]);
-    await dans((tx) => modifierRedaction(tx, mien!.id, { a: [lea], objet: 'À finir' }));
+    await dans((tx) => modifierRedaction(tx, mien.id, { a: [lea], objet: 'À finir' }));
     await t.owner.pool.query('update mail_redactions set claude_at = now() where id = $1', [
-      sien!.id,
+      sien.id,
     ]);
     const brouillons = await copie.brouillons();
     expect(brouillons.map(({ draftId, objet, a }) => ({ draftId, objet, a }))).toEqual([
-      { draftId: `os:${mien!.id}`, objet: 'À finir', a: 'lea@acme.example' },
+      { draftId: `os:${mien.id}`, objet: 'À finir', a: 'lea@acme.example' },
       { draftId: 'b', objet: 'Étude du site', a: 'Paul Fictif <paul@acme.example>' },
     ]);
   });

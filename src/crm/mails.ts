@@ -1,11 +1,12 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { messagerieDe, type Messagerie } from '../connecteurs/messagerie.js';
+import { MESSAGERIES, messagerieDe, type Messagerie } from '../connecteurs/messagerie.js';
 import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import type { Database } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { messagerieDeLecture } from '../messages/messagerie.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import type { Evenement, Kind } from './fiches.js';
 import { lireLiens } from './liens.js';
@@ -39,7 +40,8 @@ async function adressesDeFiche(db: Database, instance: Instance, kind: Kind, id:
   });
 }
 
-// The instance's mailboxes: the connected one, plus the second one (read only) when Gmail has it.
+// The instance's mailboxes: the connected one (its copy in the OS when there is one), plus the second
+// one, always at Gmail and read only.
 export async function boitesDeInstance(db: Database, instance: Instance, deps: ConnexionDeps) {
   const [c] = await withInstance(db, instance.id, (tx) =>
     tx
@@ -47,12 +49,18 @@ export async function boitesDeInstance(db: Database, instance: Instance, deps: C
       .from(connexions)
       .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie'))),
   );
-  if (!c || c.etat === 'non_configuree' || !['gmail', 'infomaniak'].includes(c.fournisseur))
-    return [];
+  if (!c || c.etat === 'non_configuree' || !MESSAGERIES.includes(c.fournisseur)) return [];
   const secrets = await loadInstanceSecrets(deps.secretsDir, instance.slug);
-  const boites = [messagerieDe(c.fournisseur, { instance, secrets })];
+  const boites = [
+    await messagerieDeLecture({
+      lire: (fn) => withInstance(db, instance.id, fn),
+      instance,
+      fournisseur: c.fournisseur,
+      secrets,
+    }),
+  ];
   const seconde = secrets.GOOGLE_LECTURE2_REFRESH_TOKEN;
-  if (c.fournisseur === 'gmail' && seconde)
+  if (seconde)
     boites.push(
       messagerieDe('gmail', {
         instance,

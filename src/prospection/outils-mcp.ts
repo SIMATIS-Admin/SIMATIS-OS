@@ -1,12 +1,11 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { htmlEnTexte, type Message } from '../connecteurs/google/google.js';
-import { messagerieDe } from '../connecteurs/messagerie.js';
 import { baseVivante } from '../base-vivante/schema.js';
 import { contacts, taches } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
-import { connexion, google } from '../routines/outils-mcp.js';
+import { connexion, messagerie } from '../routines/outils-mcp.js';
 import { CampagneInvalide, lireCampagne } from './campagnes.js';
 import { reserveDeCreneaux } from './creneaux-frais.js';
 import { attribuerCreneaux, deposerBrouillons } from './redaction.js';
@@ -126,8 +125,8 @@ registerTool({
     }
     const aRediger = campagne.brouillons.filter((b) => b.etat === 'a_rediger');
     const froid = campagne.mode === 'froid';
-    const messagerie = await connexion(ctx, 'messagerie');
-    const boite = messagerieDe(messagerie.fournisseur, await google(ctx));
+    const { fournisseur } = await connexion(ctx, 'messagerie');
+    const boite = await messagerie(ctx, fournisseur);
     const reserve = campagne.reglage.creneaux
       ? await reserveDeCreneaux(ctx)
       : { libelles: [], avertissement: null };
@@ -184,7 +183,7 @@ registerTool({
         : [];
       // Un fil illisible n'arrête pas la rédaction : Claude le signale à relire.
       const fil: Message[] =
-        messagerie.fournisseur === 'fake'
+        fournisseur === 'fake'
           ? []
           : await boite
               .historique(b.contactEmail, { mois: 12, complet: true })

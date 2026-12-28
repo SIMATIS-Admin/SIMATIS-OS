@@ -332,6 +332,16 @@ export async function colonne(tx: Tx, maintenant = new Date()): Promise<Colonne>
   };
 }
 
+export async function conversationDuFil(tx: Tx, cleFil: string): Promise<string | null> {
+  const [c] = await tx
+    .select({ id: mailConversations.id })
+    .from(mailConversations)
+    .where(
+      and(eq(mailConversations.instanceId, currentInstance), eq(mailConversations.cleFil, cleFil)),
+    );
+  return c?.id ?? null;
+}
+
 export async function conversation(
   tx: Tx,
   id: string,

@@ -15,6 +15,7 @@ import { sourceInfomaniak } from './infomaniak/source.js';
 import {
   colonne,
   conversation,
+  conversationDuFil,
   imagesIntegrees,
   pageMails,
   pieceADonner,
@@ -195,6 +196,19 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
   app.get<Slug>(
     '/api/i/:slug/mails/colonne',
     surInstance((instance) => withInstance(db, instance.id, (tx) => colonne(tx))),
+  );
+
+  // Le reste de l'OS connaît une conversation par son fil, qui survit à un changement de messagerie.
+  app.get<Slug & { Querystring: { cle?: unknown } }>(
+    '/api/i/:slug/mails/fil',
+    surInstance(async (instance, reply, request) => {
+      const { cle } = request.query;
+      const id =
+        typeof cle === 'string' && cle
+          ? await withInstance(db, instance.id, (tx) => conversationDuFil(tx, cle))
+          : null;
+      return id ? { id } : reply.code(404).send({ error: 'Ce mail n’est plus dans votre boîte.' });
+    }),
   );
 
   app.get<Element>(

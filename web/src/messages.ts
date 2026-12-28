@@ -239,6 +239,9 @@ export const creerFiltre = (slug: string, f: NouveauFiltreMail) =>
 export const supprimerFiltre = (slug: string, id: string) =>
   request<object>(mails(slug, `/filtres/${encodeURIComponent(id)}`), { method: 'DELETE' });
 
+// La conversation d'un fil, tel que le reste de l'OS le connaît.
+export const fetchFilMail = (slug: string, cle: string) =>
+  request<{ id: string }>(mails(slug, `/fil?cle=${encodeURIComponent(cle)}`));
 const conversation = (slug: string, id: string) =>
   mails(slug, `/conversations/${encodeURIComponent(id)}`);
 export const fetchConversation = (slug: string, id: string) =>
