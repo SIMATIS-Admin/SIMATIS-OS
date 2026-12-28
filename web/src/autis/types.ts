@@ -10,7 +10,9 @@ export type Note = {
     texte: string;
     erreur?: string;
   };
-  sourceVisio?: { empreinte: string };
+  /** Son d’un seul tenant, valable tant que la prise compte `nombre` morceaux. */
+  ecoute?: { nombre: number; secondes: number | null };
+  sourceVisio?: { empreinte: string; secondes?: number };
   relecture?: {
     etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle';
     brut: string;

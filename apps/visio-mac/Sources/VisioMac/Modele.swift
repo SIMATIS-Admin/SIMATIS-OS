@@ -32,6 +32,8 @@ final class Modele: ObservableObject {
         }
     }
     @Published private(set) var debutCarnet: Date?
+    /// Chaque demande ouvre les réglages de relecture dans le carnet.
+    @Published private(set) var demandesReglages = 0
     private let veilleCarnet = ResteEveille()
     @Published var propositionReunion = false
     @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
@@ -123,8 +125,22 @@ final class Modele: ObservableObject {
         onglet = "notes"
     }
 
+    func ouvrirReglagesRelecture() {
+        onglet = "notes"
+        demandesReglages += 1
+    }
+
+    // Le carnet connaît le temps déjà enregistré avant une pause ou une reprise.
+    func recalerCarnet(secondes: Int) {
+        guard captureCarnet else { return }
+        let debut = Date().addingTimeInterval(-TimeInterval(secondes))
+        if abs((debutCarnet ?? .distantPast).timeIntervalSince(debut)) > 2 { debutCarnet = debut }
+    }
+
     var adresseNotes: URL { noteChoisie.map(os.adresseNoteAutis) ?? os.adresseAutis }
     var enregistre: Bool { enCours != nil }
+    var jauge: JaugeNiveau { enregistreur.jauge }
+    var rendezVousActuel: RendezVousProche? { rendezVousDuMoment(proches, maintenant: Date()) }
     var adresseCockpit: URL { os.adresseCockpit }
 
     func actualiser() async {
@@ -205,8 +221,7 @@ final class Modele: ObservableObject {
 
     // Le rendez-vous de l'agenda qui a lieu maintenant, sinon un enregistrement libre.
     func demarrerPourLaReunionEnCours() {
-        let maintenant = Date()
-        let rdv = proches.first { $0.debut <= maintenant && maintenant <= $0.fin }
+        let rdv = rendezVousActuel
         demarrer(rendezVousId: rdv?.id, titre: rdv?.titre ?? "Enregistrement libre")
     }
 

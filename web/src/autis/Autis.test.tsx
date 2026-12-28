@@ -47,7 +47,7 @@ it('permet de retrouver les archives même après une recherche sans résultat',
   const { b, envoyer } = carnet();
   render(<Autis bibliotheque={b} />);
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Nouvelle note' }).hasAttribute('disabled')).toBe(
+    expect(screen.getByRole('button', { name: 'Écrire une note' }).hasAttribute('disabled')).toBe(
       false,
     ),
   );
@@ -146,9 +146,9 @@ it('montre la synthèse puis le texte entier, avec toutes les commandes au-dessu
     screen.getByRole('button', { name: /^Ranger/ }),
     screen.getByRole('button', { name: 'Copier' }),
     screen.getByRole('button', { name: /au second cerveau/ }),
-    screen.getByText('Écouter'),
+    screen.getByText(/^Écouter/),
     screen.getByText('Reprendre, relire, exporter'),
-    screen.getByRole('region', { name: 'Synthèse de la session' }),
+    screen.getByRole('region', { name: 'Synthèse' }),
   ])
     expect(precede(commande)).toBe(true);
   expect(screen.getByText('Idée fictive.')).toBeTruthy();
@@ -162,9 +162,43 @@ it('ne garde qu’un bouton tant que la synthèse n’existe pas, et rien pendan
   b.serveur!.relecture = true;
   window.history.replaceState(null, '', `/?note=${note.id}`);
   const vue = render(<Autis bibliotheque={b} />);
-  const synthese = await screen.findByRole('region', { name: 'Synthèse de la session' });
+  const synthese = await screen.findByRole('region', { name: 'Synthèse' });
   expect(synthese.textContent).toBe('Générer la synthèse');
   note.capture = { nombre: 1, terminee: false };
   vue.rerender(<Autis bibliotheque={b} />);
-  expect(screen.queryByRole('region', { name: 'Synthèse de la session' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Synthèse' })).toBeNull();
+});
+it('cherche dans tous les dossiers depuis n’importe lequel, le dit, et revient au dossier', async () => {
+  const { b, note } = carnet();
+  const d = 'c7216363-b54c-48af-a312-144c96586684';
+  b.dossiers = { revision: 1, dossiers: [{ id: d, nom: 'Projets', parentId: null }] };
+  b.notes.set('rangee', { ...note, id: 'rangee', titre: 'Atelier rangé fictif', dossierId: d });
+  render(<Autis bibliotheque={b} />);
+  await screen.findByRole('button', { name: /^Une idée fictive/ });
+  expect(screen.queryByRole('button', { name: /^Atelier rangé fictif/ })).toBeNull();
+  const chercher = (value: string) =>
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+  chercher('atelier rangé');
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+    'Résultats dans tous les dossiers',
+  );
+  expect(screen.getByRole('button', { name: /^Atelier rangé fictif/ }).textContent).toContain(
+    'Projets',
+  );
+  expect(screen.queryByRole('button', { name: 'Trier à la suite' })).toBeNull();
+  chercher('ancienne idée');
+  fireEvent.click(screen.getByRole('button', { name: 'Voir 1 résultat dans les archives' }));
+  expect(screen.getByRole('button', { name: /^Ancienne idée fictive/ })).toBeTruthy();
+  chercher('');
+  fireEvent.click(screen.getByRole('button', { name: 'Ouvrir À trier' }));
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('À trier');
+  expect(screen.queryByRole('button', { name: /^Atelier rangé fictif/ })).toBeNull();
+});
+it('ouvre la note en touchant son extrait et montre sa durée dans la liste', async () => {
+  const { b, note } = carnet();
+  note.ecoute = { nombre: 0, secondes: 754 };
+  render(<Autis bibliotheque={b} />);
+  expect(await screen.findByText(/· 13 min$/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Préparer un atelier de démonstration.'));
+  expect(screen.getByRole('textbox', { name: 'Titre de la note' })).toBeTruthy();
 });

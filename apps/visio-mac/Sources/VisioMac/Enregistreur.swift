@@ -19,6 +19,7 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     // Rangements dans la file, enchaînés pour garder l'ordre ; lu et écrit sur `file` seulement.
     private var rangement: Task<Void, Never>?
     private let eveil = ResteEveille()
+    let jauge = JaugeNiveau()
     private let dossier = FileManager.default.temporaryDirectory.appendingPathComponent("visio-mac", isDirectory: true)
     var surErreur: (@Sendable (String) -> Void)?
     // Les buffers du micro, pour l'arrêt à la voix.
@@ -55,6 +56,7 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         sessionId = id
         plan = PlanMorceaux(dureeMs: 30_000)
         fichiers = [:]
+        jauge.demarrer()
 
         let config = SCStreamConfiguration()
         config.capturesAudio = true
@@ -159,6 +161,7 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         default: return
         }
         guard tampon.isValid, let pcm = Self.versPCM(tampon) else { return }
+        jauge.noter(pcm, piste: piste)
         if piste == .moi { surMicro?(pcm) }
         let morceau: FichierMorceau
         if let existant = fichiers[piste] {

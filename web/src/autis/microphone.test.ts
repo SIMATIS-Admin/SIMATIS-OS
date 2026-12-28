@@ -100,3 +100,59 @@ it('signale la suspension réelle du micro sans prétendre continuer la capture'
   expect(erreur).toHaveBeenCalledWith(expect.stringContaining('suspendu le microphone'));
   expect(piste.stop).toHaveBeenCalledOnce();
 });
+it('mesure la voix entre 0 et 1, et rend null si le navigateur ne sait pas la mesurer', async () => {
+  let amplitude = 0.1;
+  const fermer = vi.fn().mockResolvedValue(undefined);
+  const contexte = {
+    state: 'running',
+    createMediaStreamSource: () => ({ connect: vi.fn() }),
+    createAnalyser: () => ({
+      fftSize: 1024,
+      getFloatTimeDomainData: (t: Float32Array) => t.fill(amplitude),
+    }),
+    resume: vi.fn().mockResolvedValue(undefined),
+    close: fermer,
+  };
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      constructor() {
+        return contexte;
+      }
+    },
+  );
+  const micro = new MicrophoneAutis();
+  expect(micro.niveau()).toBeNull();
+  await micro.demarrer(vi.fn().mockResolvedValue(undefined), vi.fn());
+  const voix = micro.niveau()!;
+  expect(voix).toBeGreaterThan(0.5);
+  expect(voix).toBeLessThanOrEqual(1);
+  // Une pièce calme reste entendue : seul un micro coupé ne donne aucun son.
+  amplitude = 0.0002;
+  expect(micro.niveau()).toBeGreaterThan(0);
+  expect(micro.niveau()).toBeLessThan(0.05);
+  amplitude = 0;
+  expect(micro.niveau()).toBe(0);
+  // iOS suspend la mesure sans couper la capture : ne pas conclure au silence.
+  contexte.state = 'interrupted';
+  expect(micro.niveau()).toBeNull();
+  const fin = micro.arreter();
+  await vi.runAllTimersAsync();
+  await fin;
+  expect(fermer).toHaveBeenCalledOnce();
+  expect(micro.niveau()).toBeNull();
+});
+it('enregistre même si la mesure du son échoue', async () => {
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      constructor() {
+        throw new Error('indisponible');
+      }
+    },
+  );
+  const micro = new MicrophoneAutis();
+  await micro.demarrer(vi.fn().mockResolvedValue(undefined), vi.fn());
+  expect(EnregistreurFictif.instances[0]!.state).toBe('recording');
+  expect(micro.niveau()).toBeNull();
+});

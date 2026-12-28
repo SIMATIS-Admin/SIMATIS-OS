@@ -1,6 +1,13 @@
 import type { BibliothequeAutis } from './bibliotheque.js';
 import { ChampNom } from './ChampNom.js';
-import { etatNote, nomAffiche, nomAutomatique, quand, typeNote } from './classement.js';
+import {
+  contexteNote,
+  dureeLisible,
+  dureeNote,
+  etatNote,
+  nomAffiche,
+  nomAutomatique,
+} from './classement.js';
 import { TYPE_NOTE } from './dossiers.js';
 import type { Ancre } from './Fenetre.js';
 import { Icone } from './Icone.js';
@@ -46,8 +53,10 @@ export function ListeEnregistrements({
         // Une capture ou un conflit se termine d’abord : le serveur refuserait le rangement.
         const fige = occupe || !b.connecte || !!n.capture || !!n.conflit;
         const etat = etatNote(n);
+        const duree = dureeNote(n);
+        // Un nom automatique donne déjà la date.
         const details = [
-          nomAutomatique(n) ? '' : `${typeNote(n)} · ${quand(n.creeLe)}`,
+          nomAutomatique(n) ? duree && dureeLisible(duree) : contexteNote(n),
           cheminDe?.(n),
         ].filter(Boolean);
         const extrait = (
@@ -109,7 +118,8 @@ export function ListeEnregistrements({
             }}
           >
             <button className="autis-nu autis-ouvrir" onClick={() => ouvrir(n.id)}>
-              {texte}
+              <span>{texte}</span>
+              {extrait}
             </button>
             <div className="autis-gestes">
               <button
@@ -143,7 +153,6 @@ export function ListeEnregistrements({
                 <Icone nom="menu" />
               </button>
             </div>
-            {extrait}
           </li>
         );
       })}

@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import VisioCore
 
 struct VueDictaphone: View {
     @ObservedObject var dictee: Dictaphone
@@ -141,7 +142,7 @@ struct VueReglages: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                EntetePageAutis(titre: "Réglages", sousTitre: "Adaptez la dictée et les autorisations à votre usage.")
+                EntetePageAutis(titre: "Réglages", sousTitre: "Dictée, autorisations du Mac et relecture.")
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Raccourci de dictée").font(.headline)
                     Picker("Raccourci global", selection: $modele.raccourciDictee) {
@@ -165,6 +166,17 @@ struct VueReglages: View {
                             Task { _ = await AVCaptureDevice.requestAccess(for: .audio) }
                         } else { ouvrir("Privacy_Microphone") }
                     }
+                }
+                Divider()
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Relecture IA").font(.headline)
+                        Text("Choisir l’IA qui relit vos textes, sur tous vos appareils.")
+                            .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
+                    }
+                    Spacer()
+                    Button("Ouvrir") { modele.ouvrirReglagesRelecture() }
+                        .accessibilityLabel("Ouvrir les réglages de la relecture IA")
                 }
                 Divider()
                 Label("Vos notes sont communes au Mac et au téléphone. La transcription et l’envoi au second cerveau passent par le Mac mini.", systemImage: "desktopcomputer")
@@ -211,7 +223,6 @@ extension Dictaphone {
 
 extension TimeInterval {
     var dureeAutis: String {
-        let secondes = max(0, Int(self))
-        return String(format: "%02d:%02d", secondes / 60, secondes % 60)
+        chrono(Int(self))
     }
 }

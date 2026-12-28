@@ -157,6 +157,16 @@ describe('Interface d’enregistrement des visios', () => {
     expect(liste[0]).toMatchObject({ id: libre, statut: 'en_cours' });
     expect(liste[0]?.rdvId.startsWith('os:')).toBe(true);
     expect(liste.map((e) => e.id)).toContain(a1);
+    // L’appli Mac s’en sert pour savoir si le texte est déjà dans le carnet Autis.
+    expect(liste[0]).toMatchObject({ relecture: null });
+    await t.owner.pool.query(
+      `update enregistrements_visio set relecture = '{"etat":"echec"}' where id = $1`,
+      [a1],
+    );
+    const relue = await app.inject({ method: 'GET', url: `${base}/enregistrements` });
+    expect(
+      relue.json<{ id: string; relecture: string }[]>().find((e) => e.id === a1)?.relecture,
+    ).toBe('echec');
     const autre = await app.inject({ method: 'GET', url: '/api/i/rte-b/visio/enregistrements' });
     expect(autre.json<{ id: string }[]>().map((e) => e.id)).not.toContain(libre);
     await app.inject({ method: 'POST', url: `${base}/sessions/${libre}/fin` });
