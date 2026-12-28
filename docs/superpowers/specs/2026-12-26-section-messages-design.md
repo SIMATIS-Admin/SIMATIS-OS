@@ -24,7 +24,7 @@ Le partage des rôles : **les Mails contiennent les échanges, l'Inbox contient 
 | Disposition | Une section « Messages », deux onglets de classeur en haut : Mails, puis Inbox |
 | Mails | Conversations, libellés, archivage et recherche comme dans Gmail |
 | Agenda | Philosophie de Google Agenda, à la place de l'écran actuel |
-| Fournisseur | Infomaniak pour les mails, l'agenda et les visios de Marc ; sa seconde boîte reste chez Google |
+| Fournisseur | Infomaniak pour les mails, l'agenda et les visios de Marc ; sa seconde boîte, peu utilisée, reste chez Google et hors de ce chantier |
 | Signatures | Images PNG, gérées dans l'OS, visibles en bas de chaque message |
 | Agendas | Reliés (associé, équipe) ou propres à l'OS (jours fériés, salle) |
 | Visio | Invitation simple depuis l'agenda, pas de serveur de visio à nous |
@@ -83,7 +83,7 @@ Rendu : image incorporée au message, largeur écrite en attribut (Outlook ignor
 
 ### Plusieurs boîtes
 
-Marc peut avoir plusieurs adresses. Chaque boîte appartient à une instance et y reste cloisonnée. Dans son espace, il affiche une boîte ou toutes. Une réponse part toujours de la boîte qui a reçu le message. Sa seconde boîte reste chez Google : elle s'affiche dans le même écran et se traite de la même façon, sans que Marc ait à savoir où elle est hébergée. Reliée aujourd'hui en lecture seule, elle demandera une nouvelle autorisation pour répondre et classer depuis l'OS. Copier la boîte fournie par un client demande l'accord de ce client.
+Marc peut avoir plusieurs adresses. Chaque boîte appartient à une instance et y reste cloisonnée. Dans son espace, il affiche une boîte ou toutes. Une réponse part toujours de la boîte qui a reçu le message. Sa seconde boîte reste à part : elle garde son fonctionnement actuel, une lecture seule dans l'historique des fiches, et n'entre pas dans la section Messages pour l'instant. Le montage doit seulement ne pas l'interdire plus tard. Copier la boîte fournie par un client demande l'accord de ce client.
 
 ### Libellés hors de Gmail
 
@@ -273,8 +273,8 @@ L'API `POST /1/kmeet/rooms` planifie la salle (attente, mot de passe). À défau
 - Mails par IMAP et SMTP, agendas par CalDAV : le même moteur servira aux boîtes des clients.
 - Première copie en tâche de fond, les plus récents d'abord, utilisable aussitôt. Puis mise à jour continue et sur demande.
 - Infomaniak injoignable : l'OS affiche la copie, dit de quand elle date, garde les envois et les fait partir au retour.
-- La seconde boîte de Marc reste chez Google. Gmail accepte aussi IMAP et SMTP : le même moteur la sert, une fois l'autorisation donnée. À défaut, le connecteur Google actuel la lit et y prépare les réponses.
-- Le connecteur Google reste, pour cette boîte et pour les instances qui l'utilisent.
+- **Une copie, deux lecteurs.** Tout l'écran travaille sur la copie ; seul un petit lecteur change selon le fournisseur. Le lecteur Gmail vient d'abord : l'OS a déjà l'autorisation, et lui seul donne les libellés, leurs couleurs et les conversations exactes. Le lecteur Infomaniak (IMAP) arrive avec la livraison 3. À la bascule, les messages se reconnaissent par leur identifiant universel (`Message-ID`) : libellés et liens aux fiches restent.
+- Le connecteur Google reste, pour les instances qui l'utilisent et pour la seconde boîte.
 - Les mails n'apparaissent ni dans les journaux ni dans les exports. Déconnecter une boîte propose d'effacer sa copie.
 
 ### Approches écartées
@@ -284,29 +284,34 @@ L'API `POST /1/kmeet/rooms` planifie la salle (attente, mot de passe). À défau
 - **Entrées présentées une par une** : rapide pour trier, mais on ne voit plus l'ensemble. « Passer en revue » en garde l'avantage.
 - **Lecture en direct à chaque écran** : rien à stocker, mais lent et sans libellés.
 - **Webmail libre intégré** : rapide à poser, mais étranger aux fiches et à la charte.
-- **Moteur Gmail, puis moteur Infomaniak** : utilisable sans nouveau compte, mais deux moteurs à écrire, dont un jeté.
+- **Infomaniak seul dès la première livraison** : retenu au départ, abandonné le 28 décembre. Marc aurait dû importer sa boîte avant de rien voir, puis lire une copie figée jusqu'à la bascule. Les libellés sont de toute façon à lire dans Gmail, et l'import Infomaniak les transforme en dossiers, avec un même mail compté plusieurs fois.
 - **Serveur de messagerie ou de visio maison** : trop lourd à tenir pour une seule personne.
 
 ## Livraisons
 
 Chacune est utilisable seule et aura son plan.
 
-0. **Essayer** avant tout engagement : kMeet affiché dans l'OS (sinon ouvert dans un onglet, les notes restant dans l'OS) ; son capté par Autis ; invité sans compte sur ordinateur et téléphone ; droits de modification d'un agenda partagé ; seconde boîte lue et utilisée chez Google par le même moteur. Et la correction de `creerVisio`.
-1. **Lire** : section Messages, onglets, conversations, libellés, recherche, fiche client. Lecture seule, sur une boîte Infomaniak où l'historique a été importé.
-2. **Traiter** : écrire, répondre, classer, mettre en attente, signatures, réponse préparée.
-3. **Basculer** la messagerie principale : libellés, domaine, période de double fonctionnement.
-4. **Agenda** : les trois sortes d'agendas, les gestes, les tâches, à la place de l'écran actuel.
-5. **Visio** : invitation, salle, Autis, compte rendu d'office.
-6. **Alléger** les routines de l'Inbox, étape par étape.
+1. **Lire** : section Messages, onglets, copie de la boîte actuelle, conversations, libellés, recherche, fiche client. Lecture seule. Aucun préalable pour Marc.
+2. **Inbox** : son nouvel écran, sur les services existants. Aucun préalable.
+3. **Traiter** : lecteur Infomaniak, écrire, répondre, classer, mettre en attente, signatures, réponse préparée. Préalable : l'offre Infomaniak ouverte et une adresse créée. Essais au début : kMeet affiché dans l'OS (sinon dans un onglet, les notes restant dans l'OS), son capté par Autis, invité sans compte sur ordinateur et téléphone, droits de modification d'un agenda partagé.
+4. **Basculer** la messagerie : SPF, DKIM et DMARC avant les MX, période de double réception, copie des originaux et des pièces jointes sur le serveur. Tout ce qui lit Gmail directement passe d'abord sur la copie : notifications LinkedIn, rapprochement de la base, mails des fiches (qui ne lisent la seconde boîte que si la première est chez Gmail).
+5. **Agenda** : les trois sortes d'agendas, les gestes, les tâches, à la place de l'écran actuel.
+6. **Visio** : invitation, salle, Autis, compte rendu d'office.
+7. **Alléger** les routines de l'Inbox, étape par étape.
+
+La correction de `creerVisio` part seule, avant la livraison 1.
 
 ### Livraison 1 en détail
 
 - « Messages » entre Cockpit et Agenda dans le menu ; la pastille de l'Inbox y passe. Le signal du Cockpit reste et mène à l'onglet Inbox ; sa fenêtre disparaît et son bouton d'ajout y mène aussi. Les anciens liens fonctionnent.
 - L'écran s'ouvre sur le dernier onglet utilisé. Chaque onglet et chaque conversation a son adresse : le bouton Retour fonctionne.
-- L'Inbox prend son nouvel écran dès cette livraison, sur les services existants : même squelette que les Mails, donc une seule fois le travail. En version essentielle, elle garde son nom, « À traiter ».
-- Aucune écriture dans la boîte. Ouvrir une conversation ne la marque pas comme lue chez Infomaniak ; l'écran le dit une fois. « Répondre dans le webmail » en attendant la livraison 2.
-- Préalables : Marc ouvre l'offre Infomaniak et crée son adresse, sans basculer le domaine ; l'historique est importé avec l'outil d'Infomaniak ; l'OS lit une fois les libellés dans Gmail. Jusqu'à la bascule, l'écran montre l'état du dernier import, et le dit.
-- Seule l'instance de Marc copie ses mails. Ailleurs, l'onglet Mails explique comment brancher une boîte.
+- L'Inbox actuelle s'ouvre dans son onglet, telle quelle ; son nouvel écran vient à la livraison 2, sur le squelette des Mails. En version essentielle, elle garde son nom, « À traiter ».
+- Aucune écriture dans la boîte. Ouvrir une conversation ne la marque pas comme lue dans Gmail ; l'écran le dit une fois. « Répondre dans Gmail » en attendant la livraison 3.
+- Marc lance la copie d'un bouton. Gmail limite la lecture à une centaine de mails par minute, routines comprises : la première copie avance à 60, soit 3 600 à l'heure, les 30 derniers jours d'abord, et l'écran sert dès les premières minutes. Ensuite, une mise à jour par minute.
+- « À répondre » se limite aux mails adressés à Marc depuis moins de 30 jours, sinon tout l'ancien courrier y figurerait. « Pas de réponse à faire » en sort une conversation, sans rien changer dans Gmail.
+- Seule l'instance de Marc copie ses mails. Ailleurs, l'onglet Mails le dit.
+- La recherche passe par une fonction de la base : avec la séparation entre instances, un index ordinaire n'est pas utilisé (1,65 s sur 40 000 mails fictifs, contre 1 ms).
+- L'OS vérifie à chaque passage que le compte connecté est bien celui de la boîte copiée : deux boîtes ne se mélangent jamais.
 
 ## États
 
@@ -320,7 +325,7 @@ Chargement (silhouettes des lignes), première copie avec progression, boîte vi
 
 ## Encore à vérifier
 
-- L'accord des participants avant tout enregistrement : règle exacte à confirmer à la source avant la livraison 5.
+- L'accord des participants avant tout enregistrement : règle exacte à confirmer à la source avant la livraison 6.
 - L'adresse affichée dans l'image de signature d'une seconde boîte, à confirmer par Marc.
 
 ## Laissé au constructeur
