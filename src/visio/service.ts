@@ -1,10 +1,11 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { creerRendezVousDansTx, rdvOsSchema, type CopieAgenda } from '../conversion/rdv.js';
 import type { GoogleOptions } from '../connecteurs/google/google.js';
 import type { ConnexionDeps } from '../connexions/service.js';
-import { entreprises } from '../crm/schema.js';
-import type { Executor } from '../db.js';
+import { normaliserEmail } from '../crm/emails.js';
+import { contactEmails, entreprises, rdvContacts, rdvEntreprises } from '../crm/schema.js';
+import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -28,6 +29,31 @@ export const visioSchema = z
 
 export type SaisieVisio = z.infer<typeof visioSchema>;
 export type DepsVisio = ConnexionDeps & GoogleOptions & { hote: string };
+
+// Relie la visio à l'entreprise choisie et aux invités connus. Une adresse partagée par plusieurs
+// contacts (accueil, équipe) n'en désigne aucun : le pilote choisira sur la fiche du rendez-vous.
+async function relier(tx: Tx, rendezVousId: string, entrepriseId: string, invites: string[]) {
+  const base = { instanceId: currentInstance, rendezVousId };
+  await tx
+    .insert(rdvEntreprises)
+    .values({ ...base, entrepriseId })
+    .onConflictDoNothing();
+  const adresses = [...new Set(invites.map(normaliserEmail))];
+  if (adresses.length === 0) return;
+  const connus = await tx
+    .select({ contactId: sql<string>`(array_agg(${contactEmails.contactId}))[1]` })
+    .from(contactEmails)
+    .where(
+      and(eq(contactEmails.instanceId, currentInstance), inArray(contactEmails.email, adresses)),
+    )
+    .groupBy(contactEmails.email)
+    .having(sql`count(distinct ${contactEmails.contactId}) = 1`);
+  if (connus.length === 0) return;
+  await tx
+    .insert(rdvContacts)
+    .values(connus.map(({ contactId }) => ({ ...base, contactId })))
+    .onConflictDoNothing();
+}
 
 // Rendez-vous de l'OS nommé selon la nomenclature, avec lien Meet et invitations par l'agenda
 // Google. Sans le double verrou d'écriture, tout reste en simulation : aucune invitation ne part.
@@ -68,6 +94,7 @@ export async function creerVisio(
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
       },
     );
+    await relier(tx, cree.ligneId, saisie.entrepriseId, saisie.invites);
     return { ...cree, titre };
   });
 }
