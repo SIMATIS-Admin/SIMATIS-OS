@@ -4887,8 +4887,10 @@ export type CandidatCockpit = {
   fiche?: string;
   // Tâche « Confier une mission » : le bouton qui l'envoie à l'équipe du client s'y affiche.
   mission?: boolean;
-  // Mail que l'écran regroupe avec ceux du même espace ; « autre » : aucune personne liée.
-  mail?: 'relance' | 'autre';
+  // Mail que l'écran regroupe avec ceux du même espace ; « autre » : aucune personne liée ;
+  // « campagne » : déjà rédigé, à relire dans `campagne`.
+  mail?: 'relance' | 'autre' | 'campagne';
+  campagne?: string;
   // Personne à qui l'on écrit : une seule relance même pour deux tâches.
   personne?: string;
   // Note d'un mail sans personne : à qui écrire, quel brouillon. HTML possible.

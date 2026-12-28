@@ -16,6 +16,7 @@ const tache = (id: string, t: Partial<TacheCandidate> = {}): TacheCandidate => (
   opportuniteId: null,
   entrepriseId: null,
   personneId: null,
+  campagneId: null,
   notes: null,
   ...t,
 });
@@ -151,6 +152,23 @@ describe('trierCandidats', () => {
       ['relance', 'c1', undefined],
       ['autre', undefined, undefined],
       ['autre', undefined, 'Écrire à accueil@exemple.test'],
+    ]);
+  });
+
+  it('un mail déjà rédigé par une campagne mène à sa relecture, avec ou sans personne liée', () => {
+    const r = trier({
+      taches: [
+        tache('a', { type: 'email', campagneId: 'k1', notes: 'Envoyé le 3' }),
+        tache('b', { type: 'email', campagneId: 'k2', personneId: 'c1', contactId: 'c1' }),
+        tache('c', { type: 'email', campagneId: 'k1', avecHeure: true }),
+      ],
+    });
+    const lu = r.map((c) => [c.sourceId, c.mail, c.campagne, c.ecran, c.note, c.personne]);
+    expect(lu).toEqual([
+      // Une heure fixée garde sa carte, qui mène aussi à la campagne.
+      ['c', undefined, 'k1', '#/propre/prospection/k1', undefined, undefined],
+      ['a', 'campagne', 'k1', '#/propre/prospection/k1', undefined, undefined],
+      ['b', 'campagne', 'k2', '#/propre/prospection/k2', undefined, undefined],
     ]);
   });
 

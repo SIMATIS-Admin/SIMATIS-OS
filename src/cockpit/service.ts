@@ -17,6 +17,7 @@ import { listInstances, perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { marketingPublications } from '../marketing/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
+import { prospectionBrouillons, prospectionCampagnes } from '../prospection/schema.js';
 import { agendaDuPilote } from './agenda-pilote.js';
 import { classerEvenement, estJourOff, HORIZON_JOURS, prochainJourTravaille } from './agenda.js';
 import { ecrireJour, lireJour, type JourCockpit } from './jours.js';
@@ -138,6 +139,18 @@ export function espaceDuJour(
 
 // Tâches ouvertes échues au plus tard ce jour (comme le Brief) et sujets à traiter de chaque espace
 // du périmètre. Chaque espace est lu dans son propre contexte d'instance (isolation par RLS).
+// La campagne en relecture qui porte le mail de la tâche ; la plus récente s'il y en a deux.
+const campagneARelire = sql<string | null>`(
+  select ${prospectionBrouillons.campagneId}
+  from ${prospectionBrouillons}
+  join ${prospectionCampagnes} on ${prospectionCampagnes.id} = ${prospectionBrouillons.campagneId}
+  where ${prospectionBrouillons.tacheId} = ${taches.id}
+    and ${prospectionBrouillons.etat} in ('pret', 'a_verifier')
+    and ${prospectionCampagnes.statut} = 'relecture'
+  order by ${prospectionBrouillons.createdAt} desc
+  limit 1
+)`;
+
 async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string) {
   const debutJour = zoned(jour, '00:00', FUSEAU);
   const finJour = zoned(decaler(jour, 1), '00:00', FUSEAU);
@@ -162,6 +175,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           entrepriseId: taches.entrepriseId,
           notes: taches.notes,
           personneId: sql<string | null>`coalesce(${taches.contactId}, ${opportunites.contactId})`,
+          campagneId: campagneARelire,
         })
         .from(taches)
         .leftJoin(

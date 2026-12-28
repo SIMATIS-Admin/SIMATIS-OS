@@ -13,6 +13,8 @@ import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
+import { reglageParDefaut } from '../prospection/campagnes.js';
+import { prospectionBrouillons, prospectionCampagnes } from '../prospection/schema.js';
 import { SOURCE_RDV_LIBRE } from '../visio/enregistrement.js';
 import { writeGoogleAppSecret } from '../secrets.js';
 import { registerCockpitRoutes } from './routes.js';
@@ -368,5 +370,43 @@ describe('Cockpit : sélection du jour', () => {
     });
     expect(r.status).toBe(400);
     expect((await tache(propre, a)).echeance?.toISOString()).toBe('2027-01-12T11:00:00.000Z');
+  });
+
+  it('ne mène à une campagne que si son mail attend une relecture', async () => {
+    const mail = async (
+      titre: string,
+      etat: 'pret' | 'a_verifier' | 'a_rediger' | 'ecarte',
+      statut: 'relecture' | 'redaction' = 'relecture',
+    ) => {
+      const tacheId = await creer(mandat, titre, { canal: 'email', type: 'email' });
+      return withInstance(t.owner.db, mandat.id, async (tx) => {
+        const [c] = await tx
+          .insert(prospectionCampagnes)
+          .values({ instanceId: mandat.id, mode: 'froid', statut, reglage: reglageParDefaut() })
+          .returning();
+        await tx.insert(prospectionBrouillons).values({
+          instanceId: mandat.id,
+          campagneId: c!.id,
+          tacheId,
+          contactNom: titre,
+          contactEmail: 'fictif@exemple.test',
+          etat,
+        });
+        return c!.id;
+      });
+    };
+    const pret = await mail('prêt', 'pret');
+    const aVerifier = await mail('à vérifier', 'a_verifier');
+    await mail('à rédiger', 'a_rediger');
+    await mail('écarté', 'ecarte');
+    await mail('en rédaction', 'pret', 'redaction');
+    const lus = new Map((await lire()).candidats.map((c) => [c.titre, c]));
+    expect(lus.get('prêt')).toMatchObject({
+      mail: 'campagne',
+      ecran: `#/se-mandat/prospection/${pret}`,
+    });
+    expect(lus.get('à vérifier')).toMatchObject({ mail: 'campagne', campagne: aVerifier });
+    for (const titre of ['à rédiger', 'écarté', 'en rédaction'])
+      expect(lus.get(titre)).toMatchObject({ mail: 'autre' });
   });
 });

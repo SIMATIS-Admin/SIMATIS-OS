@@ -70,7 +70,8 @@ export const resteEnCours = (
 // la séquence de relance ne saurait pas les écrire.
 export type Mails = {
   genre: 'mails';
-  mail: 'relance' | 'autre';
+  mail: NonNullable<CandidatCockpit['mail']>;
+  campagne?: string;
   id: string;
   espace: string;
   taches: CandidatCockpit[];
@@ -84,10 +85,11 @@ export type LigneCockpit = CandidatCockpit | Mails;
 
 export const personneDe = (c: CandidatCockpit) => c.personne ?? c.id;
 
-const cleDe = (c: CandidatCockpit) => `mails:${c.mail}:${c.espace}`;
+const cleDe = (c: CandidatCockpit) => `mails:${c.mail}:${c.campagne ?? c.espace}`;
 const nouveaux = (c: CandidatCockpit, suite: boolean): Mails => ({
   genre: 'mails',
   mail: c.mail ?? 'autre',
+  ...(c.campagne ? { campagne: c.campagne } : {}),
   id: `${cleDe(c)}${suite ? ':suite' : ''}`,
   espace: c.espace,
   taches: [],
