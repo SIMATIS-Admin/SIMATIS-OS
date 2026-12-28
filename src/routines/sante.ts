@@ -1,5 +1,4 @@
 import { desc, eq } from 'drizzle-orm';
-import { MESSAGERIES } from '../connecteurs/messagerie.js';
 import { connexions } from '../connexions/schema.js';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -8,20 +7,20 @@ import type { Instance } from '../instances/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import { concerne, ROUTINES, resume, rythme } from './params.js';
 import { heurePrevue } from './planification.js';
-import { postes } from './schema.js';
+import { FOURNISSEURS } from './prealable.js';
+import { postes, type EtatPoste } from './schema.js';
 import { dernieresExecutions, listerRoutines } from './service.js';
 
 // A runner polls every 30 s: beyond two minutes without news, it is considered stopped.
 const PRESENCE_MS = 2 * 60_000;
-// Les routines les plus longues durent un peu moins de 1 h 30 : au-delà de 2 h, une exécution ouverte est suspecte.
-const OUVERTE_SUSPECTE_MS = 2 * 3_600_000;
+// L'exécuteur arrête une routine à 50 minutes : au-delà d'une heure, une exécution ouverte est suspecte.
+const OUVERTE_SUSPECTE_MS = 3_600_000;
 const FUSEAU = 'Europe/Paris';
 
 export type Etat = 'ok' | 'attention' | 'manque';
 export type Controle = { id: string; libelle: string; etat: Etat; detail: string; action?: string };
 
 const NOM_CONNEXION = { messagerie: 'Messagerie', agenda: 'Agenda' } as const;
-const FOURNISSEURS = { messagerie: MESSAGERIES, agenda: ['google-agenda'] };
 
 const depuis = (date: Date, maintenant: Date) => {
   const min = Math.round((maintenant.getTime() - date.getTime()) / 60_000);
@@ -43,6 +42,29 @@ function prochaine(
   }
   return null;
 }
+
+const CONNEXION_CLAUDE: Record<
+  EtatPoste['claude'],
+  { etat: Etat; detail: (duree: string) => string; action?: string }
+> = {
+  ok: { etat: 'ok', detail: () => 'Session ouverte sur le Mac.' },
+  deconnecte: {
+    etat: 'manque',
+    detail: (d) =>
+      `Déconnecté depuis ${d}. Les routines attendent, elles partiront dès la reconnexion.`,
+    action: 'reconnecter',
+  },
+  limite: {
+    etat: 'attention',
+    detail: (d) =>
+      `Limite d'usage atteinte depuis ${d}. Les routines attendent, elles partiront d'elles-mêmes.`,
+  },
+  reseau: {
+    etat: 'attention',
+    detail: (d) =>
+      `Injoignable depuis ${d} : le réseau du Mac, ou Claude surchargé. Un nouvel essai a lieu toutes les 10 minutes.`,
+  },
+};
 
 // What each routine needs to run, checked one by one: runner, Claude Code, skill, connections.
 export async function santeRoutines(db: Executor, instance: Instance, maintenant = new Date()) {
@@ -76,7 +98,7 @@ export async function santeRoutines(db: Executor, instance: Instance, maintenant
             libelle: "L'exécuteur tourne sur l'ordinateur",
             etat: 'manque',
             detail: poste
-              ? `Arrêté : aucun signe de vie depuis ${depuis(poste.vuLe, maintenant)} (${poste.nom}). Les routines sont demandées mais personne ne les lance.`
+              ? `Aucun signe de vie depuis ${depuis(poste.vuLe, maintenant)} (${poste.nom}) : le Mac est éteint, en veille ou hors réseau. Les routines partiront à son réveil.`
               : "Il n'a jamais tourné : les routines sont demandées mais personne ne les lance.",
             action: 'executeur',
           };
@@ -91,6 +113,22 @@ export async function santeRoutines(db: Executor, instance: Instance, maintenant
             : "Inconnu tant que l'exécuteur n'a pas tourné.",
           action: 'claude',
         };
+
+    const session: Controle[] = poste?.etat
+      ? [
+          {
+            id: 'connexion-claude',
+            libelle: 'Claude est connecté',
+            etat: CONNEXION_CLAUDE[poste.etat.claude].etat,
+            detail: CONNEXION_CLAUDE[poste.etat.claude].detail(
+              depuis(new Date(poste.etat.depuis), maintenant),
+            ),
+            ...(CONNEXION_CLAUDE[poste.etat.claude].action
+              ? { action: CONNEXION_CLAUDE[poste.etat.claude].action }
+              : {}),
+          },
+        ]
+      : [];
 
     return {
       executeur: { actif: enVie, poste: poste?.nom ?? null, vuLe: poste?.vuLe ?? null },
@@ -152,21 +190,41 @@ export async function santeRoutines(db: Executor, instance: Instance, maintenant
                 ? `Prochaine exécution : ${quand.toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: FUSEAU })}.`
                 : `${rythme(r.cle, r.params)}.`,
             };
-        const ouverte = dernieres.find((d) => d.cle === r.cle)?.derniere ?? null;
+        const derniere = dernieres.find((d) => d.cle === r.cle)?.derniere ?? null;
         const suspecte: Controle[] =
-          ouverte?.statut === 'en_cours' &&
-          ouverte.debut &&
-          maintenant.getTime() - ouverte.debut.getTime() > OUVERTE_SUSPECTE_MS
+          derniere?.statut === 'en_cours' &&
+          derniere.debut &&
+          maintenant.getTime() - derniere.debut.getTime() > OUVERTE_SUSPECTE_MS
             ? [
                 {
                   id: 'execution',
                   libelle: 'Exécution en cours depuis longtemps',
                   etat: 'attention',
-                  detail: `Ouverte depuis ${depuis(ouverte.debut, maintenant)} : si l'exécuteur a été arrêté, elle sera fermée automatiquement au bout de 3 heures, puis la routine pourra être relancée.`,
+                  detail: `Ouverte depuis ${depuis(derniere.debut, maintenant)} : sans nouvelle du Mac, elle sera fermée puis refaite.`,
                 },
               ]
             : [];
-        const controles = [executeur, claude, skill, ...connexionsCtl, planif, ...suspecte];
+        const passage: Controle[] =
+          derniere?.statut === 'echouee'
+            ? [
+                {
+                  id: 'dernier-passage',
+                  libelle: 'Le dernier passage a échoué',
+                  etat: 'attention',
+                  detail: derniere.rapport?.echec[0] ?? 'Motif inconnu.',
+                },
+              ]
+            : [];
+        const controles = [
+          executeur,
+          claude,
+          ...session,
+          skill,
+          ...connexionsCtl,
+          planif,
+          ...suspecte,
+          ...passage,
+        ];
         const feu: Etat = controles.some((c) => c.etat === 'manque')
           ? 'manque'
           : controles.some((c) => c.etat === 'attention')
@@ -181,7 +239,7 @@ export async function santeRoutines(db: Executor, instance: Instance, maintenant
           feu,
           controles,
           etapes,
-          derniere: dernieres.find((d) => d.cle === r.cle)?.derniere ?? null,
+          derniere,
         };
       }),
     };
@@ -191,14 +249,17 @@ export async function santeRoutines(db: Executor, instance: Instance, maintenant
 // Sign of life sent by the runner at each pass.
 export async function signalerPoste(
   db: Executor,
-  p: { nom: string; claude: string | null; skills: string[] },
+  p: { nom: string; claude: string | null; skills: string[]; etat?: EtatPoste | undefined },
   maintenant = new Date(),
 ) {
+  const valeurs = {
+    vuLe: maintenant,
+    claude: p.claude,
+    skills: p.skills,
+    etat: p.etat ?? null,
+  };
   await db
     .insert(postes)
-    .values({ nom: p.nom, vuLe: maintenant, claude: p.claude, skills: p.skills })
-    .onConflictDoUpdate({
-      target: postes.nom,
-      set: { vuLe: maintenant, claude: p.claude, skills: p.skills },
-    });
+    .values({ nom: p.nom, ...valeurs })
+    .onConflictDoUpdate({ target: postes.nom, set: valeurs });
 }

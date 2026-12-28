@@ -1,5 +1,8 @@
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir, userInfo } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { claudeEstConnecte, messageArret } from './arret.js';
+import { claudeEstConnecte, lireStatutClaude, messageArret } from './arret.js';
 
 describe("message d'arrêt d'un moteur", () => {
   it('dit de reconnecter Claude quand Claude est déconnecté', async () => {
@@ -39,5 +42,23 @@ describe('claudeEstConnecte', () => {
   });
   it('répond « connecté » quand la réponse est illisible, pour ne pas accuser à tort', async () => {
     expect(await claudeEstConnecte(sortie('pas du json'))).toBe(true);
+  });
+});
+
+describe('lireStatutClaude', () => {
+  // Sans USER, Claude ne retrouve pas sa session et se dit déconnecté à tort.
+  it('donne toujours le nom de l’utilisateur à Claude, même lancé sans lui', async () => {
+    const dossier = await mkdtemp(path.join(tmpdir(), 'faux-claude-'));
+    const script = path.join(dossier, 'claude');
+    await writeFile(script, '#!/bin/sh\nprintf %s "$USER"\n');
+    await chmod(script, 0o755);
+    const avant = process.env.USER;
+    delete process.env.USER;
+    try {
+      expect(await lireStatutClaude(script)()).toBe(userInfo().username);
+    } finally {
+      if (avant !== undefined) process.env.USER = avant;
+      await rm(dossier, { recursive: true, force: true });
+    }
   });
 });

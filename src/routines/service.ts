@@ -1,11 +1,16 @@
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
-import type { Tx } from '../db.js';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { zoned } from '../connecteurs/google/creneaux.js';
+import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { withInstance } from '../db/context.js';
+import { listInstances } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
+import { jourDe } from '../pilotage/realisees.js';
 import { CLES, paramsOf, paramsSchemas, ROUTINES } from './params.js';
 import {
   executions,
   routines,
+  type CauseExecution,
   type CleRoutine,
   type Execution,
   type Rapport,
@@ -55,6 +60,23 @@ export async function getRoutine(tx: Tx, cle: CleRoutine): Promise<Routine> {
   return routine;
 }
 
+// Demande retirée par une mise en pause : ni un passage ni un échec. À la réactivation, la routine
+// repart comme si rien n'avait été demandé.
+const retiree = () => ({
+  statut: 'terminee' as const,
+  debut: null,
+  fin: new Date(),
+  etapes: [],
+  rapport: {
+    fait: ['Mise en pause avant son passage.'],
+    attente: [],
+    echec: [],
+    cause: 'pause' as const,
+  },
+  updatedAt: new Date(),
+});
+export const nonRetiree = sql`coalesce(${executions.rapport}->>'cause', '') <> 'pause'`;
+
 // Settings are checked against their bounds (e.g. quotidienne.max: 1 to 50) before being saved.
 export async function modifierRoutine(
   tx: Tx,
@@ -70,6 +92,18 @@ export async function modifierRoutine(
     .set({ actif: change.actif ?? current.actif, params, updatedAt: new Date() })
     .where(eq(routines.id, current.id))
     .returning();
+  // Une demande peut attendre le Mac toute la journée : en pause, elle ne doit plus partir.
+  if (change.actif === false)
+    await tx
+      .update(executions)
+      .set(retiree())
+      .where(
+        and(
+          eq(executions.instanceId, currentInstance),
+          eq(executions.routine, cle),
+          eq(executions.statut, 'demandee'),
+        ),
+      );
   const nom = ROUTINES.find((r) => r.cle === cle)?.nom ?? cle;
   await logEvent(tx, {
     acteur: 'pilote',
@@ -167,14 +201,17 @@ export async function noterEtape(
   return row ?? current;
 }
 
+// Une remarque (un agenda non branché, par exemple) n'est pas un échec : la routine a échoué quand
+// elle le dit, ou quand elle signale un problème sans avoir rien fait.
 export async function terminerExecution(
   tx: Tx,
   id: string,
   rapport: Rapport,
   par: string,
+  abouti: boolean = rapport.fait.length > 0 || rapport.echec.length === 0,
 ): Promise<Execution> {
   const current = await ouverte(tx, id);
-  const statut = rapport.echec.length ? 'echouee' : 'terminee';
+  const statut = abouti ? 'terminee' : 'echouee';
   const [row] = await tx
     .update(executions)
     .set({ statut, rapport, fin: new Date(), updatedAt: new Date() })
@@ -190,7 +227,13 @@ export async function terminerExecution(
 }
 
 // Marks an open run as failed with this reason (connection missing, runner crash…).
-export async function echouerExecution(tx: Tx, id: string, message: string, par: string) {
+export async function echouerExecution(
+  tx: Tx,
+  id: string,
+  message: string,
+  par: string,
+  cause?: CauseExecution,
+) {
   const current = await getExecution(tx, id);
   if (current.statut !== 'en_cours' && current.statut !== 'demandee') return current;
   return terminerExecution(
@@ -200,37 +243,87 @@ export async function echouerExecution(tx: Tx, id: string, message: string, par:
       fait: current.etapes.filter((e) => e.statut === 'fait').map((e) => e.etape),
       attente: current.rapport?.attente ?? [],
       echec: [message],
+      ...(cause ? { cause } : {}),
     },
     par,
+    false,
   );
 }
 
-// A request nobody picks up (runner stopped, computer off) would keep the routine locked for good:
-// past this delay it is closed as failed so that it can be asked again.
-export const DELAI_PRISE_MS = 15 * 60_000;
+// Rien n'a été fait et la cause va passer (Claude déconnecté, réseau coupé) : la demande reprend sa
+// place dans la file au lieu d'être perdue.
+export async function remettreEnAttente(tx: Tx, id: string): Promise<Execution> {
+  const current = await getExecution(tx, id);
+  if (current.statut !== 'en_cours') return current;
+  const { actif } = await getRoutine(tx, current.routine);
+  const [row] = await tx
+    .update(executions)
+    .set(actif ? { statut: 'demandee', debut: null, etapes: [], updatedAt: new Date() } : retiree())
+    .where(eq(executions.id, id))
+    .returning();
+  return row ?? current;
+}
+
+// Une routine à l'heure qui n'a rien à faire laisse une trace, sans lancer Claude.
+export async function noterSansLancer(
+  tx: Tx,
+  cle: CleRoutine,
+  par: string,
+  { cause, texte }: { cause: 'rien' | 'connexion'; texte: string },
+): Promise<void> {
+  await tx.insert(executions).values({
+    instanceId: currentInstance,
+    routine: cle,
+    demandePar: par,
+    statut: 'terminee',
+    // L'heure de la transaction, comme `createdAt` : la suite (nettoyage) compare les deux.
+    fin: sql`now()`,
+    rapport: { fait: [texte], attente: [], echec: [], cause },
+  });
+}
+
+const FUSEAU = 'Europe/Paris';
+
+// Une demande attend l'exécuteur : le Mac peut dormir, Claude être déconnecté. Elle est fermée le
+// lendemain, quand celle du jour prend la suite ; la marge épargne une demande faite vers minuit.
+const MARGE_VEILLE_MS = 3_600_000;
+export const MOTIF_NON_LANCEE =
+  'Pas lancée dans la journée : le Mac était éteint ou en veille, ou Claude déconnecté.';
+
+// L'envoi SalesNav agit chez un tiers, aux horaires choisis : il ne part jamais longtemps après le clic.
+export const DELAI_PRISE_SALESNAV_MS = 15 * 60_000;
 export const MOTIF_NON_PRISE =
-  "Abandonnée : l'exécuteur n'a pas pris la demande en 15 minutes. Vérifiez qu'il tourne sur l'ordinateur, puis relancez.";
+  "Abandonné : le Mac n'a pas pris la demande en 15 minutes. Rien n'a été envoyé, vous pouvez recommencer.";
 
 export async function abandonnerNonPrises(tx: Tx, maintenant = new Date()): Promise<number> {
-  const perimees = await tx
-    .select({ id: executions.id })
+  const debutJour = zoned(jourDe(maintenant, FUSEAU), '00:00', FUSEAU);
+  const attente = await tx
+    .select({ id: executions.id, routine: executions.routine, createdAt: executions.createdAt })
     .from(executions)
-    .where(
-      and(
-        eq(executions.instanceId, currentInstance),
-        eq(executions.statut, 'demandee'),
-        lt(executions.createdAt, new Date(maintenant.getTime() - DELAI_PRISE_MS)),
-      ),
+    .where(and(eq(executions.instanceId, currentInstance), eq(executions.statut, 'demandee')));
+  const perimees = attente.filter(({ routine, createdAt }) => {
+    const age = maintenant.getTime() - createdAt.getTime();
+    return routine === 'salesnav'
+      ? age > DELAI_PRISE_SALESNAV_MS
+      : createdAt < debutJour && age > MARGE_VEILLE_MS;
+  });
+  for (const { id, routine } of perimees)
+    await echouerExecution(
+      tx,
+      id,
+      routine === 'salesnav' ? MOTIF_NON_PRISE : MOTIF_NON_LANCEE,
+      'planification',
+      'mac',
     );
-  for (const { id } of perimees) await echouerExecution(tx, id, MOTIF_NON_PRISE, 'planification');
   return perimees.length;
 }
 
-// A run started but never closed (runner killed, computer off mid-run) would also lock its routine
-// for good. The runner stops a run after 2 hours; past 3 hours without a report the server closes it.
-export const DELAI_EXECUTION_MS = 3 * 3_600_000;
-export const MOTIF_PERIMEE =
-  "Abandonnée : exécution ouverte depuis plus de 3 heures sans rapport (exécuteur arrêté ou lancement figé). Vérifiez l'exécuteur, puis relancez.";
+// A run started but never closed (runner killed, computer off mid-run) would lock its routine. The
+// runner stops a run after 50 minutes and its token lives one hour: past 70 minutes nothing can
+// report any more, the server closes it.
+export const DELAI_EXECUTION_MS = 70 * 60_000;
+export const MOTIF_INTERROMPUE =
+  "Interrompue avant la fin : le Mac s'est mis en veille ou l'exécuteur s'est arrêté.";
 
 export async function abandonnerEnCoursPerimees(tx: Tx, maintenant = new Date()): Promise<number> {
   const perimees = await tx
@@ -243,6 +336,39 @@ export async function abandonnerEnCoursPerimees(tx: Tx, maintenant = new Date())
         lt(executions.debut, new Date(maintenant.getTime() - DELAI_EXECUTION_MS)),
       ),
     );
-  for (const { id } of perimees) await echouerExecution(tx, id, MOTIF_PERIMEE, 'planification');
+  for (const { id } of perimees)
+    await echouerExecution(tx, id, MOTIF_INTERROMPUE, 'planification', 'interrompue');
   return perimees.length;
+}
+
+// Le signe de vie part à côté des séries : une exécution prise à l'instant peut y manquer.
+const MARGE_PRISE_MS = 2 * 60_000;
+
+// L'exécuteur annonce ce qu'il a en main : le reste, « en cours » sans lui, ne finira jamais. Il n'y
+// a qu'un exécuteur ; un second fermerait les exécutions du premier.
+export async function fermerOrphelines(
+  db: Database,
+  enMain: string[],
+  maintenant = new Date(),
+): Promise<number> {
+  let fermees = 0;
+  for (const instance of await listInstances(db)) {
+    fermees += await withInstance(db, instance.id, async (tx) => {
+      const enCours = await tx
+        .select({ id: executions.id })
+        .from(executions)
+        .where(
+          and(
+            eq(executions.instanceId, currentInstance),
+            eq(executions.statut, 'en_cours'),
+            lt(executions.debut, new Date(maintenant.getTime() - MARGE_PRISE_MS)),
+          ),
+        );
+      const perdues = enCours.filter(({ id }) => !enMain.includes(id));
+      for (const { id } of perdues)
+        await echouerExecution(tx, id, MOTIF_INTERROMPUE, 'planification', 'interrompue');
+      return perdues.length;
+    });
+  }
+  return fermees;
 }

@@ -50,7 +50,7 @@ function buildServer({ jeton, instance }: ResolvedToken, deps: McpDeps): McpServ
             if (error instanceof RoutineArretee && error.executionId) {
               const id = error.executionId;
               await withInstance(deps.db, instance.id, (tx) =>
-                echouerExecution(tx, id, error.message, acteur),
+                echouerExecution(tx, id, error.message, acteur, 'connexion'),
               ).catch(() => undefined);
             }
             return asError(error);

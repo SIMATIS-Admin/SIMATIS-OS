@@ -1,8 +1,8 @@
-import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { creneauxLibres, zoned, type CreneauxOptions } from '../connecteurs/google/creneaux.js';
 import { freeBusy } from '../connecteurs/google/google.js';
-import { MESSAGERIES, messagerieDe } from '../connecteurs/messagerie.js';
+import { messagerieDe } from '../connecteurs/messagerie.js';
 import { connexions, type Kind } from '../connexions/schema.js';
 import { ETAPES_TAUX, SOURCE_TAUX_MAX } from '../cockpit/objectif.js';
 import { contexteObjectif, proposerTauxEstimes } from '../cockpit/service.js';
@@ -11,13 +11,14 @@ import { INACTIVITE_DEFAUT, rdvDeLAffaire } from '../crm/pipeline.js';
 import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
-import { decaler, jourDe } from '../pilotage/realisees.js';
+import { jourDe } from '../pilotage/realisees.js';
 import '../pilotage/types-propositions.js';
 import '../conversion/types-rdv.js';
 import { propositions } from '../propositions/schema.js';
 import { propose } from '../propositions/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { concerne, paramsOf, ROUTINES, rythme } from './params.js';
+import { FOURNISSEURS, tachesDeRelance, type Connexion } from './prealable.js';
 import { cleOf, getRoutine, noterEtape, RoutineArretee, terminerExecution } from './service.js';
 
 // Tools the Claude skills use during a routine run. They only see the token's instance, and a
@@ -25,10 +26,6 @@ import { cleOf, getRoutine, noterEtape, RoutineArretee, terminerExecution } from
 
 const FUSEAU = 'Europe/Paris';
 const NOMS: Record<Kind, string> = { crm: 'CRM', messagerie: 'Messagerie', agenda: 'Agenda' };
-const FOURNISSEURS: Partial<Record<Kind, string[]>> = {
-  messagerie: MESSAGERIES,
-  agenda: ['google-agenda'],
-};
 const execution = z.uuid().optional().describe("Identifiant de l'exécution de routine en cours");
 
 // Without an execution id, a missing connection fails this tool only: the run goes on.
@@ -42,7 +39,7 @@ export async function connexion(ctx: ToolCtx, kind: Kind, executionId?: string) 
   if (
     !c ||
     c.etat === 'non_configuree' ||
-    (!FOURNISSEURS[kind]?.includes(c.fournisseur) && !fictif)
+    (!(kind in FOURNISSEURS && FOURNISSEURS[kind as Connexion].includes(c.fournisseur)) && !fictif)
   ) {
     if (!executionId) throw new Error(`${NOMS[kind]} non configurée pour ${ctx.instance.nom}.`);
     throw new RoutineArretee(
@@ -105,48 +102,11 @@ registerTool({
     const p = paramsOf('quotidienne', (await getRoutine(tx, 'quotidienne')).params);
     const canaux = input.canaux ?? p.canaux;
     const jour = jourDe(new Date(), FUSEAU);
-    const rows = await tx
-      .select({
-        id: taches.id,
-        titre: taches.titre,
-        canal: taches.canal,
-        echeance: taches.echeance,
-        prepare: taches.prepare,
-        contactId: taches.contactId,
-        contact: contacts.nom,
-        email: contacts.email,
-        entreprise: entreprises.nom,
-        opportunite: opportunites.titre,
-      })
-      .from(taches)
-      .leftJoin(
-        contacts,
-        and(eq(contacts.id, taches.contactId), eq(contacts.instanceId, currentInstance)),
-      )
-      .leftJoin(
-        entreprises,
-        and(eq(entreprises.id, contacts.entrepriseId), eq(entreprises.instanceId, currentInstance)),
-      )
-      .leftJoin(
-        opportunites,
-        and(
-          eq(opportunites.id, taches.opportuniteId),
-          eq(opportunites.instanceId, currentInstance),
-        ),
-      )
-      .where(
-        and(
-          eq(taches.instanceId, currentInstance),
-          isNull(taches.faitAt),
-          lt(taches.echeance, zoned(decaler(jour, 1), '00:00', FUSEAU)),
-          gte(
-            taches.echeance,
-            zoned(decaler(jour, -(input.retardMaxJours ?? p.retard)), '00:00', FUSEAU),
-          ),
-        ),
-      )
-      .orderBy(taches.echeance);
-    return rows.filter((t) => (canaux as string[]).includes(t.canal)).slice(0, 200);
+    return tachesDeRelance(tx, {
+      canaux,
+      retardMaxJours: input.retardMaxJours ?? p.retard,
+      jour,
+    });
   },
 });
 
@@ -431,16 +391,17 @@ registerTool({
 registerTool({
   name: 'rapport_routine',
   description:
-    'Termine la routine en cours avec son rapport : ce qui est fait, ce qui attend le pilote, ce qui a échoué.',
+    "Termine la routine en cours avec son rapport : ce qui est fait, ce qui attend le pilote, ce qui a échoué. `abouti` : false seulement si le travail principal n'a pas pu être fait (par exemple aucun message lu, faute de navigateur) ; true sinon, même avec des remarques.",
   input: z.object({
     executionId: z.uuid(),
+    abouti: z.boolean().optional(),
     fait: z.array(z.string().max(500)).max(50),
     attente: z.array(z.string().max(500)).max(50),
     echec: z.array(z.string().max(500)).max(50),
   }),
   scope: 'instance',
-  handler: async ({ tx, acteur }, { executionId, ...rapport }) => {
-    const e = await terminerExecution(tx, executionId, rapport, acteur);
+  handler: async ({ tx, acteur }, { executionId, abouti, ...rapport }) => {
+    const e = await terminerExecution(tx, executionId, rapport, acteur, abouti);
     return { statut: e.statut };
   },
 });

@@ -26,7 +26,24 @@ export type CleRoutine =
   | 'tri';
 export type StatutExecution = 'demandee' | 'en_cours' | 'terminee' | 'echouee';
 export type EtapeExecution = { etape: string; statut: 'en_cours' | 'fait' | 'echec'; at: string };
-export type Rapport = { fait: string[]; attente: string[]; echec: string[] };
+// Pourquoi une exécution s'est arrêtée, ou n'est pas partie. Absente quand la routine est allée au
+// bout, et sur les exécutions d'avant décembre 2026.
+export type CauseExecution =
+  | 'mac'
+  | 'interrompue'
+  | 'delai'
+  | 'arret'
+  | 'skill'
+  | 'engagement'
+  | 'connexion'
+  | 'rien'
+  | 'pause';
+export type Rapport = {
+  fait: string[];
+  attente: string[];
+  echec: string[];
+  cause?: CauseExecution;
+};
 
 // One row per routine and instance: on/off switch, settings, and the Claude skill it runs.
 export const routines = pgTable(
@@ -100,6 +117,15 @@ export const executions = pgTable(
 export type Routine = typeof routines.$inferSelect;
 export type Execution = typeof executions.$inferSelect;
 
+// Ce que l'exécuteur sait de Claude sur son poste. `depuis` : début de l'état actuel.
+export const ETATS_CLAUDE = ['ok', 'deconnecte', 'limite', 'reseau'] as const;
+export type EtatPoste = {
+  claude: (typeof ETATS_CLAUDE)[number];
+  depuis: string;
+  // Fin de la session Claude, quand elle est connue.
+  expireLe?: string | undefined;
+};
+
 // Workstations running the routine runner: last sign of life, Claude Code version, installed skills.
 // Not instance data: one runner serves every instance of the workstation.
 export const postes = pgTable('postes', {
@@ -107,6 +133,8 @@ export const postes = pgTable('postes', {
   vuLe: timestamp('vu_le', { withTimezone: true }).notNull(),
   claude: text('claude'),
   skills: jsonb('skills').$type<string[]>().notNull().default([]),
+  // Vide tant qu'un exécuteur récent ne s'est pas signalé.
+  etat: jsonb('etat').$type<EtatPoste>(),
 });
 
 export type Poste = typeof postes.$inferSelect;

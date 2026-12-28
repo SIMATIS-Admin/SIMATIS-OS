@@ -37,6 +37,8 @@ import { registerDevisPreparationRunnerRoutes } from '../conversion/devis-prepar
 import { registerMarketingRunnerRoutes } from '../marketing/retouches.routes.js';
 import { registerResumeRunnerRoutes } from '../visio/resume.routes.js';
 import { ROUTINES } from './params.js';
+import { connexionsAbsentes } from './prealable.js';
+import { ETATS_CLAUDE } from './schema.js';
 import { signalerPoste } from './sante.js';
 import type { FileDictees } from '../dictee/file.js';
 import { registerDicteeRunnerRoutes } from '../dictee/routes.js';
@@ -44,7 +46,10 @@ import {
   DejaEnCours,
   demarrerExecution,
   echouerExecution,
+  fermerOrphelines,
+  getExecution,
   getRoutine,
+  remettreEnAttente,
   RoutineInconnue,
 } from './service.js';
 
@@ -135,18 +140,29 @@ export function registerRunnerApi(
     nom: z.string().trim().min(1).max(200),
     claude: z.string().max(200).nullable(),
     skills: z.array(z.string().max(200)).max(500),
+    // Facultatifs : un exécuteur plus ancien que le serveur ne les envoie pas.
+    enMain: z.array(z.uuid()).max(50).optional(),
+    etat: z
+      .object({
+        claude: z.enum(ETATS_CLAUDE),
+        depuis: z.iso.datetime(),
+        expireLe: z.iso.datetime().optional(),
+      })
+      .optional(),
   });
   app.post<{ Body: unknown }>('/api/runner/presence', async (request, reply) => {
     if (!(await auth(request, reply))) return reply;
     const parsed = presence.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Présence invalide' });
-    await signalerPoste(db, parsed.data);
+    const { enMain, ...poste } = parsed.data;
+    await signalerPoste(db, poste);
+    if (enMain) await fermerOrphelines(db, enMain);
     return { ok: true };
   });
 
   app.get('/api/runner/demandes', async (request, reply) => {
     if (!(await auth(request, reply))) return reply;
-    const out = [];
+    const out: { ordre: [number, number]; demande: object }[] = [];
     for (const instance of await listInstances(db)) {
       const rows = await withInstance(db, instance.id, (tx) =>
         tx
@@ -157,32 +173,41 @@ export function registerRunnerApi(
           ),
       );
       for (const e of rows) {
-        const skill = await withInstance(
-          db,
-          instance.id,
-          async (tx) => (await getRoutine(tx, e.routine)).skill,
-        );
+        const { skill, absentes } = await withInstance(db, instance.id, async (tx) => ({
+          skill: (await getRoutine(tx, e.routine)).skill,
+          absentes: await connexionsAbsentes(tx, instance),
+        }));
         out.push({
-          id: e.id,
-          instance: instance.slug,
-          nom: instance.nom,
-          routine: e.routine,
-          libelle: ROUTINES.find((r) => r.cle === e.routine)?.nom ?? e.routine,
-          skill,
-          // A demo never gets the second brain, whatever its routine.
-          cerveau:
-            ROUTINES.find((r) => r.cle === e.routine)?.cerveau === true &&
-            instance.type !== 'prospect',
+          ordre: [e.demandePar === 'pilote' ? 0 : 1, e.createdAt.getTime()],
+          demande: {
+            id: e.id,
+            instance: instance.slug,
+            nom: instance.nom,
+            routine: e.routine,
+            libelle: ROUTINES.find((r) => r.cle === e.routine)?.nom ?? e.routine,
+            skill,
+            absentes,
+            // A demo never gets the second brain, whatever its routine.
+            cerveau:
+              ROUTINES.find((r) => r.cle === e.routine)?.cerveau === true &&
+              instance.type !== 'prospect',
+          },
         });
       }
     }
-    return out;
+    // Le pilote attend devant l'écran : sa demande passe avant celles de la planification.
+    return out
+      .sort((a, b) => a.ordre[0] - b.ordre[0] || a.ordre[1] - b.ordre[1])
+      .map((x) => x.demande);
   });
 
   const corps = z.object({
     instance: z.string(),
     tokenId: z.uuid().optional(),
     erreur: z.string().max(2000).optional(),
+    cause: z.enum(['interrompue', 'delai', 'arret', 'skill', 'engagement']).optional(),
+    // Rien n'a été fait et la cause va passer : la demande reprend sa place.
+    remettre: z.boolean().optional(),
   });
   type Route = { Params: { id: string }; Body: unknown };
 
@@ -217,14 +242,35 @@ export function registerRunnerApi(
     const instance = parsed.success ? await getInstanceBySlug(db, parsed.data.instance) : null;
     if (!parsed.success || !instance) return reply.code(404).send({ error: 'Instance inconnue' });
     if (parsed.data.tokenId) await revokeToken(db, parsed.data.tokenId);
-    const execution = await withInstance(db, instance.id, (tx) =>
-      echouerExecution(
-        tx,
-        request.params.id,
-        parsed.data.erreur ?? "La routine s'est arrêtée sans rapport.",
-        'runner',
-      ),
-    );
+    const { erreur, cause, remettre } = parsed.data;
+    let execution;
+    try {
+      execution = await withInstance(db, instance.id, async (tx) => {
+        const { id } = request.params;
+        const entamee = (await getExecution(tx, id)).etapes.some((e) => e.statut === 'fait');
+        if (remettre && !entamee) return remettreEnAttente(tx, id);
+        if (remettre)
+          return echouerExecution(
+            tx,
+            id,
+            'Claude s’est arrêté en cours de route : limite d’usage, connexion ou réseau.',
+            'runner',
+            'interrompue',
+          );
+        // Seul le rapport manque à une routine entamée : la refaire doublerait son travail.
+        const parDefaut = erreur || !entamee ? 'arret' : undefined;
+        return echouerExecution(
+          tx,
+          id,
+          erreur ?? "La routine s'est arrêtée sans rapport.",
+          'runner',
+          cause ?? parDefaut,
+        );
+      });
+    } catch (error) {
+      if (error instanceof RoutineInconnue) return reply.code(404).send({ error: error.message });
+      throw error;
+    }
     return { statut: execution.statut };
   });
 
