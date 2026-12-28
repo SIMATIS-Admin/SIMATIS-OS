@@ -40,7 +40,18 @@ export type ConversationMail = {
   messages: MessageMail[];
   attendReponse: boolean;
   lien: string;
+  contact: ContactConversation;
+  // Ses derniers échanges, hors celui-ci.
+  autres: LigneMail[];
 };
+export type ContactConversation =
+  // `choisi` : à la main, plutôt que par son adresse.
+  | { etat: 'connu'; id: string; nom: string; choisi: boolean }
+  // Plusieurs fiches ont cette adresse.
+  | { etat: 'plusieurs'; candidats: { id: string; nom: string; entreprise: string | null }[] }
+  | { etat: 'inconnu'; nom: string | null; adresse: string; prenom: string; nomFamille: string }
+  // Mail automatique, ou échange avec soi-même.
+  | { etat: 'aucun' };
 export type LibelleMail = {
   id: string;
   nom: string;
@@ -93,6 +104,13 @@ export const marquerSansReponse = (slug: string, id: string, oui: boolean) =>
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ oui }),
+  });
+// null : retour au choix automatique.
+export const choisirContact = (slug: string, id: string, contactId: string | null) =>
+  request<object>(`${conversation(slug, id)}/contact`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ contactId }),
   });
 // Images placées dans le texte, par identifiant.
 export const fetchImagesMail = (slug: string, id: string) =>

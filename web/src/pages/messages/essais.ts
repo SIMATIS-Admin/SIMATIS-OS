@@ -1,6 +1,7 @@
 import type {
   BoiteCopiee,
   ColonneMails,
+  ConversationMail,
   LibelleMail,
   LigneMail,
   MessageMail,
@@ -58,5 +59,14 @@ export const messageMail = (id: string, plus: Partial<MessageMail> = {}): Messag
   html: null,
   tronque: false,
   pieces: [],
+  ...plus,
+});
+export const conversationMail = (plus: Partial<ConversationMail> = {}): ConversationMail => ({
+  ligne: ligneMail('b', { objet: 'Étude du site' }),
+  messages: [messageMail('m1')],
+  attendReponse: false,
+  lien: 'https://mail.google.com/mail/#all/f1',
+  contact: { etat: 'aucun' },
+  autres: [],
   ...plus,
 });

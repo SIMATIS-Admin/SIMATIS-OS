@@ -9,6 +9,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
+import { choisirContact } from './fiche.js';
 import { sourceGmail } from './gmail.js';
 import {
   colonne,
@@ -189,6 +190,20 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
         sansReponse(tx, id, demande.data.oui),
       );
       return fait ? reply.code(204).send() : null;
+    }),
+  );
+
+  app.put<Element>(
+    '/api/i/:slug/mails/conversations/:id/contact',
+    surElement(async ({ instance, id, body, reply }) => {
+      const demande = z.object({ contactId: z.uuid().nullable() }).safeParse(body);
+      if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
+      const fait = await withInstance(db, instance.id, (tx) =>
+        choisirContact(tx, id, demande.data.contactId),
+      );
+      return fait
+        ? reply.code(204).send()
+        : reply.code(404).send({ error: 'Conversation ou contact introuvable' });
     }),
   );
 

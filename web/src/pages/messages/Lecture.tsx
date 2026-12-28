@@ -16,6 +16,8 @@ import { CorpsHtml, CorpsTexte } from './Corps.js';
 import { Etiquette } from './Etiquette.js';
 import { Silhouettes } from './Liste.js';
 import { adresseMail } from './onglets.js';
+import { aUnRetard, Volet } from './Volet.js';
+import { useFiche, useVolet } from './useFiche.js';
 import { initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
 
 type Props = {
@@ -51,6 +53,9 @@ export function Lecture({
   const [echec, setEchec] = useState<'absente' | 'panne' | null>(null);
   const [retiree, setRetiree] = useState(false);
   const [refus, setRefus] = useState(false);
+  const [volet, setVolet] = useVolet();
+  const [demandee, setDemandee] = useState(false);
+  const boutonFiche = useRef<HTMLButtonElement>(null);
   const titre = useRef<HTMLHeadingElement>(null);
   const defile = useRef<HTMLDivElement>(null);
   const jeton = useRef(0);
@@ -59,14 +64,24 @@ export function Lecture({
     const mien = ++jeton.current;
     try {
       const c = await fetchConversation(slug, id);
-      if (mien !== jeton.current) return;
-      setLue(c);
-      setEchec(null);
+      if (mien === jeton.current) {
+        setLue(c);
+        setEchec(null);
+      }
+      return c;
     } catch (e) {
-      if (mien !== jeton.current) return;
-      setEchec(e instanceof ApiError && e.status === 404 ? 'absente' : 'panne');
+      if (mien === jeton.current)
+        setEchec(e instanceof ApiError && e.status === 404 ? 'absente' : 'panne');
+      return null;
     }
   }, [slug, id]);
+  const fiche = useFiche(slug, lue?.contact.etat === 'connu' ? lue.contact.id : null, tour);
+  const enRetard = !volet && aUnRetard(fiche.fiche);
+  const montrer = (ouvert: boolean) => {
+    setVolet(ouvert);
+    setDemandee(ouvert);
+    if (!ouvert) boutonFiche.current?.focus();
+  };
   useEffect(() => {
     void charger();
   }, [charger, tour]);
@@ -139,6 +154,21 @@ export function Lecture({
       >
         <Icon name="apres" />
       </button>
+      {lue && !echec && (
+        <button
+          ref={boutonFiche}
+          type="button"
+          className="mails-fiche"
+          aria-expanded={volet}
+          aria-label={enRetard ? 'Fiche, une tâche est en retard' : 'Fiche'}
+          title={enRetard ? 'Une tâche est en retard' : undefined}
+          onClick={() => montrer(!volet)}
+        >
+          <Icon name="personne" />
+          Fiche
+          {enRetard && <i aria-hidden="true" />}
+        </button>
+      )}
     </div>
   );
 
@@ -180,70 +210,83 @@ export function Lecture({
   const { ligne, messages, lien } = lue;
   const attend = lue.attendReponse && !retiree;
   return (
-    <section className="mails-lecture" aria-label={objetDe(ligne)}>
-      {outils}
-      <div className="mails-defile" ref={defile}>
-        <div className="mails-fil">
-          <header>
-            <h2 ref={titre} tabIndex={-1}>
-              {objetDe(ligne)}
-            </h2>
-            {ligne.suivi && (
-              <span className="mails-suivi">
-                <Icon name="star" />
-                <span className="sr-only">Suivi</span>
-              </span>
-            )}
-            <p>
-              {libelles
-                .filter((l) => ligne.libelles.includes(l.id))
-                .map((l) => (
-                  <Etiquette key={l.id} libelle={l} />
-                ))}
-            </p>
-          </header>
-          {messages.map((m, i) => (
-            <Message
-              key={m.id}
-              slug={slug}
-              m={m}
-              moi={moi}
-              ouvertAuDepart={i === messages.length - 1}
-            />
-          ))}
-          <div className="mails-actions">
-            <a
-              className={`btn${attend ? ' primary' : ''}`}
-              href={lien}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Répondre dans Gmail
-              <Icon name="external" />
-              <span className="sr-only">(nouvel onglet)</span>
-            </a>
-            {attend && (
-              <button type="button" className="btn ghost" onClick={() => void repondu(true)}>
-                Pas de réponse à faire
-              </button>
-            )}
-            {retiree && (
-              <p role="status">
-                <span>Retiré de « À répondre ».</span>{' '}
-                <button type="button" className="mails-lien" onClick={() => void repondu(false)}>
-                  Annuler
+    <>
+      <section className="mails-lecture" aria-label={objetDe(ligne)}>
+        {outils}
+        <div className="mails-defile" ref={defile}>
+          <div className="mails-fil">
+            <header>
+              <h2 ref={titre} tabIndex={-1}>
+                {objetDe(ligne)}
+              </h2>
+              {ligne.suivi && (
+                <span className="mails-suivi">
+                  <Icon name="star" />
+                  <span className="sr-only">Suivi</span>
+                </span>
+              )}
+              <p>
+                {libelles
+                  .filter((l) => ligne.libelles.includes(l.id))
+                  .map((l) => (
+                    <Etiquette key={l.id} libelle={l} />
+                  ))}
+              </p>
+            </header>
+            {messages.map((m, i) => (
+              <Message
+                key={m.id}
+                slug={slug}
+                m={m}
+                moi={moi}
+                ouvertAuDepart={i === messages.length - 1}
+              />
+            ))}
+            <div className="mails-actions">
+              <a
+                className={`btn${attend ? ' primary' : ''}`}
+                href={lien}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Répondre dans Gmail
+                <Icon name="external" />
+                <span className="sr-only">(nouvel onglet)</span>
+              </a>
+              {attend && (
+                <button type="button" className="btn ghost" onClick={() => void repondu(true)}>
+                  Pas de réponse à faire
                 </button>
+              )}
+              {retiree && (
+                <p role="status">
+                  <span>Retiré de « À répondre ».</span>{' '}
+                  <button type="button" className="mails-lien" onClick={() => void repondu(false)}>
+                    Annuler
+                  </button>
+                </p>
+              )}
+            </div>
+            {refus && (
+              <p role="alert" className="mails-erreur">
+                Votre choix n’a pas été enregistré. Réessayez dans un instant.
               </p>
             )}
           </div>
-          {refus && (
-            <p role="alert" className="mails-erreur">
-              Votre choix n’a pas été enregistré. Réessayez dans un instant.
-            </p>
-          )}
         </div>
-      </div>
-    </section>
+      </section>
+      {volet && (
+        <Volet
+          slug={slug}
+          vue={lue}
+          libelles={libelles}
+          fiche={fiche}
+          demandee={demandee}
+          onFermer={() => montrer(false)}
+          relire={charger}
+        />
+      )}
+    </>
   );
 }
 

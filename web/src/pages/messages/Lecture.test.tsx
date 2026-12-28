@@ -10,13 +10,8 @@ vi.mock('../../messages.js', () => ({
 }));
 
 import { ApiError } from '../../api.js';
-import {
-  fetchConversation,
-  fetchImagesMail,
-  marquerSansReponse,
-  type ConversationMail,
-} from '../../messages.js';
-import { libelleMail, ligneMail, messageMail } from './essais.js';
+import { fetchConversation, fetchImagesMail, marquerSansReponse } from '../../messages.js';
+import { conversationMail as conversation, libelleMail, ligneMail, messageMail } from './essais.js';
 import { Lecture } from './Lecture.js';
 
 type Props = Partial<Parameters<typeof Lecture>[0]>;
@@ -35,13 +30,6 @@ const ecran = (p: Props = {}) => (
     {...p}
   />
 );
-const conversation = (plus: Partial<ConversationMail> = {}): ConversationMail => ({
-  ligne: ligneMail('b', { objet: 'Étude du site' }),
-  messages: [messageMail('m1')],
-  attendReponse: false,
-  lien: 'https://mail.google.com/mail/#all/f1',
-  ...plus,
-});
 const cadres = () => [...document.querySelectorAll('iframe')];
 const contenu = () => cadres().map((c) => c.getAttribute('srcdoc') ?? '');
 
