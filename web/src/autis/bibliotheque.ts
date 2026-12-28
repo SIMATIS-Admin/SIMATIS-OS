@@ -1,4 +1,12 @@
-import { api, ErreurAPI, json, type Brouillon, type EtatServeur, type Note } from './types.js';
+import {
+  api,
+  ErreurAPI,
+  json,
+  type Brouillon,
+  type EtatServeur,
+  type FicheAutis,
+  type Note,
+} from './types.js';
 import type { DossiersAutis } from './types.js';
 import type { Stockage } from './stockage.js';
 type Appel = typeof api;
@@ -281,6 +289,25 @@ export class BibliothequeAutis {
         dossierId: retour.dossierId,
         modifieLe: retour.modifieLe,
       });
+    });
+  }
+  chercherFiches(q: string) {
+    return this.appeler<(FicheAutis & { detail: string })[]>(`/fiches?q=${encodeURIComponent(q)}`);
+  }
+  async rattacher(id: string, fiche: FicheAutis | null) {
+    await this.versOS(id, 'fiche', { fiche: fiche && { type: fiche.type, id: fiche.id } });
+  }
+  async creerTache(id: string, tache: { action: string; titre: string; echeance: string | null }) {
+    await this.versOS(id, 'taches', tache);
+  }
+  private async versOS(id: string, route: 'fiche' | 'taches', corps: object) {
+    await this.sauver();
+    return this.operation(async () => {
+      if (!this.notes.has(id) || !this.connecte)
+        throw new Error('Reconnectez cet appareil pour joindre l’OS.');
+      const { fiche, taches } = await this.appeler<Note>(`/notes/${id}/${route}`, json(corps));
+      // Seul le lien change : une saisie commencée pendant la requête reste intacte.
+      await this.enregistrer({ ...this.notes.get(id)!, fiche, taches });
     });
   }
   async renommer(id: string, titre: string) {

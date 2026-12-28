@@ -7,6 +7,7 @@ import { access } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { transcrireMorceaux } from '../runner/transcription.js';
 import { lancerDictee } from '../runner/dictee.js';
+import { creerLienOS } from './os.js';
 import { NotesAutis } from './store.js';
 import { ExportCerveauAutis } from './cerveau.js';
 import { registerAutisRoutes } from './routes.js';
@@ -52,9 +53,15 @@ export async function registerAutis(
   registerAutisRoutes(
     app,
     notes,
-    () => ({ transcription, cerveau, relecture: !!relire }),
+    () => ({
+      transcription,
+      cerveau,
+      relecture: !!relire,
+      ...(db && env.AUTIS_VISIOS_INSTANCE ? { os: env.AUTIS_VISIOS_INSTANCE } : {}),
+    }),
     env.AUTIS_CERVEAU_DIR,
     reglages,
+    db && env.AUTIS_VISIOS_INSTANCE ? creerLienOS(db, env.AUTIS_VISIOS_INSTANCE) : null,
   );
   const travailleur = new TravailleurAutis(
     notes,

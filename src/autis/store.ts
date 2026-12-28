@@ -45,7 +45,12 @@ export const nomAutomatique = (n: { titre: string; creeLe: string }) => {
     ['', 'Note vocale'].includes(n.titre)
   );
 };
+/** Fiche de l’OS à laquelle la note est rattachée ; `nom` évite une lecture à chaque affichage. */
+export type FicheAutis = { type: 'entreprise' | 'contact'; id: string; nom: string };
 export type NoteAutis = {
+  fiche?: FicheAutis | null;
+  /** Tâches créées dans l’OS ; `action` est la ligne de la synthèse, qui empêche les doublons. */
+  taches?: { action: string; id: string; titre: string }[];
   dossierId?: string | null;
   nature?: 'idee' | 'reunion' | 'session';
   parties?: { id: string; titre: string; creeLe: string; debut: number; nombre: number }[];
