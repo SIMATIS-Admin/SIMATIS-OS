@@ -7,6 +7,8 @@ import { classerTache, SEANCES, type CleSeance, type TacheOuverte } from './prog
 
 const FUSEAU = 'Europe/Paris';
 export const DUREE_SUJET = 5;
+// Relire un mail déjà rédigé, au lieu de l'écrire.
+const DUREE_RELECTURE = 2;
 
 export type TacheCandidate = TacheOuverte & {
   slug: string;
@@ -20,6 +22,8 @@ export type TacheCandidate = TacheOuverte & {
   personneId: string | null;
   // Campagne dont la relecture attend le mail de cette tâche.
   campagneId: string | null;
+  // Dernier devis en brouillon de son affaire.
+  devisId: string | null;
   // La routine a préparé cette relance, ou la préparera.
   relance: 'prete' | 'attendue' | null;
   notes: string | null;
@@ -51,12 +55,16 @@ export type Candidat = {
   ecran?: string;
   fiche?: string;
   mission?: boolean;
+  // Appel à une personne connue : l'écran ouvre sa fiche d'appel.
+  appel?: true;
   // Mail à regrouper avec ceux du même espace : une heure fixée ou une mission garde sa carte. Sans
   // personne liée, ce n'est pas une relance : l'OS ne saurait ni à qui ni quoi écrire.
   // « campagne » : le mail est déjà rédigé, il attend sa relecture dans la campagne.
   // « prete », « attendue » : la routine de relance l'a préparé, ou le préparera.
   mail?: 'relance' | 'prete' | 'attendue' | 'autre' | 'campagne';
   campagne?: string;
+  // Mail à heure fixée : il garde sa ligne, et s'écrit sur place.
+  ecrire?: true;
   // À qui l'on écrit : deux tâches pour la même personne ne font qu'un mail.
   personne?: string;
   // Ce que la tâche dit de faire, faute de personne (adresse, brouillon déjà prêt). HTML possible.
@@ -89,6 +97,14 @@ const mailDe = (t: TacheCandidate): Pick<Candidat, 'mail' | 'personne'> => {
   return t.personneId
     ? { mail: t.relance ?? 'relance', personne: t.personneId }
     : { mail: 'autre' };
+};
+
+const ecranDe = (t: TacheCandidate): Pick<Candidat, 'campagne' | 'ecran'> => {
+  if (t.campagneId)
+    return { campagne: t.campagneId, ecran: `#/${t.slug}/prospection/ouvrir/${t.campagneId}` };
+  return t.devisId && /devis|proposition/i.test(t.titre)
+    ? { ecran: `#/${t.slug}/devis/ouvrir/${t.devisId}` }
+    : {};
 };
 
 // Les rangs de la spec, du plus pressé au moins pressé. Un mail en retard n'est pas une urgence :
@@ -128,17 +144,24 @@ export function trierCandidats(e: EntreesSelection): Candidat[] {
         sourceId: t.id,
         espace: t.slug,
         titre: t.titre,
-        minutes: classerTache(t).minutes,
+        minutes:
+          t.dureeMinutes === null && (t.campagneId || t.relance === 'prete')
+            ? DUREE_RELECTURE
+            : classerTache(t).minutes,
         estimee: t.dureeMinutes === null,
         urgence,
         echeance: t.echeance?.toISOString() ?? null,
         echeanceChoisie: t.echeanceChoisie,
         ...(fiche ? { fiche } : {}),
         ...(t.mission ? { mission: true } : {}),
-        ...(t.campagneId
-          ? { campagne: t.campagneId, ecran: `#/${t.slug}/prospection/ouvrir/${t.campagneId}` }
+        ...ecranDe(t),
+        ...(t.type === 'appel' && t.personneId && !t.mission
+          ? { appel: true as const, personne: t.personneId }
           : {}),
         ...(t.type === 'email' && urgence !== 'heure' && !t.mission ? mailDe(t) : {}),
+        ...(t.type === 'email' && urgence === 'heure' && t.personneId && !t.mission && !t.campagneId
+          ? { ecrire: true as const, personne: t.personneId }
+          : {}),
         ...(t.type === 'email' && !t.personneId && !t.campagneId && t.notes
           ? { note: t.notes.slice(0, NOTE_MAX) }
           : {}),

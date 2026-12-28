@@ -15,18 +15,10 @@ vi.mock('../visio/Enregistrements.js', () => ({
 }));
 // L'écran factice rend ce que le cockpit lui confie.
 vi.mock('./cockpit/Aujourdhui.js', () => ({
-  Aujourdhui: ({
-    slug,
-    inbox,
-    onInbox,
-    aConfirmer,
-    rubriques,
-  }: Parameters<typeof Aujourdhui>[0]) => (
+  Aujourdhui: ({ slug, dansBoite, aConfirmer, rubriques }: Parameters<typeof Aujourdhui>[0]) => (
     <>
       <p>Aujourd’hui de {slug}</p>
-      <button type="button" onClick={onInbox}>
-        {inbox.nom} {inbox.etat}
-      </button>
+      <p>3 entrées {dansBoite}</p>
       <p>{aConfirmer} à confirmer</p>
       <ul aria-label="Rubriques">
         {rubriques.map((r) => (
@@ -109,8 +101,7 @@ describe('Cockpit', () => {
     expect(annonce.textContent).toContain('3 à traiter');
   });
 
-  it("confie à l'écran de Mon activité l'Inbox, les rendez-vous à confirmer et les rubriques", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(3);
+  it("confie à l'écran de Mon activité les rendez-vous à confirmer et les rubriques", async () => {
     api.fetchCompteurRdv.mockResolvedValue(2);
     render(<Cockpit slug="simatis" propre />);
     expect(await screen.findByText('2 à confirmer')).toBeTruthy();
@@ -124,8 +115,16 @@ describe('Cockpit', () => {
     // Rien de tout cela ne se charge avant d'être ouvert.
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(api.fetchPipeline).not.toHaveBeenCalled();
+    // Son Inbox se lit avec le jour : un second compte pourrait dire autre chose.
+    expect(screen.getByText('3 entrées dans l’Inbox')).toBeTruthy();
+    expect(api.fetchCompteurInbox).not.toHaveBeenCalled();
+  });
+
+  it("un mandat ouvre son Inbox d'un clic", async () => {
+    api.fetchCompteurInbox.mockResolvedValue(3);
+    render(<Cockpit slug="mandat-a" />);
     fireEvent.click(await pastilleInbox('Inbox 3 à traiter'));
-    expect(location.hash).toBe('#/simatis/messages/onglet/inbox');
+    expect(location.hash).toBe('#/mandat-a/messages/onglet/inbox');
   });
 
   it('un mandat ne compte pas les rendez-vous à confirmer et ne planifie pas la semaine', async () => {

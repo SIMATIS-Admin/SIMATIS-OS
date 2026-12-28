@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from '../../icons.js';
 import { Fenetre } from '../Fenetre.js';
 
 export type Alerte = { texte: string; action?: string; agir?: () => void; lien?: string };
@@ -18,6 +19,19 @@ const Geste = ({ a, onFait }: { a: Alerte; onFait?: () => void }) =>
     </button>
   ) : null;
 
+// Rien n'avancera sans un geste du pilote : elle a sa place à part, au-dessus des autres.
+export const AlerteRouge = ({ a }: { a: Alerte }) => (
+  <p className="aj-alerte rouge" role="status">
+    <Icon name="alerte" />
+    <span>{a.texte}</span>
+    {a.agir && (
+      <button type="button" className="btn" onClick={a.agir}>
+        {a.action}
+      </button>
+    )}
+  </p>
+);
+
 // Une seule ligne, la plus importante (la première) : les autres attendent derrière un bouton.
 export function Alertes({ alertes }: { alertes: Alerte[] }) {
   const [ouvert, setOuvert] = useState(false);
@@ -30,7 +44,7 @@ export function Alertes({ alertes }: { alertes: Alerte[] }) {
         <Geste a={premiere} />
         {autres.length > 0 && (
           <button type="button" onClick={() => setOuvert(true)}>
-            et {autres.length} autre{autres.length > 1 ? 's' : ''}
+            et {autres.length} autre{autres.length > 1 ? 's alertes' : ' alerte'}
           </button>
         )}
       </p>
