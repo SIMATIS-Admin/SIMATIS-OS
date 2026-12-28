@@ -735,6 +735,22 @@ describe('Aujourdhui', () => {
       expect(bouton('Reporter à jeudi : Traiter 2 mails, Mandat Alpha')).toBeTruthy();
     });
 
+    it('les mails déjà rédigés par une campagne s’ouvrent dans la campagne', async () => {
+      const mail = (id: string) =>
+        relance(id, {
+          mail: 'campagne',
+          campagne: 'k1',
+          ecran: '#/mandat-a/prospection/ouvrir/k1',
+          personne: undefined,
+        });
+      await afficher(jour({ candidats: [mail('m1'), mail('m2')] }));
+      expect(titres()).toEqual(['Relire 2 relances de campagne']);
+      fireEvent.click(bouton('Ouvrir la campagne : Relire 2 relances de campagne, Mandat Alpha'));
+      expect(location.hash).toBe('#/mandat-a/prospection/ouvrir/k1');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      location.hash = '';
+    });
+
     it('déroule un mail par contact, même dans une même entreprise, et rien ne part sans clic', async () => {
       await ouvrir();
       expect(api.fetchTaches).toHaveBeenCalledWith('mandat-a', JOUR, JOUR);

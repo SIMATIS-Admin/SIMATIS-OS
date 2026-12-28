@@ -96,7 +96,10 @@ const reformulationSchema = z.object({ consigne: z.string().max(CONSIGNE_MAX) })
 const reformulationLotSchema = reformulationSchema.extend({
   ids: z.array(z.uuid()).min(1).max(500).optional(),
 });
-const finalisationSchema = z.object({ mode: z.enum(['brouillons', 'envoi']).optional() });
+const finalisationSchema = z.object({
+  mode: z.enum(['brouillons', 'envoi']).optional(),
+  ids: z.array(z.uuid()).min(1).max(100).optional(),
+});
 const mailRelanceSchema = z.object({
   to: z.string().max(320),
   objet: z.string().max(300),
@@ -412,6 +415,7 @@ export function registerProspectionRoutes(app: FastifyInstance, deps: Prospectio
       try {
         return await finaliserCampagne(db, instance, request.params.id, connexionDeps, {
           envoi: corps.data.mode === 'envoi',
+          ids: corps.data.ids,
         });
       } catch (e) {
         return erreur(e, reply);

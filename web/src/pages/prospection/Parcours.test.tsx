@@ -408,16 +408,51 @@ describe('Relecture et fin', () => {
     expect(screen.getByAltText('Signature Simatis')).toBeTruthy();
   });
 
-  it('bloque la création tant qu’un brouillon est à vérifier, puis la permet après relecture', async () => {
+  it('un mail à vérifier attend sans bloquer les autres, puis compte après relecture', async () => {
     await relecture();
-    const creer = () => screen.getByRole('button', { name: /Créer les \d+ brouillons?/ });
-    expect(creer().hasAttribute('disabled')).toBe(true);
+    const creer = () => screen.getByRole('button', { name: /Créer (le|les \d+) brouillons?/ });
+    expect(creer().textContent).toContain('le brouillon');
+    expect(creer().hasAttribute('disabled')).toBe(false);
     expect(screen.getByText(/1 à vérifier/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le mail de Bruno' }));
     expect(screen.getByText('Fil introuvable')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: "J'ai relu ce mail" }));
-    await waitFor(() => expect(creer().hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(creer().textContent).toContain('2 brouillons'));
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ etat: 'pret' });
+  });
+
+  it('ne valide que les mails cochés, puis propose de continuer la relecture', async () => {
+    campagne.brouillons = [brouillon('b1', 'Alice'), brouillon('b2', 'Bruno')];
+    resultat = { ...resultat, restants: 1 };
+    await relecture();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Cocher le mail de Bruno' }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
+    const reste = (await screen.findByText('Mails encore à relire dans la campagne')).closest(
+      'tr',
+    )!;
+    expect(within(reste).getByText('1')).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith('/finaliser'))?.body).toEqual({
+      mode: 'brouillons',
+      ids: ['b2'],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer la relecture' }));
+    expect(await screen.findByText('Objet : Re: Alice')).toBeTruthy();
+  });
+
+  it('dit pourquoi un mail prêt n’est pas parti', async () => {
+    const note = 'Ce mail propose un créneau passé : Mardi 22 décembre à 15:00.';
+    campagne.brouillons = [{ ...brouillon('b1', 'Alice'), note }];
+    await relecture();
+    expect(screen.getByText(note)).toBeTruthy();
+  });
+
+  it('écarter le dernier mail en attente termine la campagne, sans retour possible', async () => {
+    campagne.brouillons = [brouillon('b1', 'Alice', { etat: 'cree' }), brouillon('b2', 'Bruno')];
+    await relecture();
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le mail de Bruno' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Écarter' }));
+    expect(await screen.findByText(/la campagne est terminée/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rétablir' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('modifie le texte (HTML refait à partir du texte) et l’objet', async () => {
@@ -460,9 +495,7 @@ describe('Relecture et fin', () => {
   it('crée les brouillons et affiche le résumé', async () => {
     campagne.brouillons = [brouillon('b1', 'Alice')];
     await relecture();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Créer les 1 brouillon dans la messagerie' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Créer le brouillon dans la messagerie' }));
     expect(await screen.findByText('Brouillons créés')).toBeTruthy();
     const ligne = screen.getByText('Tâches de suivi créées').closest('tr')!;
     expect(within(ligne).getByText('1')).toBeTruthy();
@@ -472,7 +505,7 @@ describe('Relecture et fin', () => {
     campagne.brouillons = [brouillon('b1', 'Alice')];
     resultat = { ...resultat, simulation: true, brouillons: 0 };
     await relecture();
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     expect(await screen.findByText(/Simulation :/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Revenir à la relecture' }));
     expect(await screen.findByText('Objet : Re: Alice')).toBeTruthy();
@@ -482,7 +515,7 @@ describe('Relecture et fin', () => {
     campagne.brouillons = [brouillon('b1', 'Alice')];
     await relecture();
     refus = { url: /\/finaliser$/, message: 'Aucune messagerie branchée sur cette instance.' };
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     expect(await screen.findByText(/Aucune messagerie branchée/)).toBeTruthy();
   });
 });
@@ -501,6 +534,23 @@ describe('Accueil : campagnes récentes', () => {
     ];
     render(<Prospection slug="simatis" />);
     expect(await screen.findByText('Relance de tâches')).toBeTruthy();
+  });
+
+  it('une campagne à moitié envoyée annonce les mails qui attendent encore', async () => {
+    vue.recentes = [
+      {
+        id: 'c0',
+        mode: 'froid',
+        statut: 'relecture',
+        creeLe: '2026-10-29T10:00:00Z',
+        brouillons: 30,
+        envoyes: 1,
+        resultat: { ...resultat, brouillons: 1, restants: 29 },
+      },
+    ];
+    render(<Prospection slug="simatis" />);
+    const ligne = (await screen.findByText('À relire')).closest('tr')!;
+    expect(within(ligne).getByText('29')).toBeTruthy();
   });
 });
 
@@ -676,7 +726,7 @@ describe('Valider et envoyer', () => {
   it('créer les brouillons envoie le mode « brouillons »', async () => {
     vue.envoiPossible = true;
     await relecture();
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     await screen.findByText('Brouillons créés');
     expect(calls.find((c) => c.url.endsWith('/finaliser'))?.body).toEqual({ mode: 'brouillons' });
   });
@@ -821,7 +871,9 @@ describe('Reformuler un mail avec Claude', () => {
       true,
     );
     expect(
-      screen.getByRole('button', { name: /Créer les \d+ brouillons?/ }).hasAttribute('disabled'),
+      screen
+        .getByRole('button', { name: /Créer (le|les \d+) brouillons?/ })
+        .hasAttribute('disabled'),
     ).toBe(true);
     expect(screen.getByText(/Un mail est en cours de reformulation/)).toBeTruthy();
     // Claude rend le mail : la campagne repasse en relecture avec le nouveau texte.
@@ -831,7 +883,9 @@ describe('Reformuler un mail avec Claude', () => {
     expect(await screen.findByText('Version courte')).toBeTruthy();
     expect(screen.queryByText(/Claude reformule ce mail/)).toBeNull();
     expect(
-      screen.getByRole('button', { name: /Créer les \d+ brouillons?/ }).hasAttribute('disabled'),
+      screen
+        .getByRole('button', { name: /Créer (le|les \d+) brouillons?/ })
+        .hasAttribute('disabled'),
     ).toBe(false);
   });
 

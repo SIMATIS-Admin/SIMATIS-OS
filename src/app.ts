@@ -1,4 +1,5 @@
 import type { Relire } from './transcription/relecture.js';
+import { entretenirMailsEnAttente } from './prospection/creneaux-frais.js';
 import { tournerBrouillons } from './prospection/quotidienne.js';
 import { tournerAlertes } from './base-vivante/alerte-signaux.js';
 import { creerClientBodacc } from './signaux/bodacc.js';
@@ -16,6 +17,7 @@ import type { FetchLike } from './connecteurs/google/oauth.js';
 import type { Database } from './db.js';
 import type { CompteImap } from './secrets.js';
 import { registerHealth } from './health.js';
+import { listInstances } from './instances/service.js';
 import { registerMcp } from './mcp/server.js';
 import { registerOriginGuard } from './origin-guard.js';
 import { registerPartenairesRoutes } from './partenaires/routes.js';
@@ -231,6 +233,32 @@ export function buildApp({
   });
   app.addHook('onClose', () => {
     clearInterval(timerBrouillons);
+    return Promise.resolve();
+  });
+
+  let timerMailsEnAttente: ReturnType<typeof setInterval> | undefined;
+  let entretienEnCours = false;
+  app.addHook('onListen', () => {
+    timerMailsEnAttente = setInterval(() => {
+      if (entretienEnCours) return;
+      entretienEnCours = true;
+      void listInstances(db)
+        .then((instances) =>
+          entretenirMailsEnAttente(
+            { db, pool, lectureRole, realWrites, secretsDir },
+            instances,
+            (err, slug) => app.log.error(err, `Mails en attente (${slug})`),
+          ),
+        )
+        .catch((err: unknown) => app.log.error(err, 'Mails en attente'))
+        .finally(() => {
+          entretienEnCours = false;
+        });
+    }, 30 * 60_000);
+    return Promise.resolve();
+  });
+  app.addHook('onClose', () => {
+    clearInterval(timerMailsEnAttente);
     return Promise.resolve();
   });
 

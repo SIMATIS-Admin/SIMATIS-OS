@@ -13,6 +13,7 @@ import {
   prospectionSuiviFroid,
   type ReglageCampagne,
 } from './schema.js';
+import { relierTachesFroides } from './taches-froides.js';
 
 const LIGNES_MAX = 20_000;
 
@@ -163,6 +164,8 @@ export async function creerCampagneFroid(
       and(
         eq(prospectionBrouillons.instanceId, currentInstance),
         ne(prospectionCampagnes.statut, 'terminee'),
+        // Parti avec un premier lot : la suite de la campagne ne retient plus ce contact.
+        ne(prospectionBrouillons.etat, 'cree'),
       ),
     );
   const reserves = new Set(enAttente.map((b) => b.baseId));
@@ -193,6 +196,7 @@ export async function creerCampagneFroid(
       touche: (v.touches ?? 0) + 1,
     })),
   );
+  await relierTachesFroides(tx);
   return { campagneId: campagne.id, refusees };
 }
 
