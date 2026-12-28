@@ -92,16 +92,15 @@ export function bilan(lignes: LigneProposee[], fait: boolean, maintenant: Date):
 // comment revenir dessus.
 export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
   const trouver = (ids: string[]) => (entrees ?? []).filter((s) => ids.includes(s.id));
+  const reste = (r: Awaited<ReturnType<typeof remettreSujets>>, visees: SujetVue[]) =>
+    r.tachesGardees > 0
+      ? {
+          refus: `${pluriel(r.tachesGardees, 'tâche déjà partie dans le CRM y reste', 'tâches déjà parties dans le CRM y restent')}.`,
+        }
+      : refus(r, visees);
   const remettre = (lot: string) => async (): Promise<Fait> => {
     const r = await remettreSujets(slug, { lot });
-    return {
-      texte: r.faits.length ? 'C’est annulé.' : '',
-      ...(r.tachesGardees > 0
-        ? {
-            refus: `${pluriel(r.tachesGardees, 'tâche déjà partie dans le CRM y reste', 'tâches déjà parties dans le CRM y restent')}.`,
-          }
-        : refus(r, entrees ?? [])),
-    };
+    return { texte: r.faits.length ? 'C’est annulé.' : '', ...reste(r, entrees ?? []) };
   };
   const ranger = (
     lignes: LigneARanger[],
@@ -263,6 +262,24 @@ export function gestesInbox(slug: string, { entrees, agir }: Entrees) {
             ...(s.revientLe && enAttente(s)
               ? { annuler: async () => void (await attendreSujets(slug, [s.id], s.revientLe)) }
               : {}),
+          };
+        },
+      }),
+    // Ce qui était déjà décidé : une entrée, ou tout un rangement.
+    rouvrir: (visees: SujetVue[], lot: string | null) =>
+      agir({
+        visees,
+        faire: async () => {
+          const r = await remettreSujets(slug, lot ? { lot } : { ids: visees.map((s) => s.id) });
+          const n = r.faits.length;
+          return {
+            texte:
+              n === 0
+                ? ''
+                : lot
+                  ? `${pluriel(n, 'entrée remise', 'entrées remises')} dans « À décider ».`
+                  : `${enTete(nommee(visees[0]!))} : remise dans « À décider ».`,
+            ...reste(r, visees),
           };
         },
       }),

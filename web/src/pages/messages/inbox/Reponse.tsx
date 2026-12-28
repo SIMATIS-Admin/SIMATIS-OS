@@ -8,7 +8,6 @@ import {
   type ReponseCampagne,
 } from '../../../api.js';
 import { corrigerSujet } from '../../../inbox.js';
-import { fetchConversation } from '../../../messages.js';
 import { adresseMail } from '../onglets.js';
 import { DejaFait, Dehors, lienWeb, Pied, Principal, useDecision, useEnvoi } from './Pied.js';
 import { useBrouillon, type EtatBrouillon } from './useBrouillon.js';
@@ -207,25 +206,6 @@ export function ReponsePartenaire() {
 
 /* ---------- Mails ---------- */
 
-// La conversation copiée dans l'onglet Mails, quand elle y est.
-function useFil(): string | null {
-  const { s } = useDecision();
-  const { slug } = s.instance;
-  const [lu, setLu] = useState<string | null>(null);
-  useEffect(() => {
-    setLu(null);
-    if (!s.fil) return;
-    let actuel = true;
-    fetchConversation(slug, s.fil).then(
-      () => actuel && setLu(s.fil),
-      () => undefined,
-    );
-    return () => {
-      actuel = false;
-    };
-  }, [slug, s.fil]);
-  return lu && adresseMail(slug, lu);
-}
 // La réponse d'un contact à l'une de nos campagnes : elle se rédige dans la Prospection.
 function useCampagne(): ReponseCampagne | null {
   const { s } = useDecision();
@@ -252,7 +232,7 @@ export function ReponseMail() {
   const [alerte, setAlerte] = useState<string | null>(null);
   const [copie, setCopie] = useState(false);
   const [redige, setRedige] = useState(false);
-  const fil = useFil();
+  const fil = s.conversation && adresseMail(s.instance.slug, s.conversation);
   const campagne = useCampagne();
   const lien = lienWeb(s.lien);
   const source = s.origine === 'messagerie' ? 'Répondre dans Gmail' : 'Ouvrir la source';

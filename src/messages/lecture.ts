@@ -45,6 +45,7 @@ export type Colonne = {
     encre: string | null;
     entreprise: { id: string; nom: string } | null;
     nonLus: number;
+    conversations: number;
   }[];
 };
 export type MessageVue = {
@@ -228,17 +229,18 @@ export async function colonne(tx: Tx): Promise<Colonne> {
     .from(mailLibelles)
     .leftJoin(entreprises, eq(entreprises.id, mailLibelles.entrepriseId))
     .where(eq(mailLibelles.instanceId, currentInstance));
-  const nonLus = await tx
+  const comptes = await tx
     .select({
       libelleId: mailMessageLibelles.libelleId,
-      n: sql<number>`count(distinct ${mailConversations.id})::int`,
+      conversations: sql<number>`count(distinct ${mailConversations.id})::int`,
+      nonLus: sql<number>`(count(distinct ${mailConversations.id}) filter (where ${mailConversations.nonLus} > 0))::int`,
     })
     .from(mailConversations)
     .innerJoin(mailMessages, eq(mailMessages.conversationId, mailConversations.id))
     .innerJoin(mailMessageLibelles, eq(mailMessageLibelles.messageId, mailMessages.id))
-    .where(and(deLInstance, visible, sql`${mailConversations.nonLus} > 0`))
+    .where(and(deLInstance, visible))
     .groupBy(mailMessageLibelles.libelleId);
-  const parLibelle = new Map(nonLus.map((l) => [l.libelleId, l.n]));
+  const parLibelle = new Map(comptes.map((l) => [l.libelleId, l]));
   return {
     nonLus: compte?.nonLus ?? 0,
     suivis: compte?.suivis ?? 0,
@@ -247,7 +249,8 @@ export async function colonne(tx: Tx): Promise<Colonne> {
       .map(({ entrepriseId, entreprise, ...l }) => ({
         ...l,
         entreprise: entrepriseId && entreprise ? { id: entrepriseId, nom: entreprise } : null,
-        nonLus: parLibelle.get(l.id) ?? 0,
+        nonLus: parLibelle.get(l.id)?.nonLus ?? 0,
+        conversations: parLibelle.get(l.id)?.conversations ?? 0,
       }))
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr')),
   };

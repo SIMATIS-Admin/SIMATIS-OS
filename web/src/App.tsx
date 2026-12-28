@@ -275,6 +275,9 @@ export function App() {
             onglet={ongletMessages}
             aDecider={compteurs.messages ?? 0}
             espaceMails={instances.find((i) => i.type === 'propre')?.slug}
+            mandats={instances
+              .filter((i) => i.type === 'mandat')
+              .map((i) => ({ slug: i.slug, nom: i.nom }))}
             mails={{ vue: lireVue(route.vue), q: route.q ?? '', conversation }}
             inbox={{
               vue: lireVueInbox(route.vue),

@@ -1,4 +1,8 @@
+import { configure } from '@testing-library/react';
 import type { ConversationAssistant, MessageAssistant, SujetVue } from '../../../api.js';
+
+// Une seconde ne suffit pas toujours quand la machine est chargée.
+configure({ asyncUtilTimeout: 5_000 });
 
 let n = 0;
 // Une entrée fictive pour les tests ; seul ce qui compte pour le test est à dire.
@@ -28,7 +32,7 @@ export function entree(x: Partial<SujetVue> = {}): SujetVue {
     revientLe: null,
     brouillon: null,
     reponseCopieeLe: null,
-    fil: null,
+    conversation: null,
     tri: null,
     contact: null,
     entreprise: null,

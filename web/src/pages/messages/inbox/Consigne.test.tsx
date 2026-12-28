@@ -148,7 +148,7 @@ describe('Inbox : demander à Claude', () => {
     expect((await champ()).value).toBe('Occupe-toi de lui');
     await demander('Occupe-toi de Camille');
     expect((await screen.findByRole('alert')).textContent).toBe('Claude n’a pas répondu à temps.');
-    expect((await champ()).value).toBe('Occupe-toi de Camille');
+    await waitFor(async () => expect((await champ()).value).toBe('Occupe-toi de Camille'));
   });
 
   it('ouvre la première entrée de l’ordre conseillé, puis les suivantes dans cet ordre', async () => {

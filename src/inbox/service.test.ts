@@ -4,11 +4,14 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { demoPortal, fakePortal } from '../../test/hubspot-portal.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { hubspotConnector } from '../connecteurs/hubspot/index.js';
 import { configureConnexion, registerConnector, syncConnexion } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { archiveInstance, createInstance } from '../instances/service.js';
+import { rangerMessages, recalculer } from '../messages/copie.js';
+import { boiteDe, creerBoite } from '../messages/passage.js';
 import { deposerSujet, type DepotSujet } from './depot.js';
 import { marquerReporte, sujetsTraites } from './report.js';
 import {
@@ -51,7 +54,7 @@ const vue = (id: string, echeance: string | null, createdAt: string): SujetVue =
   revientLe: null,
   brouillon: null,
   reponseCopieeLe: null,
-  fil: null,
+  conversation: null,
   tri: null,
   contact: null,
   entreprise: null,
@@ -293,6 +296,34 @@ describe('Inbox : service', () => {
   it('returns null for an entry of another id', async () => {
     const inconnu = '00000000-0000-4000-8000-000000000000';
     expect(await modifierSujet(t.app.db, simatis, inconnu, { priorite: 2 })).toBeNull();
+  });
+
+  it('mène à la conversation copiée dans les Mails, quand le mail y est', async () => {
+    const { id } = await deposer(simatis, 'gmail:fil-copie');
+    await deposer(simatis, 'gmail:fil-absent');
+    // La même clé dans un autre espace n'ouvre pas la boîte d'ici.
+    await deposer(m1, 'gmail:fil-copie');
+    const conversations = async (i: Instance) =>
+      Object.fromEntries(
+        (await listInbox(t.app.db, i, 'mails')).map((s) => [s.titre, s.conversation]),
+      );
+    expect((await conversations(simatis))['Sujet gmail:fil-copie']).toBeNull();
+
+    await creerBoite(t.app.db, simatis, 'moi@exemple.example');
+    await withInstance(t.app.db, simatis.id, async (tx) => {
+      const boite = (await boiteDe(tx))!;
+      const lus = [messageFictif('1', { cleFil: 'fil-copie' })];
+      await recalculer(tx, boite, await rangerMessages(tx, boite, lus, new Date()));
+    });
+    const { rows } = await t.owner.pool.query<{ id: string }>('select id from mail_conversations');
+    expect(await conversations(simatis)).toMatchObject({
+      'Sujet gmail:fil-copie': rows[0]!.id,
+      'Sujet gmail:fil-absent': null,
+    });
+    expect((await conversations(m1))['Sujet gmail:fil-copie']).toBeNull();
+    expect((await modifierSujet(t.app.db, simatis, id, { priorite: 2 }))?.conversation).toBe(
+      rows[0]!.id,
+    );
   });
 
   it('lists the highest priority first, then the due dates', () => {

@@ -10,6 +10,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
+import { mailConversations } from '../messages/schema.js';
 import { estEchange, miroirVersRelais, repondreParRelais } from '../partenaires/echanges.js';
 import { enrichirPropositions } from '../pilotage/validations.js';
 import { propositions } from '../propositions/schema.js';
@@ -102,8 +103,8 @@ export type SujetVue = {
   revientLe: string | null;
   brouillon: string | null;
   reponseCopieeLe: string | null;
-  // Conversation de messagerie d'où vient l'entrée.
-  fil: string | null;
+  // Conversation de l'onglet Mails d'où vient l'entrée, quand elle y est copiée.
+  conversation: string | null;
   // Ce que Claude propose d'en faire, tant que le pilote n'a rien décidé.
   tri: {
     decision: DecisionTri;
@@ -231,6 +232,19 @@ async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise
         .from(sujets)
         .where(and(eq(sujets.instanceId, currentInstance), inArray(sujets.id, doublees)))
     : [];
+  const cles = rows.flatMap(({ sujet }) => filDuSujet(sujet) ?? []);
+  const copiees = cles.length
+    ? await tx
+        .select({ id: mailConversations.id, cle: mailConversations.cleFil })
+        .from(mailConversations)
+        .where(
+          and(
+            eq(mailConversations.instanceId, currentInstance),
+            inArray(mailConversations.cleFil, cles),
+          ),
+        )
+    : [];
+  const conversations = new Map(copiees.map((c) => [c.cle, c.id]));
   return rows.map(({ sujet: s, contactNom, entrepriseNom }) => ({
     id: s.id,
     type: s.type,
@@ -256,7 +270,7 @@ async function vues(tx: Tx, instance: Instance, where: SQL | undefined): Promise
     revientLe: s.revientLe?.toISOString() ?? null,
     brouillon: s.brouillon,
     reponseCopieeLe: s.reponseCopieeLe?.toISOString() ?? null,
-    fil: filDuSujet(s),
+    conversation: conversations.get(filDuSujet(s) ?? '') ?? null,
     tri:
       s.statut === 'a_traiter' && s.tri?.etat === 'propose'
         ? {

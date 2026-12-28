@@ -31,6 +31,15 @@ export function quandLong(iso: string, maintenant = new Date()): string {
   return `${jour} à ${heure(d)}`;
 }
 
+// « à 7 h 02 », « hier à 14 h », « le 3 janvier à 9 h »
+export const quandA = (iso: string, maintenant?: Date) =>
+  quandLong(iso, maintenant)
+    .replace(/^aujourd’hui /, '')
+    .replace(/^(\d)/, 'le $1');
+// « de 7 h 02 », « d’hier à 14 h », « du 3 janvier à 9 h »
+export const quandDe = (iso: string, maintenant?: Date) =>
+  quandA(iso, maintenant).replace(/^à /, 'de ').replace(/^hier/, 'd’hier').replace(/^le /, 'du ');
+
 export const nomDe = (a: Adresse) => a.nom?.trim() || a.adresse;
 // Le prénom seul quand le nom ressemble à celui d'une personne ; une société garde son nom entier.
 const court = (a: Adresse) => {

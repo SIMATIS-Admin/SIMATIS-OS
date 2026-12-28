@@ -45,7 +45,9 @@ describe('Inbox : l’entrée ouverte', () => {
   it('ouvre l’entrée, la marque vue et pose le curseur sur son titre', async () => {
     const s = ouvrir([entree({ id: 'a', titre: 'À lire', jamaisOuverte: true })], 'a');
     const e = await lue('À lire');
-    expect(document.activeElement).toBe(within(e).getByRole('heading', { name: 'À lire' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(e).getByRole('heading', { name: 'À lire' })),
+    );
     await waitFor(() => expect(s.vers('/corriger')[0]?.corps).toEqual({ ouverte: true }));
     expect(within(e).getByRole('link', { name: 'Retour à la liste' }).getAttribute('href')).toBe(
       '#/simatis/messages/onglet/inbox',

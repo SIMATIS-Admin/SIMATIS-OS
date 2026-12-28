@@ -1125,8 +1125,8 @@ export type SujetVue = {
   revientLe: string | null;
   brouillon: string | null;
   reponseCopieeLe: string | null;
-  // Conversation de messagerie d'où vient l'entrée.
-  fil: string | null;
+  // Conversation de l'onglet Mails d'où vient l'entrée, quand elle y est copiée.
+  conversation: string | null;
   tri: {
     decision: DecisionTri;
     raison: string;

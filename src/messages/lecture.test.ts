@@ -278,8 +278,8 @@ describe('Lecture des mails', () => {
       suivis: 1,
       brouillons: 1,
       libelles: [
-        { nom: 'À lire', nonLus: 0 },
-        { nom: 'Projets', nonLus: 1 },
+        { nom: 'À lire', nonLus: 0, conversations: 0 },
+        { nom: 'Projets', nonLus: 1, conversations: 2 },
       ],
     });
   });

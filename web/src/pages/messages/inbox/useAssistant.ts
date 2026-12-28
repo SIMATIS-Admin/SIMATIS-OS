@@ -33,7 +33,7 @@ export function useSuivi(actif: boolean, lire: () => void, pas = SONDE): void {
 }
 
 // Ce qui empêche Claude de répondre, sinon null.
-function useArret(slug: string): string | null {
+export function useArret(slug: string): string | null {
   const [arret, setArret] = useState<string | null>(null);
   const lire = useCallback(
     () =>

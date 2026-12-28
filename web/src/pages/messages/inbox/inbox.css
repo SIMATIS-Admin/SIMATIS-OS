@@ -123,6 +123,62 @@
   margin-top: 10px;
 }
 
+/* ---------- D'où viennent les entrées ---------- */
+.inbox-sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inbox-sources > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+}
+.inbox-sources i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  color: var(--ink-2);
+}
+.inbox-sources i > svg {
+  width: 18px;
+  height: 18px;
+}
+.inbox-sources > li > span {
+  flex: 1;
+  min-width: 0;
+}
+.inbox-sources b {
+  display: block;
+  font-weight: 500;
+}
+.inbox-sources small {
+  display: block;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.inbox-sources small.mal,
+.main .inbox-suite.mal {
+  color: var(--red);
+}
+.main :is(.inbox-suite, .inbox-arret) {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.main .inbox-suite:empty {
+  padding: 0;
+}
+.main .inbox-arret {
+  border-radius: 8px;
+  background: #fbf1e2;
+  color: var(--amber);
+}
+
 /* ---------- Ce qui vient d'être fait ---------- */
 .mails-annonce {
   position: absolute;
@@ -268,7 +324,7 @@
 .inbox-etoile[aria-pressed='true'] svg {
   fill: #e0a02c;
 }
-.main .inbox-ligne > a {
+.main :is(.inbox-ligne > a, .inbox-passee > button) {
   flex: 1;
   grid-template-columns: clamp(150px, 13vw, 190px) minmax(0, 1fr) 148px;
   min-width: 0;
@@ -352,6 +408,76 @@
   height: 14px;
   margin-right: 4px;
   vertical-align: -2px;
+}
+/* Déjà fait : la ligne s'ouvre sur place. */
+.main .inbox-passee {
+  flex-wrap: wrap;
+  height: auto;
+  padding-left: 12px;
+  border-bottom: 1px solid var(--line-2);
+}
+.main .inbox-passee > button {
+  display: grid;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 14px;
+  min-height: 63px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: 400 14px/1.4 var(--f-body);
+  text-align: left;
+  cursor: pointer;
+}
+.main .inbox-passee > button:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -3px;
+}
+.inbox-passee.ouverte {
+  background: var(--surface-hover);
+}
+.inbox-passee.ouverte :is(.inbox-quoi small, .inbox-quoi b > span:last-child) {
+  white-space: normal;
+}
+.inbox-passee-d {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 0 16px 16px calc(clamp(150px, 13vw, 190px) + 42px);
+}
+.inbox-passee-d > * {
+  max-width: 68ch;
+}
+.inbox-passee-d > blockquote {
+  margin: 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--line);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inbox-passee-d > p {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.inbox-passee-d > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.main .mails-defile h3.inbox-lot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.inbox-lot > .btn {
+  margin-left: auto;
+}
+.main .inbox-intro {
+  margin: 0;
+  padding: 14px 16px 6px;
+  color: var(--ink-2);
 }
 /* Ce que Claude a préparé : la même couleur chaude que ses propositions. */
 .inbox-prete {
@@ -635,7 +761,7 @@
   }
 }
 @media (max-width: 767px) {
-  .main .inbox-ligne > a {
+  .main :is(.inbox-ligne > a, .inbox-passee > button) {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 10px;
     padding: 11px 14px 11px 6px;
@@ -659,7 +785,7 @@
     width: 44px;
     height: 44px;
   }
-  .inbox-ligne > a > .inbox-qui {
+  :is(.inbox-ligne > a, .inbox-passee > button) > .inbox-qui {
     grid-row: 1;
     display: flex;
     align-items: baseline;
@@ -706,6 +832,15 @@
   }
   .inbox-rapides {
     display: none;
+  }
+  .main .inbox-passee {
+    padding-left: 8px;
+  }
+  .inbox-passee-d {
+    padding: 0 14px 14px 6px;
+  }
+  .inbox-passee.ouverte .inbox-quoi small {
+    display: block;
   }
   .inbox-propose {
     margin: 10px 12px 0;

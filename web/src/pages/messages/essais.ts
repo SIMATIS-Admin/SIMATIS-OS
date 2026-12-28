@@ -28,7 +28,16 @@ export const libelleMail = (
   id: string,
   nom: string,
   plus: Partial<LibelleMail> = {},
-): LibelleMail => ({ id, nom, fond: null, encre: null, entreprise: null, nonLus: 0, ...plus });
+): LibelleMail => ({
+  id,
+  nom,
+  fond: null,
+  encre: null,
+  entreprise: null,
+  nonLus: 0,
+  conversations: 0,
+  ...plus,
+});
 export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   etat: 'a_jour',
   adresse: 'moi@exemple.example',

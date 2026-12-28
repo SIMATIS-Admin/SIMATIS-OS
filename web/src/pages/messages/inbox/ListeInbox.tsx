@@ -60,6 +60,10 @@ type Props = {
   colonneOuverte: boolean;
   onColonne: () => void;
   onRevue: () => void;
+  // Ce qui est déjà fait, à la place des entrées à décider.
+  faites?: ReactNode;
+  // Vers les mails du même client.
+  pont?: ReactNode;
   // La demande à Claude, au pied de la liste.
   demande: (affichees: SujetVue[], choisies: string[]) => ReactNode;
 };
@@ -82,6 +86,8 @@ export function ListeInbox({
   colonneOuverte,
   onColonne,
   onRevue,
+  faites,
+  pont,
   demande,
 }: Props) {
   const cache = ouverte !== undefined;
@@ -274,14 +280,24 @@ export function ListeInbox({
                 };
                 return (
                   <>
-                    <p className="mails-menu-t">Ordre de la liste</p>
-                    <Choix coche={ordre === 'echeance'} onClick={faire(() => onOrdre('echeance'))}>
-                      Par échéance
-                    </Choix>
-                    <Choix coche={ordre === 'arrivee'} onClick={faire(() => onOrdre('arrivee'))}>
-                      Les plus récentes d’abord
-                    </Choix>
-                    <hr />
+                    {!faites && (
+                      <>
+                        <p className="mails-menu-t">Ordre de la liste</p>
+                        <Choix
+                          coche={ordre === 'echeance'}
+                          onClick={faire(() => onOrdre('echeance'))}
+                        >
+                          Par échéance
+                        </Choix>
+                        <Choix
+                          coche={ordre === 'arrivee'}
+                          onClick={faire(() => onOrdre('arrivee'))}
+                        >
+                          Les plus récentes d’abord
+                        </Choix>
+                        <hr />
+                      </>
+                    )}
                     {selectionnables.length > 0 && (
                       <Choix
                         icone="check"
@@ -302,6 +318,7 @@ export function ListeInbox({
           </>
         )}
       </div>
+      {pont}
       <div className="mails-zone">
         <div
           ref={defile}
@@ -328,7 +345,8 @@ export function ListeInbox({
               Le serveur de l’OS ne répond plus. Cette liste peut dater.
             </p>
           )}
-          {entrees && (
+          {entrees && faites}
+          {entrees && !faites && (
             <>
               <Rangement slug={slug} l={bandeau} maintenant={maintenant} gestes={gestes} />
               {groupes.map((g) => (
@@ -367,7 +385,7 @@ export function ListeInbox({
           )}
         </div>
       </div>
-      {!cache && demande(lignes, ids)}
+      {!cache && !faites && demande(lignes, ids)}
       {aide && (
         <Modal title="Raccourcis du clavier" onClose={() => setAide(false)}>
           <dl className="inbox-touches">

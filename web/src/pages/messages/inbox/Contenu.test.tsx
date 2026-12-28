@@ -75,7 +75,13 @@ describe('Inbox : ce que montre chaque nature', () => {
       type: 'mail_a_repondre',
       origine: 'messagerie',
       lien: 'https://mail.exemple.example/m1',
+      conversation: 'c1',
     });
+    expect(
+      screen
+        .getByRole('link', { name: 'Lire la conversation dans vos mails' })
+        .getAttribute('href'),
+    ).toBe('#/simatis/messages/mail/c1');
     expect(principal().textContent).toContain('Répondre dans Gmail');
     expect(principal().getAttribute('href')).toBe('https://mail.exemple.example/m1');
     fireEvent.click(bouton('C’est déjà fait', pied()));

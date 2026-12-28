@@ -2,7 +2,7 @@
 import '../messages.css';
 import './inbox.css';
 import './entree.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Annonce } from '../Annonce.js';
 import { adresseEntree, adresseInbox, NOUVELLE } from '../onglets.js';
@@ -23,6 +23,7 @@ import {
   type OrdreInbox,
   type VueInbox,
 } from './regles.js';
+import { Traitees } from './Traitees.js';
 import { useAjout, type ClientRepris } from './useAjout.js';
 import { useAssistant } from './useAssistant.js';
 import { useEntrees } from './useEntrees.js';
@@ -32,6 +33,12 @@ type Props = {
   vue: VueInbox;
   // Entrée ouverte, ou « nouvelle » pour en ajouter une.
   entree?: string;
+  // Le client de cette vue, quand il n'a aucune entrée pour dire son nom.
+  nomClient?: string;
+  // Vers les mails du même client.
+  pont?: ReactNode;
+  // Augmente quand une source vient d'être relevée.
+  releve?: number;
   // Prévient le menu, dont la pastille compte les entrées.
   onChange?: () => void;
 };
@@ -45,9 +52,20 @@ const ordreGarde = (): OrdreInbox => {
   }
 };
 
-export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
+export function Entrees({
+  slug,
+  vue: demandee,
+  entree,
+  nomClient,
+  pont,
+  releve = 0,
+  onChange,
+}: Props) {
   const source = useEntrees(slug, onChange);
-  const { entrees, annonce } = source;
+  const { entrees, annonce, relire } = source;
+  useEffect(() => {
+    if (releve > 0) void relire();
+  }, [releve, relire]);
   const assistant = useAssistant(slug);
   const gestes = gestesInbox(slug, source);
   // Une entrée ouverte garde derrière elle la vue d'où elle vient.
@@ -64,6 +82,7 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
     VUES.find((v) => v.vue === vue)?.nom ??
     NATURES.find((n) => `n:${n.nature}` === vue)?.nom ??
     client?.nom ??
+    nomClient ??
     'Client';
   const triees = groupes(l, vue, ordre, maintenant);
   const retour = adresseInbox(slug, vue);
@@ -215,6 +234,19 @@ export function Entrees({ slug, vue: demandee, entree, onChange }: Props) {
         colonneOuverte={colonneOuverte}
         onColonne={() => setColonneOuverte(true)}
         onRevue={() => lancerRevue(triees.flatMap((g) => g.lignes.map((s) => s.id)))}
+        pont={pont}
+        faites={
+          (vue === 'traitees' || vue === 'claude') && (
+            <Traitees
+              key={vue}
+              slug={slug}
+              vue={vue}
+              tour={source.tour}
+              gestes={gestes}
+              maintenant={maintenant}
+            />
+          )
+        }
         demande={(affichees, choisies) => (
           <DemandeListe
             slug={slug}
