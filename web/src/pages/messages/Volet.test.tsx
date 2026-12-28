@@ -96,6 +96,7 @@ const ecran = (tour = 0) => (
     gestes={gestesMail()}
     possible={false}
     onAide={() => undefined}
+    onFiltrer={() => undefined}
     onSuivante={() => undefined}
     onChange={() => undefined}
   />

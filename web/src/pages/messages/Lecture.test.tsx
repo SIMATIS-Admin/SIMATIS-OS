@@ -53,6 +53,7 @@ const ecran = (p: Props = {}) => (
     gestes={gestesMail()}
     possible
     onAide={() => undefined}
+    onFiltrer={() => undefined}
     onSuivante={() => undefined}
     onChange={() => undefined}
     {...p}
@@ -422,6 +423,26 @@ describe('Lecture d’une conversation', () => {
       presser(nom);
       expect(demandes()).toEqual([[['b'], geste, undefined]]);
       expect(location.hash).toBe('#/demo/messages/mail/c');
+    });
+
+    it('mène à un filtre sur la personne qui écrit, jamais sur soi', async () => {
+      const onFiltrer = vi.fn();
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({
+          messages: [
+            messageMail('m1'),
+            messageMail('m2', { deMoi: true, de: { nom: 'Moi', adresse: 'moi@exemple.example' } }),
+          ],
+        }),
+      );
+      const { unmount } = await ouvrir({ onFiltrer });
+      presser('Autres actions');
+      fireEvent.click(screen.getByRole('button', { name: /^Filtrer les mails de Paul Fictif/ }));
+      expect(onFiltrer).toHaveBeenCalledWith('paul@acme.example');
+      unmount();
+      await ouvrir({ onFiltrer, possible: false });
+      presser('Autres actions');
+      expect(screen.queryByRole('button', { name: /^Filtrer/ })).toBeNull();
     });
 
     it('la dernière rangée ramène à la liste, comme « non lu »', async () => {

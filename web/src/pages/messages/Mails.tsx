@@ -14,6 +14,8 @@ import { nombre, pluriel, quandLong } from './textes.js';
 import { estCopiee } from './copie.js';
 import { Fenetre } from './redaction/Fenetre.js';
 import { useEnvois } from './redaction/useEnvois.js';
+import { Filtre } from './Filtres.js';
+import { Libelles } from './Libelles.js';
 import { Signatures } from './Signatures.js';
 import type { Boite } from './useBoite.js';
 import { usePages } from './usePages.js';
@@ -28,6 +30,12 @@ type Props = {
   // Vers les décisions du même client.
   pont?: ReactNode;
 };
+
+type Reglage =
+  | { ecran: 'signatures' }
+  | { ecran: 'libelles'; nouveau: boolean }
+  // Pour cette adresse, s'il y en a une.
+  | { ecran: 'filtre'; de: string };
 
 const CLE_CLASSER = 'simatis.mails.classer-dans-gmail';
 function dejaVu(): boolean {
@@ -60,7 +68,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const pages = usePages(slug, demande, copiee, boite.tour);
   const envois = useEnvois(slug, boite, copiee);
   const gestes = useGestes(slug, boite, pages.couvrir);
-  const [signatures, setSignatures] = useState(false);
+  const [reglage, setReglage] = useState<Reglage | null>(null);
   const [aide, setAide] = useState(false);
   useTouches(copiee, (touche) => {
     if (touche === 'c') void envois.nouveau();
@@ -123,7 +131,8 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         ouverte={colonneOuverte}
         onFermer={fermer}
         onEcrire={() => void envois.nouveau()}
-        onSignatures={() => setSignatures(true)}
+        onSignatures={() => setReglage({ ecran: 'signatures' })}
+        onLibelles={possible ? (nouveau) => setReglage({ ecran: 'libelles', nouveau }) : undefined}
       />
       {colonneOuverte && (
         <button
@@ -173,6 +182,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           gestes={gestes}
           possible={possible}
           onAide={() => setAide(true)}
+          onFiltrer={(de) => setReglage({ ecran: 'filtre', de })}
           onSuivante={pages.suivante}
           onChange={() => void boite.actualiser()}
         />
@@ -186,15 +196,42 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           envois={envois}
         />
       )}
-      {signatures && (
-        <Modal title="Signatures" large onClose={() => setSignatures(false)}>
+      {reglage?.ecran === 'signatures' && (
+        <Modal title="Signatures" large onClose={() => setReglage(null)}>
           <Signatures slug={slug} onChange={envois.setSignatures} />
           <div className="signatures-fin">
-            <button type="button" className="btn primary" onClick={() => setSignatures(false)}>
+            <button type="button" className="btn primary" onClick={() => setReglage(null)}>
               Terminé
             </button>
             Vos changements sont gardés au fur et à mesure.
           </div>
+        </Modal>
+      )}
+      {reglage?.ecran === 'libelles' && (
+        <Modal title="Libellés et filtres" large onClose={() => setReglage(null)}>
+          <Libelles
+            slug={slug}
+            libelles={libelles}
+            nouveau={reglage.nouveau}
+            onChange={boite.actualiser}
+            onFiltrer={() => setReglage({ ecran: 'filtre', de: '' })}
+          />
+          <div className="signatures-fin">
+            <button type="button" className="btn primary" onClick={() => setReglage(null)}>
+              Terminé
+            </button>
+          </div>
+        </Modal>
+      )}
+      {reglage?.ecran === 'filtre' && (
+        <Modal title="Nouveau filtre" onClose={() => setReglage(null)}>
+          <Filtre
+            slug={slug}
+            de={reglage.de}
+            libelles={libelles}
+            creer={gestes.filtrer}
+            onFermer={() => setReglage(null)}
+          />
         </Modal>
       )}
       {aide && <Raccourcis touches={raccourcis(possible)} onFermer={() => setAide(false)} />}

@@ -50,6 +50,8 @@ type Props = {
   // La boîte se classe d'ici.
   possible: boolean;
   onAide: () => void;
+  // Classer à l'avenir les mails de cette adresse.
+  onFiltrer: (de: string) => void;
   onSuivante: () => void;
   onChange: () => void;
 };
@@ -69,6 +71,7 @@ export function Lecture({
   gestes,
   possible,
   onAide,
+  onFiltrer,
   onSuivante,
   onChange,
 }: Props) {
@@ -267,6 +270,7 @@ export function Lecture({
     return true;
   });
 
+  const auteur = lue?.messages.filter((m) => !m.deMoi && !m.brouillon && m.de).at(-1)?.de;
   const outils = (
     <div className="mails-outils" ref={barre}>
       <a
@@ -279,8 +283,24 @@ export function Lecture({
       </a>
       {lue && !echec && (
         <>
-          <GestesMail lignes={[lue.ligne]} libelles={libelles} possible={possible} faire={ranger} />
-          <AutresGestes lignes={[lue.ligne]} possible={possible} faire={ranger} onAide={onAide} />
+          <GestesMail
+            lignes={[lue.ligne]}
+            libelles={libelles}
+            possible={possible}
+            creer={gestes.creer}
+            faire={ranger}
+          />
+          <AutresGestes
+            lignes={[lue.ligne]}
+            possible={possible}
+            faire={ranger}
+            onAide={onAide}
+            filtrer={
+              possible && auteur
+                ? { nom: nomDe(auteur), onClick: () => onFiltrer(auteur.adresse) }
+                : undefined
+            }
+          />
         </>
       )}
       <span className="mails-pousse" />

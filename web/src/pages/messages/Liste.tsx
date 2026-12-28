@@ -44,6 +44,7 @@ function Ligne({
   possible,
   coche,
   onCocher,
+  creer,
   faire,
 }: {
   slug: string;
@@ -57,6 +58,7 @@ function Ligne({
   possible: boolean;
   coche: boolean;
   onCocher: (suite: boolean) => void;
+  creer: Gestes['creer'];
   faire: (geste: GesteMail) => void;
 }) {
   const maintenant = new Date();
@@ -130,7 +132,14 @@ function Ligne({
         <time dateTime={l.dernierLe}>{quandCourt(l.dernierLe)}</time>
       </a>
       <span className="inbox-rapides" onClickCapture={sansDouble}>
-        <GestesMail lignes={[l]} libelles={tous} possible={possible} faire={faire} droite />
+        <GestesMail
+          lignes={[l]}
+          libelles={tous}
+          possible={possible}
+          creer={creer}
+          faire={faire}
+          droite
+        />
       </span>
     </li>
   );
@@ -422,6 +431,7 @@ export function Liste({
           possible={possible}
           coche={selection.has(l.id)}
           onCocher={(suite) => cocher(l.id, suite)}
+          creer={gestes.creer}
           faire={(geste) => faire([l], geste)}
           commencee={enCours.has(l.id)}
           archive={q !== '' || vue === 'tous' || vue.startsWith('l:')}
@@ -452,6 +462,7 @@ export function Liste({
               lignes={choisies}
               libelles={libelles}
               possible={possible}
+              creer={gestes.creer}
               faire={(geste) => faire(choisies, geste)}
             />
             <AutresGestes

@@ -283,6 +283,32 @@
   font-weight: 600;
   letter-spacing: 0;
 }
+.mails-colonne > [role='group'] {
+  position: relative;
+}
+.main .mails-ajouter {
+  position: absolute;
+  top: 10px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.main .mails-ajouter:hover {
+  background: #e9eff5;
+  color: var(--ink);
+}
+.mails-ajouter svg {
+  width: 16px;
+  height: 16px;
+}
 .main .mails-colonne a,
 .mails-autres button {
   display: flex;
@@ -1170,6 +1196,12 @@
   .main .mails-colonne a,
   .mails-autres button {
     min-height: 44px;
+  }
+  .main .mails-ajouter {
+    top: 2px;
+    right: 0;
+    width: 44px;
+    height: 44px;
   }
   .mails-filtre {
     min-height: 40px;

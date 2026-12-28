@@ -10,12 +10,25 @@ vi.mock('../../messages.js', async (vrai) => ({
   fetchRedactions: vi.fn(() => Promise.resolve([])),
   classerMails: vi.fn(),
   annulerGeste: vi.fn(),
+  creerLibelle: vi.fn(),
+  creerFiltre: vi.fn(),
+  essayerFiltre: vi.fn(() => Promise.resolve({ conversations: 2 })),
+  fetchFiltres: vi.fn(() => Promise.resolve([])),
 }));
-vi.mock('./Lecture.js', () => ({ Lecture: ({ id }: { id: string }) => <p>Lecture de {id}</p> }));
+vi.mock('./Lecture.js', () => ({
+  Lecture: ({ id, onFiltrer }: { id: string; onFiltrer: (de: string) => void }) => (
+    <button type="button" onClick={() => onFiltrer('paul@acme.example')}>
+      Lecture de {id}
+    </button>
+  ),
+}));
 
+import { ApiError } from '../../api.js';
 import {
   annulerGeste,
   classerMails,
+  creerFiltre,
+  creerLibelle,
   fetchColonneMails,
   fetchEtatBoite,
   fetchPageMails,
@@ -27,9 +40,12 @@ import { boiteCopiee, colonneMails, libelleMail, ligneMail } from './essais.js';
 import { Mails } from './Mails.js';
 import { useBoite } from './useBoite.js';
 
-function Ecran({ vue = 'boite', q = '' }: { vue?: VueMails; q?: string }) {
+type Vue = { vue?: VueMails; q?: string; conversation?: string };
+function Ecran({ vue = 'boite', q = '', conversation }: Vue) {
   const boite = useBoite('demo', true);
-  return <Mails slug="demo" vue={vue} q={q} boite={boite} />;
+  return (
+    <Mails slug="demo" vue={vue} q={q} boite={boite} {...(conversation ? { conversation } : {})} />
+  );
 }
 const page = (lignes: LigneMail[], plus: Partial<PageMails> = {}): PageMails => ({
   revenues: [],
@@ -63,7 +79,7 @@ const annonce = () =>
   );
 
 describe('Classer depuis la liste', () => {
-  const monter = async (o: { vue?: VueMails; q?: string } = {}) => {
+  const monter = async (o: Vue = {}) => {
     const rendu = render(<Ecran {...o} />);
     await waitFor(() => expect(lignes().length).toBeGreaterThan(0));
     return rendu;
@@ -91,6 +107,8 @@ describe('Classer depuis la liste', () => {
       .mockReset()
       .mockImplementation((_slug, ids) => Promise.resolve({ lot: 'lot', faits: ids.length }));
     vi.mocked(annulerGeste).mockReset().mockResolvedValue({});
+    vi.mocked(creerLibelle).mockReset();
+    vi.mocked(creerFiltre).mockReset();
   });
   afterEach(() => {
     cleanup();
@@ -301,6 +319,47 @@ describe('Classer depuis la liste', () => {
       vi.unstubAllGlobals();
     });
 
+    it('crée le libellé qui manque, et le pose', async () => {
+      vi.mocked(creerLibelle).mockResolvedValue({ id: 'neuf' });
+      await monter();
+      cocher('a');
+      cocher('b');
+      ouvrir();
+      const champ = screen.getByRole('searchbox', { name: 'Chercher un libellé' });
+      const creer = () => screen.queryByRole('button', { name: /^Créer/ });
+      expect(creer()).toBeNull();
+      fireEvent.change(champ, { target: { value: 'banque' } });
+      expect(creer()).toBeNull();
+      fireEvent.change(champ, { target: { value: 'Banque du Sud' } });
+      fireEvent.click(creer()!);
+      await waitFor(() =>
+        expect(appels()).toEqual([
+          [['a', 'b'], { geste: 'libeller', ajouter: ['neuf'], retirer: [] }],
+        ]),
+      );
+      expect(vi.mocked(creerLibelle).mock.calls).toEqual([
+        ['demo', { nom: 'Banque du Sud', fond: '#2f6fb5' }],
+      ]);
+      expect(screen.queryByRole('searchbox', { name: 'Chercher un libellé' })).toBeNull();
+    });
+
+    it('Entrée ne crée que si aucun libellé ne correspond, et un refus se dit sur place', async () => {
+      vi.mocked(creerLibelle).mockRejectedValue(new ApiError('Ce nom est pris.', 409, {}));
+      await monter();
+      cocher('a');
+      ouvrir();
+      const champ = screen.getByRole('searchbox', { name: 'Chercher un libellé' });
+      fireEvent.change(champ, { target: { value: 'Corbeille' } });
+      fireEvent.submit(champ.closest('form')!);
+      expect((await screen.findByRole('alert')).textContent).toBe('Ce nom est pris.');
+      expect(appels()).toEqual([]);
+      fireEvent.change(champ, { target: { value: 'ban' } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      fireEvent.submit(champ.closest('form')!);
+      await waitFor(() => expect(appels()).toHaveLength(1));
+      expect(creerLibelle).toHaveBeenCalledTimes(1);
+    });
+
     it('ne fait rien si rien n’a changé', async () => {
       await monter();
       cocher('a');
@@ -309,6 +368,47 @@ describe('Classer depuis la liste', () => {
       expect(appels()).toEqual([]);
       expect(screen.queryByRole('searchbox', { name: 'Chercher un libellé' })).toBeNull();
     });
+  });
+
+  it('règle libellés et filtres depuis la colonne', async () => {
+    await monter();
+    const colonne = within(screen.getByRole('navigation', { name: 'Dossiers et libellés' }));
+    fireEvent.click(colonne.getByRole('button', { name: 'Nouveau libellé' }));
+    const fenetre = () => screen.findByRole('dialog', { name: 'Libellés et filtres' });
+    const nom = within(await fenetre()).getByLabelText('Nom');
+    await waitFor(() => expect(document.activeElement).toBe(nom));
+    fireEvent.click(within(await fenetre()).getByRole('button', { name: 'Terminé' }));
+    fireEvent.click(colonne.getByRole('button', { name: 'Libellés et filtres' }));
+    expect(within(await fenetre()).queryByLabelText('Nom')).toBeNull();
+    fireEvent.click(within(await fenetre()).getByRole('button', { name: 'Nouveau filtre' }));
+    expect(await screen.findByRole('dialog', { name: 'Nouveau filtre' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Libellés et filtres' })).toBeNull();
+  });
+
+  it('filtre les mails d’une personne, l’annonce et l’annule', async () => {
+    vi.mocked(creerFiltre).mockResolvedValue({ id: 'f', lot: 'lot-f', faits: 2 });
+    await monter({ conversation: 'b' });
+    fireEvent.click(screen.getByRole('button', { name: 'Lecture de b' }));
+    const fenetre = within(await screen.findByRole('dialog', { name: 'Nouveau filtre' }));
+    expect(fenetre.getByLabelText<HTMLInputElement>(/^De/).value).toBe('paul@acme.example');
+    fireEvent.change(fenetre.getByLabelText('Ranger dans'), { target: { value: 'veille' } });
+    fireEvent.click(await fenetre.findByLabelText(/Classer aussi/));
+    fireEvent.click(fenetre.getByRole('button', { name: 'Créer le filtre' }));
+    await waitFor(() =>
+      expect(annonce()).toContain('Filtre créé, et 2 conversations déjà reçues classées.'),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(annulerGeste).toHaveBeenCalledWith('demo', 'lot-f'));
+  });
+
+  it('chez Gmail, ne propose ni libellé ni filtre à régler', async () => {
+    vi.mocked(fetchEtatBoite).mockResolvedValue(
+      boiteCopiee({ classement: { possible: false, raison: null, enAttente: 0 } }),
+    );
+    await monter();
+    expect(screen.queryByRole('button', { name: 'Nouveau libellé' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Libellés et filtres' })).toBeNull();
   });
 
   it('au doigt, archive à droite et remet à demain à gauche', async () => {

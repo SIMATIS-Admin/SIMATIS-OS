@@ -3,12 +3,16 @@ import { ApiError } from '../../api.js';
 import {
   annulerGeste,
   classerMails,
+  creerFiltre,
+  creerLibelle,
   GESTES_MAX,
   type GesteMail,
   type LigneMail,
+  type NouveauFiltreMail,
 } from '../../messages.js';
 import type { Fait } from './Annonce.js';
 import { dit } from './gestesMails.js';
+import { pluriel } from './textes.js';
 import type { Boite } from './useBoite.js';
 import type { Pages } from './usePages.js';
 
@@ -85,10 +89,34 @@ export function useGestes(slug: string, { actualiser }: Boite, couvrir: Pages['c
     [slug, couvrir, actualiser, annoncer, annuler],
   );
 
+  const creer = useCallback(
+    async (nom: string, fond: string | null) => (await creerLibelle(slug, { nom, fond })).id,
+    [slug],
+  );
+  // Un refus se dit dans la fenêtre du filtre, qui garde la saisie.
+  const filtrer = useCallback(
+    async (filtre: NouveauFiltreMail) => {
+      const { lot, faits } = await creerFiltre(slug, filtre);
+      void actualiser();
+      const classees = pluriel(
+        faits,
+        'conversation déjà reçue classée',
+        'conversations déjà reçues classées',
+      );
+      annoncer({
+        texte: faits > 0 ? `Filtre créé, et ${classees}.` : 'Filtre créé.',
+        annuler: () => annuler([lot]),
+      });
+    },
+    [slug, actualiser, annoncer, annuler],
+  );
+
   return {
     fait,
     le,
     faire,
+    creer,
+    filtrer,
     // Revient sur ce qui est annoncé.
     revenir: async () => {
       const revenir = fait?.annuler;

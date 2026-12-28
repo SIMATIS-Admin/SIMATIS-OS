@@ -184,6 +184,48 @@ export const annulerGeste = (slug: string, lot: string) =>
     body: JSON.stringify({ lot }),
   });
 
+export type FiltreMail = {
+  id: string;
+  // Une adresse, ou toute une société : « @acme.example ».
+  de: string | null;
+  objet: string | null;
+  libelle: { id: string; nom: string } | null;
+  horsBoite: boolean;
+};
+export type NouveauFiltreMail = {
+  de: string | null;
+  objet: string | null;
+  libelleId: string | null;
+  horsBoite: boolean;
+  // Classe aussi les mails que la boîte a déjà.
+  dejaRecus: boolean;
+};
+type ReglagesLibelle = { nom: string; fond: string | null; entrepriseId: string | null };
+const envoi = (method: string, corps: unknown): RequestInit => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(corps),
+});
+const libelle = (slug: string, id: string) => mails(slug, `/libelles/${encodeURIComponent(id)}`);
+export const creerLibelle = (
+  slug: string,
+  l: Pick<ReglagesLibelle, 'nom' | 'fond'> & Partial<ReglagesLibelle>,
+) => request<{ id: string }>(mails(slug, '/libelles'), envoi('POST', l));
+export const modifierLibelle = (slug: string, id: string, l: Partial<ReglagesLibelle>) =>
+  request<object>(libelle(slug, id), envoi('PATCH', l));
+// Ses mails restent, ici comme dans leur dossier au téléphone.
+export const supprimerLibelle = (slug: string, id: string) =>
+  request<object>(libelle(slug, id), { method: 'DELETE' });
+export const fetchFiltres = (slug: string) => request<FiltreMail[]>(mails(slug, '/filtres'));
+// Combien de conversations déjà reçues répondent à ce critère.
+export const essayerFiltre = (slug: string, f: Pick<NouveauFiltreMail, 'de' | 'objet'>) =>
+  request<{ conversations: number }>(mails(slug, '/filtres/essai'), envoi('POST', f));
+// `lot` annule le filtre et ce qu'il a classé, comme pour un geste.
+export const creerFiltre = (slug: string, f: NouveauFiltreMail) =>
+  request<{ id: string; lot: string; faits: number }>(mails(slug, '/filtres'), envoi('POST', f));
+export const supprimerFiltre = (slug: string, id: string) =>
+  request<object>(mails(slug, `/filtres/${encodeURIComponent(id)}`), { method: 'DELETE' });
+
 const conversation = (slug: string, id: string) =>
   mails(slug, `/conversations/${encodeURIComponent(id)}`);
 export const fetchConversation = (slug: string, id: string) =>

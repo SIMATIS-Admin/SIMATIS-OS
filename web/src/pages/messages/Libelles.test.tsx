@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FiltreMail, LibelleMail } from '../../messages.js';
+import { libelleMail } from './essais.js';
+import { Filtre } from './Filtres.js';
+import { Libelles } from './Libelles.js';
+
+type Appel = { method: string; url: string; body: Record<string, unknown> | undefined };
+let appels: Appel[] = [];
+let libelles: LibelleMail[] = [];
+let filtres: FiltreMail[] = [];
+let refus: string | null = null;
+let concernees = 0;
+
+// Le serveur fictif garde ce qu'on lui envoie, comme le vrai.
+function faux(url: string, init?: { method?: string; body?: string }) {
+  const method = init?.method ?? 'GET';
+  const body = init?.body ? (JSON.parse(init.body) as Appel['body']) : undefined;
+  appels.push({ method, url: url.replace('/api/i/demo/', ''), body });
+  const rendre = (r: unknown, status = 200) =>
+    Promise.resolve(new Response(status === 204 ? null : JSON.stringify(r), { status }));
+  if (url.includes('/entreprises'))
+    return rendre([
+      { id: 'e1', nom: 'Acme' },
+      { id: 'e2', nom: 'Acme Nord' },
+    ]);
+  if (method === 'GET') return rendre(filtres);
+  if (url.endsWith('/essai')) return rendre({ conversations: concernees });
+  if (refus) return rendre({ error: refus }, 409);
+  const id = url.split('/').at(-1);
+  if (method === 'DELETE') {
+    libelles = libelles.filter((l) => l.id !== id);
+    filtres = filtres.filter((f) => f.id !== id);
+    return rendre(null, 204);
+  }
+  if (method === 'PATCH') return rendre(null, 204);
+  if (url.endsWith('/filtres')) {
+    const f = body as unknown as FiltreMail & { libelleId: string | null };
+    const l = libelles.find((x) => x.id === f.libelleId);
+    filtres = [...filtres, { ...f, id: 'neuf', libelle: l ? { id: l.id, nom: l.nom } : null }];
+  }
+  return rendre({ id: 'neuf', lot: 'lot', faits: 0 }, 201);
+}
+const envoyes = (method: string) =>
+  appels.filter((a) => a.method === method && !a.url.endsWith('/essai'));
+const champ = (nom: string | RegExp) => screen.getByLabelText<HTMLInputElement>(nom);
+const saisir = (nom: string | RegExp, value: string) =>
+  fireEvent.change(champ(nom), { target: { value } });
+const bouton = (nom: string | RegExp) => screen.getByRole('button', { name: nom });
+const simple = (texte: string | null | undefined) => (texte ?? '').replaceAll('\u00a0', ' ');
+
+beforeEach(() => {
+  appels = [];
+  refus = null;
+  concernees = 0;
+  libelles = [
+    libelleMail('l1', 'Clients/Acme', {
+      fond: '#2f6fb5',
+      conversations: 12,
+      entreprise: { id: 'e1', nom: 'Acme' },
+    }),
+    libelleMail('l2', 'Banque', { conversations: 1 }),
+  ];
+  filtres = [
+    {
+      id: 'f1',
+      de: 'paul@acme.example',
+      objet: null,
+      horsBoite: false,
+      libelle: { id: 'l1', nom: 'Clients/Acme' },
+    },
+    { id: 'f2', de: '@lettre.example', objet: 'promo', horsBoite: true, libelle: null },
+  ];
+  vi.stubGlobal('fetch', vi.fn(faux));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('Libellés', () => {
+  const change = vi.fn(() => Promise.resolve());
+  const ouvrir = (nouveau = false) =>
+    render(
+      <Libelles
+        slug="demo"
+        libelles={libelles}
+        nouveau={nouveau}
+        onChange={change}
+        onFiltrer={() => undefined}
+      />,
+    );
+  beforeEach(() => change.mockClear());
+
+  it('montre chaque libellé, ce qu’il contient et son entreprise', async () => {
+    ouvrir();
+    const l = screen.getByRole('list', { name: 'Libellés' });
+    expect(
+      within(l)
+        .getAllByRole('listitem')
+        .map((x) => simple(x.textContent)),
+    ).toEqual([
+      'Clients / Acme 12 conversations, relié à AcmeModifier',
+      'Banque 1 conversationModifier',
+    ]);
+    expect(await screen.findByRole('list', { name: 'Filtres' })).toBeTruthy();
+  });
+
+  it('crée un libellé avec une couleur encore libre', async () => {
+    ouvrir(true);
+    await waitFor(() => expect(document.activeElement).toBe(champ('Nom')));
+    expect(champ('Bleu').checked).toBe(false);
+    saisir('Nom', 'Presse');
+    fireEvent.click(champ('Rouge'));
+    fireEvent.click(bouton('Créer'));
+    await waitFor(() => expect(change).toHaveBeenCalled());
+    expect(envoyes('POST')).toEqual([
+      { method: 'POST', url: 'mails/libelles', body: { nom: 'Presse', fond: '#c0392b' } },
+    ]);
+    await waitFor(() => expect(screen.queryByLabelText('Nom')).toBeNull());
+    expect(document.activeElement).toBe(bouton('Nouveau libellé'));
+  });
+
+  it('n’envoie que ce qui a changé', async () => {
+    ouvrir();
+    fireEvent.click(bouton('Modifier Clients / Acme'));
+    expect(champ('Nom').value).toBe('Clients/Acme');
+    expect(champ('Bleu').checked).toBe(true);
+    saisir('Nom', 'Clients/Acme Sud');
+    fireEvent.click(bouton('Enregistrer'));
+    await waitFor(() =>
+      expect(envoyes('PATCH')).toEqual([
+        { method: 'PATCH', url: 'mails/libelles/l1', body: { nom: 'Clients/Acme Sud' } },
+      ]),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(bouton('Modifier Clients / Acme')));
+    // Rien de changé : rien à dire au serveur.
+    fireEvent.click(bouton('Modifier Banque'));
+    fireEvent.click(bouton('Enregistrer'));
+    await waitFor(() => expect(screen.queryByLabelText('Nom')).toBeNull());
+    expect(envoyes('PATCH')).toHaveLength(1);
+  });
+
+  it('relie à une entreprise, ou l’en détache', async () => {
+    ouvrir();
+    fireEvent.click(bouton('Modifier Banque'));
+    saisir('Entreprise', 'acm');
+    fireEvent.click(await screen.findByRole('button', { name: 'Acme Nord' }));
+    fireEvent.click(bouton('Enregistrer'));
+    await waitFor(() => expect(envoyes('PATCH')[0]?.body).toEqual({ entrepriseId: 'e2' }));
+    await waitFor(() => expect(screen.queryByLabelText('Nom')).toBeNull());
+    fireEvent.click(bouton('Modifier Clients / Acme'));
+    fireEvent.click(bouton('Détacher Acme'));
+    fireEvent.click(bouton('Enregistrer'));
+    await waitFor(() => expect(envoyes('PATCH')[1]?.body).toEqual({ entrepriseId: null }));
+  });
+
+  it('garde la saisie et dit pourquoi un nom est refusé', async () => {
+    refus = 'Ce libellé existe déjà.';
+    ouvrir(true);
+    saisir('Nom', 'Banque');
+    fireEvent.click(bouton('Créer'));
+    expect((await screen.findByRole('alert')).textContent).toBe(refus);
+    expect(champ('Nom').value).toBe('Banque');
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('demande avant de supprimer, et dit ce qui reste', async () => {
+    ouvrir();
+    await screen.findByRole('list', { name: 'Filtres' });
+    fireEvent.click(bouton('Modifier Clients / Acme'));
+    fireEvent.click(bouton('Supprimer ce libellé'));
+    expect(envoyes('DELETE')).toEqual([]);
+    const question = simple(document.querySelector('.libelles-confirmer')?.textContent);
+    expect(question).toContain('Ses 12 conversations restent dans vos mails');
+    expect(question).toContain('Son filtre est supprimé avec lui');
+    fireEvent.click(bouton('Supprimer'));
+    await waitFor(() => expect(envoyes('DELETE')[0]?.url).toBe('mails/libelles/l1'));
+    await waitFor(() => expect(change).toHaveBeenCalled());
+  });
+
+  it('dit chaque filtre en une phrase, et rend celui qu’on supprime', async () => {
+    ouvrir();
+    const l = await screen.findByRole('list', { name: 'Filtres' });
+    const phrases = () =>
+      within(l)
+        .getAllByRole('listitem')
+        .map((x) => simple(x.querySelector('p')?.textContent));
+    expect(phrases()).toEqual([
+      'Un mail de paul@acme.example est rangé dans Clients / Acme.',
+      'Un mail de toute adresse @lettre.example, avec « promo » dans l’objet, ne passe pas par la boîte de réception.',
+    ]);
+    fireEvent.click(within(l).getAllByRole('button', { name: /Supprimer/ })[1]!);
+    await waitFor(() => expect(phrases()[1]).toBe('Filtre supprimé.'));
+    expect(envoyes('DELETE')[0]?.url).toBe('mails/filtres/f2');
+    fireEvent.click(within(l).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(phrases()[1]).toContain('@lettre.example'));
+    expect(envoyes('POST')[0]?.body).toEqual({
+      de: '@lettre.example',
+      objet: 'promo',
+      libelleId: null,
+      horsBoite: true,
+      dejaRecus: false,
+    });
+  });
+});
+
+describe('Nouveau filtre', () => {
+  const creer = vi.fn<(f: unknown) => Promise<void>>();
+  const fermer = vi.fn();
+  const ouvrir = (de = 'paul@acme.example') =>
+    render(<Filtre slug="demo" de={de} libelles={libelles} creer={creer} onFermer={fermer} />);
+  beforeEach(() => {
+    creer.mockReset().mockResolvedValue(undefined);
+    fermer.mockClear();
+  });
+
+  it('part de l’adresse, compte ce qui est déjà là et propose de le classer', async () => {
+    concernees = 12;
+    ouvrir();
+    expect(champ(/^De/).value).toBe('paul@acme.example');
+    const aussi = await screen.findByLabelText<HTMLInputElement>(
+      /Classer aussi les 12 conversations déjà reçues/,
+    );
+    expect(aussi.checked).toBe(false);
+    fireEvent.click(aussi);
+    fireEvent.change(champ('Ranger dans'), { target: { value: 'l2' } });
+    fireEvent.click(champ(/Ne pas passer par la boîte/));
+    fireEvent.click(bouton('Créer le filtre'));
+    await waitFor(() => expect(fermer).toHaveBeenCalled());
+    expect(creer).toHaveBeenCalledWith({
+      de: 'paul@acme.example',
+      objet: '',
+      libelleId: 'l2',
+      horsBoite: true,
+      dejaRecus: true,
+    });
+  });
+
+  it('ne garde pas le choix de classer ce qui ne correspond plus', async () => {
+    concernees = 3;
+    ouvrir();
+    fireEvent.click(await screen.findByLabelText(/Classer aussi/));
+    concernees = 0;
+    saisir(/L’objet contient/, 'devis');
+    expect(await screen.findByText(/Aucun mail déjà reçu ne correspond/)).toBeTruthy();
+    fireEvent.change(champ('Ranger dans'), { target: { value: 'l2' } });
+    fireEvent.click(bouton('Créer le filtre'));
+    await waitFor(() => expect(creer).toHaveBeenCalled());
+    expect(creer.mock.calls[0]?.[0]).toMatchObject({ objet: 'devis', dejaRecus: false });
+  });
+
+  it('dit ce qui manque sans rien perdre', async () => {
+    ouvrir('');
+    fireEvent.click(bouton('Créer le filtre'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/adresse/);
+    saisir(/^De/, 'paul@acme.example');
+    fireEvent.click(bouton('Créer le filtre'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/libellé/);
+    expect(creer).not.toHaveBeenCalled();
+    creer.mockRejectedValue(new Error('panne'));
+    fireEvent.click(champ(/Ne pas passer par la boîte/));
+    fireEvent.click(bouton('Créer le filtre'));
+    await waitFor(() => expect(creer).toHaveBeenCalled());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/pas été créé/);
+    expect(champ(/^De/).value).toBe('paul@acme.example');
+    expect(fermer).not.toHaveBeenCalled();
+  });
+});

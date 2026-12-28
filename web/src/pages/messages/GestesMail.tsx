@@ -75,6 +75,7 @@ type Props = {
   libelles: LibelleMail[];
   // La boîte se classe d'ici.
   possible: boolean;
+  creer: (nom: string, fond: string | null) => Promise<string>;
   faire: (geste: GesteMail) => void;
 };
 
@@ -83,6 +84,7 @@ export function GestesMail({
   lignes,
   libelles,
   possible,
+  creer,
   faire,
   droite,
 }: Props & { droite?: boolean }) {
@@ -104,6 +106,7 @@ export function GestesMail({
             <ChoixLibelles
               lignes={lignes}
               libelles={libelles}
+              creer={creer}
               onChoix={(ajouter, retirer) => {
                 fermer();
                 if (ajouter.length + retirer.length > 0)
@@ -124,7 +127,13 @@ export function AutresGestes({
   faire,
   onAide,
   onTout,
-}: Omit<Props, 'libelles'> & { onAide: () => void; onTout?: () => void }) {
+  filtrer,
+}: Omit<Props, 'libelles' | 'creer'> & {
+  onAide: () => void;
+  onTout?: () => void;
+  // La personne dont les prochains mails se classeraient tout seuls.
+  filtrer?: { nom: string; onClick: () => void } | undefined;
+}) {
   const spam = actions(lignes, possible, new Date()).includes('spam');
   return (
     <Menu nom="Autres actions" icone="points" droite>
@@ -138,6 +147,11 @@ export function AutresGestes({
             {spam && (
               <Choix icone="indesirable" onClick={puis(() => faire({ geste: 'spam' }))}>
                 {BOUTONS.spam.nom}
+              </Choix>
+            )}
+            {filtrer && (
+              <Choix icone="entonnoir" onClick={puis(filtrer.onClick)}>
+                Filtrer les mails de {filtrer.nom}
               </Choix>
             )}
             {onTout && (

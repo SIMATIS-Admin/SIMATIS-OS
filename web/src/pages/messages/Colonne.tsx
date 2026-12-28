@@ -28,9 +28,20 @@ type Props = {
   onFermer: () => void;
   onEcrire: () => void;
   onSignatures: () => void;
+  // Absent sur une boîte dont les libellés se règlent ailleurs.
+  onLibelles?: ((nouveau: boolean) => void) | undefined;
 };
 
-export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSignatures }: Props) {
+export function Colonne({
+  slug,
+  vue,
+  colonne,
+  ouverte,
+  onFermer,
+  onEcrire,
+  onSignatures,
+  onLibelles,
+}: Props) {
   const [tout, setTout] = useState(false);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -66,10 +77,26 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSig
       : lien(v, nom, <Icon name={icone} />, total, true);
   };
   const libelles = colonne?.libelles ?? [];
-  const groupe = (titre: string, membres: typeof libelles, nomme: (nom: string) => string) =>
-    membres.length > 0 && (
+  const groupe = (
+    titre: string,
+    membres: typeof libelles,
+    nomme: (nom: string) => string,
+    ajouter?: () => void,
+  ) =>
+    (membres.length > 0 || ajouter) && (
       <div role="group" aria-labelledby={`mails-groupe-${titre}`}>
         <h2 id={`mails-groupe-${titre}`}>{titre}</h2>
+        {ajouter && (
+          <button
+            type="button"
+            className="mails-ajouter"
+            aria-label="Nouveau libellé"
+            title="Nouveau libellé"
+            onClick={ajouter}
+          >
+            <Icon name="plus" />
+          </button>
+        )}
         {membres.map((l) =>
           lien(
             `l:${l.id}`,
@@ -84,6 +111,10 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSig
         )}
       </div>
     );
+  const regler = (ouvrir: () => void) => () => {
+    onFermer();
+    ouvrir();
+  };
   const autres = DOSSIERS.slice(TOUJOURS);
   const deplie = tout || autres.some((d) => d.vue === vue);
 
@@ -121,6 +152,7 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSig
         'Libellés',
         libelles.filter((l) => !l.entreprise),
         nomEntier,
+        onLibelles && regler(() => onLibelles(true)),
       )}
       <div className="mails-autres">
         {deplie && autres.map(dossier)}
@@ -128,13 +160,13 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSig
           <Icon name="down" />
           <span className="mails-nom">{deplie ? 'Moins de dossiers' : 'Plus de dossiers'}</span>
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            onFermer();
-            onSignatures();
-          }}
-        >
+        {onLibelles && (
+          <button type="button" onClick={regler(() => onLibelles(false))}>
+            <Icon name="etiquette" />
+            <span className="mails-nom">Libellés et filtres</span>
+          </button>
+        )}
+        <button type="button" onClick={regler(onSignatures)}>
           <Icon name="signature" />
           <span className="mails-nom">Signatures</span>
         </button>

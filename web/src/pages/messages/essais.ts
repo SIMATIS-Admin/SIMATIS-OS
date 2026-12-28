@@ -129,6 +129,8 @@ export const gestesMail = (plus: Partial<Gestes> = {}): Gestes => ({
   fait: null,
   le: { current: 0 },
   faire: () => Promise.resolve(true),
+  creer: () => Promise.resolve('neuf'),
+  filtrer: () => Promise.resolve(),
   revenir: () => Promise.resolve(),
   fini: rien,
   ...plus,
