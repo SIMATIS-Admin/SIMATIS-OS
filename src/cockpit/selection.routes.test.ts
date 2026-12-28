@@ -403,7 +403,7 @@ describe('Cockpit : sélection du jour', () => {
     const lus = new Map((await lire()).candidats.map((c) => [c.titre, c]));
     expect(lus.get('prêt')).toMatchObject({
       mail: 'campagne',
-      ecran: `#/se-mandat/prospection/${pret}`,
+      ecran: `#/se-mandat/prospection/ouvrir/${pret}`,
     });
     expect(lus.get('à vérifier')).toMatchObject({ mail: 'campagne', campagne: aVerifier });
     for (const titre of ['à rédiger', 'écarté', 'en rédaction'])

@@ -166,9 +166,9 @@ describe('trierCandidats', () => {
     const lu = r.map((c) => [c.sourceId, c.mail, c.campagne, c.ecran, c.note, c.personne]);
     expect(lu).toEqual([
       // Une heure fixée garde sa carte, qui mène aussi à la campagne.
-      ['c', undefined, 'k1', '#/propre/prospection/k1', undefined, undefined],
-      ['a', 'campagne', 'k1', '#/propre/prospection/k1', undefined, undefined],
-      ['b', 'campagne', 'k2', '#/propre/prospection/k2', undefined, undefined],
+      ['c', undefined, 'k1', '#/propre/prospection/ouvrir/k1', undefined, undefined],
+      ['a', 'campagne', 'k1', '#/propre/prospection/ouvrir/k1', undefined, undefined],
+      ['b', 'campagne', 'k2', '#/propre/prospection/ouvrir/k2', undefined, undefined],
     ]);
   });
 

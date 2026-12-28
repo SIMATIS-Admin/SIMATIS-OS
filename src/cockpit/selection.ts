@@ -133,7 +133,7 @@ export function trierCandidats(e: EntreesSelection): Candidat[] {
         ...(fiche ? { fiche } : {}),
         ...(t.mission ? { mission: true } : {}),
         ...(t.campagneId
-          ? { campagne: t.campagneId, ecran: `#/${t.slug}/prospection/${t.campagneId}` }
+          ? { campagne: t.campagneId, ecran: `#/${t.slug}/prospection/ouvrir/${t.campagneId}` }
           : {}),
         ...(t.type === 'email' && urgence !== 'heure' && !t.mission ? mailDe(t) : {}),
         ...(t.type === 'email' && !t.personneId && !t.campagneId && t.notes
