@@ -537,6 +537,12 @@ function Detail({
         {s.resume && !s.compteRenduPrepare?.dossier && (
           <p style={{ whiteSpace: 'pre-line' }}>{s.resume}</p>
         )}
+        {s.contenu && (
+          <details className="inbox-contenu">
+            <summary>Lire le message entier</summary>
+            <pre className="reponse-texte">{s.contenu}</pre>
+          </details>
+        )}
         {s.statut === 'a_traiter' && s.reunion && (
           <AttributionReunion
             key={`reunion-${s.id}`}

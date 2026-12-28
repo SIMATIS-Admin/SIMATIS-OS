@@ -59,6 +59,8 @@ export const sujets = pgTable(
     type: text('type', { enum: TYPES_SUJET }).notNull(),
     titre: text('titre').notNull(),
     resume: text('resume'),
+    // Le message d'origine en entier (mail), quand la messagerie sait le rendre.
+    contenu: text('contenu'),
     origine: text('origine', { enum: ORIGINES_SUJET }).notNull(),
     lien: text('lien'),
     echeance: timestamp('echeance', { withTimezone: true }),
@@ -262,6 +264,8 @@ export type MessageAssistant = {
   // Demande du pilote : nombre d'entrées du lot, ou titre de l'entrée quand elle porte sur une seule.
   portee?: number;
   entree?: string;
+  // L'entrée visée : son fil ne se mêle pas à celui d'une autre entrée ni à celui des lots.
+  entreeId?: string;
   changements?: ChangementAssistant[];
   statut?: 'en_attente' | 'appliquee' | 'ecartee';
   appliquees?: number[];

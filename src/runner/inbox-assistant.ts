@@ -53,6 +53,7 @@ const promptEntree = (d: DemandeAssistant, aujourdhui: string, redaction: string
           `De : ${[e.contact, e.entreprise].filter(Boolean).join(', ') || 'inconnu'} | origine : ${e.origine} | espace : ${e.espace} | reçue le ${jour(e.recueLe)} | statut : ${e.statut} | priorité ${e.priorite}${e.echeance ? ` | échéance ${jour(e.echeance)}` : ''}`,
           'Contenu :',
           e.resume ?? '(aucun contenu)',
+          ...(e.contenu ? ['Message reçu, en entier :', e.contenu] : []),
           ...(e.reponse ? ['Réponse déjà rangée dans l’entrée :', e.reponse] : []),
         ]
       : ['(entrée introuvable)']),
