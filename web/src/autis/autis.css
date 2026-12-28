@@ -647,6 +647,15 @@ p {
   height: 20px;
   accent-color: var(--accent);
 }
+.autis-automatique {
+  align-items: flex-start;
+  margin-top: 24px;
+  line-height: 1.4;
+}
+.autis-automatique input {
+  flex-shrink: 0;
+  margin: 0;
+}
 .autis-choix-ia small {
   display: block;
   margin-top: 6px;

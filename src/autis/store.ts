@@ -34,6 +34,17 @@ export type Relecture = {
 };
 export const relectureEnCours = (n: { relecture?: Relecture }) =>
   n.relecture?.etat === 'attente' || n.relecture?.etat === 'en_cours';
+/**
+ * Vrai tant que la note porte le nom donné à la création. « Note dictée sur Mac » en est absente :
+ * l’application attend la fin de la relecture pour écrire le texte, un titre la retarderait.
+ */
+export const nomAutomatique = (n: { titre: string; creeLe: string }) => {
+  const jour = new Date(n.creeLe).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+  return (
+    ['Note', 'Session', 'Réunion', 'Idée'].some((nature) => n.titre === `${nature} du ${jour}`) ||
+    ['', 'Note vocale'].includes(n.titre)
+  );
+};
 export type NoteAutis = {
   dossierId?: string | null;
   nature?: 'idee' | 'reunion' | 'session';

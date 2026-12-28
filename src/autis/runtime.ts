@@ -78,6 +78,8 @@ export async function registerAutis(
     outils
       ? (entrees, sortie) => assemblerEcoute(entrees, sortie, outils.ffmpeg, lancerDictee)
       : null,
+    reglages ? () => reglages.automatique() : undefined,
+    (message) => app.log.warn(`Autis, ${message}`),
   );
   await travailleur.reprendre();
   let minuteur: ReturnType<typeof setInterval> | undefined;

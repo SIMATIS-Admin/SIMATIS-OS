@@ -71,11 +71,12 @@ export function registerAutisRoutes(
             revision: z.number().int().min(0),
             fournisseur: fournisseurSchema,
             cle: z.string().trim().min(20).max(500).optional(),
+            automatique: z.boolean().optional(),
           })
           .strict()
           .safeParse(r.body);
         if (!c.success) throw new ErreurAutis('Vérifiez le fournisseur et la clé API saisie.');
-        return reglages.sauver(c.data.revision, c.data.fournisseur, c.data.cle);
+        return reglages.sauver(c.data.revision, c.data.fournisseur, c.data.cle, c.data.automatique);
       });
       a.get('/dossiers', () => notes.dossiers());
       a.put('/dossiers/accueil', async (r) => {
