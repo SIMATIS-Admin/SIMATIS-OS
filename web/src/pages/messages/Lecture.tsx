@@ -18,6 +18,7 @@ import { Silhouettes } from './Liste.js';
 import { adresseMail } from './onglets.js';
 import { aUnRetard, Volet } from './Volet.js';
 import { useFiche, useVolet } from './useFiche.js';
+import { useTouches } from './useTouches.js';
 import { initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
 
 type Props = {
@@ -116,6 +117,17 @@ export function Lecture({
   const aller = (l: LigneMail | undefined) => {
     if (l) location.hash = adresseMail(slug, l.id);
   };
+  useTouches(true, (touche) => {
+    if (touche === 'j' || touche === 'k') {
+      if (rang >= 0) aller(ordre[rang + (touche === 'j' ? 1 : -1)]);
+      return true;
+    }
+    if (touche !== 'u' && touche !== 'Escape') return false;
+    // Ouverte par-dessus le mail, la fiche se ferme d'abord.
+    if (touche === 'Escape' && volet && demandee) montrer(false);
+    else location.hash = retour;
+    return true;
+  });
 
   const outils = (
     <div className="mails-outils">

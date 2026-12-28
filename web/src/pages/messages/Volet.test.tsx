@@ -241,6 +241,37 @@ describe('Fiche à côté du mail', () => {
     expect(localStorage).toHaveLength(0);
   });
 
+  it('Échap ferme d’abord la fiche par-dessus, puis revient à la liste', async () => {
+    largeur(false);
+    location.hash = '#/demo/messages/mail/b';
+    render(ecran());
+    fireEvent.click(await screen.findByRole('button', { name: /^Fiche/ }));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(location.hash).toBe('#/demo/messages/mail/b');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(location.hash).toBe('#/demo/messages/onglet/mails');
+  });
+
+  it('à côté du mail, la fiche ne retient pas Échap', async () => {
+    location.hash = '#/demo/messages/mail/b';
+    render(ecran());
+    await volet();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(location.hash).toBe('#/demo/messages/onglet/mails');
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('une fenêtre ouverte garde Échap pour elle', async () => {
+    lire(INCONNU);
+    location.hash = '#/demo/messages/mail/b';
+    render(ecran());
+    fireEvent.click(await screen.findByRole('button', { name: 'Créer le contact' }));
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/demo/messages/mail/b');
+  });
+
   it('crée la fiche d’un inconnu, déjà remplie', async () => {
     lire(INCONNU);
     render(ecran());

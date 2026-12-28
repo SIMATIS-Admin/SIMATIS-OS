@@ -99,15 +99,7 @@ export function Volet({ slug, vue, libelles, fiche, demandee, onFermer, relire }
 
   return (
     <>
-      <aside
-        className="mails-volet"
-        aria-label="Fiche"
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return;
-          e.stopPropagation();
-          onFermer();
-        }}
-      >
+      <aside className="mails-volet" aria-label="Fiche">
         <header>
           <h2>Fiche</h2>
           <button

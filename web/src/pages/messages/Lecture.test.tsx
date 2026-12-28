@@ -233,6 +233,44 @@ describe('Lecture d’une conversation', () => {
     expect(bouton('Conversation précédente').disabled).toBe(true);
   });
 
+  describe('clavier', () => {
+    const touche = (key: string, cible: Element = document.body) => {
+      location.hash = '#/demo/messages/mail/b';
+      fireEvent.keyDown(cible, { key });
+      return location.hash;
+    };
+
+    it('j et k passent à la suivante et à la précédente, u et Échap reviennent', async () => {
+      render(ecran());
+      await screen.findByRole('heading', { name: 'Étude du site' });
+      expect(['j', 'k', 'u', 'Escape'].map((t) => touche(t))).toEqual([
+        '#/demo/messages/mail/c',
+        '#/demo/messages/mail/a',
+        '#/demo/messages/onglet/mails?vue=suivis',
+        '#/demo/messages/onglet/mails?vue=suivis',
+      ]);
+    });
+
+    it('au bout de la liste, j reste sur place', async () => {
+      render(ecran({ ordre: [ligneMail('a'), ligneMail('b')] }));
+      await screen.findByRole('heading', { name: 'Étude du site' });
+      expect(touche('j')).toBe('#/demo/messages/mail/b');
+    });
+
+    it('agit aussi quand on a cliqué dans le texte du mail', async () => {
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ messages: [messageMail('m1', { html: '<p>Oui</p>' })] }),
+      );
+      render(ecran());
+      await screen.findByRole('heading', { name: 'Étude du site' });
+      location.hash = '#/demo/messages/mail/b';
+      cadres()[0]!.contentDocument!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }),
+      );
+      expect(location.hash).toBe('#/demo/messages/mail/c');
+    });
+  });
+
   it('dit qu’une conversation a disparu', async () => {
     vi.mocked(fetchConversation).mockRejectedValue(new ApiError('Introuvable', 404, {}));
     render(ecran());

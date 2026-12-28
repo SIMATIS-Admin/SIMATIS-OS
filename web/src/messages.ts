@@ -85,6 +85,12 @@ const mails = (slug: string, suite = '') => `/api/i/${encodeURIComponent(slug)}/
 export const fetchEtatBoite = (slug: string) => request<EtatBoite>(mails(slug, '/etat'));
 export const copierBoite = (slug: string) =>
   request<EtatBoite>(mails(slug, '/boite'), { method: 'POST' });
+// Relève la boîte tout de suite, sans attendre le passage de la minute.
+export const actualiserBoite = (slug: string) =>
+  request<EtatBoite>(mails(slug, '/actualiser'), { method: 'POST' });
+// Efface la copie de l'OS, jamais la boîte.
+export const effacerBoite = (slug: string) =>
+  request<object>(mails(slug, '/boite'), { method: 'DELETE' });
 export const fetchColonneMails = (slug: string) => request<ColonneMails>(mails(slug, '/colonne'));
 export const fetchPageMails = (
   slug: string,
