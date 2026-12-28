@@ -23,6 +23,9 @@ const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 const date = (nom: string) => timestamp(nom, { withTimezone: true });
 
 // Copie en lecture seule d'une boîte mail. Tout l'écran Mails lit ces tables, jamais le fournisseur.
+// `gardes` : absents chez Infomaniak, gardés dans l'OS. `ranges` : à remettre là-bas comme ici.
+export type BilanBascule = { retrouves: number; gardes: number; ranges: number; le: string };
+
 export const mailBoites = pgTable(
   'mail_boites',
   {
@@ -53,6 +56,9 @@ export const mailBoites = pgTable(
     prochainEssaiAt: date('prochain_essai_at'),
     erreur: text('erreur'),
     aReconnecter: boolean('a_reconnecter').notNull().default(false),
+    // Passée chez Infomaniak, et ses mails pas encore tous retrouvés là-bas.
+    basculeAt: date('bascule_at'),
+    basculeBilan: jsonb('bascule_bilan').$type<BilanBascule>(),
   },
   (t) => [
     // Une seule boîte par espace tant que la copie ne lit que celle de Google.
@@ -144,6 +150,8 @@ export const mailMessages = pgTable(
     aPousserAt: date('a_pousser_at'),
     // Le geste a changé sa place ou ses libellés. Sinon le téléphone a raison sur l'endroit où il est.
     aDeplacer: boolean('a_deplacer').notNull().default(false),
+    // Le fournisseur ne l'a pas : copié du précédent, il n'existe plus qu'ici et ne se retire jamais.
+    seulIci: boolean('seul_ici').notNull().default(false),
     recherche: text('recherche').notNull().default(''),
     indexRecherche: tsvector('index_recherche').generatedAlwaysAs(
       sql`to_tsvector('simple', recherche)`,
@@ -279,6 +287,9 @@ export const mailExemplaires = pgTable(
     // null : le serveur a renuméroté le dossier, ce mail y est à retrouver.
     uid: integer('uid'),
     cle: text('cle').notNull(),
+    // Ce qui le fait reconnaître d'un fournisseur à l'autre.
+    messageId: text('message_id'),
+    ecritLe: date('ecrit_le'),
     lu: boolean('lu').notNull(),
     suivi: boolean('suivi').notNull(),
     recuLe: date('recu_le').notNull(),

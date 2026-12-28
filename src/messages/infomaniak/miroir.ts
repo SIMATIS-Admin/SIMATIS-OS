@@ -154,6 +154,8 @@ async function releverDossier(
         dossierId: dossier.id,
         uid: m.uid,
         cle: cleDe(m),
+        messageId: m.envelope?.messageId?.replaceAll('\u0000', '').slice(0, 1000) || null,
+        ecritLe: valide(m.envelope?.date),
         lu: m.flags?.has('\\Seen') ?? false,
         suivi: m.flags?.has('\\Flagged') ?? false,
         recuLe: dateDe(m) ?? maintenant,
@@ -206,13 +208,12 @@ async function releverDossier(
 // Un seul paramètre, quel que soit le nombre de mails.
 const entiers = (liste: number[]) => sql`${`{${liste.join(',')}}`}::int[]`;
 
-export const dateDe = (m: FetchMessageObject): Date | null => {
-  for (const d of [m.internalDate, m.envelope?.date]) {
-    const date = d ? new Date(d) : null;
-    if (date && !Number.isNaN(date.getTime())) return date;
-  }
-  return null;
+const valide = (d: Date | string | undefined): Date | null => {
+  const date = d ? new Date(d) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
 };
+export const dateDe = (m: FetchMessageObject): Date | null =>
+  valide(m.internalDate) ?? valide(m.envelope?.date);
 
 // Compare chaque dossier à ce que l'OS en sait. Rend false s'il en reste à relever.
 export async function relever(client: ImapFlow, releve: Releve): Promise<boolean> {

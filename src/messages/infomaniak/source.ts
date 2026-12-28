@@ -17,16 +17,11 @@ import {
   textesDe,
   type Partie,
 } from '../mime.js';
+import { retrouver } from '../bascule.js';
 import { boiteDe } from '../passage.js';
 import { mailDossiers, mailExemplaires, type Boite } from '../schema.js';
-import {
-  SourceIndisponible,
-  type Emplacement,
-  type EtatLu,
-  type MessageLu,
-  type SourceMail,
-  type UsageDossier,
-} from '../types.js';
+import { SourceIndisponible, type EtatLu, type MessageLu, type SourceMail } from '../types.js';
+import { etatDe, type Exemplaire } from './etat.js';
 import { dateDe, relever, type Dans } from './miroir.js';
 import { pousser } from './pousser.js';
 
@@ -34,43 +29,6 @@ const PAR_PAGE = 100;
 const DEBUT = 'debut';
 // Un corps plus long est coupé, et l'écran le dit.
 const MAX_TEXTE = 2 * 1024 * 1024;
-
-type Exemplaire = {
-  uid: number;
-  chemin: string;
-  usage: UsageDossier;
-  cle: string;
-  lu: boolean;
-  suivi: boolean;
-  version: number;
-  disparu: boolean;
-};
-
-const EMPLACEMENTS: Emplacement[] = ['boite', 'envoyes', 'brouillons'];
-
-// Ce que disent ensemble tous les exemplaires d'un mail.
-export function etatDe(cle: string, tous: Exemplaire[]): EtatLu {
-  const la = tous.filter((e) => !e.disparu);
-  const partout = (usage: Emplacement) => la.length > 0 && la.every((e) => e.usage === usage);
-  const derniere = Math.max(...la.map((e) => e.version));
-  // Lu sur le téléphone, un seul exemplaire change : le dernier à avoir bougé a raison.
-  const recents = la.filter((e) => e.version === derniere);
-  const libelles = (liste: Exemplaire[]) => [
-    ...new Set(liste.filter((e) => e.usage === 'libelle').map((e) => e.chemin)),
-  ];
-  const portes = libelles(la);
-  return {
-    cle,
-    lu: recents.some((e) => e.lu),
-    suivi: recents.some((e) => e.suivi),
-    emplacements: [
-      ...EMPLACEMENTS.filter((x) => la.some((e) => e.usage === x)),
-      ...(['spam', 'corbeille'] as const).filter(partout),
-    ],
-    libelles: portes,
-    libellesQuittes: libelles(tous.filter((e) => e.disparu)).filter((l) => !portes.includes(l)),
-  };
-}
 
 // La forme d'un mail telle que le serveur la décrit, sans rien télécharger.
 const partie = (n: MessageStructureObject): Partie => {
@@ -268,15 +226,13 @@ export function sourceInfomaniak(
   }
 
   const releverUneFois = async () => {
-    complet ??= await avec(async (client) =>
-      relever(client, {
-        boite: await maBoite(),
-        dans,
-        maintenant: maintenant(),
-        maximum,
-        paquet,
-      }),
+    if (complet !== null) return complet;
+    const boite = await maBoite();
+    complet = await avec((client) =>
+      relever(client, { boite, dans, maintenant: maintenant(), maximum, paquet }),
     );
+    // Avant tout le reste : sinon, les mails déjà copiés de Gmail passeraient pour nouveaux.
+    if (complet && boite.basculeAt) await dans((tx) => retrouver(tx, boite, maintenant()));
     return complet;
   };
 

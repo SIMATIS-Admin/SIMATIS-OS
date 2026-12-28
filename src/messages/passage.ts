@@ -31,7 +31,7 @@ const AUTRE_FOURNISSEUR =
   'Cette copie vient d’un autre fournisseur que la messagerie branchée dans Paramètres > Connexions.';
 const ATTENTES = [1, 2, 4, 8, 16, 30];
 // `curseur` : null avant la première page, puis la page suivante, puis ceci.
-const FIN = 'fin';
+export const FIN = 'fin';
 
 class CopieEffacee extends Error {}
 export class EspaceSansBoite extends Error {}
@@ -110,11 +110,11 @@ async function unPassage(
   source: SourceMail,
   maintenant: Date,
 ): Promise<void> {
-  // Chaque écriture relit la boîte sous verrou : effacée entre-temps, le passage s'arrête là.
+  // Chaque écriture relit la boîte sous verrou : effacée ou passée ailleurs entre-temps, il s'arrête là.
   const ecrire = <T>(fn: (tx: Tx, b: Boite) => Promise<T>): Promise<T> =>
     withInstance(db, instance.id, async (tx) => {
       const [b] = await tx.select().from(mailBoites).where(deLaBoite(boite.id)).for('update');
-      if (!b) throw new CopieEffacee();
+      if (b?.fournisseur !== boite.fournisseur) throw new CopieEffacee();
       return fn(tx, b);
     });
   const maj = (tx: Tx, valeurs: Partial<typeof mailBoites.$inferInsert>) =>
@@ -300,7 +300,7 @@ async function unPassage(
   if (listeRefusee) throw listeRefusee.erreur;
 
   await ecrire(async (tx, b) => {
-    const toutLu = b.curseur === FIN && b.aLire.length === 0 && !b.copieFinieAt;
+    const toutLu = b.curseur === FIN && b.aLire.length === 0 && !b.copieFinieAt && !b.basculeAt;
     // Pas revus pendant une relecture complète : supprimés, ou oubliés par la liste. On les demande
     // un par un, seul un message qui n'existe plus sort de la copie.
     const aVerifier =
@@ -312,6 +312,7 @@ async function unPassage(
               and(
                 eq(mailMessages.instanceId, currentInstance),
                 eq(mailMessages.boiteId, b.id),
+                eq(mailMessages.seulIci, false),
                 lt(mailMessages.vuAt, b.copieDebutAt),
               ),
             )

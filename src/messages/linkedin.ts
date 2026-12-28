@@ -26,7 +26,7 @@ export async function notificationsLinkedin(tx: Tx, jours: number): Promise<Noti
     )
     .orderBy(desc(mailMessages.recuLe));
   return lignes.map((l) => {
-    const { id, threadId, de, objet, date, extrait } = enMessage(l, false);
-    return { messageId: id, threadId, de, objet, date, extrait };
+    const { id, de, objet, date, extrait } = enMessage(l, false);
+    return { messageId: id, threadId: l.threadId, de, objet, date, extrait };
   });
 }

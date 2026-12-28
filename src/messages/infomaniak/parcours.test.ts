@@ -15,6 +15,7 @@ import { loadInstanceSecrets, writeInstanceSecret } from '../../secrets.js';
 import { tournerEnvois } from '../envoi.js';
 import { appliquer, type Geste } from '../gestes.js';
 import { conversation, pageMails, type VueMails } from '../lecture.js';
+import { messagerieDeLecture } from '../messagerie.js';
 import { creerBoite, passer } from '../passage.js';
 import { demanderEnvoi, listerRedactions, modifierRedaction } from '../redaction.js';
 import { tournerReports } from '../reporter.js';
@@ -109,9 +110,14 @@ describe('Traiter un mail sur Infomaniak, de bout en bout', () => {
     expect(recu).toMatchObject({ objet: 'Etude du site', nbMessages: 1 });
 
     // Répondre : la réponse préparée se relit, puis part.
-    const [{ cle_fil: fil }] = (
-      await t.owner.pool.query<{ cle_fil: string }>('select cle_fil from mail_conversations')
-    ).rows as [{ cle_fil: string }];
+    // Sa clé est celle que l'OS donne aux routines.
+    const lecture = await messagerieDeLecture({
+      lire: dans,
+      instance: siege,
+      fournisseur: 'infomaniak',
+      secrets: {},
+    });
+    const [{ threadId: fil } = { threadId: '' }] = await lecture.filsRecents(7);
     await dans(async (tx) => {
       await deposerSujet(tx, {
         type: 'mail_a_repondre',
