@@ -756,7 +756,7 @@ describe('Aujourdhui', () => {
     });
 
     describe('préparées par Claude', () => {
-      const routine = { max: 8, enCours: false };
+      const routine = { max: 8, preparation: null };
       const brouillon = (id: string, contenu: Record<string, unknown> = {}) => ({
         id: `p-${id}`,
         type: 'email.brouillon',
@@ -807,22 +807,32 @@ describe('Aujourdhui', () => {
         api.fetchJourCockpit.mockResolvedValue(
           jour({
             candidats: [attendue('m1'), attendue('m2')],
-            relances: { 'mandat-a': { max: 8, enCours: true } },
+            relances: { 'mandat-a': { max: 8, preparation: 'demandee' } },
           }),
         );
         fireEvent.click(bouton('Préparer maintenant : 2 relances à préparer, Mandat Alpha'));
         await waitFor(() =>
           expect(api.lancerRoutine).toHaveBeenCalledWith('mandat-a', 'quotidienne'),
         );
-        expect(await screen.findByText('Claude les prépare en ce moment')).toBeTruthy();
+        expect(await screen.findByText('Claude va bientôt les préparer')).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Préparer maintenant/ })).toBeNull();
+      });
+
+      it('ne dit que Claude y travaille que lorsqu’il a commencé', async () => {
+        await afficher(
+          jour({
+            candidats: [relance('m1', { mail: 'attendue' })],
+            relances: { 'mandat-a': { max: 8, preparation: 'en_cours' } },
+          }),
+        );
+        expect(screen.getByText('Claude les prépare en ce moment')).toBeTruthy();
       });
 
       it('le lot plein, il faut d’abord le relire', async () => {
         await afficher(
           jour({
             candidats: [relance('m0', { mail: 'prete' }), relance('m1', { mail: 'attendue' })],
-            relances: { 'mandat-a': { max: 1, enCours: false } },
+            relances: { 'mandat-a': { max: 1, preparation: null } },
           }),
         );
         fireEvent.click(bouton('Plus tard (1)'));
@@ -847,7 +857,7 @@ describe('Aujourdhui', () => {
         expect(screen.getByText('Sans réponse depuis trois semaines.')).toBeTruthy();
         fireEvent.click(bouton('Reporter au lundi 25 janvier'));
         await screen.findByText(/Action 2 sur 2/);
-        expect(api.decider).toHaveBeenCalledWith('mandat-a', 'p-m1', 'valider');
+        expect(api.decider).toHaveBeenCalledWith('mandat-a', 'p-m1', 'valider', undefined);
         expect(api.envoyerMailRelanceProspection).not.toHaveBeenCalled();
         expect(api.updateTache).not.toHaveBeenCalled();
       });
@@ -858,6 +868,43 @@ describe('Aujourdhui', () => {
         fireEvent.click(bouton('Clore la tâche'));
         expect((await screen.findByRole('alert')).textContent).toContain('CRM fermé');
         expect(screen.getByText(/Action 1 sur 2/)).toBeTruthy();
+        // La décision est prise côté serveur : la rejouer ne donnerait qu'une seconde erreur.
+        expect(bouton('Clore la tâche').hasAttribute('disabled')).toBe(true);
+        expect(bouton('Relancer quand même').hasAttribute('disabled')).toBe(false);
+      });
+
+      it('dit ce que Claude demande de vérifier avant l’envoi', async () => {
+        await relire([
+          brouillon('m1', { controles: ['Date du devis incertaine.'] }),
+          brouillon('m2'),
+        ]);
+        expect(
+          within(screen.getByRole('list', { name: 'À vérifier avant d’envoyer' })).getByText(
+            'Date du devis incertaine.',
+          ),
+        ).toBeTruthy();
+      });
+
+      it('deux fiches d’une même personne : un seul mail, qui règle les deux tâches', async () => {
+        api.fetchBrouillonsPrepares.mockResolvedValue([brouillon('m1', { tacheIds: ['m1'] })]);
+        const prete = (id: string) => relance(id, { mail: 'prete', personne: 'm1' });
+        await afficher(
+          jour({ candidats: [prete('m1'), prete('m2')], relances: { 'mandat-a': routine } }),
+        );
+        fireEvent.click(bouton('Relire : Relire 1 relance préparée, Mandat Alpha'));
+        await screen.findByText(/Action 1 sur 1/);
+        fireEvent.click(bouton(/Envoyer le mail/));
+        await screen.findByRole('dialog', { name: 'Séquence terminée' });
+        expect(api.envoyerMailRelanceProspection).toHaveBeenCalledTimes(1);
+        expect(api.marquerTacheFaite.mock.calls.map((c) => String(c[1]))).toEqual(['m1', 'm2']);
+      });
+
+      it('« Mail envoyé » range aussi le texte préparé : il ne reviendra pas', async () => {
+        await relire([brouillon('m1'), brouillon('m2')]);
+        fireEvent.click(bouton('Mail envoyé'));
+        await screen.findByText(/Action 2 sur 2/);
+        expect(api.decider).toHaveBeenCalledWith('mandat-a', 'p-m1', 'ecarter');
+        expect(api.envoyerMailRelanceProspection).not.toHaveBeenCalled();
       });
 
       it('un conseil suivi compte comme une relance reportée, pas comme un mail envoyé', async () => {

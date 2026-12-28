@@ -13,7 +13,8 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { creneauxCites } from '../mail/creneaux-cites.js';
 import { createToken } from '../mcp/tokens.js';
-import { deciderProposition } from '../pilotage/validations.js';
+import { deciderProposition, listPropositions } from '../pilotage/validations.js';
+import { setNiveau } from '../propositions/autonomie.js';
 import { propositions } from '../propositions/schema.js';
 import { OUTILS_RELANCE } from '../runner/runner.js';
 import { modifierRoutine } from './service.js';
@@ -232,6 +233,42 @@ describe('Outils de la relance quotidienne', () => {
     await decider(p!.id);
     expect((await lireTache(id)).faitAt).not.toBeNull();
     expect((await lireTache(autre)).faitAt).toBeNull();
+  });
+
+  it('ne_pas_relancer : pas de clôture quand le CRM est en lecture seule', async () => {
+    const a = await personne('Alice');
+    const id = await tache(a);
+    await t.owner.db.update(taches).set({ source: 'hubspot' }).where(eq(taches.id, id));
+    const conseiller = (suite: object) =>
+      appeler('ne_pas_relancer', { contactId: a, raison: 'A signé ailleurs.', suite });
+    expect((await conseiller({ action: 'clore' })).refus).toContain('proposer un report');
+    const dans20 = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    expect((await conseiller({ action: 'reporter', date: dans20 })).refus).toBeNull();
+  });
+
+  it('une relance attend toujours la relecture, même quand l’OS dépose seul les brouillons', async () => {
+    const a = await personne('Alice');
+    await tache(a);
+    await withInstance(t.app.db, instance.id, (tx) => setNiveau(tx, 'brouillon', 'L3', 'pilote'));
+    try {
+      expect((await relance(a)).refus).toBeNull();
+      expect(await toutes()).toMatchObject([{ statut: 'proposee', niveau: 'L2' }]);
+    } finally {
+      await withInstance(t.app.db, instance.id, (tx) => setNiveau(tx, 'brouillon', 'L1', 'pilote'));
+    }
+  });
+
+  it('la fenêtre de relance ne reçoit pas une réponse périmée', async () => {
+    const a = await personne('Alice');
+    const id = await tache(a);
+    await relance(a);
+    const montrees = async (filtre: 'relance' | 'brouillon') =>
+      (await listPropositions(t.app.db, instance, filtre)).length;
+    expect(await montrees('relance')).toBe(1);
+    await t.owner.db.update(taches).set({ faitAt: new Date() }).where(eq(taches.id, id));
+    expect(await montrees('relance')).toBe(0);
+    // La file de validation, elle, montre toujours tout ce qui est ouvert.
+    expect(await montrees('brouillon')).toBe(1);
   });
 
   it('proposer_brouillon : un mail qui attend depuis des jours n’en reçoit pas un second', async () => {

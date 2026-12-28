@@ -299,7 +299,90 @@ describe('Lot des relances à préparer', () => {
     const r = await withInstance(t.app.db, instance.id, (tx) =>
       relancesDuJour(tx, { retardMaxJours: 30, jour: JOUR }),
     );
-    expect([...r.pretes].sort()).toEqual([ta, tb].sort());
-    expect([...r.attendues]).toEqual([tc]);
+    expect(r.pretes).toEqual(
+      new Map([
+        [ta, a],
+        [tb, b],
+      ]),
+    );
+    expect(r.attendues).toEqual(new Map([[tc, c]]));
+  });
+
+  const duJour = () =>
+    withInstance(t.app.db, instance.id, (tx) =>
+      relancesDuJour(tx, { retardMaxJours: 30, jour: JOUR }),
+    );
+
+  it('une tâche échue depuis la réponse en attente relève de la même réponse', async () => {
+    const a = await contact('Alice');
+    const ta = await tache({ contactId: a });
+    await proposer('relance.ecartee', { contactId: a, tacheIds: [ta], raison: 'A répondu' });
+    const suivante = await tache({ contactId: a });
+    // Le travail propre de Marc n'est pas emporté par la réponse.
+    await tache({ contactId: a, titre: 'Envoyer le devis' });
+    const r = await duJour();
+    expect(r.pretes).toEqual(
+      new Map([
+        [ta, a],
+        [suivante, a],
+      ]),
+    );
+    expect(r.attendues.size).toBe(0);
+  });
+
+  it('deux fiches, une adresse : une seule personne, dans le lot comme au Cockpit', async () => {
+    const a = await contact('Alice');
+    const double = await contact('Alice bis', ' ALICE@exemple.test ');
+    const [ta, td] = [await tache({ contactId: a }), await tache({ contactId: double })];
+    const memes = new Map([
+      [ta, a],
+      [td, a],
+    ]);
+    expect((await duJour()).attendues).toEqual(memes);
+    // Un conseil n'a pas d'adresse : c'est celle de sa fiche qui compte.
+    await proposer('relance.ecartee', { contactId: a, tacheIds: [ta], raison: 'A répondu' });
+    expect((await duJour()).pretes).toEqual(memes);
+    expect(await noms()).toEqual([]);
+    await t.owner.db.delete(propositions);
+    const [r] = await t.owner.db
+      .insert(rendezVous)
+      .values({
+        instanceId: instance.id,
+        eventId: 'double',
+        titre: 'Point',
+        debut: new Date(Date.now() + 86_400_000),
+      })
+      .returning();
+    await t.owner.db
+      .insert(rdvContacts)
+      .values({ instanceId: instance.id, rendezVousId: r!.id, contactId: double });
+    expect(await noms()).toEqual([]);
+  });
+
+  it('ne prend que des relances, sans heure fixée ce jour-là', async () => {
+    await tache({ contactId: await contact('Devis'), titre: 'Envoyer le devis' });
+    await tache({ contactId: await contact('Heure'), avecHeure: true });
+    await tache({
+      contactId: await contact('Hier'),
+      titre: 'RELANCE par mail',
+      avecHeure: true,
+      echeance: le('2027-01-11'),
+    });
+    expect(await noms()).toEqual(['Hier']);
+  });
+
+  it('une clôture refusée par le CRM ne fait pas disparaître la personne', async () => {
+    const a = await contact('Alice');
+    await proposer(
+      'relance.ecartee',
+      {
+        contactId: a,
+        tacheIds: [await tache({ contactId: a })],
+        raison: 'A signé ailleurs',
+        suite: { action: 'clore' },
+      },
+      { statut: 'echec', decidePar: 'pilote', decideAt: new Date() },
+    );
+    expect(await noms()).toEqual(['Alice']);
   });
 });

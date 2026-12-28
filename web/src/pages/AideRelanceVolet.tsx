@@ -21,6 +21,7 @@ import {
   htmlEnTexte,
   redigerMail,
   suitesProposees,
+  tachesReglees,
   type ActionRelance,
 } from '../aideRelance.js';
 import { Chronologie, Faits } from './AideRelanceSituation.js';
@@ -83,12 +84,14 @@ function ConseilRelance({
   onFait: (jours: number, simulation: boolean, ecartee: true) => void;
 }) {
   const [enCours, setEnCours] = useState(false);
+  // Un refus est définitif : le serveur ne rejoue pas une décision déjà prise.
   const [erreur, setErreur] = useState<string | null>(null);
   const { raison, suite } = conseil.contenu as {
     raison: string;
     suite: { action: 'reporter'; date: string } | { action: 'clore' };
   };
-  const taches = action.tacheIds.length > 1 ? `les ${action.tacheIds.length} tâches` : 'la tâche';
+  const tacheIds = tachesReglees(action, conseil);
+  const taches = tacheIds.length > 1 ? `les ${tacheIds.length} tâches` : 'la tâche';
   const date =
     suite.action === 'reporter'
       ? new Date(`${suite.date}T12:00:00Z`).toLocaleDateString('fr-FR', {
@@ -103,7 +106,15 @@ function ConseilRelance({
     setEnCours(true);
     setErreur(null);
     try {
-      const r = await decider(action.instance?.slug ?? slug, conseil.id, 'valider');
+      // Une tâche échue depuis le conseil suit le même chemin.
+      const portees = conseil.contenu.tacheIds as string[];
+      const enPlus = tacheIds.some((id) => !portees.includes(id));
+      const r = await decider(
+        action.instance?.slug ?? slug,
+        conseil.id,
+        'valider',
+        enPlus ? { ...conseil.contenu, tacheIds } : undefined,
+      );
       const resultat = r.resultat as { erreur?: string; simulation?: boolean } | null;
       if (r.statut === 'echec') throw new Error(resultat?.erreur ?? 'raison inconnue');
       const jours =
@@ -112,7 +123,9 @@ function ConseilRelance({
           : 0;
       onFait(jours, resultat?.simulation === true, true);
     } catch (e) {
-      setErreur(`Rien n’a changé : ${e instanceof Error ? e.message : String(e)}`);
+      setErreur(
+        `La suite n’a pas pu être appliquée : ${e instanceof Error ? e.message : String(e)}${sequence ? ' Passez à la suivante, ou relancez quand même.' : ''}`,
+      );
       setEnCours(false);
     }
   };
@@ -129,7 +142,7 @@ function ConseilRelance({
             <button
               className="btn primary aide-grand"
               type="button"
-              disabled={enCours}
+              disabled={enCours || erreur !== null}
               onClick={() => void accepter()}
             >
               {date ? `Reporter au ${date}` : `Clore ${taches}`}
@@ -225,6 +238,10 @@ function VoletAction({
     [redige],
   );
   const raison = typeof redige?.contenu.raison === 'string' ? redige.contenu.raison : null;
+  const aVerifier = [redige?.contenu.controles]
+    .flat()
+    .filter((x): x is string => typeof x === 'string' && x.trim() !== '');
+  const tacheIds = tachesReglees(action, prepare);
   // Le texte de la routine, quand il existe, est le point de départ : Marc peut le reprendre.
   const [objet, setObjet] = useState(redige ? objetPrepare : brouillon.objet);
   const [corps, setCorps] = useState(redige ? textePrepare : brouillon.corps);
@@ -292,7 +309,8 @@ function VoletAction({
     const v = fiches?.contact?.fiche[cle];
     return typeof v === 'string' && v.trim() ? v.trim() : null;
   };
-  const email = action.email ?? champ('email');
+  const destinataire = typeof redige?.contenu.to === 'string' ? redige.contenu.to : null;
+  const email = action.email ?? destinataire ?? champ('email');
   const telephone = action.telephone ?? champ('telephone');
   // Sans numéro, l'appel est impossible : la relance se fait par mail d'office. Avec un numéro,
   // Marc choisit ; par défaut, le canal que l'OS propose.
@@ -435,7 +453,7 @@ function VoletAction({
     setEnCours(true);
     let simulation = false;
     try {
-      for (const id of action.tacheIds) {
+      for (const id of tacheIds) {
         const r = await marquerTacheFaite(espace, id);
         if ((r as { simulation?: boolean } | null)?.simulation === true) simulation = true;
       }
@@ -449,6 +467,10 @@ function VoletAction({
           opportuniteId: action.opportuniteId,
           hubspot: false,
         });
+      // Écrit ailleurs ou appelé : le texte préparé ne doit pas revenir plus tard. Après un envoi,
+      // il est déjà écarté.
+      if (prepare && !mailParti)
+        await decider(espace, prepare.id, 'ecarter').catch(() => undefined);
       onFait(suite.jours, simulation);
     } catch (e) {
       setBloque(mailParti);
@@ -465,7 +487,7 @@ function VoletAction({
   const continuer = async () => {
     setEnCours(true);
     try {
-      for (const id of action.tacheIds)
+      for (const id of tacheIds)
         await updateTache(espace, id, {
           echeance: dansJours(7).toISOString(),
           localSeul: true,
@@ -668,6 +690,13 @@ function VoletAction({
           {verbe} {cibleNom}
         </p>
         {raison && <p className="aide-mission-pourquoi">{raison}</p>}
+        {aVerifier.length > 0 && (
+          <ul className="aide-mission-verifier" aria-label="À vérifier avant d’envoyer">
+            {aVerifier.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        )}
         <p className="aide-mission-raisons">
           {action.raisons.map((r, i) => (
             <span key={i}>{r.texte}</span>

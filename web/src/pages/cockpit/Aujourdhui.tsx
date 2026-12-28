@@ -162,7 +162,7 @@ export function Aujourdhui({
     };
   }, [relire]);
 
-  const enPreparation = Object.values(donnees?.selection.relances ?? {}).some((r) => r.enCours);
+  const enPreparation = Object.values(donnees?.selection.relances ?? {}).some((r) => r.preparation);
   useEffect(() => {
     if (!enPreparation) return;
     const id = setInterval(() => relire().catch(() => undefined), RELECTURE_PREPARATION);
@@ -424,6 +424,12 @@ export function Aujourdhui({
   const faits = s ? (tousLesFaits ? s.faits : s.faits.slice(0, FAITS_VISIBLES)) : [];
   const nbTaches = s ? s.candidats.filter((c) => c.genre === 'tache').length : 0;
 
+  // Un mail préparé répond à toutes les tâches de la personne, même ouvert depuis l'une d'elles.
+  const memePersonne = (x: CandidatCockpit) =>
+    (s?.candidats ?? []).filter(
+      (c) => c.mail === 'prete' && c.espace === x.espace && personneDe(c) === personneDe(x),
+    );
+
   const carte = (c: CandidatCockpit, rang: 'premiere' | 'suivante' | 'secondaire') => (
     <Carte
       key={c.id}
@@ -433,7 +439,7 @@ export function Aujourdhui({
       attente={attente[c.id] ?? null}
       premiere={rang === 'premiere'}
       secondaire={rang === 'secondaire'}
-      onCommencer={(x) => (x.mail === 'prete' ? setRelances([x]) : commencer(x))}
+      onCommencer={(x) => (x.mail === 'prete' ? setRelances(memePersonne(x)) : commencer(x))}
       onConfier={setMission}
       onFait={finir}
       onReporter={(x) => reporter(x.id, [x], quand)}
@@ -447,7 +453,9 @@ export function Aujourdhui({
   const preparation = (l: LigneCockpit) => {
     const routine = s?.relances[l.espace];
     if (l.genre !== 'mails' || l.mail !== 'attendue' || !routine) return undefined;
-    if (routine.enCours) return { etat: 'Claude les prépare en ce moment', possible: false };
+    if (routine.preparation === 'en_cours')
+      return { etat: 'Claude les prépare en ce moment', possible: false };
+    if (routine.preparation) return { etat: 'Claude va bientôt les préparer', possible: false };
     const pretes = new Set(
       s.candidats.filter((c) => c.mail === 'prete' && c.espace === l.espace).map(personneDe),
     );

@@ -16,7 +16,7 @@ import { createInstance } from '../instances/service.js';
 import { reglageParDefaut } from '../prospection/campagnes.js';
 import { prospectionBrouillons, prospectionCampagnes } from '../prospection/schema.js';
 import { propositions } from '../propositions/schema.js';
-import { executions } from '../routines/schema.js';
+import { executions, postes } from '../routines/schema.js';
 import { demanderExecution, modifierRoutine } from '../routines/service.js';
 import { SOURCE_RDV_LIBRE } from '../visio/enregistrement.js';
 import { writeGoogleAppSecret } from '../secrets.js';
@@ -201,9 +201,13 @@ describe('Cockpit : sélection du jour', () => {
           .returning({ id: contacts.id });
       });
       const mail = { type: 'email', canal: 'email' } as const;
-      await creer(mandat, 'Attendue', { ...mail, contactId: camille!.id });
+      await creer(mandat, 'Relancer Camille', { ...mail, contactId: camille!.id });
       const echeance = new Date('2027-01-12T14:00:00Z');
-      const prete = await creer(mandat, 'Prête', { ...mail, contactId: louis!.id, echeance });
+      const prete = await creer(mandat, 'Relancer Louis', {
+        ...mail,
+        contactId: louis!.id,
+        echeance,
+      });
       const contenu = { contactId: louis!.id, tacheIds: [prete], to: 'relance-1@exemple.test' };
       await withInstance(t.owner.db, mandat.id, (tx) =>
         tx.insert(propositions).values({
@@ -224,23 +228,23 @@ describe('Cockpit : sélection du jour', () => {
       await preparer(true);
       expect(await lireMails()).toEqual({
         mails: [
-          ['Prête', 'prete'],
-          ['Attendue', 'attendue'],
+          ['Relancer Louis', 'prete'],
+          ['Relancer Camille', 'attendue'],
         ],
-        relances: { 'se-mandat': { max: 3, enCours: false } },
+        relances: { 'se-mandat': { max: 3, preparation: null } },
       });
       await withInstance(t.owner.db, mandat.id, (tx) =>
         demanderExecution(tx, 'quotidienne', 'pilote'),
       );
-      expect((await lire()).relances['se-mandat']).toEqual({ max: 3, enCours: true });
+      expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });
     });
 
     it('routine en pause : ce qui est prêt se relit, le reste est à écrire', async () => {
       await preparer(false);
       expect(await lireMails()).toEqual({
         mails: [
-          ['Prête', 'prete'],
-          ['Attendue', 'relance'],
+          ['Relancer Louis', 'prete'],
+          ['Relancer Camille', 'relance'],
         ],
         relances: {},
       });
@@ -255,7 +259,40 @@ describe('Cockpit : sélection du jour', () => {
           etat: 'non_configuree',
         }),
       );
-      expect((await lireMails()).mails).toContainEqual(['Attendue', 'relance']);
+      expect((await lireMails()).mails).toContainEqual(['Relancer Camille', 'relance']);
+    });
+
+    it('routine en échec, ou Mac éteint : les relances reviennent dans la journée', async () => {
+      await preparer(true);
+      const id = await withInstance(t.owner.db, mandat.id, async (tx) => {
+        const e = await demanderExecution(tx, 'quotidienne', 'planification');
+        await tx.update(executions).set({ statut: 'echouee' }).where(eq(executions.id, e.id));
+        return e.id;
+      });
+      const aEcrire = async () =>
+        expect(await lireMails()).toEqual({
+          mails: [
+            ['Relancer Louis', 'prete'],
+            ['Relancer Camille', 'relance'],
+          ],
+          relances: {},
+        });
+      await aEcrire();
+      const demandee = (minutes: number) =>
+        withInstance(t.owner.db, mandat.id, (tx) =>
+          tx
+            .update(executions)
+            .set({ statut: 'demandee', updatedAt: new Date(Date.now() - minutes * 60_000) })
+            .where(eq(executions.id, id)),
+        );
+      await demandee(30);
+      await aEcrire();
+      // Le Mac travaille sur un autre espace : la demande attend son tour.
+      await t.owner.db.insert(postes).values({ nom: 'mac-essai', vuLe: new Date() });
+      expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });
+      await t.owner.db.delete(postes);
+      await demandee(1);
+      expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });
     });
   });
 

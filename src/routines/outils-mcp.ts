@@ -12,9 +12,11 @@ import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { libelleCreneau, refusCreneauPasse } from '../mail/creneaux-cites.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
+import { refusCloture } from '../pilotage/brief.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { relanceEcartee } from '../pilotage/types-propositions.js';
 import '../conversion/types-rdv.js';
+import { niveauAction } from '../propositions/autonomie.js';
 import { propositions } from '../propositions/schema.js';
 import { propose } from '../propositions/service.js';
 import { nettoyerCorps } from '../prospection/redaction.js';
@@ -394,12 +396,15 @@ registerTool({
     const personne = await personneDuLot(ctx.tx, input.contactId, await choixDuLot(ctx));
     const refus = refusCreneauPasse(input.corps, new Date());
     if (refus) throw new Error(refus);
+    const seul = (await niveauAction(ctx.tx, 'brouillon')) === 'L3';
     return propose(
       ctx.tx,
       { instance: ctx.instance, realWrites: ctx.deps.realWrites, secretsDir: ctx.deps.secretsDir },
       {
         type: 'email.brouillon',
         auteur: ctx.acteur,
+        // Une relance se relit toujours dans le Cockpit, même quand l'OS dépose seul les brouillons.
+        ...(seul ? { niveau: 'L2' as const } : {}),
         contenu: {
           to: personne.email,
           objet: input.objet,
@@ -430,6 +435,12 @@ registerTool({
     if (suite.action === 'reporter' && suite.date <= jourDe(new Date(), FUSEAU))
       throw new Error('Reporter à une date à venir.');
     const personne = await personneDuLot(ctx.tx, contactId, await choixDuLot(ctx));
+    if (suite.action === 'clore')
+      for (const { id } of personne.taches)
+        if (await refusCloture(ctx.tx, id))
+          throw new Error(
+            'Le CRM de cet espace est en lecture seule, l’OS ne peut pas clore : proposer un report, et dire dans la raison que la tâche est à clore dans le CRM.',
+          );
     return propose(
       ctx.tx,
       { instance: ctx.instance, realWrites: ctx.deps.realWrites, secretsDir: ctx.deps.secretsDir },

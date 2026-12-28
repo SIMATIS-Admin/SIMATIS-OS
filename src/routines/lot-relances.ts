@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { pipelineSource } from '../crm/pipeline.js';
 import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
@@ -51,12 +51,18 @@ const perimee = (jour: string) =>
     or (${propositions.type} = 'relance.ecartee'
       and coalesce(${propositions.contenu}->'suite'->>'date', '9999') <= ${jour}))`;
 
-async function personnesARelancer(
-  tx: Tx,
-  { retardMaxJours, jour }: Choix,
-): Promise<PersonneARelancer[]> {
-  const rang = new Map((await pipelineSource(tx)).etapes.map((e, i) => [e.id, { i, ...e }]));
-  const lignes = await tx
+// Ce que la fenêtre de relance peut montrer : une réponse périmée n'y revient pas. Un brouillon qui
+// ne vient pas de la relance n'a pas de date de validité.
+export const encoreValable = (jour: string) => sql`(${preparee} and ${perimee(jour)}) is not true`;
+
+// Deux fiches qui partagent une adresse sont la même personne : jamais deux mails.
+const memeAdresse = sql`(select f.id from contacts f where f.instance_id = ${currentInstance}
+  and lower(trim(f.email)) = lower(trim(${contacts.email})))`;
+
+// Toutes les tâches de relance échues de quelqu'un à qui l'on peut écrire. `libre` : rien ne l'attend
+// déjà, la routine peut la préparer.
+async function tachesDeMail(tx: Tx, { retardMaxJours, jour }: Choix) {
+  return tx
     .select({
       contactId: contacts.id,
       contact: contacts.nom,
@@ -71,6 +77,29 @@ async function personnesARelancer(
       notes: taches.notes,
       echeance: taches.echeance,
       creeeLe: taches.createdAt,
+      libre: sql<boolean>`(${and(
+        // Un mail l'attend déjà : préparé ici, par une autre routine, ou par une campagne.
+        sql`not exists (select 1 from propositions p where p.instance_id = ${currentInstance}
+          and p.type in ('email.brouillon', 'relance.ecartee') and p.statut = 'proposee'
+          and (p.contenu->>'contactId' in (select m.id::text from ${memeAdresse} m)
+            or lower(trim(p.contenu->>'to')) = lower(trim(${contacts.email}))))`,
+        sql`not exists (select 1 from prospection_brouillons b
+          join prospection_campagnes c on c.id = b.campagne_id
+          where b.instance_id = ${currentInstance} and c.statut in ('redaction', 'relecture')
+          and b.etat in ('a_rediger', 'pret', 'a_verifier')
+          and (b.tache_id = ${taches.id} or lower(b.contact_email) = lower(${contacts.email})))`,
+        // Marc vient de traiter ce que l'OS avait préparé pour cette tâche. Une tâche reportée, elle,
+        // revient à sa date ; une clôture refusée par le CRM n'a rien traité.
+        sql`not exists (select 1 from propositions p where p.instance_id = ${currentInstance}
+          and (p.type = 'email.brouillon'
+            or (p.type = 'relance.ecartee' and p.contenu->'suite'->>'action' = 'clore'))
+          and p.statut not in ('proposee', 'echec') and p.decide_par <> 'os'
+          and p.decide_at > now() - make_interval(days => ${VALIDITE_JOURS})
+          and p.contenu->'tacheIds' ? ${taches.id}::text)`,
+        sql`not exists (select 1 from rendez_vous r join rdv_contacts x on x.rendez_vous_id = r.id
+          where r.instance_id = ${currentInstance} and x.contact_id in ${memeAdresse}
+          and r.statut <> 'ignore' and r.debut > now())`,
+      )})`,
     })
     .from(taches)
     .leftJoin(
@@ -93,39 +122,30 @@ async function personnesARelancer(
         eq(taches.instanceId, currentInstance),
         isNull(taches.faitAt),
         eq(taches.canal, 'email'),
+        // Une autre tâche de mail (« Envoyer le devis ») est un travail de Marc : une relance écrite
+        // à sa place la fermerait sans que rien soit fait.
+        sql`${taches.titre} ~* 'relanc'`,
+        isNull(taches.missionIndicateurId),
+        // À heure fixée, elle a sa place dans la journée de Marc.
+        or(eq(taches.avecHeure, false), lt(taches.echeance, zoned(jour, '00:00', FUSEAU))),
         // Le brouillon est déjà dans la messagerie.
         eq(taches.prepare, false),
         lt(taches.echeance, finDuJour(jour)),
         gte(taches.echeance, zoned(decaler(jour, -retardMaxJours), '00:00', FUSEAU)),
         sql`trim(coalesce(${contacts.email}, '')) <> ''`,
-        // Un mail l'attend déjà : préparé ici, par une autre routine, ou par une campagne.
-        sql`not exists (select 1 from propositions p where p.instance_id = ${currentInstance}
-          and p.type in ('email.brouillon', 'relance.ecartee') and p.statut = 'proposee'
-          and (p.contenu->>'contactId' = ${contacts.id}::text
-            or lower(p.contenu->>'to') = lower(${contacts.email})))`,
-        sql`not exists (select 1 from prospection_brouillons b
-          join prospection_campagnes c on c.id = b.campagne_id
-          where b.instance_id = ${currentInstance} and c.statut in ('redaction', 'relecture')
-          and b.etat in ('a_rediger', 'pret', 'a_verifier')
-          and (b.tache_id = ${taches.id} or lower(b.contact_email) = lower(${contacts.email})))`,
-        // Marc vient de traiter ce que l'OS avait préparé pour cette tâche. Une tâche reportée, elle,
-        // revient à sa date.
-        sql`not exists (select 1 from propositions p where p.instance_id = ${currentInstance}
-          and (p.type = 'email.brouillon'
-            or (p.type = 'relance.ecartee' and p.contenu->'suite'->>'action' = 'clore'))
-          and p.statut <> 'proposee' and p.decide_par <> 'os'
-          and p.decide_at > now() - make_interval(days => ${VALIDITE_JOURS})
-          and p.contenu->'tacheIds' ? ${taches.id}::text)`,
-        sql`not exists (select 1 from rendez_vous r join rdv_contacts x on x.rendez_vous_id = r.id
-          where r.instance_id = ${currentInstance} and x.contact_id = ${contacts.id}
-          and r.statut <> 'ignore' and r.debut > now())`,
       ),
     )
     .orderBy(asc(taches.echeance), asc(taches.createdAt));
+}
 
+const adresse = (email: string) => email.trim().toLowerCase();
+
+async function personnesARelancer(tx: Tx, choix: Choix): Promise<PersonneARelancer[]> {
+  const rang = new Map((await pipelineSource(tx)).etapes.map((e, i) => [e.id, { i, ...e }]));
   const parAdresse = new Map<string, PersonneARelancer>();
-  for (const l of lignes) {
-    const cle = l.email.trim().toLowerCase();
+  for (const l of await tachesDeMail(tx, choix)) {
+    if (!l.libre) continue;
+    const cle = adresse(l.email);
     const p: PersonneARelancer = parAdresse.get(cle) ?? {
       contactId: l.contactId,
       contact: l.contact,
@@ -193,21 +213,43 @@ export async function lotDeRelances(
   return { personnes, enAttente: n, restantes: toutes.length - personnes.length };
 }
 
-// Pour le Cockpit : les tâches dont la relance est prête, et celles que la routine préparera.
+// Pour le Cockpit : les tâches dont la relance est prête et celles que la routine préparera, avec le
+// contact à qui l'on écrit. Une seule fiche par adresse, sinon le même mail se relirait deux fois.
 export async function relancesDuJour(
   tx: Tx,
   choix: Choix,
-): Promise<{ pretes: Set<string>; attendues: Set<string> }> {
-  const pretes = await tx
-    .select({ ids: sql<string[]>`${propositions.contenu}->'tacheIds'` })
+): Promise<{ pretes: Map<string, string>; attendues: Map<string, string> }> {
+  const reponses = await tx
+    .select({
+      ids: sql<string[]>`${propositions.contenu}->'tacheIds'`,
+      contactId: sql<string>`${propositions.contenu}->>'contactId'`,
+      email: sql<string>`coalesce(${propositions.contenu}->>'to', ${contacts.email}, '')`,
+    })
     .from(propositions)
+    .leftJoin(
+      contacts,
+      and(
+        eq(contacts.instanceId, currentInstance),
+        sql`${contacts.id}::text = ${propositions.contenu}->>'contactId'`,
+      ),
+    )
     .where(and(preparee, eq(propositions.statut, 'proposee'), sql`not ${perimee(choix.jour)}`));
-  return {
-    pretes: new Set(pretes.flatMap((p) => p.ids)),
-    attendues: new Set(
-      (await personnesARelancer(tx, choix)).flatMap((p) => p.taches.map((t) => t.id)),
-    ),
-  };
+  const pretes = new Map(reponses.flatMap((r) => r.ids.map((id) => [id, r.contactId] as const)));
+  const attendues = new Map<string, string>();
+  const repondues = new Map(reponses.map((r) => [adresse(r.email), r.contactId]));
+  const libres = new Map<string, string>();
+  for (const l of await tachesDeMail(tx, choix)) {
+    const cle = adresse(l.email);
+    // Une tâche échue depuis la préparation : la même réponse vaut pour elle.
+    const deja = repondues.get(cle);
+    if (deja) pretes.set(l.id, deja);
+    else if (l.libre) {
+      const contactId = libres.get(cle) ?? l.contactId;
+      libres.set(cle, contactId);
+      attendues.set(l.id, contactId);
+    }
+  }
+  return { pretes, attendues };
 }
 
 export class RelanceRefusee extends Error {}
@@ -219,6 +261,10 @@ export async function personneDuLot(
   contactId: string,
   { max, ...choix }: Choix & { max: number },
 ): Promise<PersonneARelancer> {
+  // Claude peut rendre plusieurs réponses à la fois : l'une après l'autre, elles se comptent bien.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended('relances:' || ${currentInstance}::text, 0))`,
+  );
   const n = await enAttente(tx, choix.jour);
   if (n >= max)
     throw new RelanceRefusee(
@@ -228,10 +274,8 @@ export async function personneDuLot(
     .select({ email: contacts.email })
     .from(contacts)
     .where(and(eq(contacts.instanceId, currentInstance), eq(contacts.id, contactId)));
-  const adresse = contact?.email?.trim().toLowerCase();
-  const personne = (await personnesARelancer(tx, choix)).find(
-    (p) => p.email.toLowerCase() === adresse,
-  );
+  const cherchee = adresse(contact?.email ?? '');
+  const personne = (await personnesARelancer(tx, choix)).find((p) => adresse(p.email) === cherchee);
   if (!personne)
     throw new RelanceRefusee(
       'Cette personne n’est pas à relancer : aucune tâche de mail échue, une réponse déjà proposée ou un rendez-vous à venir. Passer à la suivante.',

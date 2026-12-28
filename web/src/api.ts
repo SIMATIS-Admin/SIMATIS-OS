@@ -4917,7 +4917,7 @@ export type SelectionCockpit = {
   // Jour (AAAA-MM-JJ) où « reporter » envoie une tâche.
   reporterAu: string;
   // Espaces où Claude prépare les relances : combien à la fois, et s'il est en train de le faire.
-  relances: Record<string, { max: number; enCours: boolean }>;
+  relances: Record<string, { max: number; preparation: 'demandee' | 'en_cours' | null }>;
 };
 export type TauxCockpit = {
   de: EtapeCockpit;

@@ -34,6 +34,9 @@ export type ActionRelance = {
   // Slug du mandat concerné, toujours renseigné : sert au filtre « mandats affichés ».
   mandat: string | null;
   tacheIds: string[];
+  // Ses tâches sont toutes celles d'une même personne : la carte du cockpit les réunit ainsi. La file
+  // de l'aide à la relance, elle, réunit une entreprise.
+  parPersonne?: true;
   derniereActivite: string | null;
   // Rien d'autre qu'une tâche en retard depuis plus de 30 jours : probablement périmée.
   ancienne: boolean;
@@ -236,6 +239,7 @@ export function actionsParPersonne(
         ...premiere,
         raisons: actions.flatMap((a) => a.raisons),
         tacheIds: actions.flatMap((a) => a.tacheIds),
+        parPersonne: true,
       },
     ];
   });
@@ -370,6 +374,17 @@ export function htmlEnTexte(html: string): string {
     .trim();
 }
 
+// Un texte s'adresse à une personne : la ligne d'une entreprise peut porter les tâches de deux
+// collègues, et le mail écrit pour l'un ne doit jamais s'ouvrir chez l'autre.
+function pourElle(action: ActionRelance, p: PropositionItem): boolean {
+  const { contactId, to } = p.contenu;
+  if (action.contactId === null && action.email === null) return true;
+  if (action.contactId !== null && contactId === action.contactId) return true;
+  const adresse = (x: unknown) => (typeof x === 'string' ? x.trim().toLowerCase() : '');
+  if (adresse(to)) return adresse(to) === adresse(action.email);
+  return !contactId || action.contactId === null;
+}
+
 // Ce que la routine a déjà préparé pour cette action, un mail ou le conseil de ne pas relancer : par
 // tâche liée, sinon le mail du contact.
 export function brouillonPour(
@@ -380,10 +395,12 @@ export function brouillonPour(
     (p) =>
       p.statut === 'proposee' && (p.type === 'email.brouillon' || p.type === 'relance.ecartee'),
   );
-  const tache = attendent.find((p) =>
-    [p.contenu.tacheId, p.contenu.tacheIds]
-      .flat()
-      .some((id) => typeof id === 'string' && action.tacheIds.includes(id)),
+  const tache = attendent.find(
+    (p) =>
+      (action.parPersonne || pourElle(action, p)) &&
+      [p.contenu.tacheId, p.contenu.tacheIds]
+        .flat()
+        .some((id) => typeof id === 'string' && action.tacheIds.includes(id)),
   );
   if (tache) return tache;
   return (
@@ -394,6 +411,16 @@ export function brouillonPour(
         p.contenu.contactId === action.contactId,
     ) ?? null
   );
+}
+
+// Les tâches que règle la réponse préparée : celles qu'elle porte, et celles échues depuis pour la même
+// personne. Dans la ligne d'une entreprise, la tâche d'un collègue reste ouverte.
+export function tachesReglees(action: ActionRelance, prepare: PropositionItem | null): string[] {
+  const portees = [prepare?.contenu.tacheIds]
+    .flat()
+    .filter((id): id is string => typeof id === 'string');
+  if (portees.length === 0) return action.tacheIds;
+  return action.parPersonne ? [...new Set([...action.tacheIds, ...portees])] : portees;
 }
 
 // Mandats cochés : une action d'un mandat décoché n'est ni listée ni proposée en séquence.

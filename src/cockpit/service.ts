@@ -92,7 +92,7 @@ export type SelectionDuJour = {
   // Jour ouvré vers lequel « reporter » envoie une tâche (jours off sautés).
   reporterAu: string;
   // Espaces où Claude prépare les relances : combien à la fois, et s'il est en train de le faire.
-  relances: Record<string, { max: number; enCours: boolean }>;
+  relances: Record<string, { max: number; preparation: 'demandee' | 'en_cours' | null }>;
 };
 
 export type JourDuCockpit = {
@@ -254,6 +254,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           ...x,
           slug: instance.slug,
           relance: pretes.has(x.id) ? 'prete' : attendues.has(x.id) ? 'attendue' : null,
+          personneId: pretes.get(x.id) ?? attendues.get(x.id) ?? x.personneId,
           ...(planActionId ? { planifiee: true } : {}),
           ...(missionIndicateurId ? { mission: true } : {}),
         })),

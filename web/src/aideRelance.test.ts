@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Evenement, PipelineOpp, PropositionItem, TacheVue } from './api.js';
 import {
+  actionsParPersonne,
   angleDe,
   brouillonPour,
   chronologie,
@@ -13,6 +14,7 @@ import {
   prenomDe,
   redigerMail,
   suitesProposees,
+  tachesReglees,
   ventiler,
 } from './aideRelance.js';
 
@@ -318,6 +320,50 @@ describe('brouillons préparés par la routine', () => {
     expect(
       brouillonPour(action, [{ ...proposition({ tacheId: 't1' }), type: 'crm.tache' }]),
     ).toBeNull();
+  });
+
+  it('le mail écrit pour un collègue ne s’ouvre jamais chez un autre', () => {
+    // La file réunit une entreprise : Camille y porte aussi la tâche de Louis.
+    const deux = { ...action, email: 'camille@exemple.test', tacheIds: ['t1', 't2'] };
+    const pourLouis = proposition({
+      contactId: 'c2',
+      to: 'louis@exemple.test',
+      tacheIds: ['t2'],
+    });
+    const conseilLouis = {
+      ...proposition({ contactId: 'c2', tacheIds: ['t2'] }),
+      type: 'relance.ecartee',
+    };
+    const pourCamille = proposition({
+      contactId: 'c1',
+      to: 'camille@exemple.test',
+      tacheIds: ['t1'],
+    });
+    expect(brouillonPour(deux, [pourLouis])).toBeNull();
+    expect(brouillonPour(deux, [conseilLouis])).toBeNull();
+    expect(brouillonPour(deux, [pourLouis, pourCamille])).toBe(pourCamille);
+    // La tâche de Louis reste ouverte quand le mail de Camille part.
+    expect(tachesReglees(deux, pourCamille)).toEqual(['t1']);
+    expect(tachesReglees(deux, null)).toEqual(['t1', 't2']);
+    // Une autre fiche de la même personne partage son adresse.
+    const autreFiche = { ...deux, contactId: 'c9', email: 'Camille@exemple.test ' };
+    expect(brouillonPour(autreFiche, [pourCamille])).toBe(pourCamille);
+  });
+
+  it('au cockpit, une réponse règle toutes les tâches de la personne', () => {
+    const [une] = actionsParPersonne(
+      [['t1', 't3']],
+      {
+        enRetard: ['t1', 't3'].map((id) =>
+          tache({ id, contact: { id: `fiche-${id}`, nom: 'Camille Exemple' } }),
+        ),
+        taches: [],
+      },
+      'simatis',
+    );
+    const p = proposition({ contactId: 'fiche-t1', tacheIds: ['t1', 'reportee'] });
+    expect(brouillonPour(une!, [p])).toBe(p);
+    expect(tachesReglees(une!, p)).toEqual(['t1', 't3', 'reportee']);
   });
 
   it('transforme le HTML en texte lisible sans jamais en garder de balise', () => {

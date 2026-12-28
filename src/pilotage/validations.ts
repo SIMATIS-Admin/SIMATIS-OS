@@ -8,6 +8,8 @@ import { autonomieDef } from '../propositions/autonomie.js';
 import { getPropositionType } from '../propositions/registry.js';
 import { propositions, type Proposition } from '../propositions/schema.js';
 import { decide } from '../propositions/service.js';
+import { encoreValable } from '../routines/lot-relances.js';
+import { jourDe } from './realisees.js';
 import './types-propositions.js';
 import '../conversion/types-rdv.js';
 
@@ -46,6 +48,7 @@ export async function listPropositions(db: Executor, instance: Instance, filtre:
           filtre in TYPES
             ? inArray(propositions.type, TYPES[filtre as keyof typeof TYPES])
             : undefined,
+          filtre === 'relance' ? encoreValable(jourDe(new Date(), 'Europe/Paris')) : undefined,
         ),
       )
       .orderBy(desc(propositions.createdAt))

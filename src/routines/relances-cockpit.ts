@@ -1,27 +1,33 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import type { Instance } from '../instances/schema.js';
 import { relancesDuJour } from './lot-relances.js';
 import { paramsOf, ROUTINES } from './params.js';
 import { connexionsAbsentes } from './prealable.js';
+import { dernierPoste } from './sante.js';
 import { executions, routines } from './schema.js';
 
+// Au-delà, une demande que l'exécuteur n'a pas prise attend un Mac éteint, ou son tour s'il travaille.
+const PRISE_EN_CHARGE_MS = 15 * 60_000;
+
 export type RelancesEspace = {
-  // Tâches dont le mail attend la relecture du pilote.
-  pretes: Set<string>;
+  // Tâches dont le mail attend la relecture du pilote, avec le contact à qui il s'adresse.
+  pretes: Map<string, string>;
   // Tâches que la routine préparera d'elle-même.
-  attendues: Set<string>;
+  attendues: Map<string, string>;
   // Absente quand la routine ne prépare rien ici : le pilote écrit ses relances lui-même.
-  routine: { max: number; enCours: boolean } | null;
+  routine: { max: number; preparation: 'demandee' | 'en_cours' | null } | null;
 };
 
-// Une tâche n'est « attendue » que si la routine peut vraiment la préparer : en pause ou sans
-// messagerie, elle resterait à l'écart de la journée sans que personne ne s'en occupe.
+// Une tâche n'est « attendue » que si la routine peut vraiment la préparer : en pause, sans
+// messagerie, en échec ou devant un Mac éteint, elle resterait à l'écart de la journée sans que
+// personne ne s'en occupe.
 export async function relancesDeLEspace(
   tx: Tx,
   instance: Instance,
   jour: string,
+  maintenant = new Date(),
 ): Promise<RelancesEspace> {
   const [routine] = await tx
     .select()
@@ -34,17 +40,19 @@ export async function relancesDeLEspace(
     routine.skill === ROUTINES.find((r) => r.cle === 'quotidienne')?.skill &&
     p.canaux.includes('email') &&
     !(await connexionsAbsentes(tx, instance)).includes('messagerie');
-  if (!prepare) return { pretes, attendues: new Set(), routine: null };
-  const [ouverte] = await tx
-    .select({ id: executions.id })
+  const [derniere] = await tx
+    .select({ statut: executions.statut, depuis: executions.updatedAt })
     .from(executions)
-    .where(
-      and(
-        eq(executions.instanceId, currentInstance),
-        eq(executions.routine, 'quotidienne'),
-        inArray(executions.statut, ['demandee', 'en_cours']),
-      ),
-    )
+    .where(and(eq(executions.instanceId, currentInstance), eq(executions.routine, 'quotidienne')))
+    .orderBy(desc(executions.createdAt))
     .limit(1);
-  return { pretes, attendues, routine: { max: p.aRelire, enCours: !!ouverte } };
+  const bloquee =
+    derniere?.statut === 'echouee' ||
+    (derniere?.statut === 'demandee' &&
+      maintenant.getTime() - derniere.depuis.getTime() > PRISE_EN_CHARGE_MS &&
+      !(await dernierPoste(tx, maintenant)).enVie);
+  if (!prepare || bloquee) return { pretes, attendues: new Map(), routine: null };
+  const preparation =
+    derniere?.statut === 'demandee' || derniere?.statut === 'en_cours' ? derniere.statut : null;
+  return { pretes, attendues, routine: { max: p.aRelire, preparation } };
 }
