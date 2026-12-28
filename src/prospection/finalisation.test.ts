@@ -20,7 +20,13 @@ import {
 import { finaliserCampagne, modifierBrouillon, raisonSuivi, suiviDates } from './finalisation.js';
 import { creerCampagneFroid } from './froid.js';
 import { demanderReformulation, demarrerCampagne, deposerBrouillons } from './redaction.js';
-import { prospectionOccurrences, prospectionSuiviFroid, type ReglageCampagne } from './schema.js';
+import {
+  prospectionBrouillons,
+  prospectionCampagnes,
+  prospectionOccurrences,
+  prospectionSuiviFroid,
+  type ReglageCampagne,
+} from './schema.js';
 import { statsProspection } from './stats.js';
 import { ajouterSignature } from './signatures.js';
 
@@ -251,6 +257,7 @@ describe('Relecture et finalisation d’une campagne', () => {
       clos: 1,
       faites: 3,
       echecs: 0,
+      restants: 0,
       envoye: false,
     });
 
@@ -306,20 +313,46 @@ describe('Relecture et finalisation d’une campagne', () => {
     );
   });
 
-  it('refuse tant qu’un brouillon est « à vérifier » ou qu’aucun n’est prêt', async () => {
+  it('crée les mails prêts, garde les autres à relire, et additionne les lots', async () => {
     const { campagneId, brouillons } = await enRelecture(['Inès', 'Jules']);
-    await t.owner.db
-      .update((await import('./schema.js')).prospectionBrouillons)
-      .set({ etat: 'a_verifier', note: 'Fil introuvable' })
-      .where(eq((await import('./schema.js')).prospectionBrouillons.id, brouillons[0]!.id));
+    const etat = (id: string, valeur: 'a_verifier' | 'pret') =>
+      t.owner.db
+        .update(prospectionBrouillons)
+        .set({ etat: valeur })
+        .where(eq(prospectionBrouillons.id, id));
+    await etat(brouillons[0]!.id, 'a_verifier');
+    await etat(brouillons[1]!.id, 'a_verifier');
     await expect(finaliserCampagne(t.app.db, instance, campagneId, deps())).rejects.toThrow(
-      /à vérifier/,
+      /aucun mail prêt/i,
     );
-    await dans((tx) => modifierBrouillon(tx, brouillons[0]!.id, { etat: 'ecarte' }));
-    await dans((tx) => modifierBrouillon(tx, brouillons[1]!.id, { etat: 'ecarte' }));
-    await expect(finaliserCampagne(t.app.db, instance, campagneId, deps())).rejects.toThrow(
-      /aucun brouillon/i,
-    );
+    await etat(brouillons[1]!.id, 'pret');
+    const premier = await finaliserCampagne(t.app.db, instance, campagneId, deps());
+    expect(premier).toMatchObject({ brouillons: 1, restants: 1 });
+    const apres = await dans((tx) => lireCampagne(tx, campagneId));
+    expect(apres.statut).toBe('relecture');
+    expect(apres.brouillons.find((b) => b.id === brouillons[0]!.id)?.etat).toBe('a_verifier');
+
+    await etat(brouillons[0]!.id, 'pret');
+    const second = await finaliserCampagne(t.app.db, instance, campagneId, deps());
+    expect(second).toMatchObject({ brouillons: 1, restants: 0 });
+    const [fin] = await t.owner.db
+      .select()
+      .from(prospectionCampagnes)
+      .where(eq(prospectionCampagnes.id, campagneId));
+    expect(fin).toMatchObject({ statut: 'terminee', resultat: { brouillons: 2, suivisCrees: 2 } });
+  });
+
+  it('ne crée que les mails choisis', async () => {
+    const { campagneId, brouillons } = await enRelecture(['Karim', 'Lina', 'Marta']);
+    const choisi = brouillons[1]!.id;
+    const r = await finaliserCampagne(t.app.db, instance, campagneId, deps(), { ids: [choisi] });
+    expect(r).toMatchObject({ brouillons: 1, restants: 2 });
+    const c = await dans((tx) => lireCampagne(tx, campagneId));
+    expect(c.brouillons.filter((b) => b.etat === 'cree').map((b) => b.id)).toEqual([choisi]);
+    // Déjà créé : le redemander ne crée pas un second mail.
+    await expect(
+      finaliserCampagne(t.app.db, instance, campagneId, deps(), { ids: [choisi] }),
+    ).rejects.toThrow(/aucun mail prêt/i);
   });
 
   it('refuse de finaliser sans messagerie branchée', async () => {
@@ -562,6 +595,7 @@ describe('Finalisation d’une campagne à froid', () => {
       clos: 1,
       faites: 0,
       echecs: 0,
+      restants: 0,
       envoye: false,
     });
     expect(ecrits).toHaveLength(3);
@@ -627,6 +661,25 @@ describe('Finalisation d’une campagne à froid', () => {
       etat: 'pret',
       note: `Ce mail propose un créneau passé : ${passe}.`,
     });
+  });
+
+  it('un contact déjà parti reste relançable, même si sa campagne a encore des mails à relire', async () => {
+    const { campagneId, baseIds, brouillons } = await enRelecture(['Hana', 'Ivan']);
+    await finaliserCampagne(
+      t.app.db,
+      instance,
+      campagneId,
+      { secretsDir, realWrites: true },
+      { ids: [brouillons.find((b) => b.contactNom.startsWith('Hana'))!.id] },
+    );
+    await t.owner.db
+      .update(prospectionSuiviFroid)
+      .set({ derniereLe: new Date(Date.now() - 20 * 86400_000) })
+      .where(eq(prospectionSuiviFroid.baseId, baseIds[0]!));
+    const suite = await dans((tx) =>
+      creerCampagneFroid(tx, { baseIds, reglage: reglageParDefaut() }),
+    );
+    expect(suite.refusees.map((r) => r.baseId)).toEqual([baseIds[1]]);
   });
 
   it('en simulation, aucune trace : ni suivi ni tâche', async () => {

@@ -37,6 +37,7 @@ Quand Marc ouvre une relance, il trouve un mail écrit pour cette personne, avec
 - À la création d'un lot, chaque mail est relié à la tâche « Relance à froid, touche N » de la même personne. Finaliser le mail ferme la tâche.
 - Les mails déjà rédigés sont reliés de la même façon au même passage. Un nom porté par deux tâches ou deux mails n'est pas relié : l'OS ne devine pas.
 - Le contexte donné à Claude contient les mails déjà envoyés à ce contact par les campagnes de l'OS.
+- **Une campagne se valide par petits lots** : les mails relus partent, ceux à vérifier restent. Cocher des mails ne valide que ceux-là. Avant, un seul mail à vérifier retenait tous les autres.
 - Dans le Cockpit, ces tâches forment une carte « Relire N relances de campagne », qui ouvre la campagne. Une tâche dont le mail n'est pas rédigé reste dans la carte des mails à traiter.
 
 ### C. Le lot de la routine

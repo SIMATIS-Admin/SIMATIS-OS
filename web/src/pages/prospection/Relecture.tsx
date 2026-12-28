@@ -74,7 +74,10 @@ export function Relecture({
   const signature = signatures.find((s) => s.id === campagne.reglage.signatureId);
   const actifs = brouillons.filter((x) => x.etat !== 'ecarte');
   const aVerifier = brouillons.filter((x) => x.etat === 'a_verifier').length;
-  const prets = brouillons.filter((x) => x.etat === 'pret').length;
+  // Des mails cochés : eux seuls partent. Aucun : tous ceux qui sont prêts.
+  const prets = brouillons.filter(
+    (x) => x.etat === 'pret' && (selection.length === 0 || selection.includes(x.id)),
+  ).length;
 
   const modifier = async (id: string, champs: Parameters<typeof modifierBrouillonCampagne>[3]) => {
     try {
@@ -129,7 +132,9 @@ export function Relecture({
   const finaliser = async (mode: 'brouillons' | 'envoi' = 'brouillons') => {
     setEnCours(true);
     try {
-      onTermine(await finaliserCampagne(slug, campagne.id, mode));
+      onTermine(
+        await finaliserCampagne(slug, campagne.id, mode, selection.length ? selection : undefined),
+      );
     } catch (e) {
       setErreur(message(e));
     } finally {
@@ -445,7 +450,7 @@ export function Relecture({
       >
         <button
           className="btn primary"
-          disabled={enCours || reformulation || aVerifier > 0 || prets === 0}
+          disabled={enCours || reformulation || prets === 0}
           onClick={() => void finaliser('brouillons')}
         >
           {campagne.mode === 'reponse'
@@ -469,7 +474,7 @@ export function Relecture({
           ) : (
             <button
               className="btn go"
-              disabled={enCours || reformulation || aVerifier > 0 || prets === 0}
+              disabled={enCours || reformulation || prets === 0}
               onClick={() => setConfirmerEnvoi(true)}
             >
               Valider et envoyer ({prets})
@@ -488,12 +493,14 @@ export function Relecture({
         )}
         {aVerifier > 0 && (
           <span className="small" style={{ color: 'var(--amber)' }}>
-            {aVerifier} à vérifier : relisez-les avant de continuer.
+            {aVerifier} à vérifier : {aVerifier > 1 ? 'ils restent' : 'il reste'} dans la campagne
+            jusqu'à votre relecture.
           </span>
         )}
         <span className="small muted">
-          {actifs.length} sur {brouillons.length} retenus. Vous envoyez vous-même depuis votre
-          messagerie.
+          {actifs.length} sur {brouillons.length} retenus.
+          {reformulables.length > 1 && ' Cochez des mails pour ne valider que ceux-là.'} Vous
+          envoyez vous-même depuis votre messagerie.
         </span>
       </div>
     </>

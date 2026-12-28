@@ -164,6 +164,8 @@ export async function creerCampagneFroid(
       and(
         eq(prospectionBrouillons.instanceId, currentInstance),
         ne(prospectionCampagnes.statut, 'terminee'),
+        // Parti avec un premier lot : la suite de la campagne ne retient plus ce contact.
+        ne(prospectionBrouillons.etat, 'cree'),
       ),
     );
   const reserves = new Set(enAttente.map((b) => b.baseId));

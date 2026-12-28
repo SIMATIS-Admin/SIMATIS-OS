@@ -165,6 +165,19 @@ const sansInstance = <T extends { instanceId: string; source: string; sourceId: 
     Object.entries(row).filter(([k]) => !['instanceId', 'source', 'sourceId'].includes(k)),
   ) as Omit<T, 'instanceId' | 'source' | 'sourceId'>;
 
+// Une campagne validée en plusieurs fois garde le total de ses lots.
+const cumuler = (avant: ResultatCampagne | null, lot: ResultatCampagne): ResultatCampagne =>
+  avant
+    ? {
+        ...lot,
+        brouillons: avant.brouillons + lot.brouillons,
+        suivisCrees: avant.suivisCrees + lot.suivisCrees,
+        suivisNonCrees: avant.suivisNonCrees + lot.suivisNonCrees,
+        clos: avant.clos + lot.clos,
+        faites: avant.faites + lot.faites,
+      }
+    : lot;
+
 // Création des brouillons de messagerie (signature en image, dans le fil du contact), puis, pour
 // chacun : l'occurrence de prospection, la tâche de suivi et la tâche d'origine faite. En simulation
 // (écritures réelles fermées), rien n'est écrit et la campagne reste en relecture : Marc pourra
@@ -175,7 +188,8 @@ export async function finaliserCampagne(
   campagneId: string,
   deps: ConnexionDeps,
   // `envoi` : les mails partent tout de suite (au lieu de brouillons). Réservé au double verrou ouvert.
-  { envoi = false }: { envoi?: boolean } = {},
+  // `ids` : ces mails seulement ; sinon tous ceux qui sont prêts.
+  { envoi = false, ids }: { envoi?: boolean; ids?: string[] | undefined } = {},
 ): Promise<ResultatCampagne> {
   if (envoi && !canWriteReal(instance, deps.realWrites)) {
     throw new CampagneInvalide(
@@ -218,14 +232,11 @@ export async function finaliserCampagne(
         'Aucune messagerie branchée sur cette instance : connectez-la dans Paramètres, onglet Connexions.',
       );
     }
-    const aVerifier = brouillons.filter((b) => b.etat === 'a_verifier').length;
-    if (aVerifier > 0) {
-      throw new CampagneInvalide(
-        `${aVerifier} ${aVerifier > 1 ? 'brouillons sont' : 'brouillon est'} à vérifier : ouvrez-${aVerifier > 1 ? 'les' : 'le'} avant de continuer.`,
-      );
+    // Un mail à vérifier ne part jamais ; il attend dans la campagne sans retenir les autres.
+    const prets = brouillons.filter((b) => b.etat === 'pret' && (!ids || ids.includes(b.id)));
+    if (prets.length === 0) {
+      throw new CampagneInvalide('Aucun mail prêt : relisez ceux qui sont à vérifier.');
     }
-    const prets = brouillons.filter((b) => b.etat === 'pret');
-    if (prets.length === 0) throw new CampagneInvalide('Aucun brouillon prêt à créer.');
 
     const r = campagne.reglage;
     const [signature] = r.signatureId
@@ -263,6 +274,7 @@ export async function finaliserCampagne(
       clos: 0,
       faites: 0,
       echecs: 0,
+      restants: 0,
       envoye: envoi,
     };
 
@@ -427,12 +439,17 @@ export async function finaliserCampagne(
       }
     }
 
-    if (resultat.echecs === 0) {
-      await tx
-        .update(prospectionCampagnes)
-        .set({ statut: 'terminee', termineAt: new Date(), resultat, updatedAt: new Date() })
-        .where(eq(prospectionCampagnes.id, campagneId));
-    }
+    resultat.restants =
+      brouillons.filter((b) => ['a_rediger', 'pret', 'a_verifier'].includes(b.etat)).length -
+      resultat.brouillons;
+    await tx
+      .update(prospectionCampagnes)
+      .set({
+        resultat: cumuler(campagne.resultat, resultat),
+        updatedAt: new Date(),
+        ...(resultat.restants === 0 ? { statut: 'terminee', termineAt: new Date() } : {}),
+      })
+      .where(eq(prospectionCampagnes.id, campagneId));
     return resultat;
   });
 }

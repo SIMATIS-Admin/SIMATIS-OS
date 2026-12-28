@@ -408,16 +408,35 @@ describe('Relecture et fin', () => {
     expect(screen.getByAltText('Signature Simatis')).toBeTruthy();
   });
 
-  it('bloque la création tant qu’un brouillon est à vérifier, puis la permet après relecture', async () => {
+  it('un mail à vérifier attend sans bloquer les autres, puis compte après relecture', async () => {
     await relecture();
     const creer = () => screen.getByRole('button', { name: /Créer les \d+ brouillons?/ });
-    expect(creer().hasAttribute('disabled')).toBe(true);
+    expect(creer().textContent).toContain('1 brouillon');
+    expect(creer().hasAttribute('disabled')).toBe(false);
     expect(screen.getByText(/1 à vérifier/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le mail de Bruno' }));
     expect(screen.getByText('Fil introuvable')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: "J'ai relu ce mail" }));
-    await waitFor(() => expect(creer().hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(creer().textContent).toContain('2 brouillons'));
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ etat: 'pret' });
+  });
+
+  it('ne valide que les mails cochés, puis propose de continuer la relecture', async () => {
+    campagne.brouillons = [brouillon('b1', 'Alice'), brouillon('b2', 'Bruno')];
+    resultat = { ...resultat, restants: 1 };
+    await relecture();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Cocher le mail de Bruno' }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    const reste = (await screen.findByText('Mails encore à relire dans la campagne')).closest(
+      'tr',
+    )!;
+    expect(within(reste).getByText('1')).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith('/finaliser'))?.body).toEqual({
+      mode: 'brouillons',
+      ids: ['b2'],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer la relecture' }));
+    expect(await screen.findByText('Objet : Re: Alice')).toBeTruthy();
   });
 
   it('modifie le texte (HTML refait à partir du texte) et l’objet', async () => {

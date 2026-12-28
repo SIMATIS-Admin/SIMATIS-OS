@@ -3601,6 +3601,8 @@ export type ResultatCampagne = {
   clos: number;
   faites: number;
   echecs: number;
+  // Mails encore à relire : la campagne reste ouverte.
+  restants?: number;
   // Vrai : les mails sont partis ; faux : brouillons créés dans la messagerie.
   envoye: boolean;
 };
@@ -3746,11 +3748,13 @@ export const finaliserCampagne = (
   slug: string,
   id: string,
   mode: 'brouillons' | 'envoi' = 'brouillons',
+  // Ces mails seulement ; sinon tous ceux qui sont prêts.
+  ids?: string[],
 ) =>
   sendJson<ResultatCampagne>(
     'POST',
     inst(slug, `prospection/campagnes/${encodeURIComponent(id)}/finaliser`),
-    { mode },
+    { mode, ...(ids ? { ids } : {}) },
   );
 export const reformulerBrouillonCampagne = (
   slug: string,
