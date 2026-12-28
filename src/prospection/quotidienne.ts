@@ -147,6 +147,7 @@ export async function preparerRelancesVma(
             candidats.map((c) => c.id),
           ),
           sql`${prospectionCampagnes.statut} <> 'terminee'`,
+          sql`${prospectionBrouillons.etat} <> 'cree'`,
         ),
       );
     const reserves = new Set(enAttente.map((b) => b.baseId));

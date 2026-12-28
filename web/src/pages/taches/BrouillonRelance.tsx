@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   creerCampagneRelance,
+  fetchCampagne,
   type CampagneProspection,
   type ReglageCampagne,
   type ResultatCampagne,
@@ -87,7 +88,16 @@ export function BrouillonRelance({
           <Resultat
             resultat={phase.resultat}
             onRetour={() => setPhase({ nom: 'saisie' })}
-            onRevenir={() => setPhase({ nom: 'relecture', campagne: phase.campagne })}
+            // Relue sur le serveur : elle porte les corrections faites avant la création.
+            onRevenir={() =>
+              void fetchCampagne(slug, phase.campagne.id).then(
+                (campagne) => setPhase({ nom: 'relecture', campagne }),
+                (e: unknown) => {
+                  setErreur(message(e));
+                  setPhase({ nom: 'saisie' });
+                },
+              )
+            }
           />
         )}
       </Modal>

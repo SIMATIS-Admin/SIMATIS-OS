@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insererFiche } from '../../test/fiche-base.js';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -10,6 +10,7 @@ import { contacts, entreprises, taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import { createInstance } from '../instances/service.js';
 import type { Instance } from '../instances/schema.js';
+import { libelleCreneau } from '../mail/creneaux-cites.js';
 import {
   CampagneInvalide,
   creerCampagneRelance,
@@ -19,7 +20,13 @@ import {
 import { finaliserCampagne, modifierBrouillon, raisonSuivi, suiviDates } from './finalisation.js';
 import { creerCampagneFroid } from './froid.js';
 import { demanderReformulation, demarrerCampagne, deposerBrouillons } from './redaction.js';
-import { prospectionOccurrences, prospectionSuiviFroid, type ReglageCampagne } from './schema.js';
+import {
+  prospectionBrouillons,
+  prospectionCampagnes,
+  prospectionOccurrences,
+  prospectionSuiviFroid,
+  type ReglageCampagne,
+} from './schema.js';
 import { statsProspection } from './stats.js';
 import { ajouterSignature } from './signatures.js';
 
@@ -250,6 +257,7 @@ describe('Relecture et finalisation d’une campagne', () => {
       clos: 1,
       faites: 3,
       echecs: 0,
+      restants: 0,
       envoye: false,
     });
 
@@ -305,20 +313,76 @@ describe('Relecture et finalisation d’une campagne', () => {
     );
   });
 
-  it('refuse tant qu’un brouillon est « à vérifier » ou qu’aucun n’est prêt', async () => {
+  it('crée les mails prêts, garde les autres à relire, et additionne les lots', async () => {
     const { campagneId, brouillons } = await enRelecture(['Inès', 'Jules']);
+    const etat = (id: string, valeur: 'a_verifier' | 'pret') =>
+      t.owner.db
+        .update(prospectionBrouillons)
+        .set({ etat: valeur })
+        .where(eq(prospectionBrouillons.id, id));
+    await etat(brouillons[0]!.id, 'a_verifier');
+    await etat(brouillons[1]!.id, 'a_verifier');
+    await expect(finaliserCampagne(t.app.db, instance, campagneId, deps())).rejects.toThrow(
+      /aucun mail prêt/i,
+    );
+    await etat(brouillons[1]!.id, 'pret');
+    const premier = await finaliserCampagne(t.app.db, instance, campagneId, deps());
+    expect(premier).toMatchObject({ brouillons: 1, restants: 1 });
+    const apres = await dans((tx) => lireCampagne(tx, campagneId));
+    expect(apres.statut).toBe('relecture');
+    expect(apres.brouillons.find((b) => b.id === brouillons[0]!.id)?.etat).toBe('a_verifier');
+
+    await etat(brouillons[0]!.id, 'pret');
+    const second = await finaliserCampagne(t.app.db, instance, campagneId, deps());
+    expect(second).toMatchObject({ brouillons: 1, restants: 0 });
+    const [fin] = await t.owner.db
+      .select()
+      .from(prospectionCampagnes)
+      .where(eq(prospectionCampagnes.id, campagneId));
+    expect(fin).toMatchObject({ statut: 'terminee', resultat: { brouillons: 2, suivisCrees: 2 } });
+  });
+
+  it('ne crée que les mails choisis', async () => {
+    const { campagneId, brouillons } = await enRelecture(['Karim', 'Lina', 'Marta']);
+    const choisi = brouillons[1]!.id;
+    const r = await finaliserCampagne(t.app.db, instance, campagneId, deps(), { ids: [choisi] });
+    expect(r).toMatchObject({ brouillons: 1, restants: 2 });
+    const c = await dans((tx) => lireCampagne(tx, campagneId));
+    expect(c.brouillons.filter((b) => b.etat === 'cree').map((b) => b.id)).toEqual([choisi]);
+    // Déjà créé : le redemander ne crée pas un second mail.
+    await expect(
+      finaliserCampagne(t.app.db, instance, campagneId, deps(), { ids: [choisi] }),
+    ).rejects.toThrow(/aucun mail prêt/i);
+  });
+
+  it('écarter le dernier mail qui attendait termine la campagne, si un autre est parti', async () => {
+    const { campagneId, brouillons } = await enRelecture(['Nora', 'Oscar']);
+    const statut = async () => (await dans((tx) => lireCampagne(tx, campagneId))).statut;
+    const [parti, autre] = brouillons;
+    await finaliserCampagne(t.app.db, instance, campagneId, deps(), { ids: [parti!.id] });
+    expect(await statut()).toBe('relecture');
+    await dans((tx) => modifierBrouillon(tx, autre!.id, { etat: 'ecarte' }));
+    expect(await statut()).toBe('terminee');
+    // Rien n'est parti : la campagne reste ouverte, un mail peut être rétabli.
+    const seule = await enRelecture(['Paula']);
+    await dans((tx) => modifierBrouillon(tx, seule.brouillons[0]!.id, { etat: 'ecarte' }));
+    expect((await dans((tx) => lireCampagne(tx, seule.campagneId))).statut).toBe('relecture');
+  });
+
+  it('un mail que Claude n’a pas rédigé ne peut pas être déclaré relu', async () => {
+    const { brouillons } = await enRelecture(['Quentin']);
+    const id = brouillons[0]!.id;
     await t.owner.db
-      .update((await import('./schema.js')).prospectionBrouillons)
-      .set({ etat: 'a_verifier', note: 'Fil introuvable' })
-      .where(eq((await import('./schema.js')).prospectionBrouillons.id, brouillons[0]!.id));
-    await expect(finaliserCampagne(t.app.db, instance, campagneId, deps())).rejects.toThrow(
-      /à vérifier/,
+      .update(prospectionBrouillons)
+      .set({ etat: 'a_verifier', objet: null, corps: null })
+      .where(eq(prospectionBrouillons.id, id));
+    await expect(dans((tx) => modifierBrouillon(tx, id, { etat: 'pret' }))).rejects.toThrow(
+      /pas rédigé/,
     );
-    await dans((tx) => modifierBrouillon(tx, brouillons[0]!.id, { etat: 'ecarte' }));
-    await dans((tx) => modifierBrouillon(tx, brouillons[1]!.id, { etat: 'ecarte' }));
-    await expect(finaliserCampagne(t.app.db, instance, campagneId, deps())).rejects.toThrow(
-      /aucun brouillon/i,
+    const ecrit = await dans((tx) =>
+      modifierBrouillon(tx, id, { objet: 'Suite', corps: '<p>Bonjour,</p>' }),
     );
+    expect(ecrit.etat).toBe('pret');
   });
 
   it('refuse de finaliser sans messagerie branchée', async () => {
@@ -561,6 +625,7 @@ describe('Finalisation d’une campagne à froid', () => {
       clos: 1,
       faites: 0,
       echecs: 0,
+      restants: 0,
       envoye: false,
     });
     expect(ecrits).toHaveLength(3);
@@ -605,6 +670,53 @@ describe('Finalisation d’une campagne à froid', () => {
     ).toBe(true);
   });
 
+  it('garde dans la campagne un mail dont un créneau est passé, et envoie les autres', async () => {
+    ecrits.length = 0;
+    const { campagneId, brouillons } = await enRelecture(['Farid', 'Gaëlle']);
+    const passe = libelleCreneau(new Date(Date.now() - 86_400_000));
+    await dans((tx) =>
+      modifierBrouillon(tx, brouillons[0]!.id, {
+        corps: `<p>Bonjour,</p><ul><li>${passe}</li></ul>`,
+      }),
+    );
+    const r = await finaliserCampagne(t.app.db, instance, campagneId, {
+      secretsDir,
+      realWrites: true,
+    });
+    expect(r).toMatchObject({ brouillons: 1, echecs: 1 });
+    expect(ecrits).toHaveLength(1);
+    const c = await dans((tx) => lireCampagne(tx, campagneId));
+    expect(c.statut).toBe('relecture');
+    expect(c.brouillons.find((b) => b.id === brouillons[0]!.id)).toMatchObject({
+      etat: 'pret',
+      note: `Ce mail propose un créneau passé : ${passe}.`,
+    });
+    // Le texte repris, le refus ne vaut plus.
+    const repris = await dans((tx) =>
+      modifierBrouillon(tx, brouillons[0]!.id, { corps: '<p>Bonjour,</p>' }),
+    );
+    expect(repris).toMatchObject({ etat: 'pret', note: null });
+  });
+
+  it('un contact déjà parti reste relançable, même si sa campagne a encore des mails à relire', async () => {
+    const { campagneId, baseIds, brouillons } = await enRelecture(['Hana', 'Ivan']);
+    await finaliserCampagne(
+      t.app.db,
+      instance,
+      campagneId,
+      { secretsDir, realWrites: true },
+      { ids: [brouillons.find((b) => b.contactNom.startsWith('Hana'))!.id] },
+    );
+    await t.owner.db
+      .update(prospectionSuiviFroid)
+      .set({ derniereLe: new Date(Date.now() - 20 * 86400_000) })
+      .where(eq(prospectionSuiviFroid.baseId, baseIds[0]!));
+    const suite = await dans((tx) =>
+      creerCampagneFroid(tx, { baseIds, reglage: reglageParDefaut() }),
+    );
+    expect(suite.refusees.map((r) => r.baseId)).toEqual([baseIds[1]]);
+  });
+
   it('en simulation, aucune trace : ni suivi ni tâche', async () => {
     const { campagneId, baseIds } = await enRelecture(['Denis']);
     const r = await finaliserCampagne(t.app.db, instance, campagneId, {
@@ -640,7 +752,19 @@ describe('Finalisation d’une campagne à froid', () => {
       return { id: r.campagneId, touche: c.brouillons[0]?.touche };
     });
     expect(suite.touche).toBe(2);
-    await finaliserCampagne(t.app.db, instance, suite.id, { secretsDir, realWrites: true });
+    const r2 = await finaliserCampagne(t.app.db, instance, suite.id, {
+      secretsDir,
+      realWrites: true,
+    });
+    // La tâche « touche 2 » est faite : seule la suivante reste ouverte.
+    expect(r2.faites).toBe(1);
+    const ouvertes = await t.owner.db
+      .select({ titre: taches.titre })
+      .from(taches)
+      .where(and(eq(taches.instanceId, instance.id), isNull(taches.faitAt)));
+    expect(ouvertes.map((x) => x.titre).filter((x) => x.endsWith('Emma Fictif'))).toEqual([
+      'Relance à froid (MAIL), touche 3 : Emma Fictif',
+    ]);
     const [l] = await t.owner.db
       .select()
       .from(prospectionSuiviFroid)

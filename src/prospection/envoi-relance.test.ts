@@ -6,6 +6,7 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { configureConnexion, registerConnector } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
 import { createInstance } from '../instances/service.js';
+import { libelleCreneau } from '../mail/creneaux-cites.js';
 import type { Instance } from '../instances/schema.js';
 import { CampagneInvalide } from './campagnes.js';
 import { envoyerMailRelance, texteEnHtml } from './envoi-relance.js';
@@ -29,6 +30,16 @@ describe('texteEnHtml', () => {
     expect(texteEnHtml('Bonjour,\n\nLigne 1\nLigne 2 <b>')).toBe(
       '<p>Bonjour,</p><p>Ligne 1<br>Ligne 2 &lt;b&gt;</p>',
     );
+  });
+
+  it('rend sa liste à puces à un bloc de créneaux', () => {
+    expect(
+      texteEnHtml('Par exemple :\n\n- Lundi 11 janvier à 09:30\n- Mardi <12> janvier\n\nÀ bientôt'),
+    ).toBe(
+      '<p>Par exemple :</p><ul><li>Lundi 11 janvier à 09:30</li><li>Mardi &lt;12&gt; janvier</li></ul><p>À bientôt</p>',
+    );
+    // Un tiret dans une phrase n'est pas une liste.
+    expect(texteEnHtml('- un point\nune suite')).toBe('<p>- un point<br>une suite</p>');
   });
 });
 
@@ -102,6 +113,19 @@ describe('Envoi d’un mail de relance', () => {
     const r = await envoyerMailRelance(t.app.db, instance, mail, deps(false));
     expect(r.simulation).toBe(true);
     expect(ecrits).toHaveLength(0);
+  });
+
+  it('refuse un mail, même en brouillon, qui propose un créneau passé, et le nomme', async () => {
+    const hier = new Date(Date.now() - 86_400_000);
+    const demain = new Date(Date.now() + 86_400_000);
+    const avec = (d: Date) => `Bonjour,\n\nPar exemple :\n\n- ${libelleCreneau(d)}\n\nBien à vous,`;
+    for (const mode of ['envoi', 'brouillon'] as const)
+      await expect(
+        envoyerMailRelance(t.app.db, instance, { ...mail, mode, corps: avec(hier) }, deps()),
+      ).rejects.toThrow(`Ce mail propose un créneau passé : ${libelleCreneau(hier)}.`);
+    expect(ecrits).toHaveLength(0);
+    await envoyerMailRelance(t.app.db, instance, { ...mail, corps: avec(demain) }, deps());
+    expect(ecrits).toHaveLength(1);
   });
 
   it('refuse une adresse, un objet, un corps ou une signature invalides', async () => {
