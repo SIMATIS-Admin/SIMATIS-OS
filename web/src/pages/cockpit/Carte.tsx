@@ -89,7 +89,7 @@ function Reporter({
       aria-label={`Reporter ${quand} : ${quoi}`}
       onClick={onReporter}
     >
-      <Icon name="cal" />
+      <Icon name="right" />
       <span>{court}</span>
     </button>
   );

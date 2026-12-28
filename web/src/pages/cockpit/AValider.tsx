@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../../icons.js';
 import type { APreparer, Lot } from './lots.js';
-import { duree } from './outils.js';
+import { arrondir, duree } from './outils.js';
 
 // Ce que Claude ou l'OS a préparé : une ligne par lot, toute la ligne se clique.
 export function AValider({
@@ -44,7 +44,7 @@ export function AValider({
                   <span className="aj-titre">{l.titre}</span>
                   {l.detail && <span className="aj-detail-lot">{l.detail}</span>}
                 </span>
-                <span className="aj-num">{duree(l.minutes)}</span>
+                <span className="aj-num">{duree(arrondir(l.minutes))}</span>
                 <Icon name="apres" />
               </>
             );

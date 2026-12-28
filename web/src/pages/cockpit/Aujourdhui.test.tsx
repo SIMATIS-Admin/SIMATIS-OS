@@ -115,7 +115,8 @@ const afficherConge = async (selection: Partial<SelectionCockpit>) => {
   render(ecran());
   await screen.findByText("Vous êtes en congé aujourd'hui");
 };
-const phrase = () => screen.getByRole('heading', { level: 2 }).textContent;
+const phrase = () =>
+  screen.getByRole('heading', { level: 2 }).textContent.replaceAll('\u00a0', ' ');
 const aValider = () => screen.getByRole('region', { name: 'À valider' });
 const aFaire = () => screen.getByRole('region', { name: 'À faire vous-même' });
 const enCours = () => screen.getByRole('region', { name: 'En cours' });

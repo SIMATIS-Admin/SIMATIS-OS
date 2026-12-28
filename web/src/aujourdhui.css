@@ -1,5 +1,9 @@
 /* Cockpit de Mon activité : une phrase et un bouton, puis ce qui est prêt et ce qui reste à faire. */
 .aj {
+  /* La couleur d'accent seule passe juste sous le contraste exigé sur le fond de page. */
+  --aj-accent: color-mix(in srgb, var(--teal) 85%, var(--ink));
+  /* Les textes réservés aux lecteurs d'écran, en position absolue, défilent avec la page. */
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
@@ -168,7 +172,7 @@
   text-decoration: underline;
 }
 .main .aj-lien {
-  color: var(--teal);
+  color: var(--aj-accent);
   font-size: 14px;
 }
 .main .aj-lien:hover {
@@ -602,7 +606,7 @@
 }
 .aj-maintenant .aj-heure {
   padding: 0;
-  color: var(--teal);
+  color: var(--aj-accent);
   font-weight: 600;
   line-height: 24px;
 }
@@ -746,6 +750,9 @@
   }
   .aj-carte > .btn {
     grid-column: 3;
+  }
+  .aj-meta {
+    column-gap: 10px;
   }
   .aj-ajout {
     padding-inline: 14px;

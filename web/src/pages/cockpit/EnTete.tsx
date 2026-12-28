@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import { insecable } from './outils.js';
 import type { Phrase } from './phrase.js';
 
 // Une phrase, et un seul bouton plein : le reste de l'écran attend dessous.
@@ -11,7 +12,7 @@ export function EnTete({
 }: {
   jour: string;
   titre: string;
-  sous?: ReactNode;
+  sous?: string | null;
   // Le clavier y revient quand ce qu'il tenait a disparu.
   repere: Ref<HTMLHeadingElement>;
   children: ReactNode;
@@ -21,9 +22,9 @@ export function EnTete({
       <div>
         <p className="aj-jour">{jour}</p>
         <h2 ref={repere} tabIndex={-1}>
-          {titre}
+          {insecable(titre)}
         </h2>
-        {sous && <p className="aj-sous">{sous}</p>}
+        {sous && <p className="aj-sous">{insecable(sous)}</p>}
       </div>
       <div className="aj-gestes">{children}</div>
     </header>

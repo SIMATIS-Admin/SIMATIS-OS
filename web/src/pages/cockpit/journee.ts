@@ -1,5 +1,6 @@
 // La journée en frise : les rendez-vous, l'heure qu'il est, et le temps entre eux.
 import type { CreneauCockpit, SelectionCockpit } from '../../api.js';
+import { arrondir } from './outils.js';
 import { MINUTE } from './temps.js';
 
 // Nomenclature de l'agenda : « V - Client x Hôte - Motif ». Collé, le tiret ne vaut qu'après une de
@@ -55,7 +56,7 @@ export function frise(
       {
         genre: 'libre',
         debut: new Date(debut).toISOString(),
-        minutes,
+        minutes: arrondir(minutes),
         reserve: couvert * 2 >= fin - debut,
         hauteur: borner(34, minutes * 0.75, 120),
       },

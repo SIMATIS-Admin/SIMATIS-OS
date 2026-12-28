@@ -40,6 +40,15 @@ describe('frise', () => {
           : `${b.genre} ${b.nom}`,
     );
 
+  it('arrondit le temps libre aux cinq minutes', () => {
+    expect(vue([rdv('V - Nordalis x Marc', '10:14', '11:00')], '09:00')).toEqual([
+      'maintenant',
+      'libre 70',
+      'rdv Nordalis',
+      'libre 360',
+    ]);
+  });
+
   it('montre les passés, l’heure, puis les rendez-vous et le temps entre eux', () => {
     const agenda = [
       rdv('Hier soir', '07:00', '08:00'),

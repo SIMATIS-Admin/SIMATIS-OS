@@ -3,7 +3,7 @@
 import type { CreneauCockpit } from '../../api.js';
 import { nomCourt } from './journee.js';
 import { titreLigne, type LigneCockpit, type Lot } from './lots.js';
-import { duree, heureLisible } from './outils.js';
+import { arrondir, duree, heureLisible } from './outils.js';
 import { fenetreDeTemps, MINUTE } from './temps.js';
 
 const PROCHE = 15;
@@ -38,8 +38,10 @@ export type EntreesPhrase = {
 };
 
 // « 40 minutes », « 2 h 20 ».
-const enToutes = (minutes: number) =>
-  minutes < 60 ? `${minutes} minute${minutes > 1 ? 's' : ''}` : duree(minutes);
+const enToutes = (exactes: number) => {
+  const minutes = arrondir(exactes);
+  return minutes < 60 ? `${minutes} minute${minutes > 1 ? 's' : ''}` : duree(minutes);
+};
 const nomDe = (r: CreneauCockpit) => nomCourt(r.titre).nom;
 
 export function phrase({
@@ -113,7 +115,7 @@ export function phrase({
     return commencer(
       lots.length > 1 && total <= libre
         ? `Tout valider prend ${enToutes(total)} environ, en commençant par ${entier.titre}.`
-        : `Commencez par ${entier.titre}, ${duree(entier.minutes)} environ.`,
+        : `Commencez par ${entier.titre}, ${duree(arrondir(entier.minutes))} environ.`,
       { genre: 'lot', lot: entier },
     );
   }

@@ -59,6 +59,8 @@ describe('phrase : le temps', () => {
   it.each([
     [[rdv('09:40', '10:00')], '40 minutes devant vous avant Nordalis'],
     [[rdv('11:20', '12:00')], '2 h 20 devant vous avant Nordalis'],
+    // Arrondi vers le bas : le titre ne change pas chaque minute, et ne promet jamais trop.
+    [[rdv('10:14', '11:00')], '1 h 10 devant vous avant Nordalis'],
     [[rdv('09:15', '10:00')], 'Nordalis dans 15 minutes'],
     [[rdv('09:01', '10:00')], 'Nordalis dans 1 minute'],
     [[rdv('08:30', '09:30')], "Nordalis, jusqu'à 10 h 30"],
