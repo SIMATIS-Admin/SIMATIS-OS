@@ -24,8 +24,8 @@ const ecrite = ({ nom, adresse }: Adresse): string =>
   nom && !/[<>"@,;\r\n]/.test(nom) ? `${nom} <${adresse}>` : adresse;
 const ecrites = (liste: Adresse[]): string | null => liste.map(ecrite).join(', ') || null;
 
-const duMail = eq(mailMessages.instanceId, currentInstance);
-const visible = not(sql`${mailMessages.emplacements} && array['spam', 'corbeille']`);
+export const duMail = eq(mailMessages.instanceId, currentInstance);
+export const visible = not(sql`${mailMessages.emplacements} && array['spam', 'corbeille']`);
 const pasUnBrouillon = not(sql`${mailMessages.emplacements} @> array['brouillons']`);
 // La clé sous laquelle le reste de l'OS connaît ce mail : elle ne change pas avec le fournisseur.
 const cleStable = sql<string>`coalesce(${mailMessages.sourceId}, ${mailMessages.cle})`;
@@ -43,7 +43,7 @@ const colonnes = {
   texte: mailMessages.texte,
   html: mailMessages.html,
 };
-const lireMails = (tx: Tx) =>
+export const lireMails = (tx: Tx) =>
   tx
     .select(colonnes)
     .from(mailMessages)
@@ -51,7 +51,7 @@ const lireMails = (tx: Tx) =>
     .$dynamic();
 type Ligne = Awaited<ReturnType<typeof lireMails>>[number];
 
-const enMessage = (l: Ligne, complet: boolean): Message => ({
+export const enMessage = (l: Ligne, complet: boolean): Message => ({
   id: l.id,
   threadId: l.threadId,
   date: l.recuLe.toISOString(),
