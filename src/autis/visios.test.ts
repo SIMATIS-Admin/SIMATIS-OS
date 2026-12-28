@@ -49,3 +49,14 @@ it('ne remplace jamais une note préexistante portant cet identifiant', async ()
   await ajouterVisio(notes, visio);
   expect((await notes.lire(visio.id)).texte).toBe('Texte conservé.');
 });
+it('ajoute la durée à une visio déjà copiée, sans toucher à son texte relu', async () => {
+  await ajouterVisio(notes, visio);
+  await notes.sauver(visio.id, 'Idée relue', 'Ma correction.', 1);
+  await ajouterVisio(notes, { ...visio, secondes: 2700 });
+  expect(await notes.lire(visio.id)).toMatchObject({
+    titre: 'Idée relue',
+    texte: 'Ma correction.',
+    revision: 2,
+    sourceVisio: { secondes: 2700 },
+  });
+});

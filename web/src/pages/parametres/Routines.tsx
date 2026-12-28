@@ -65,12 +65,12 @@ const CHAMPS: Record<string, Champ[]> = {
       u: 'jours',
     },
     {
-      k: 'max',
-      l: 'Brouillons au plus par exécution',
+      k: 'aRelire',
+      l: 'Relances en attente de relecture, au plus',
       t: 'number',
       min: 1,
       max: 50,
-      u: 'brouillons',
+      u: 'mails',
     },
     {
       k: 'creneaux',

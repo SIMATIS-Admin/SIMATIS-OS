@@ -48,7 +48,7 @@ describe('routine health check', () => {
     expect(routine(s, 'quotidienne').feu).toBe('manque');
     expect(etat(s, 'quotidienne', 'executeur')).toBe('manque');
     expect(routine(s, 'quotidienne').resume).toBe(
-      "Chaque jour ouvré à 7h00, prépare au plus 20 relances par email et prépare le planning d'appels, avec 3 créneaux proposés à partir de J+3. Tâches reprises jusqu'à 30 jours de retard.",
+      "Chaque jour ouvré à 7h00, garde au plus 8 relances par email à relire et prépare le planning d'appels, avec 3 créneaux proposés à partir de J+3. Tâches reprises jusqu'à 30 jours de retard.",
     );
   });
 

@@ -15,6 +15,9 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { reglageParDefaut } from '../prospection/campagnes.js';
 import { prospectionBrouillons, prospectionCampagnes } from '../prospection/schema.js';
+import { propositions } from '../propositions/schema.js';
+import { executions, postes } from '../routines/schema.js';
+import { demanderExecution, modifierRoutine } from '../routines/service.js';
 import { SOURCE_RDV_LIBRE } from '../visio/enregistrement.js';
 import { writeGoogleAppSecret } from '../secrets.js';
 import { registerCockpitRoutes } from './routes.js';
@@ -118,6 +121,8 @@ describe('Cockpit : sélection du jour', () => {
         await tx.delete(sujets).where(eq(sujets.instanceId, i.id));
         await tx.delete(taches).where(eq(taches.instanceId, i.id));
         await tx.delete(rendezVous).where(eq(rendezVous.instanceId, i.id));
+        await tx.delete(propositions).where(eq(propositions.instanceId, i.id));
+        await tx.delete(executions).where(eq(executions.instanceId, i.id));
       });
   });
 
@@ -177,6 +182,123 @@ describe('Cockpit : sélection du jour', () => {
       tx.select().from(opportunites).where(eq(opportunites.id, opportuniteId)),
     );
     expect(o?.derniereActivite).toEqual(DIX_HEURES);
+  });
+
+  describe('relances préparées par Claude', () => {
+    const preparer = async (actif: boolean) => {
+      const [camille, louis] = await withInstance(t.owner.db, mandat.id, async (tx) => {
+        await configureConnexion(tx, { kind: 'messagerie', fournisseur: 'gmail', reglages: {} });
+        await modifierRoutine(tx, 'quotidienne', { actif, params: { aRelire: 3 } });
+        return tx
+          .insert(contacts)
+          .values(
+            ['Camille Exemple', 'Louis Exemple'].map((nom, n) => ({
+              instanceId: mandat.id,
+              nom,
+              email: `relance-${n}@exemple.test`,
+            })),
+          )
+          .returning({ id: contacts.id });
+      });
+      const mail = { type: 'email', canal: 'email' } as const;
+      await creer(mandat, 'Relancer Camille', { ...mail, contactId: camille!.id });
+      const echeance = new Date('2027-01-12T14:00:00Z');
+      const prete = await creer(mandat, 'Relancer Louis', {
+        ...mail,
+        contactId: louis!.id,
+        echeance,
+      });
+      const contenu = { contactId: louis!.id, tacheIds: [prete], to: 'relance-1@exemple.test' };
+      await withInstance(t.owner.db, mandat.id, (tx) =>
+        tx.insert(propositions).values({
+          instanceId: mandat.id,
+          type: 'email.brouillon',
+          auteur: 'Routine',
+          niveau: 'L1',
+          contenu,
+        }),
+      );
+    };
+    const lireMails = async () => {
+      const { candidats, relances } = await lire();
+      return { mails: candidats.map((c) => [c.titre, c.mail]), relances };
+    };
+
+    it('routine active : la relance prête devant, l’autre attend Claude', async () => {
+      await preparer(true);
+      expect(await lireMails()).toEqual({
+        mails: [
+          ['Relancer Louis', 'prete'],
+          ['Relancer Camille', 'attendue'],
+        ],
+        relances: { 'se-mandat': { max: 3, preparation: null } },
+      });
+      await withInstance(t.owner.db, mandat.id, (tx) =>
+        demanderExecution(tx, 'quotidienne', 'pilote'),
+      );
+      expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });
+    });
+
+    it('routine en pause : ce qui est prêt se relit, le reste est à écrire', async () => {
+      await preparer(false);
+      expect(await lireMails()).toEqual({
+        mails: [
+          ['Relancer Louis', 'prete'],
+          ['Relancer Camille', 'relance'],
+        ],
+        relances: {},
+      });
+    });
+
+    it('messagerie débranchée : rien n’attend une préparation impossible', async () => {
+      await preparer(true);
+      await withInstance(t.owner.db, mandat.id, (tx) =>
+        configureConnexion(tx, {
+          kind: 'messagerie',
+          fournisseur: 'gmail',
+          etat: 'non_configuree',
+        }),
+      );
+      expect((await lireMails()).mails).toContainEqual(['Relancer Camille', 'relance']);
+    });
+
+    it('routine en échec, ou Mac éteint : les relances reviennent dans la journée', async () => {
+      await preparer(true);
+      const id = await withInstance(t.owner.db, mandat.id, async (tx) => {
+        const e = await demanderExecution(tx, 'quotidienne', 'planification');
+        await tx.update(executions).set({ statut: 'echouee' }).where(eq(executions.id, e.id));
+        return e.id;
+      });
+      const aEcrire = async () =>
+        expect(await lireMails()).toEqual({
+          mails: [
+            ['Relancer Louis', 'prete'],
+            ['Relancer Camille', 'relance'],
+          ],
+          relances: {},
+        });
+      await aEcrire();
+      const demandee = (minutes: number) =>
+        withInstance(t.owner.db, mandat.id, (tx) =>
+          tx
+            .update(executions)
+            .set({ statut: 'demandee', updatedAt: new Date(Date.now() - minutes * 60_000) })
+            .where(eq(executions.id, id)),
+        );
+      await demandee(30);
+      await aEcrire();
+      // Le Mac travaille sur un autre espace : la demande attend son tour.
+      await t.owner.db.insert(postes).values({ nom: 'mac-essai', vuLe: new Date() });
+      expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });
+      // Claude déconnecté ou à sa limite : personne ne sait quand son tour viendra.
+      for (const claude of ['deconnecte', 'limite'] as const) {
+        await t.owner.db.update(postes).set({ etat: { claude, depuis: new Date().toISOString() } });
+        await aEcrire();
+      }
+      await t.owner.db.delete(postes);
+      await demandee(1);
+      expect((await lire()).relances['se-mandat']).toEqual({ max: 3, preparation: 'demandee' });
+    });
   });
 
   it('ne coche pas la copie d’un autre CRM : elle se rouvrirait à la synchronisation', async () => {

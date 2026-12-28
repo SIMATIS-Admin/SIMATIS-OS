@@ -56,7 +56,9 @@ export type NoteAutis = {
   archive: boolean;
   termine: boolean;
   morceaux: Morceau[];
-  sourceVisio?: { empreinte: string };
+  /** Son d’un seul tenant, réuni après la prise. `secondes` est null si la réunion a échoué. */
+  ecoute?: { nombre: number; secondes: number | null };
+  sourceVisio?: { empreinte: string; secondes?: number };
   envoi?: Envoi;
 };
 export const empreinte = (texte: string | Buffer) =>
@@ -107,6 +109,16 @@ export class NotesAutis {
   audio(id: string, rang: number) {
     verifierId(id);
     return path.join(this.dossier, 'audio', id, `${rang}.audio`);
+  }
+  /** Dérivé des morceaux, donc absent des sauvegardes : il se reconstruit. */
+  ecoute(id: string) {
+    verifierId(id);
+    return path.join(this.dossier, 'ecoute', `${id}.m4a`);
+  }
+  private async effacerFichiers(id: string) {
+    await rm(this.chemin(id), { force: true });
+    await rm(path.dirname(this.audio(id, 0)), { recursive: true, force: true });
+    await rm(this.ecoute(id), { force: true });
   }
   private suppression(id: string) {
     verifierId(id);
@@ -325,8 +337,7 @@ export class NotesAutis {
         n = await this.lire(id);
       } catch (e) {
         if (!(e instanceof ErreurAutis && e.statut === 410)) throw e;
-        await rm(this.chemin(id), { force: true });
-        await rm(path.dirname(this.audio(id, 0)), { recursive: true, force: true });
+        await this.effacerFichiers(id);
         return;
       }
       if (n.revision !== revision)
@@ -337,8 +348,7 @@ export class NotesAutis {
       this.verifierDisponible(n);
       // Seul l’identifiant est gardé : un appareil hors ligne ne doit pas recréer le contenu supprimé.
       await ecrireAtomique(this.suppression(id), JSON.stringify({ id }));
-      await rm(this.chemin(id), { force: true });
-      await rm(path.dirname(this.audio(id, 0)), { recursive: true, force: true });
+      await this.effacerFichiers(id);
     });
   }
   private verifierDisponible(n: NoteAutis) {

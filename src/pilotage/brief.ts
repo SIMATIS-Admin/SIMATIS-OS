@@ -6,7 +6,7 @@ import { writeVia, type ConnexionDeps } from '../connexions/service.js';
 import { opportunites, taches } from '../crm/schema.js';
 import { CrmIndisponible } from '../crm/service.js';
 import { copieEnLectureSeule, MESSAGE_LECTURE_SEULE } from '../crm/source.js';
-import type { Executor } from '../db.js';
+import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -125,6 +125,24 @@ export async function getBrief(
   };
 }
 
+// Pourquoi l'OS ne peut pas fermer cette tâche, ou null.
+export async function refusCloture(tx: Tx, id: string): Promise<string | null> {
+  const [tache] = await tx
+    .select({ source: taches.source })
+    .from(taches)
+    .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, id)));
+  // Cochée ici seulement, la copie d'un autre CRM se rouvrirait à la synchronisation suivante.
+  if (tache && copieEnLectureSeule(tache.source)) return MESSAGE_LECTURE_SEULE;
+  if (tache?.source !== 'hubspot') return null;
+  const [crm] = await tx
+    .select({ reglages: connexions.reglages })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'crm')));
+  return parseReglages(crm?.reglages).sens === 'lecture'
+    ? 'CRM en lecture seule : marquez la tâche faite dans HubSpot, elle remontera à la prochaine synchronisation.'
+    : null;
+}
+
 // "Mark done": on the copy, and in the instance's CRM when the task comes from it.
 export async function marquerFait(
   db: Executor,
@@ -140,20 +158,11 @@ export async function marquerFait(
       .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, id)));
     if (!tache) return null;
     if (tache.faitAt) return { tache, simulation: false };
-    // Cochée ici seulement, la copie d'un autre CRM se rouvrirait à la synchronisation suivante.
-    if (copieEnLectureSeule(tache.source)) throw new CrmIndisponible(MESSAGE_LECTURE_SEULE);
+    const refus = await refusCloture(tx, id);
+    if (refus) throw new CrmIndisponible(refus);
 
     let simulation = false;
     if (tache.source === 'hubspot') {
-      const [crm] = await tx
-        .select({ reglages: connexions.reglages })
-        .from(connexions)
-        .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'crm')));
-      if (parseReglages(crm?.reglages).sens === 'lecture') {
-        throw new CrmIndisponible(
-          'CRM en lecture seule : marquez la tâche faite dans HubSpot, elle remontera à la prochaine synchronisation.',
-        );
-      }
       try {
         const result = await writeVia(
           tx,

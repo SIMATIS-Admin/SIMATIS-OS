@@ -47,6 +47,16 @@ ensure_repository() {
   restic init
 }
 
+# True when the NAS folder is expected but holds no repository. Docker resolves that folder once, when
+# the container starts: a NAS mounted on the host afterwards stays invisible until a restart.
+nas_absent() {
+  [ -n "${SAUVEGARDE_HOTE:-}" ] || return 1
+  case "$RESTIC_REPOSITORY" in
+    /*) [ ! -f "$RESTIC_REPOSITORY/config" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 # Age in seconds of an ISO timestamp (huge when empty, so the action is due).
 age_seconds() {
   [ -n "$1" ] || { echo 999999999; return; }

@@ -5,6 +5,7 @@ import {
   choisirMandatDuJour,
   createTache,
   fetchJourCockpit,
+  lancerRoutine,
   marquerSeance,
   marquerSujetTraite,
   marquerTacheFaite,
@@ -30,6 +31,7 @@ import {
   choixParDefaut,
   choixPossibles,
   fenetreDeTemps,
+  personneDe,
   remplir,
   resteEnCours,
   type ChoixDeTemps,
@@ -44,6 +46,8 @@ const MON_ACTIVITE = 'mon-activite';
 // Option qui annule un choix forcé : l'agenda redécide (`slug: null` côté serveur).
 const SELON_AGENDA = '';
 const RELECTURE = 5 * 60_000;
+// Claude prépare des relances que Marc vient de demander : il les attend devant l'écran.
+const RELECTURE_PREPARATION = 60_000;
 const DUREE_MESSAGE = 8_000;
 const FAITS_VISIBLES = 5;
 
@@ -157,6 +161,13 @@ export function Aujourdhui({
       document.removeEventListener('visibilitychange', rafraichir);
     };
   }, [relire]);
+
+  const enPreparation = Object.values(donnees?.selection.relances ?? {}).some((r) => r.preparation);
+  useEffect(() => {
+    if (!enPreparation) return;
+    const id = setInterval(() => relire().catch(() => undefined), RELECTURE_PREPARATION);
+    return () => clearInterval(id);
+  }, [enPreparation, relire]);
 
   useEffect(() => {
     if (!message || messageTenu) return;
@@ -413,6 +424,12 @@ export function Aujourdhui({
   const faits = s ? (tousLesFaits ? s.faits : s.faits.slice(0, FAITS_VISIBLES)) : [];
   const nbTaches = s ? s.candidats.filter((c) => c.genre === 'tache').length : 0;
 
+  // Un mail préparé répond à toutes les tâches de la personne, même ouvert depuis l'une d'elles.
+  const memePersonne = (x: CandidatCockpit) =>
+    (s?.candidats ?? []).filter(
+      (c) => c.mail === 'prete' && c.espace === x.espace && personneDe(c) === personneDe(x),
+    );
+
   const carte = (c: CandidatCockpit, rang: 'premiere' | 'suivante' | 'secondaire') => (
     <Carte
       key={c.id}
@@ -422,7 +439,7 @@ export function Aujourdhui({
       attente={attente[c.id] ?? null}
       premiere={rang === 'premiere'}
       secondaire={rang === 'secondaire'}
-      onCommencer={commencer}
+      onCommencer={(x) => (x.mail === 'prete' ? setRelances(memePersonne(x)) : commencer(x))}
       onConfier={setMission}
       onFait={finir}
       onReporter={(x) => reporter(x.id, [x], quand)}
@@ -431,6 +448,24 @@ export function Aujourdhui({
       }
     />
   );
+
+  // Où en est la préparation des relances d'un espace, pour celles que Claude écrira.
+  const preparation = (l: LigneCockpit) => {
+    const routine = s?.relances[l.espace];
+    if (l.genre !== 'mails' || l.mail !== 'attendue' || !routine) return undefined;
+    if (routine.preparation === 'en_cours')
+      return { etat: 'Claude les prépare en ce moment', possible: false };
+    if (routine.preparation) return { etat: 'Claude va bientôt les préparer', possible: false };
+    const pretes = new Set(
+      s.candidats.filter((c) => c.mail === 'prete' && c.espace === l.espace).map(personneDe),
+    );
+    const possible = pretes.size < routine.max;
+    const etat = `Claude en prépare ${routine.max} à la fois`;
+    return {
+      etat: possible ? etat : `${etat} : relisez d’abord celles qui sont prêtes`,
+      possible,
+    };
+  };
 
   const ligne = (l: LigneCockpit, rang: 'premiere' | 'suivante' | 'secondaire') =>
     l.genre === 'mails' ? (
@@ -442,7 +477,14 @@ export function Aujourdhui({
         attente={!!attente[l.id]}
         premiere={rang === 'premiere'}
         secondaire={rang === 'secondaire'}
+        preparation={preparation(l)}
         onLancer={() => {
+          if (l.mail === 'attendue') {
+            void agir(l.id, () => lancerRoutine(l.espace, 'quotidienne'), {
+              dire: () => ({ texte: 'Claude prépare les relances. Elles arriveront ici.' }),
+            });
+            return;
+          }
           const ecran = l.campagne && l.taches[0]?.ecran;
           if (ecran) location.hash = ecran;
           else setRelances(l.taches);
@@ -682,9 +724,11 @@ export function Aujourdhui({
                   <p className="aj-vide">
                     {s.candidats.length === 0
                       ? "Tout est fait pour aujourd'hui."
-                      : pris >= minutes
-                        ? 'Ce temps est pris par la carte en cours.'
-                        : 'Rien ne tient dans ce temps.'}
+                      : s.candidats.every((c) => c.mail === 'attendue')
+                        ? 'Il ne reste que des relances à préparer.'
+                        : pris >= minutes
+                          ? 'Ce temps est pris par la carte en cours.'
+                          : 'Rien ne tient dans ce temps.'}
                   </p>
                 )}
                 {tri.urgentes.length > 0 && (

@@ -42,6 +42,15 @@ public func decoderRendezVous(_ data: Data) throws -> [RendezVousProche] {
     }
 }
 
+// Celui qu'on s'apprête à enregistrer : en cours, le dernier commencé (une journée bloquée ne masque
+// pas une réunion), sinon celui qui commence dans les dix minutes.
+public func rendezVousDuMoment(_ liste: [RendezVousProche], maintenant: Date) -> RendezVousProche? {
+    let enCours = liste.filter { $0.debut <= maintenant && maintenant < $0.fin }
+    if let dernier = enCours.max(by: { $0.debut < $1.debut }) { return dernier }
+    return liste.filter { $0.debut > maintenant && $0.debut.timeIntervalSince(maintenant) <= 600 }
+        .min { $0.debut < $1.debut }
+}
+
 // Celui qui a lieu maintenant d'abord, puis les autres du plus proche au plus éloigné de l'heure.
 public func ordonnerPourEnregistrer(_ liste: [RendezVousProche], maintenant: Date) -> [RendezVousProche] {
     func distance(_ r: RendezVousProche) -> TimeInterval {

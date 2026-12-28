@@ -123,8 +123,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             bouton?.contentTintColor = modele.dictee.etat == .ecoute ? .systemRed : nil
             bouton?.title = modele.dictee.etat == .ecoute ? " Autis · Dictée" : " Autis …"
         } else if let debut = modele.debutCarnet ?? modele.debut {
-            let s = Int(Date().timeIntervalSince(debut))
-            let temps = String(format: "%02d:%02d", s / 60, s % 60)
+            let temps = Date().timeIntervalSince(debut).dureeAutis
             bouton?.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: "Enregistrement en cours")
             bouton?.contentTintColor = .systemRed
             bouton?.title = " " + temps
@@ -161,22 +160,24 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             menu.addItem(.separator())
         }
         if modele.captureCarnet {
-            menu.addItem(withTitle: "Session en cours · Écran maintenu allumé", action: nil, keyEquivalent: "")
-            ajouter("Revenir à la session", #selector(ouvrirNotes))
+            menu.addItem(withTitle: "Enregistrement en cours · Écran maintenu allumé", action: nil, keyEquivalent: "")
+            ajouter("Revenir à l’enregistrement", #selector(ouvrirNotes))
         } else if modele.enregistre {
             menu.addItem(withTitle: "En cours : \(modele.enCours ?? "")", action: nil, keyEquivalent: "")
             ajouter("Arrêter l'enregistrement", #selector(arreter))
         } else {
-            ajouter("Enregistrer maintenant", #selector(demarrerLibre))
+            if let rdv = modele.rendezVousActuel { ajouter("Enregistrer « \(rdv.titre) »", #selector(demarrerRendezVous)) }
+            ajouter(modele.rendezVousActuel == nil ? "Enregistrer une visio" : "Enregistrer une autre visio", #selector(demarrerLibre))
         }
         menu.addItem(.separator())
         ajouter("Mes notes", #selector(ouvrirNotes))
-        ajouter("Dictaphone", #selector(ouvrirDictee))
+        ajouter("Dictée dans les apps", #selector(ouvrirDictee))
         ajouter("Ouvrir la fenêtre", #selector(ouvrirFenetre))
         ajouter("Voir les enregistrements dans l'OS", #selector(voirOS))
         ajouter("Quitter", #selector(quitter), "q")
     }
 
+    @objc private func demarrerRendezVous() { modele.demarrerPourLaReunionEnCours() }
     @objc private func demarrerLibre() { modele.demarrer(rendezVousId: nil, titre: "Enregistrement libre") }
     @objc private func arreter() { modele.arreter() }
     @objc private func ouvrirDictee() { if !modele.captureCarnet { modele.onglet = "dictee" }; montrerFenetre() }
@@ -189,9 +190,9 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             modele.onglet = "notes"
             montrerFenetre()
             let alerte = NSAlert()
-            alerte.messageText = "Une session est en cours."
-            alerte.informativeText = "Terminez la session dans le carnet avant de quitter Autis pour conserver le dernier morceau."
-            alerte.addButton(withTitle: "Revenir à la session")
+            alerte.messageText = "Un enregistrement est en cours."
+            alerte.informativeText = "Terminez-le dans Mes notes avant de quitter Autis, pour conserver le dernier morceau."
+            alerte.addButton(withTitle: "Revenir à l’enregistrement")
             alerte.runModal()
             return
         }

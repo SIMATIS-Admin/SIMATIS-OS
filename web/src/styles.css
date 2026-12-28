@@ -3757,6 +3757,10 @@ tr.sel {
 .barre-resultat:hover {
   background: var(--line-2);
 }
+.barre-tous {
+  color: var(--teal);
+  font-weight: 600;
+}
 .barre-ajout {
   position: relative;
 }
@@ -9316,6 +9320,21 @@ button.recherche-carte:hover,
   margin: 2px 0 4px;
   font-size: 19px;
   font-weight: 700;
+}
+.aide-mission-pourquoi {
+  margin: 0 0 6px;
+  max-width: 70ch;
+  font-size: 15px;
+}
+.aide-mission-verifier {
+  margin: 0 0 8px;
+  padding: 0;
+  max-width: 70ch;
+  list-style: none;
+}
+.aide-mission-verifier li::before {
+  content: 'À vérifier : ';
+  font-weight: 600;
 }
 .aide-mission-raisons {
   display: flex;

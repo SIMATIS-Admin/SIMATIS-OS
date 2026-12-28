@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  actualiserBoite,
   copierBoite,
+  effacerBoite,
   fetchColonneMails,
   fetchEtatBoite,
-  type BoiteCopiee,
   type ColonneMails,
   type EtatBoite,
 } from '../../messages.js';
+import { estCopiee, retenirCopie } from './copie.js';
 
 const MINUTE = 60_000;
 // Juste après la demande de copie, les premiers mails arrivent en quelques secondes.
 const PREMIERS_MAILS = 5_000;
-
-export const estCopiee = (e: EtatBoite | null): e is BoiteCopiee =>
-  e?.etat === 'copie' || e?.etat === 'a_jour';
 
 export type Boite = {
   etat: EtatBoite | null;
@@ -23,6 +22,9 @@ export type Boite = {
   tour: number;
   actualiser: () => Promise<void>;
   copier: () => Promise<void>;
+  // Relève la boîte chez son fournisseur, puis relit la copie.
+  relever: () => Promise<void>;
+  effacer: () => Promise<void>;
 };
 
 // État de la copie et compteurs, relus chaque minute tant que la page est visible.
@@ -36,6 +38,7 @@ export function useBoite(slug: string, actif: boolean): Boite {
   const actualiser = useCallback(async () => {
     try {
       const e = await fetchEtatBoite(slug);
+      retenirCopie(slug, estCopiee(e));
       const c = estCopiee(e) ? await fetchColonneMails(slug) : null;
       if (!monte.current) return;
       setEtat(e);
@@ -49,8 +52,17 @@ export function useBoite(slug: string, actif: boolean): Boite {
   }, [slug]);
   const copier = useCallback(async () => {
     const e = await copierBoite(slug);
+    retenirCopie(slug, estCopiee(e));
     if (monte.current) setEtat(e);
   }, [slug]);
+  const relever = useCallback(async () => {
+    await actualiserBoite(slug);
+    await actualiser();
+  }, [slug, actualiser]);
+  const effacer = useCallback(async () => {
+    await effacerBoite(slug);
+    await actualiser();
+  }, [slug, actualiser]);
 
   useEffect(() => {
     monte.current = true;
@@ -74,5 +86,5 @@ export function useBoite(slug: string, actif: boolean): Boite {
     };
   }, [actif, actualiser, rapide]);
 
-  return { etat, colonne, echec, tour, actualiser, copier };
+  return { etat, colonne, echec, tour, actualiser, copier, relever, effacer };
 }

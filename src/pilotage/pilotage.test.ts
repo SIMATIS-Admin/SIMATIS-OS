@@ -115,6 +115,9 @@ describe('Brief du jour and À valider', () => {
     expect(all.body).toHaveLength(6);
     const drafts = await req('GET', '/api/i/simatis/propositions?filtre=brouillon');
     expect(drafts.body).toHaveLength(2);
+    // La séquence de relance lit aussi les conseils de ne pas relancer.
+    const relances = await req('GET', '/api/i/simatis/propositions?filtre=relance');
+    expect(relances.body).toEqual(drafts.body);
     expect(drafts.body[0]).toMatchObject({
       type: 'email.brouillon',
       statut: 'proposee',
