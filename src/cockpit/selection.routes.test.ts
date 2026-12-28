@@ -515,15 +515,18 @@ describe('Cockpit : sélection du jour', () => {
       { type: 'mail_a_repondre', origine: 'linkedin', tri: { ...tri, etat: 'acquitte' } },
       { type: 'a_valider' },
       { statut: 'traite' },
+      // Mise en attente : elle ne compte plus jusqu'à son retour.
+      { revientLe: new Date(Date.now() + 86_400_000) },
+      { type: 'autre', revientLe: new Date(Date.now() - 86_400_000) },
     ]);
     await deposer(mandat, [{ type: 'autre', origine: 'test-vma' }, { type: 'compte_rendu' }]);
     const { attente } = (await appel('GET', `jour?jour=${JOUR}`)).body;
     expect(attente.inbox).toEqual({
       n: await compterInbox(t.app.db, propre),
-      natures: { visio: 2, compte_rendu: 1, linkedin: 1, a_valider: 1, test: 1 },
+      natures: { visio: 2, compte_rendu: 1, linkedin: 1, a_valider: 1, test: 1, autre: 1 },
       proposees: 1,
     });
-    expect(attente.inbox.n).toBe(6);
+    expect(attente.inbox.n).toBe(7);
   });
 
   it('nomme ceux qui attendent une réponse dans la boîte du pilote, une fois chacun', async () => {

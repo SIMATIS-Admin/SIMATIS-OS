@@ -215,7 +215,7 @@ async function acquitterSujet(
       deps,
     );
   }
-  const traitee = await marquerTraite(db, instance, sujetId);
+  const traitee = await marquerTraite(db, instance, sujetId, 'compte_rendu');
   // Une réunion, une entrée : celle que l'agenda a déposée pour le rendez-vous retenu est traitée aussi.
   const doublon = await withInstance(db, instance.id, async (tx) => {
     const [d] = await tx
@@ -232,7 +232,7 @@ async function acquitterSujet(
       );
     return d;
   });
-  if (doublon) await marquerTraite(db, instance, doublon.id);
+  if (doublon) await marquerTraite(db, instance, doublon.id, 'compte_rendu');
   // La visio enregistrée hors agenda rejoint le rendez-vous retenu (son texte y passe). Après le
   // traitement de l'entrée : la fusion range le résumé et peut retirer les entrées de la visio.
   // Elle ne bloque jamais l'acquittement.
