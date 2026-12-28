@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App.js';
+
+vi.mock('./api.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api.js')>()),
+  fetchInstances: vi.fn().mockResolvedValue([
+    { slug: 'demo', nom: 'Démo', type: 'propre', modules: [], phase: null },
+    { slug: 'mandat-demo', nom: 'Mandat démo', type: 'mandat', modules: [], phase: null },
+  ]),
+  fetchFavoris: vi.fn().mockResolvedValue([]),
+  fetchCompteurTaches: vi.fn().mockResolvedValue(2),
+  fetchCompteurInbox: vi.fn().mockResolvedValue(5),
+  fetchCompteurRdv: vi.fn().mockResolvedValue(0),
+  fetchDroitTransfert: vi.fn().mockResolvedValue({ autorise: false }),
+}));
+vi.mock('./shell/Console.js', () => ({ Console: () => null }));
+vi.mock('./shell/EngagementIA.js', () => ({ EngagementIA: () => null }));
+vi.mock('./pages/Cockpit.js', () => ({ Cockpit: () => <p>Cockpit démo</p> }));
+vi.mock('./pages/Inbox.js', () => ({
+  Inbox: ({ ajoutOuvert, onAjoutFerme }: { ajoutOuvert?: boolean; onAjoutFerme?: () => void }) => (
+    <div>
+      <p>Inbox démo</p>
+      {ajoutOuvert && <button onClick={onAjoutFerme}>Fermer l’ajout</button>}
+    </div>
+  ),
+}));
+
+const naviguer = (route: string) =>
+  act(() => {
+    location.hash = route;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+describe('Section Messages', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    history.replaceState(null, '', '#/demo/messages');
+  });
+  afterEach(cleanup);
+
+  it('ouvre le dernier onglet utilisé et l’écrit dans l’adresse', async () => {
+    localStorage.setItem('simatis.messages.onglet', 'mails');
+    render(<App />);
+    expect(await screen.findByRole('tabpanel', { name: 'Mails' })).toBeTruthy();
+    expect(location.hash).toBe('#/demo/messages/onglet/mails');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Messages');
+  });
+
+  it.each(['inbox', 'validations'])('mène l’ancienne adresse « %s » à l’Inbox', async (vue) => {
+    history.replaceState(null, '', `#/demo/${vue}`);
+    render(<App />);
+    expect(await screen.findByText('Inbox démo')).toBeTruthy();
+    expect(location.hash).toBe('#/demo/messages/onglet/inbox');
+  });
+
+  it('revient à l’onglet précédent avec Retour', async () => {
+    render(<App />);
+    await screen.findByText('Inbox démo');
+    fireEvent.click(screen.getByRole('tab', { name: 'Mails' }));
+    await screen.findByRole('tabpanel', { name: 'Mails' });
+    act(() => history.back());
+    await waitFor(() => expect(location.hash).toBe('#/demo/messages/onglet/inbox'));
+    expect(await screen.findByText('Inbox démo')).toBeTruthy();
+  });
+
+  it('met la pastille de l’Inbox sur Messages, plus sur le Cockpit', async () => {
+    render(<App />);
+    await screen.findByText('Inbox démo');
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /^Messages/ }).textContent).toBe('Messages5'),
+    );
+    expect(screen.getByRole('link', { name: /^Cockpit/ }).textContent).toBe('Cockpit');
+  });
+
+  it('ouvre l’ajout depuis l’onglet Inbox, et depuis le Cockpit', async () => {
+    render(<App />);
+    await screen.findByText('Inbox démo');
+    const ajouter = () => screen.queryByRole('button', { name: "Ajouter une entrée à l'Inbox" });
+    fireEvent.click(ajouter()!);
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer l’ajout' }));
+    expect(screen.queryByRole('button', { name: 'Fermer l’ajout' })).toBeNull();
+    naviguer('#/demo/messages/onglet/mails');
+    expect(ajouter()).toBeNull();
+    naviguer('#/demo/cockpit');
+    await screen.findByText('Cockpit démo');
+    fireEvent.click(ajouter()!);
+    expect(await screen.findByRole('button', { name: 'Fermer l’ajout' })).toBeTruthy();
+    // L'adresse ne garde pas la demande : recharger la page ne rouvre pas le formulaire.
+    await waitFor(() => expect(location.hash).toBe('#/demo/messages/onglet/inbox'));
+    // Un changement d'onglet referme le formulaire.
+    naviguer('#/demo/messages/onglet/mails');
+    naviguer('#/demo/messages/onglet/inbox');
+    await screen.findByText('Inbox démo');
+    expect(screen.queryByRole('button', { name: 'Fermer l’ajout' })).toBeNull();
+  });
+});
