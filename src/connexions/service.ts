@@ -147,6 +147,9 @@ export async function syncConnexion(
   }
 }
 
+// No tool to write to: nothing was sent, and the caller can say so.
+export class ConnexionAbsente extends Error {}
+
 // Writes to the instance's own tool (HubSpot…) inside the given transaction. The connector applies
 // the rules: refused in read-only mode, simulated unless both real-write locks are on.
 export async function writeVia(
@@ -158,7 +161,7 @@ export async function writeVia(
 ): Promise<WriteResult> {
   const found = await getConnector(tx, kind);
   if (!found?.connector.write) {
-    throw new Error(`Connexion ${kind} absente ou sans écriture pour ${instance.nom}`);
+    throw new ConnexionAbsente(`Connexion ${kind} absente ou sans écriture pour ${instance.nom}`);
   }
   return found.connector.write(
     {

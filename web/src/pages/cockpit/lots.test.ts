@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AttenteCockpit, CandidatCockpit } from '../../api.js';
-import { aFaire, aPreparer, lots, lotsFinis, type LigneCockpit } from './lots.js';
+import {
+  adresseDe,
+  aFaire,
+  aPreparer,
+  lots,
+  lotsFinis,
+  tachesDuLot,
+  type LigneCockpit,
+} from './lots.js';
 
 const carte = (id: string, c: Partial<CandidatCockpit> = {}): CandidatCockpit => ({
   id: `tache:${id}`,
@@ -45,7 +53,7 @@ describe('lots', () => {
       titre: '2 relances à relire',
       detail: 'Mon activité et Mandat Alpha',
       minutes: 4,
-      lien: null,
+      lien: '#/propre/cockpit/enchainer/relances',
     });
     expect(lot?.taches.map((c) => c.sourceId)).toEqual(['m1', 'm2', 'm3']);
     expect(autres).toEqual([]);
@@ -190,6 +198,50 @@ describe('aPreparer', () => {
     expect(etat(relances(5, 'demandee'))).toBe('demandee');
     expect(etat(relances(5, 'en_cours'))).toBe('en_cours');
     expect(aPreparer([attendue('a', 'mandat')], relances(5, null))).toEqual([]);
+  });
+});
+
+describe('la page où l’on enchaîne', () => {
+  const m1 = mail('m1', { mail: 'prete', personne: 'p1' });
+  const m2 = mail('m2', { mail: 'relance', personne: 'p1' });
+  const m3 = mail('m3', { mail: 'relance', personne: 'p2' });
+  const m4 = mail('m4', { mail: 'relance', personne: 'p1' });
+  const ailleurs = mail('m5', { mail: 'relance', personne: 'p1', espace: 'autre' });
+  const appel = carte('a1', { appel: true, personne: 'p1' });
+  const candidats = [m1, m2, m3, m4, ailleurs, appel, carte('t1')];
+  const ids = (lot: string, enCours: CandidatCockpit | null = null) =>
+    tachesDuLot(lot, { candidats, enCours }).map((c) => c.sourceId);
+
+  it('retrouve les tâches d’une adresse', () => {
+    expect(ids('relances')).toEqual(['m1']);
+    expect(ids('contacts-propre')).toEqual(['m2', 'm3', 'm4']);
+    // Une personne ne reçoit qu'un mail pour ses deux tâches ; un appel reste seul.
+    expect(ids('m4')).toEqual(['m2', 'm4']);
+    expect(ids('a1')).toEqual(['a1']);
+    expect(ids('inconnue')).toEqual([]);
+  });
+
+  it('la tâche en cours suit les mails de sa personne, ou s’ouvre seule', () => {
+    const enCours = mail('m0', { mail: 'relance', personne: 'p2' });
+    expect(ids('contacts-propre', enCours)).toEqual(['m0', 'm2', 'm3', 'm4']);
+    expect(ids('m3', enCours)).toEqual(['m0', 'm3']);
+    expect(ids('m2', enCours)).toEqual(['m2', 'm4']);
+    expect(ids('m0', enCours)).toEqual(['m0', 'm3']);
+  });
+
+  it('donne l’adresse de ce qui s’y traite, et de rien d’autre', () => {
+    const { priorites } = aFaire([m2, m3, mail('x', { mail: 'autre', personne: undefined })]);
+    expect(priorites.map((l) => adresseDe('propre', l))).toEqual([
+      '#/propre/cockpit/enchainer/contacts-propre',
+      null,
+    ]);
+    expect(adresseDe('propre', appel)).toBe('#/propre/cockpit/enchainer/a1');
+    expect(adresseDe('propre', carte('h1', { ecrire: true, personne: 'p' }))).toBe(
+      '#/propre/cockpit/enchainer/h1',
+    );
+    expect(adresseDe('propre', carte('t1'))).toBeNull();
+    expect(adresseDe('propre', mail('k', { mail: 'campagne' }))).toBeNull();
+    expect(faireLots([m1])[0]?.lien).toBe('#/propre/cockpit/enchainer/relances');
   });
 });
 

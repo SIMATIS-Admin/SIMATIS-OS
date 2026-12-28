@@ -22,6 +22,7 @@ import { EssentielContext, MODULE_ESSENTIEL } from './shell/essentiel.js';
 import { Console } from './shell/Console.js';
 import { EngagementIA } from './shell/EngagementIA.js';
 import type { KindFiche } from './api.js';
+import { Departs } from './pages/cockpit/Departs.js';
 import {
   adresseEntree,
   dernierOnglet,
@@ -231,6 +232,10 @@ export function App() {
   const current = instances.find((i) => i.slug === route.slug) ?? instances[0];
   if (!current) return null;
   const view = route.view;
+  const enchainer =
+    view === 'cockpit' && current.type === 'propre' && route.kind === 'enchainer'
+      ? route.id
+      : undefined;
   const conversation = view === 'messages' && route.kind === 'mail' ? route.id : undefined;
   const entree = view === 'messages' && route.kind === 'entree' ? route.id : undefined;
   const ongletMessages = conversation
@@ -265,7 +270,12 @@ export function App() {
         return <Contacts key={current.slug} slug={current.slug} />;
       case 'cockpit':
         return (
-          <Cockpit key={current.slug} slug={current.slug} propre={current.type === 'propre'} />
+          <Cockpit
+            key={current.slug}
+            slug={current.slug}
+            propre={current.type === 'propre'}
+            enchainer={enchainer}
+          />
         );
       case 'messages':
         return (
@@ -555,6 +565,8 @@ export function App() {
             {view !== 'portefeuille' && !essentiel && (
               <Console key={current.slug} slug={current.slug} />
             )}
+            {/* La page où l'on enchaîne a la sienne, hors du chemin de ses boutons. */}
+            {!enchainer && <Departs />}
           </main>
         </ModePresentationContext.Provider>
       </div>

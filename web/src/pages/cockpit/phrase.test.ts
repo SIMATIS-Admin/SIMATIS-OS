@@ -20,7 +20,7 @@ const lot = (titre: string, minutes: number): Lot => ({
   titre,
   detail: '',
   minutes,
-  lien: null,
+  lien: '#/lot',
   taches: [],
 });
 const carte = (

@@ -325,6 +325,12 @@ export function ficheAppel(a: ActionRelance): FicheAppel {
   };
 }
 
+export const dansJours = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  d.setHours(9, 0, 0, 0);
+  return d;
+};
 // Suite proposée une fois l'action faite (tâche à planifier) : délai en jours.
 export type Suite = { libelle: string; canal: 'email' | 'appel' | null; jours: number };
 // Sans numéro connu, aucune suite par téléphone n'est proposée : on ne planifie pas un appel impossible.
@@ -425,6 +431,14 @@ export function brouillonPour(
     null
   );
 }
+
+// Ce que Claude n'a pas pu confirmer dans le mail qu'il a écrit.
+export const pointsAVerifier = (prepare: PropositionItem | null): string[] =>
+  prepare?.type === 'email.brouillon'
+    ? [prepare.contenu.controles]
+        .flat()
+        .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+    : [];
 
 // Les tâches de l'action que règle la réponse préparée. Celle d'un collègue reste ouverte, comme une
 // tâche reportée depuis. Un conseil de ne pas relancer ne touche qu'à des relances.

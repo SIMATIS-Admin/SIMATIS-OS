@@ -1,0 +1,333 @@
+/* Les relances, une personne après l'autre : la liste, la feuille, et ce qui part. */
+.en-page {
+  position: relative;
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  gap: 12px 28px;
+  align-items: start;
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  font-size: 15px;
+}
+.en-page.seule {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1000px;
+}
+:root[data-ambiance]:not([data-ambiance='classique']) .en-page {
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--bg);
+}
+.main .en-retour {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ink-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+.main .en-retour:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.en-retour svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* La liste et l'état de chacun */
+.en-cote {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.en-page.seule .en-cote {
+  position: static;
+}
+.en-page .departs {
+  position: static;
+  width: auto;
+}
+.en-page .departs:empty {
+  display: none;
+}
+.en-liste {
+  position: relative;
+  max-height: 60vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--white);
+  list-style: none;
+}
+.en-liste li + li {
+  border-top: 1px solid var(--line-2);
+}
+.en-personne {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+button.en-personne {
+  cursor: pointer;
+}
+button.en-personne:hover {
+  background: var(--surface-raised);
+}
+button.en-personne[aria-current] {
+  background: #e0f3ed;
+}
+.main .en-personne:focus-visible {
+  outline-offset: -3px;
+}
+.en-nom {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.en-detail {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  color: var(--ink-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.en-etat {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.en-liste .finie .en-personne {
+  color: var(--ink-2);
+}
+.en-liste .finie .en-nom {
+  font-weight: 500;
+}
+
+.en-etat.alerte {
+  color: #7a4d00;
+  font-weight: 600;
+}
+
+/* La feuille */
+.en-feuille,
+.en-fin,
+.en-vide {
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--white);
+}
+.en-feuille {
+  container-type: inline-size;
+  padding: 20px 24px 16px;
+}
+.main .en-page h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  scroll-margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+/* Reçoit le focus par le code : pas un arrêt du clavier. */
+.main .en-page h2:focus-visible {
+  outline: none;
+}
+.en-feuille > header p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+}
+.en-feuille .aide-mission {
+  margin: 14px 0 18px;
+  padding: 12px 16px;
+  border-left: 0;
+  border-radius: var(--r-m);
+}
+.en-feuille .aide-mission-etiquette {
+  letter-spacing: 0;
+  text-transform: none;
+  color: #205f51;
+  font-size: 14px;
+}
+.en-feuille .aide-mission-pourquoi {
+  margin-bottom: 2px;
+}
+.en-feuille .aide-mission-verifier {
+  margin: 8px 0;
+  max-width: none;
+}
+.en-feuille .aide-mission-verifier li {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--amber-bg);
+}
+.en-feuille .aide-mission-verifier li + li {
+  margin-top: 6px;
+}
+.en-feuille :is(.muted, .aide-plus > summary, .aide-faits dt) {
+  color: var(--ink-2);
+}
+.en-feuille .aide-duo {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 720px) {
+  .en-feuille .aide-duo {
+    grid-template-columns: minmax(0, 1fr) 272px;
+    gap: 24px;
+  }
+}
+/* Pourquoi la feuille revient se lit avant le texte. */
+.en-feuille .aide-redaction {
+  display: flex;
+  flex-direction: column;
+}
+.en-feuille .aide-message {
+  order: -1;
+  margin: 0 0 14px;
+}
+.en-feuille .aide-mail-carte .aide-champ textarea {
+  min-height: 200px;
+  field-sizing: content;
+}
+.en-feuille .aide-contexte {
+  position: static;
+  max-height: none;
+}
+/* La ligne d'envoi reste en vue ; les autres gestes suivent la feuille. */
+.en-feuille > footer,
+.en-feuille .aide-pied {
+  display: contents;
+}
+.en-feuille .aide-pied-principal {
+  position: sticky;
+  /* Au ras de l'écran, sous la marge basse de la page. */
+  bottom: -50px;
+  z-index: 1;
+  margin: 18px -24px 0;
+  padding: 12px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--white);
+}
+.en-feuille .aide-ensuite {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.en-feuille .aide-ensuite select {
+  flex: 1;
+  min-width: 0;
+}
+.en-feuille .aide-envoyer {
+  min-width: 0;
+}
+.en-feuille .aide-envoyer select {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.en-feuille .aide-pied-secondaire {
+  padding-top: 4px;
+  border-top: 0;
+}
+.main .en-feuille :is(.btn, select, input[type='text']) {
+  min-height: 44px;
+}
+
+/* La fin, ou rien à faire */
+.en-fin,
+.en-vide {
+  padding: 36px 32px;
+}
+.en-vide {
+  grid-column: 1 / -1;
+}
+.en-vide p,
+.en-fin p {
+  margin: 0;
+}
+.main .en-page .en-fin h2 {
+  margin-bottom: 10px;
+  font-size: 28px;
+}
+.en-fin p {
+  max-width: 60ch;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.en-fin .en-ensuite {
+  margin-top: 24px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.en-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+.en-vide .btn {
+  margin-top: 16px;
+}
+.main .en-gestes .btn {
+  min-height: 48px;
+}
+
+@media (max-width: 900px) {
+  .en-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .en-cote {
+    display: contents;
+  }
+  /* « Annuler » reste sous les yeux pendant que la feuille suivante se lit. */
+  .en-page .departs {
+    position: sticky;
+    top: -12px;
+    z-index: 2;
+  }
+  .main .en-page h2 {
+    scroll-margin-top: 88px;
+  }
+  /* La liste devient un ruban : la feuille reste en haut de l'écran. */
+  .en-liste {
+    display: flex;
+    overflow-x: auto;
+    max-height: none;
+  }
+  .en-liste li {
+    flex: 0 0 200px;
+  }
+  .en-liste li + li {
+    border-top: 0;
+    border-left: 1px solid var(--line-2);
+  }
+  .en-personne {
+    height: 100%;
+    align-content: start;
+  }
+  .en-feuille {
+    padding: 16px;
+  }
+  .en-feuille .aide-pied-principal {
+    position: static;
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+  .en-fin,
+  .en-vide {
+    padding: 24px 18px;
+  }
+}
