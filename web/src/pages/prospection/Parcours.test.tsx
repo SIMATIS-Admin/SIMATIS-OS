@@ -10,6 +10,7 @@ import type {
   TacheRelance,
   VueProspection,
 } from '../../api.js';
+import { signatureMail } from '../messages/essais.js';
 import { Prospection } from '../Prospection.js';
 import { Attente } from './Attente.js';
 import { Relecture } from './Relecture.js';
@@ -217,7 +218,7 @@ beforeEach(() => {
       relancesRestantes: 2,
       aConfirmer: 0,
     },
-    signatures: [{ id: 's1', nom: 'Simatis', defaut: true, typeMime: 'image/png' }],
+    signatures: [signatureMail('s1', 'Simatis', { defaut: true })],
     recentes: [],
     enCours: null,
     nbEnCours: 0,

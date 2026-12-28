@@ -1,0 +1,312 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../../messages.js', () => ({
+  modifierRedaction: vi.fn(),
+  supprimerRedaction: vi.fn(),
+  envoyerRedaction: vi.fn(),
+  creerRedaction: vi.fn(),
+  joindrePiece: vi.fn(),
+  retirerPiece: vi.fn(),
+  chercherPersonnes: vi.fn(),
+}));
+
+import { ApiError } from '../../../api.js';
+import {
+  chercherPersonnes,
+  creerRedaction,
+  envoyerRedaction,
+  joindrePiece,
+  modifierRedaction,
+  retirerPiece,
+  supprimerRedaction,
+  type RedactionMail,
+} from '../../../messages.js';
+import { redactionMail, signatureMail } from '../essais.js';
+import { Redaction } from './Redaction.js';
+
+const modifier = vi.mocked(modifierRedaction);
+const envoyer = vi.mocked(envoyerRedaction);
+const onPartie = vi.fn();
+const onJeter = vi.fn();
+const onFermer = vi.fn();
+const commande = vi.fn();
+let n = 0;
+
+type Props = Partial<Parameters<typeof Redaction>[0]>;
+const ouvrir = (r: Partial<RedactionMail> = {}, p: Props = {}) =>
+  render(
+    <Redaction
+      slug="demo"
+      depart={redactionMail({ id: `r${++n}`, ...r })}
+      forme="reponse"
+      moi="moi@exemple.example"
+      signatures={[]}
+      onPartie={onPartie}
+      onJeter={onJeter}
+      onFermer={onFermer}
+      {...p}
+    />,
+  );
+const nouveau = (r: Partial<RedactionMail> = {}, p: Props = {}) =>
+  ouvrir(
+    { mode: 'nouveau', a: [], objet: '', citation: '', conversation: null, source: null, ...r },
+    { forme: 'fenetre', ...p },
+  );
+const texte = () => screen.getByRole('textbox', { name: 'Texte du mail' });
+const ecrire = (html: string) => {
+  texte().innerHTML = html;
+  fireEvent.input(texte());
+};
+const champ = (nom: string) => screen.getByRole<HTMLInputElement>('combobox', { name: nom });
+const taper = (nom: string, valeur: string) =>
+  fireEvent.change(champ(nom), { target: { value: valeur } });
+const bouton = (nom: string | RegExp) => screen.getByRole('button', { name: nom });
+const dernieresAdresses = () => modifier.mock.calls.at(-1)?.[2].a?.map((x) => x.adresse);
+
+beforeEach(() => {
+  modifier.mockReset().mockResolvedValue(redactionMail());
+  envoyer.mockReset().mockResolvedValue(redactionMail({ etat: 'a_envoyer' }));
+  vi.mocked(chercherPersonnes).mockReset().mockResolvedValue([]);
+  vi.mocked(supprimerRedaction).mockReset().mockResolvedValue({});
+  for (const f of [onPartie, onJeter, onFermer, commande]) f.mockReset();
+  // jsdom n'a pas l'édition de texte du navigateur.
+  document.execCommand = commande;
+});
+afterEach(cleanup);
+
+describe('Répondre', () => {
+  it('ouvre sur le texte, avec le nom de la personne et le mail cité replié', () => {
+    ouvrir();
+    expect(document.activeElement).toBe(texte());
+    expect(bouton(/Réponse à Paul Fictif/)).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(document.querySelector('iframe')).toBeNull();
+    fireEvent.click(bouton('Voir le mail cité'));
+    expect(document.querySelector('iframe')?.getAttribute('srcdoc')).toContain('Texte cité');
+    fireEvent.click(bouton('Retirer la citation'));
+    expect(screen.queryByRole('button', { name: 'Voir le mail cité' })).toBeNull();
+  });
+
+  it('garde le texte, puis l’envoie avec ⌘ Entrée', async () => {
+    ouvrir();
+    ecrire('<div>Bonjour Paul</div>');
+    expect(modifier).not.toHaveBeenCalled();
+    fireEvent.keyDown(texte(), { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(onPartie).toHaveBeenCalledTimes(1));
+    expect(modifier.mock.calls[0]?.[2]).toEqual({ corps: '<div>Bonjour Paul</div>' });
+    expect(envoyer.mock.calls[0]?.slice(1)).toEqual([`r${n}`, {}]);
+  });
+
+  it('n’envoie rien tant que le texte n’est pas gardé', async () => {
+    modifier.mockRejectedValue(new Error('coupé'));
+    ouvrir();
+    ecrire('Bonjour');
+    fireEvent.click(bouton('Envoyer'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Votre texte est là');
+    expect(envoyer).not.toHaveBeenCalled();
+    expect(texte().textContent).toBe('Bonjour');
+    expect(screen.getByText('Pas encore gardé, nouvel essai…')).toBeTruthy();
+  });
+
+  it('demande confirmation pour un oubli, et oublie l’avertissement dès qu’on corrige', async () => {
+    const oubli = 'Vous annoncez une pièce jointe, mais il n’y en a pas.';
+    envoyer.mockRejectedValue(new ApiError(oubli, 409, { aConfirmer: [oubli] }));
+    ouvrir();
+    ecrire('Ci-joint le devis');
+    fireEvent.click(bouton('Envoyer'));
+    expect((await screen.findByRole('alert')).textContent).toBe(oubli);
+    ecrire('Voici le devis');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(bouton('Envoyer'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Envoyer quand même' }));
+    await waitFor(() => expect(envoyer).toHaveBeenCalledTimes(3));
+    expect(envoyer.mock.calls.map((c) => c[2])).toEqual([{}, {}, { malgre: true }]);
+  });
+
+  it('montre pourquoi le serveur refuse', async () => {
+    envoyer.mockRejectedValue(new ApiError('Une adresse est incomplète.', 409, {}));
+    ouvrir({ corps: 'Bonjour' });
+    fireEvent.click(bouton('Envoyer'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Une adresse est incomplète.');
+  });
+
+  it('passe à tous les destinataires d’un clic', async () => {
+    const lea = { nom: 'Léa Essai', adresse: 'lea@acme.example' };
+    vi.mocked(creerRedaction).mockResolvedValue(redactionMail({ mode: 'tous', cc: [lea] }));
+    ouvrir({}, { plusieurs: true });
+    fireEvent.click(bouton('Répondre à tous'));
+    expect(
+      await screen.findByRole('button', { name: /Réponse à Paul Fictif, Léa Essai/ }),
+    ).toBeTruthy();
+    expect(creerRedaction).toHaveBeenCalledWith('demo', 'tous', 'm1');
+  });
+
+  it('retire le brouillon resté vide, garde celui qui est commencé', async () => {
+    ouvrir().unmount();
+    const vide = `r${n}`;
+    ouvrir({ corps: '<div>Bonjour</div>' }).unmount();
+    await waitFor(() => expect(supprimerRedaction).toHaveBeenCalledWith('demo', vide));
+    expect(supprimerRedaction).not.toHaveBeenCalledWith('demo', `r${n}`);
+  });
+
+  it('Échap ferme, la corbeille jette', () => {
+    ouvrir({ corps: 'Bonjour' });
+    fireEvent.keyDown(texte(), { key: 'Escape' });
+    expect(onFermer).toHaveBeenCalledTimes(1);
+    fireEvent.click(bouton('Supprimer le brouillon'));
+    expect(onJeter.mock.calls[0]?.[0]).toMatchObject({ id: `r${n}`, corps: 'Bonjour' });
+  });
+});
+
+describe('Destinataires', () => {
+  it('change en pastilles ce qui se tape ou se colle', async () => {
+    nouveau();
+    expect(document.activeElement).toBe(champ('À'));
+    taper('À', 'paul@acme.example');
+    fireEvent.keyDown(champ('À'), { key: ',' });
+    taper('À', 'zoe@bati.example');
+    fireEvent.keyDown(champ('À'), { key: 'Enter' });
+    fireEvent.paste(champ('À'), {
+      clipboardData: { getData: () => 'Léa <lea@acme.example>; paul@acme.example' },
+    });
+    expect(bouton('Corriger Léa')).toBeTruthy();
+    fireEvent.blur(champ('À'));
+    await waitFor(() => expect(modifier).toHaveBeenCalled(), { timeout: 2_000 });
+    expect(dernieresAdresses()).toEqual([
+      'paul@acme.example',
+      'zoe@bati.example',
+      'lea@acme.example',
+    ]);
+    fireEvent.click(bouton('Retirer Léa'));
+    fireEvent.keyDown(champ('À'), { key: 'Backspace' });
+    expect(screen.queryByRole('button', { name: 'Corriger zoe@bati.example' })).toBeNull();
+    expect(bouton('Corriger paul@acme.example')).toBeTruthy();
+  });
+
+  it('signale une adresse incomplète, et la rend pour la corriger', () => {
+    nouveau();
+    taper('À', 'paul@acme');
+    fireEvent.blur(champ('À'));
+    fireEvent.click(bouton('Corriger paul@acme, adresse incomplète'));
+    expect(champ('À').value).toBe('paul@acme');
+  });
+
+  it('propose les personnes de la base, au clavier', async () => {
+    vi.mocked(chercherPersonnes).mockResolvedValue([
+      { nom: 'Paul Fictif', adresse: 'paul@acme.example', entreprise: 'Acme' },
+      { nom: 'Pauline Essai', adresse: 'pauline@bati.example', entreprise: null },
+    ]);
+    nouveau();
+    taper('À', 'pau');
+    const liste = await screen.findByRole('listbox');
+    await waitFor(() => expect(within(liste).getAllByRole('option')).toHaveLength(2));
+    expect(within(liste).getAllByRole('option')[0]?.textContent).toContain('Acme');
+    fireEvent.keyDown(champ('À'), { key: 'ArrowDown' });
+    expect(within(liste).getAllByRole('option')[1]?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(champ('À'), { key: 'Enter' });
+    expect(bouton('Corriger Pauline Essai')).toBeTruthy();
+    expect(champ('À').value).toBe('');
+  });
+
+  it('ouvre les copies à la demande', () => {
+    nouveau();
+    expect(screen.queryByRole('combobox', { name: 'Copie' })).toBeNull();
+    fireEvent.click(bouton('Copie'));
+    expect(document.activeElement).toBe(champ('Copie'));
+    fireEvent.click(bouton('Copie cachée'));
+    expect(champ('Copie cachée')).toBeTruthy();
+  });
+
+  it('envoie aussi l’adresse encore dans le champ', async () => {
+    nouveau({ corps: 'Bonjour', objet: 'Point' });
+    taper('À', 'paul@acme.example');
+    fireEvent.keyDown(champ('À'), { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(envoyer).toHaveBeenCalled());
+    expect(dernieresAdresses()).toEqual(['paul@acme.example']);
+  });
+});
+
+describe('Texte, pièces et signature', () => {
+  it('nettoie ce qui est collé', () => {
+    ouvrir();
+    const coller = (contenu: Record<string, string>, files: File[] = []) =>
+      fireEvent.paste(texte(), {
+        clipboardData: { files, getData: (type: string) => contenu[type] ?? '' },
+      });
+    coller({ 'text/html': '<p style="color:red">Un <b>texte</b></p>', 'text/plain': 'Un texte' });
+    expect(commande).toHaveBeenLastCalledWith('insertHTML', false, '<p>Un <b>texte</b></p>');
+    coller({ 'text/plain': 'Un <b>' });
+    expect(commande).toHaveBeenLastCalledWith('insertText', false, 'Un <b>');
+  });
+
+  it('met en gras, en liste, et ajoute un lien', () => {
+    ouvrir();
+    fireEvent.click(bouton('Mise en forme'));
+    fireEvent.click(bouton('Gras'));
+    expect(commande).toHaveBeenLastCalledWith('bold', false, undefined);
+    fireEvent.click(bouton('Liste'));
+    expect(commande).toHaveBeenLastCalledWith('insertUnorderedList', false, undefined);
+    fireEvent.click(bouton('Lien'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Adresse du lien' }), {
+      target: { value: 'exemple.example' },
+    });
+    fireEvent.submit(screen.getByRole('textbox', { name: 'Adresse du lien' }).closest('form')!);
+    expect(commande).toHaveBeenLastCalledWith(
+      'insertHTML',
+      false,
+      '<a href="https://exemple.example">exemple.example</a>&nbsp;',
+    );
+  });
+
+  it('joint un fichier déposé, le retire, et refuse ce qui est trop lourd', async () => {
+    const piece = { id: 'p1', nom: 'devis.pdf', type: 'application/pdf', taille: 2_048 };
+    vi.mocked(joindrePiece).mockResolvedValue(redactionMail({ pieces: [piece] }));
+    vi.mocked(retirerPiece).mockResolvedValue(redactionMail());
+    ouvrir({ corps: 'Bonjour' });
+    const deposer = (f: File) =>
+      fireEvent.drop(texte(), { dataTransfer: { files: [f], types: ['Files'] } });
+    deposer(new File(['x'], 'devis.pdf', { type: 'application/pdf' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirer devis.pdf' }));
+    await waitFor(() => expect(screen.queryByText('devis.pdf')).toBeNull());
+    const lourd = new File(['x'], 'film.mov');
+    Object.defineProperty(lourd, 'size', { value: 21 * 1024 * 1024 });
+    deposer(lourd);
+    expect((await screen.findByRole('alert')).textContent).toContain('dépassent 20 Mo');
+    expect(joindrePiece).toHaveBeenCalledTimes(1);
+  });
+
+  it('montre la signature et en change', async () => {
+    const signatures = [
+      signatureMail('s1', 'Principale', { alt: 'Mes coordonnées' }),
+      signatureMail('s2', 'Courte'),
+    ];
+    ouvrir({ corps: 'Bonjour', signature: 's1' }, { signatures });
+    expect(screen.getByRole('img', { name: 'Mes coordonnées' }).getAttribute('width')).toBe('420');
+    fireEvent.click(bouton('Changer de signature'));
+    fireEvent.click(bouton('Sans signature'));
+    expect(screen.queryByRole('img', { name: 'Mes coordonnées' })).toBeNull();
+    await waitFor(() => expect(modifier.mock.calls.at(-1)?.[2]).toEqual({ signature: null }), {
+      timeout: 2_000,
+    });
+  });
+
+  it('programme un envoi', async () => {
+    ouvrir({ corps: 'Bonjour' });
+    fireEvent.click(bouton('Envoyer plus tard'));
+    fireEvent.click(bouton(/Demain matin/));
+    await waitFor(() => expect(onPartie).toHaveBeenCalled());
+    const demain = new Date();
+    demain.setDate(demain.getDate() + 1);
+    demain.setHours(8, 0, 0, 0);
+    expect(envoyer.mock.calls[0]?.[2]).toEqual({ le: demain.toISOString() });
+  });
+
+  it('dit pourquoi un mail n’est pas parti', () => {
+    ouvrir({ corps: 'Bonjour', etat: 'echec', erreur: 'Gmail a refusé cette adresse.' });
+    expect(screen.getByRole('alert').textContent).toBe('Gmail a refusé cette adresse.');
+    ecrire('Bonjour Paul');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

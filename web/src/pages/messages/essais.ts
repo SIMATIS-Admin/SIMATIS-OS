@@ -1,3 +1,4 @@
+import type { SignatureProspection } from '../../api.js';
 import type {
   BoiteCopiee,
   ColonneMails,
@@ -5,6 +6,7 @@ import type {
   LibelleMail,
   LigneMail,
   MessageMail,
+  RedactionMail,
 } from '../../messages.js';
 
 // Données fictives des tests de l'écran Mails.
@@ -53,6 +55,7 @@ export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => 
   nonLus: 0,
   suivis: 0,
   brouillons: 0,
+  programmes: 0,
   libelles: [],
   ...plus,
 });
@@ -78,5 +81,40 @@ export const conversationMail = (plus: Partial<ConversationMail> = {}): Conversa
   lien: 'https://mail.google.com/mail/#all/f1',
   contact: { etat: 'aucun' },
   autres: [],
+  redactions: [],
+  ...plus,
+});
+export const redactionMail = (plus: Partial<RedactionMail> = {}): RedactionMail => ({
+  id: 'r1',
+  mode: 'repondre',
+  conversation: 'b',
+  source: 'm1',
+  a: [{ nom: 'Paul Fictif', adresse: 'paul@acme.example' }],
+  cc: [],
+  cci: [],
+  objet: 'Re: Étude du site',
+  corps: '',
+  citation: '<div class="gmail_quote">Texte cité</div>',
+  signature: null,
+  etat: 'brouillon',
+  envoyerLe: null,
+  erreur: null,
+  modifieLe: '2026-12-01T10:00:00.000Z',
+  pieces: [],
+  ...plus,
+});
+export const signatureMail = (
+  id: string,
+  nom: string,
+  plus: Partial<SignatureProspection> = {},
+): SignatureProspection => ({
+  id,
+  nom,
+  defaut: false,
+  defautReponse: false,
+  typeMime: 'image/png',
+  largeur: 420,
+  lien: null,
+  alt: '',
   ...plus,
 });

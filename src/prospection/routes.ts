@@ -219,6 +219,9 @@ export function registerProspectionRoutes(app: FastifyInstance, deps: Prospectio
     },
   );
 
+  app.get<{ Params: { slug: string } }>('/api/i/:slug/prospection/signatures', (request, reply) =>
+    dansInstance(request.params.slug, reply, (tx) => listerSignatures(tx)),
+  );
   app.post<{ Params: { slug: string }; Body: unknown }>(
     '/api/i/:slug/prospection/signatures',
     async (request, reply) => {

@@ -76,6 +76,16 @@ const PATHS: Record<string, string> = {
     '<path d="M3 12a9 9 0 0115-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 01-15 6.7L3 16"/><path d="M8 16H3v5"/>',
   phone:
     '<path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1.9.4 1.8.7 2.7a2 2 0 01-.5 2.1L8 9.8a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.4c.9.3 1.8.6 2.7.7a2 2 0 011.7 2z"/>',
+  transferer: '<path d="M15 8l5 5-5 5"/><path d="M20 13H10a6 6 0 00-6 6v1"/>',
+  repondreTous:
+    '<path d="M7 8l-5 5 5 5"/><path d="M12 8l-5 5 5 5"/><path d="M7 13h9a6 6 0 016 6v1"/>',
+  forme: '<path d="M4 18L9.5 5 15 18M6 13.5h7"/><path d="M17 19h4"/>',
+  gras: '<path d="M7 5h6a3.5 3.5 0 010 7H7zM7 12h7a3.5 3.5 0 010 7H7z"/>',
+  italique: '<path d="M10 5h8M6 19h8M14 5l-4 14"/>',
+  lien: '<path d="M10 14a4 4 0 006 .4l3-3a4 4 0 00-5.7-5.7l-1.4 1.4"/><path d="M14 10a4 4 0 00-6-.4l-3 3a4 4 0 005.7 5.7l1.4-1.4"/>',
+  signature: '<path d="M3 17c3 0 5-9 7-9s-1 8 1 8 2-4 4-4 0 4 2 4h2"/><path d="M3 21h18"/>',
+  reduire: '<path d="M5 19h14"/>',
+  agrandir: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
   trash:
     '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
 };

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SignatureProspection } from '../../api.js';
+import { signatureMail } from '../messages/essais.js';
 import { ProspectionReglages } from './ProspectionReglages.js';
 
 type Call = { url: string; method: string; body: unknown };
@@ -24,10 +25,7 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   }
   if (refus) return json({ error: refus }, 400);
   if (method === 'POST') {
-    signatures = [
-      ...signatures,
-      { id: 's2', nom: 'Simatis et Kairos', defaut: false, typeMime: 'image/png' },
-    ];
+    signatures = [...signatures, signatureMail('s2', 'Simatis et Kairos')];
     return json(signatures[signatures.length - 1], 201);
   }
   if (method === 'PUT' && url.endsWith('/objectif'))
@@ -44,7 +42,7 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   return json({ ok: true });
 }
 
-const un = { id: 's1', nom: 'Simatis', defaut: true, typeMime: 'image/png' };
+const un = signatureMail('s1', 'Simatis', { defaut: true });
 
 beforeEach(() => {
   calls = [];
@@ -121,7 +119,7 @@ describe('Réglages de la prospection', () => {
   });
 
   it('change le défaut', async () => {
-    signatures = [un, { id: 's2', nom: 'Kairos', defaut: false, typeMime: 'image/png' }];
+    signatures = [un, signatureMail('s2', 'Kairos')];
     render(<ProspectionReglages slug="simatis" />);
     await screen.findByText('Kairos');
     fireEvent.click(screen.getByLabelText('Kairos : par défaut'));

@@ -1,0 +1,397 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ApiError, urlImageSignature, type SignatureProspection } from '../../../api.js';
+import { Icon } from '../../../icons.js';
+import { creerRedaction, envoyerRedaction, type RedactionMail } from '../../../messages.js';
+import { CorpsHtml } from '../Corps.js';
+import { Choix, Menu } from '../Menu.js';
+import { nomDe, quandLong } from '../textes.js';
+import { Destinataires } from './Destinataires.js';
+import { Editeur, type PoigneeEditeur } from './Editeur.js';
+import { Pieces, usePieces } from './Pieces.js';
+import { moments } from './plusTard.js';
+import { useRedaction } from './useRedaction.js';
+
+type Props = {
+  slug: string;
+  depart: RedactionMail;
+  // `reponse` : sous le mail lu ; `fenetre` : par-dessus la liste.
+  forme: 'reponse' | 'fenetre';
+  // Adresse d'envoi.
+  moi: string;
+  signatures: SignatureProspection[];
+  // D'autres personnes ont reçu le mail : on peut leur répondre aussi.
+  plusieurs?: boolean;
+  // Mise au point du clavier à l'ouverture.
+  auto?: boolean;
+  onPartie: (r: RedactionMail) => void;
+  onJeter: (r: RedactionMail) => void;
+  onFermer: () => void;
+};
+const SANS_IMAGE: Record<string, string> = {};
+const PAS_GARDE =
+  'Le serveur de l’OS ne répond pas. Votre texte est là : réessayez dans un instant.';
+
+export function Redaction({
+  slug,
+  depart,
+  forme,
+  moi,
+  signatures,
+  plusieurs = false,
+  auto = true,
+  onPartie,
+  onJeter,
+  onFermer,
+}: Props) {
+  const { r, etat, changer, poser, gardien } = useRedaction(slug, depart);
+  const pieces = usePieces(slug, r, poser);
+  const reponse = r.mode === 'repondre' || r.mode === 'tous';
+  const [champs, setChamps] = useState(!reponse);
+  const [copies, setCopies] = useState({ cc: depart.cc.length > 0, cci: depart.cci.length > 0 });
+  const [barre, setBarre] = useState(false);
+  const [citee, setCitee] = useState(r.mode === 'transferer');
+  const [envoi, setEnvoi] = useState(false);
+  const [refus, setRefus] = useState('');
+  const [doutes, setDoutes] = useState<string[]>([]);
+  const [survol, setSurvol] = useState(false);
+  const editeur = useRef<PoigneeEditeur>(null);
+  const fichiers = useRef<HTMLInputElement>(null);
+  const idObjet = useId();
+  const versTexte = auto && (reponse || r.a.length > 0);
+  useEffect(() => {
+    if (versTexte) editeur.current?.focus();
+    // À l'ouverture seulement.
+  }, []);
+
+  const retoucher: typeof changer = (retouche) => {
+    setRefus('');
+    setDoutes([]);
+    changer(retouche);
+  };
+  const envoyer = async (le?: Date) => {
+    if (envoi) return;
+    if (pieces.ajouts.length > 0) return setRefus('Une pièce jointe s’ajoute encore, un instant.');
+    setEnvoi(true);
+    setRefus('');
+    try {
+      if (!(await gardien.garder())) {
+        if (gardien.etat !== 'ferme') setRefus(PAS_GARDE);
+        return;
+      }
+      const partie = await envoyerRedaction(slug, r.id, {
+        ...(le ? { le: le.toISOString() } : {}),
+        ...(doutes.length > 0 ? { malgre: true } : {}),
+      });
+      gardien.oublier();
+      onPartie(partie);
+    } catch (e) {
+      const oublis = e instanceof ApiError ? e.corps.aConfirmer : undefined;
+      if (Array.isArray(oublis)) setDoutes(oublis.map(String));
+      else setRefus(e instanceof ApiError ? e.message : PAS_GARDE);
+    } finally {
+      setEnvoi(false);
+    }
+  };
+  const aTous = async () => {
+    try {
+      if (!r.source || !(await gardien.garder())) return setRefus(PAS_GARDE);
+      const { mode, a, cc } = await creerRedaction(slug, 'tous', r.source);
+      poser({ mode, a, cc });
+      setCopies((c) => ({ ...c, cc: cc.length > 0 }));
+    } catch {
+      setRefus(PAS_GARDE);
+    }
+  };
+
+  const signature = signatures.find((s) => s.id === r.signature);
+  const lien = (nom: string, faire: () => void): ReactNode => (
+    <button type="button" className="mails-lien" onClick={faire}>
+      {nom}
+    </button>
+  );
+  const programmer = (fermer: () => void, le: Date) => {
+    fermer();
+    void envoyer(le);
+  };
+
+  return (
+    <div
+      className={`mails-redaction ${forme}${survol ? ' survol' : ''}`}
+      role="group"
+      aria-label={reponse ? 'Votre réponse' : 'Votre mail'}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          void envoyer();
+        } else if (e.key === 'Escape' && !e.defaultPrevented) {
+          e.stopPropagation();
+          onFermer();
+        }
+      }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setSurvol(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSurvol(false);
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.files.length === 0) return;
+        e.preventDefault();
+        setSurvol(false);
+        pieces.joindre([...e.dataTransfer.files]);
+      }}
+    >
+      <div className="mails-redaction-corps">
+        {champs ? (
+          <div className="mails-champs">
+            <p className="mails-de">
+              <span>De</span> {moi}
+            </p>
+            <Destinataires
+              slug={slug}
+              nom="À"
+              gens={r.a}
+              auto={auto && !versTexte}
+              onChange={(a) => retoucher({ a })}
+              suite={
+                (!copies.cc || !copies.cci) && (
+                  <span className="mails-copies">
+                    {!copies.cc && lien('Copie', () => setCopies({ ...copies, cc: true }))}
+                    {!copies.cci && lien('Copie cachée', () => setCopies({ ...copies, cci: true }))}
+                  </span>
+                )
+              }
+            />
+            {copies.cc && (
+              <Destinataires
+                slug={slug}
+                nom="Copie"
+                gens={r.cc}
+                auto={depart.cc.length === 0}
+                onChange={(cc) => retoucher({ cc })}
+              />
+            )}
+            {copies.cci && (
+              <Destinataires
+                slug={slug}
+                nom="Copie cachée"
+                gens={r.cci}
+                auto={depart.cci.length === 0}
+                onChange={(cci) => retoucher({ cci })}
+              />
+            )}
+            <div className="mails-dest">
+              <label htmlFor={idObjet}>Objet</label>
+              <input
+                id={idObjet}
+                className="mails-objet"
+                value={r.objet}
+                onChange={(e) => retoucher({ objet: e.target.value })}
+              />
+            </div>
+          </div>
+        ) : (
+          <p className="mails-a-qui">
+            <Icon name="repondre" />
+            <button type="button" onClick={() => setChamps(true)} title="Changer les destinataires">
+              Réponse à{' '}
+              <b>{[...r.a, ...r.cc].map(nomDe).join(', ') || 'personne, choisissez à qui'}</b>
+            </button>
+            {plusieurs && r.mode === 'repondre' && lien('Répondre à tous', () => void aTous())}
+          </p>
+        )}
+
+        <Editeur
+          depart={r.corps}
+          barre={barre}
+          poignee={editeur}
+          onChange={(corps) => retoucher({ corps })}
+          onFichiers={pieces.joindre}
+        />
+
+        <Pieces pieces={r.pieces} {...pieces} />
+
+        <div className="mails-signature">
+          {signature && (
+            <img
+              src={urlImageSignature(slug, signature.id)}
+              alt={signature.alt || `Signature ${signature.nom}`}
+              width={signature.largeur}
+            />
+          )}
+          {signatures.length > 0 && (
+            <Menu
+              nom="Changer de signature"
+              icone="signature"
+              mot={signature ? 'Changer' : 'Sans signature'}
+              classe="mails-lien"
+            >
+              {(fermer) => (
+                <>
+                  {signatures.map((s) => (
+                    <Choix
+                      key={s.id}
+                      coche={s.id === r.signature}
+                      onClick={() => {
+                        retoucher({ signature: s.id });
+                        fermer();
+                      }}
+                    >
+                      {s.nom}
+                    </Choix>
+                  ))}
+                  <Choix
+                    coche={r.signature === null}
+                    onClick={() => {
+                      retoucher({ signature: null });
+                      fermer();
+                    }}
+                  >
+                    Sans signature
+                  </Choix>
+                </>
+              )}
+            </Menu>
+          )}
+        </div>
+
+        {r.citation && (
+          <div className="mails-citation">
+            <button
+              type="button"
+              className="mails-points"
+              aria-expanded={citee}
+              aria-label={r.mode === 'transferer' ? 'Voir le mail transféré' : 'Voir le mail cité'}
+              title={r.mode === 'transferer' ? 'Mail transféré' : 'Mail cité'}
+              onClick={() => setCitee(!citee)}
+            >
+              <Icon name="points" />
+            </button>
+            {citee && (
+              <>
+                {reponse && lien('Retirer la citation', () => retoucher({ citation: '' }))}
+                <CorpsHtml html={r.citation} integrees={SANS_IMAGE} distantes={false} />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {(refus || doutes.length > 0 || r.erreur || etat === 'ferme') && (
+        <div role="alert" className="mails-refus">
+          <Icon name="alerte" />
+          <div>
+            {etat === 'ferme'
+              ? 'Ce mail est déjà parti, ou a été supprimé ailleurs. Copiez votre texte si vous en avez besoin.'
+              : refus || r.erreur}
+            {!refus && doutes.map((d) => <p key={d}>{d}</p>)}
+          </div>
+        </div>
+      )}
+      <div className="mails-pied">
+        <div className="mails-envoyer">
+          <button
+            type="button"
+            className="btn primary"
+            disabled={envoi || etat === 'ferme'}
+            title="Envoyer (⌘ Entrée)"
+            onClick={() => void envoyer()}
+          >
+            <Icon name="send" />
+            {envoi ? 'Envoi…' : doutes.length > 0 ? 'Envoyer quand même' : 'Envoyer'}
+          </button>
+          <Menu nom="Envoyer plus tard" icone="down" classe="btn primary">
+            {(fermer) => (
+              <>
+                {moments(new Date()).map((m) => (
+                  <Choix
+                    key={m.nom}
+                    icone="clock"
+                    aide={quandLong(m.le.toISOString())}
+                    onClick={() => programmer(fermer, m.le)}
+                  >
+                    {m.nom}
+                  </Choix>
+                ))}
+                <AutreMoment onChoix={(le) => programmer(fermer, le)} />
+              </>
+            )}
+          </Menu>
+        </div>
+        <button
+          type="button"
+          className="mails-bouton"
+          aria-label="Mise en forme"
+          title="Mise en forme"
+          aria-pressed={barre}
+          onClick={() => setBarre(!barre)}
+        >
+          <Icon name="forme" />
+        </button>
+        <button
+          type="button"
+          className="mails-bouton"
+          aria-label="Joindre un fichier"
+          title="Joindre un fichier"
+          onClick={() => fichiers.current?.click()}
+        >
+          <Icon name="trombone" />
+        </button>
+        <input
+          ref={fichiers}
+          type="file"
+          multiple
+          hidden
+          aria-label="Fichiers à joindre"
+          onChange={(e) => {
+            pieces.joindre([...(e.target.files ?? [])]);
+            // Le même fichier peut être choisi de nouveau.
+            e.target.value = '';
+          }}
+        />
+        <span className="mails-garde" role={etat === 'echec' ? 'status' : undefined}>
+          {etat === 'echec' ? 'Pas encore gardé, nouvel essai…' : etat === 'garde' ? 'Gardé' : ''}
+        </span>
+        <button
+          type="button"
+          className="mails-bouton"
+          aria-label="Supprimer le brouillon"
+          title="Supprimer le brouillon"
+          onClick={() => {
+            gardien.oublier();
+            onJeter(r);
+          }}
+        >
+          <Icon name="trash" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AutreMoment({ onChoix }: { onChoix: (le: Date) => void }) {
+  const [valeur, setValeur] = useState('');
+  const le = valeur ? new Date(valeur) : null;
+  const possible = le !== null && le.getTime() > Date.now();
+  return (
+    <form
+      className="mails-lien-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (possible) onChoix(le);
+      }}
+    >
+      <input
+        type="datetime-local"
+        aria-label="Autre moment"
+        value={valeur}
+        onChange={(e) => setValeur(e.target.value)}
+      />
+      <button type="submit" className="btn sm" disabled={!possible}>
+        Programmer
+      </button>
+    </form>
+  );
+}

@@ -43,7 +43,33 @@ export type ConversationMail = {
   contact: ContactConversation;
   // Ses derniers échanges, hors celui-ci.
   autres: LigneMail[];
+  // Écrits dans l'OS : en cours, en train de partir, ou partis et pas encore dans la copie.
+  redactions: RedactionMail[];
 };
+export type ModeRedaction = 'nouveau' | 'repondre' | 'tous' | 'transferer';
+export type RedactionMail = {
+  id: string;
+  mode: ModeRedaction;
+  conversation: string | null;
+  // Mail auquel il répond, ou qu'il transfère.
+  source: string | null;
+  a: Adresse[];
+  cc: Adresse[];
+  cci: Adresse[];
+  objet: string;
+  corps: string;
+  citation: string;
+  signature: string | null;
+  etat: 'brouillon' | 'a_envoyer' | 'envoi' | 'envoye' | 'echec' | 'a_verifier';
+  envoyerLe: string | null;
+  erreur: string | null;
+  modifieLe: string;
+  pieces: { id: string; nom: string; type: string; taille: number }[];
+};
+export type RetoucheMail = Partial<
+  Pick<RedactionMail, 'a' | 'cc' | 'cci' | 'objet' | 'corps' | 'citation' | 'signature'>
+>;
+export type PersonneMail = Adresse & { entreprise: string | null };
 export type ContactConversation =
   // `choisi` : à la main, plutôt que par son adresse.
   | { etat: 'connu'; id: string; nom: string; choisi: boolean }
@@ -64,7 +90,10 @@ export type LibelleMail = {
 export type ColonneMails = {
   nonLus: number;
   suivis: number;
+  // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
+  // Mails qui partiront seuls, plus tard.
+  programmes: number;
   libelles: LibelleMail[];
 };
 export type EtatBoite =
@@ -126,3 +155,50 @@ export const fetchImagesMail = (slug: string, id: string) =>
   request<Record<string, string>>(mails(slug, `/messages/${encodeURIComponent(id)}/images`));
 export const adressePiece = (slug: string, id: string) =>
   mails(slug, `/pieces/${encodeURIComponent(id)}`);
+
+const redaction = (slug: string, id: string, suite = '') =>
+  mails(slug, `/redactions/${encodeURIComponent(id)}${suite}`);
+const json = (method: string, corps: unknown): RequestInit => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(corps),
+});
+// Au-delà, le navigateur refuse de finir un envoi après la fermeture de la page.
+const LIMITE_KEEPALIVE = 60_000;
+
+export const fetchRedactions = (slug: string) =>
+  request<RedactionMail[]>(mails(slug, '/redactions'));
+export const fetchRedaction = (slug: string, id: string) =>
+  request<RedactionMail>(redaction(slug, id));
+export const creerRedaction = (slug: string, mode: ModeRedaction, messageId?: string) =>
+  request<RedactionMail>(mails(slug, '/redactions'), json('POST', { mode, messageId }));
+export const modifierRedaction = (slug: string, id: string, retouche: RetoucheMail) => {
+  const init = json('PATCH', retouche);
+  const keepalive = new Blob([init.body as string]).size < LIMITE_KEEPALIVE;
+  return request<RedactionMail>(redaction(slug, id), { ...init, keepalive });
+};
+export const supprimerRedaction = (slug: string, id: string) =>
+  request<object>(redaction(slug, id), { method: 'DELETE', keepalive: true });
+// Refus 409 avec `aConfirmer` : un oubli probable, à redemander avec `malgre`.
+export const envoyerRedaction = (
+  slug: string,
+  id: string,
+  o: { le?: string; malgre?: boolean } = {},
+) => request<RedactionMail>(redaction(slug, id, '/envoi'), json('POST', o));
+export const annulerEnvoi = (slug: string, id: string) =>
+  request<RedactionMail>(redaction(slug, id, '/envoi'), { method: 'DELETE' });
+// Après une coupure : le pilote a regardé dans sa boîte si le mail est parti.
+export const trancherEnvoi = (slug: string, id: string, parti: boolean) =>
+  request<RedactionMail>(redaction(slug, id, '/parti'), json('POST', { parti }));
+export const joindrePiece = (slug: string, id: string, fichier: File) =>
+  request<RedactionMail>(redaction(slug, id, `/pieces?nom=${encodeURIComponent(fichier.name)}`), {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', 'x-type': fichier.type },
+    body: fichier,
+  });
+export const retirerPiece = (slug: string, id: string, piece: string) =>
+  request<RedactionMail>(redaction(slug, id, `/pieces/${encodeURIComponent(piece)}`), {
+    method: 'DELETE',
+  });
+export const chercherPersonnes = (slug: string, q: string) =>
+  request<PersonneMail[]>(mails(slug, `/personnes?q=${encodeURIComponent(q)}`));
