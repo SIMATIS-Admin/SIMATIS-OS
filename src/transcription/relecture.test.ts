@@ -154,3 +154,21 @@ it('demande des actions prêtes à devenir des tâches', async () => {
   expect(corps.instructions).toContain('une puce par action');
   expect(corps.instructions).toContain('verbe à l’infinitif');
 });
+
+it('dit que la limite du compte est atteinte, sans la confondre avec une clé refusée', async () => {
+  const relire = (code: string, status: number) =>
+    creerRelecture(
+      { cle: 'fictive', modele: 'test' },
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          Response.json({ error: { code, message: 'détail fournisseur' } }, { status }),
+        ),
+    )('Bonjour.');
+  const limite = await relire('rate_limit_exceeded', 429).catch((e: unknown) => e);
+  expect(limite).toBeInstanceOf(ErreurRelecture);
+  expect((limite as Error).message).toContain('limite d’utilisation');
+  expect((limite as Error).message).not.toContain('détail fournisseur');
+  await expect(relire('insufficient_quota', 429)).rejects.toThrow('crédits de l’API IA');
+  await expect(relire('invalid_api_key', 401)).rejects.toThrow('Vérifiez la clé');
+});
