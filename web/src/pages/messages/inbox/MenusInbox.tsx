@@ -14,7 +14,13 @@ import {
   retours,
 } from './regles.js';
 
-type Bouton = { classe?: string; droite?: boolean; contenu?: string; touche?: string };
+type Bouton = {
+  classe?: string;
+  droite?: boolean;
+  mot?: string;
+  contenu?: string;
+  touche?: string;
+};
 
 // Une date tapée au clavier passe par des années à deux ou trois chiffres : on attend la vraie.
 const lisible = (v: string) => /^2\d{3}-\d\d-\d\d$/.test(v);

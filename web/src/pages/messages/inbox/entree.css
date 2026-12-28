@@ -10,6 +10,22 @@
   align-items: center;
   gap: 4px;
 }
+.mails-mot {
+  display: none;
+}
+@container (min-width: 740px) {
+  .main .inbox-outils .mails-bouton:has(.mails-mot) {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: auto;
+    padding: 0 10px;
+    font: 600 14px/1 var(--f-body);
+  }
+  .mails-mot {
+    display: inline;
+  }
+}
 .main .inbox-entree a.mails-item {
   text-decoration: none;
 }
@@ -138,6 +154,9 @@
 }
 .inbox-info > span {
   flex: 1 1 200px;
+}
+.main .inbox-info .mails-lien {
+  color: var(--ink);
 }
 .main .inbox-fil {
   align-self: flex-start;

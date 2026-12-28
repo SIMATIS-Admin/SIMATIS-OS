@@ -78,6 +78,7 @@ export const Case = ({
 export const Bouton = ({
   icone,
   nom,
+  mot,
   touche,
   classe = '',
   actif,
@@ -85,6 +86,8 @@ export const Bouton = ({
 }: {
   icone: string;
   nom: string;
+  // Écrit à côté de l'icône quand la barre a la place.
+  mot?: string;
   touche?: string;
   classe?: string;
   actif?: boolean;
@@ -99,6 +102,7 @@ export const Bouton = ({
     onClick={onClick}
   >
     <Icon name={icone} />
+    {mot && <span className="mails-mot">{mot}</span>}
   </button>
 );
 

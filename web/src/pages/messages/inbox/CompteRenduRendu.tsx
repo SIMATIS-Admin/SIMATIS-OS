@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { enLigne } from '../../cours/Markdown.js';
+import { enLigne } from '../../../cours/Markdown.js';
 
 // Un résumé arrivé sans retours à la ligne (« **Titre** - point - point ») est remis en titres et
 // listes pour l'affichage seulement : le texte envoyé à l'acquittement reste celui de Marc.

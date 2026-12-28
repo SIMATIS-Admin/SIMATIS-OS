@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchInbox, type SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
-import { CompteRenduRendu } from '../../inbox/CompteRenduRendu.js';
+import { CompteRenduRendu } from './CompteRenduRendu.js';
 import { adresseMail } from '../onglets.js';
 import { enTete, heure, quandDe, quandLong } from '../textes.js';
 import type { Gestes } from './gestes.js';

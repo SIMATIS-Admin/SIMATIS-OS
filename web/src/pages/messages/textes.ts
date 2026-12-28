@@ -24,6 +24,8 @@ export function quandLong(iso: string, maintenant = new Date()): string {
       : memeJour(d, decale(maintenant, 1))
         ? 'demain'
         : d.toLocaleDateString('fr-FR', {
+            // À venir, le jour de la semaine aide à décider ; passé, il encombre.
+            ...(d > maintenant ? { weekday: 'long' } : {}),
             day: 'numeric',
             month: 'long',
             ...(d.getFullYear() === maintenant.getFullYear() ? {} : { year: 'numeric' }),
@@ -31,7 +33,7 @@ export function quandLong(iso: string, maintenant = new Date()): string {
   return `${jour} à ${heure(d)}`;
 }
 
-// « à 7 h 02 », « hier à 14 h », « le 3 janvier à 9 h »
+// Pour une date passée : « à 7 h 02 », « hier à 14 h », « le 3 janvier à 9 h »
 export const quandA = (iso: string, maintenant?: Date) =>
   quandLong(iso, maintenant)
     .replace(/^aujourd’hui /, '')

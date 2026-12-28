@@ -1265,12 +1265,6 @@ export const ajouterSujet = (
     entrepriseId?: string;
   },
 ) => sendJson<SujetVue>('POST', inst(slug, 'sujets'), saisie);
-// Only the given fields change; an echeance of null removes the due date.
-export const modifierSujet = (
-  slug: string,
-  id: string,
-  modif: { echeance?: string | null; priorite?: number },
-) => sendJson<SujetVue>('PATCH', inst(slug, `sujets/${encodeURIComponent(id)}`), modif);
 export type EchangeAjout = {
   id: string;
   statut: 'attente_claude' | 'en_cours' | 'attente_pilote' | 'ajoute' | 'annule';
@@ -1359,41 +1353,10 @@ export const compteRenduSujet = (
   id: string,
   corps: { eventId?: string; texte: string; cerveau?: boolean; contactId?: string | null },
 ) => sendJson<SujetVue>('POST', sujet(slug, id, 'compte-rendu'), corps);
-export type LotAction =
-  | { action: 'sans_suite' | 'traite' | 'a_traiter' }
-  | { action: 'modifier'; echeance?: string | null; priorite?: number };
 export type ResultatLot = { faits: string[]; refuses: { id: string; raison: string }[] };
-export const lotInbox = (slug: string, ids: string[], action: LotAction) =>
-  sendJson<ResultatLot>('POST', `/api/i/${slug}/inbox/lot`, { ids, ...action });
 export type DecisionTri = 'classer' | 'tache' | 'repondre' | 'doublon' | 'a_voir';
-export type LigneTri = {
-  id: string;
-  decision: DecisionTri;
-  titre: string;
-  raison: string;
-  echeance: string | null;
-  doublonDe: { id: string; titre: string } | null;
-  qui: string | null;
-  reponsePrete: boolean;
-  instance: { slug: string; nom: string; couleur: string | null };
-};
-export type TriEnAttente = {
-  proposeLe: string | null;
-  total: number;
-  aTrier: number;
-  enCours: boolean;
-  paquets: { decision: DecisionTri; lignes: LigneTri[] }[];
-};
-const tri = (slug: string, suite = '') => `/api/i/${slug}/inbox/tri${suite}`;
-export const fetchTri = (slug: string) => getJson<TriEnAttente>(tri(slug));
-export const acquitterTri = (slug: string, ids: string[]) =>
-  sendJson<ResultatLot>('POST', tri(slug, '/acquitter'), { ids });
-export const ecarterTri = (slug: string, ids: string[]) =>
-  sendJson<ResultatLot>('POST', tri(slug, '/ecarter'), { ids });
-export const annulerTri = (slug: string, ids: string[]) =>
-  sendJson<ResultatLot & { tachesGardees: number }>('POST', tri(slug, '/annuler'), { ids });
 export const lancerTri = (slug: string) =>
-  sendJson<{ lances: number; refus: string | null }>('POST', tri(slug, '/lancer'), {});
+  sendJson<{ lances: number; refus: string | null }>('POST', `/api/i/${slug}/inbox/tri/lancer`, {});
 export type OperationAssistant = { ids: string[] } & (
   | { op: 'sans_suite' | 'a_traiter' }
   | { op: 'tache' | 'echeance'; echeance: string | null }
@@ -1458,18 +1421,10 @@ export const appliquerAssistant = (
     assistant(slug, `/${encodeURIComponent(messageId)}/appliquer`),
     { indices, ...(lignes.length ? { lignes } : {}) },
   );
-export const ecarterAssistant = (slug: string, messageId: string) =>
-  sendJson<ConversationAssistant>(
-    'POST',
-    assistant(slug, `/${encodeURIComponent(messageId)}/ecarter`),
-    {},
-  );
 export const marquerSujetTraite = (slug: string, id: string) =>
   sendJson<SujetVue>('POST', sujet(slug, id, 'traite'), {});
 export const remettreSujet = (slug: string, id: string) =>
   sendJson<SujetVue>('POST', sujet(slug, id, 'a-traiter'), {});
-export const sujetEnTache = (slug: string, id: string, saisie: TacheSaisie) =>
-  sendJson<SujetVue | SimulationTache>('POST', sujet(slug, id, 'tache'), saisie);
 export const envoyerLivreBlanc = (slug: string, id: string, numero: 1 | 2) =>
   sendJson<SujetVue | SimulationTache>('POST', sujet(slug, id, 'livre-blanc'), { numero });
 export const repondreSujet = (
@@ -1899,8 +1854,6 @@ export const saveRoutine = (
 ) => sendJson<RoutineInfo>('PATCH', inst(slug, `routines/${encodeURIComponent(cle)}`), change);
 export const lancerRoutine = (slug: string, cle: string) =>
   sendJson<Execution>('POST', inst(slug, `routines/${encodeURIComponent(cle)}/executions`), {});
-export const fetchExecution = (slug: string, id: string) =>
-  getJson<Execution>(inst(slug, `executions/${encodeURIComponent(id)}`));
 
 export type EtatControle = 'ok' | 'attention' | 'manque';
 export type SanteRoutine = {

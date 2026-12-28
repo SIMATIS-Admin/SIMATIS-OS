@@ -1220,326 +1220,9 @@ textarea.input {
   color: var(--ink-2);
   font-size: 15px;
 }
-
-/* ---------- Validations ---------- */
-.vq {
-  display: grid;
-  grid-template-columns: minmax(280px, 380px) 1fr;
-  gap: 18px;
-  align-items: start;
-}
-.vq-list {
-  padding: 6px;
-}
-.vq-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: 1px solid transparent;
-  background: none;
-  border-radius: var(--r-s);
-  padding: 12px;
-  cursor: pointer;
-}
-.vq-item:hover {
-  background: var(--line-2);
-}
-.vq-item.on {
-  background: var(--blue-bg);
-  border-color: #c9daf0;
-}
-.vq-item .row1 {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  align-items: center;
-}
-.vq-item b {
-  font-weight: 600;
-}
-.vq-item small {
-  display: block;
-  color: var(--ink-3);
-  margin-top: 2px;
-}
-.inbox-item {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  cursor: default;
-}
-.inbox-item input[type='checkbox'],
-.inbox-case {
-  flex: none;
-  width: 16px;
-  margin-top: 3px;
-}
-/* Batch actions on the selected entries, above the list. */
-.inbox-lot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.inbox-lot .input {
-  width: auto;
-}
-.inbox-lot-champ {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.inbox-lot-nombre {
-  margin-right: 4px;
-}
 /* Packets of the sorting routine, above the list. */
-/* Assistant Claude de l'Inbox : consigne sur un lot, propositions à appliquer */
-.inbox-assistant {
-  margin-bottom: 14px;
-  padding: 10px 14px;
-}
-.inbox-assistant-tete {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.inbox-assistant-titre {
-  border: 0;
-  background: none;
-  padding: 2px 0;
-  font: inherit;
-  font-weight: 600;
-  color: inherit;
-  cursor: pointer;
-}
-.inbox-assistant-titre::before {
-  content: '▾';
-  display: inline-block;
-  width: 16px;
-  color: var(--muted);
-}
-.inbox-assistant-titre[aria-expanded='false']::before {
-  content: '▸';
-}
-.inbox-assistant-corps {
-  margin-top: 6px;
-  max-height: 420px;
-  overflow-y: auto;
-}
-.inbox-assistant-marc {
-  background: var(--surface-2, #f3f4f6);
-  border-radius: 8px;
-  padding: 6px 12px;
-  margin: 8px 0;
-}
-.inbox-assistant-claude {
-  border-left: 3px solid var(--accent, #1f6f5c);
-  padding: 2px 12px;
-  margin: 8px 0;
-}
-.inbox-assistant-marc p,
-.inbox-assistant-claude p {
-  margin: 2px 0;
-  white-space: pre-wrap;
-}
-.inbox-assistant-propositions ul {
-  list-style: none;
-  margin: 4px 0;
-  padding: 0;
-}
-.inbox-assistant-propositions li {
-  padding: 2px 0;
-}
-.inbox-assistant-propositions details {
-  margin-left: 22px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.inbox-assistant-propositions details ul {
-  list-style: disc;
-  padding-left: 16px;
-}
-.inbox-assistant-non {
-  text-decoration: line-through;
-  opacity: 0.6;
-}
-.inbox-assistant-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-}
-.inbox-contenu {
-  margin: 8px 0;
-}
-.inbox-contenu summary {
-  cursor: pointer;
-  font-size: 0.9em;
-}
-.inbox-contenu .reponse-texte {
-  max-height: 420px;
-  overflow-y: auto;
-}
-.inbox-assistant-portee {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.inbox-assistant-cible {
-  margin: 0;
-}
-.inbox-assistant-reponse {
-  margin: 4px 0 4px 22px;
-}
-.inbox-assistant-reponse .reponse-texte {
-  max-height: 260px;
-  overflow-y: auto;
-}
-.inbox-assistant-erreur {
-  color: var(--amber, #8a5a00);
-}
-
-.inbox-tri {
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.inbox-tri-tete,
-.inbox-tri-ligne {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.inbox-tri-tete {
-  margin-bottom: 4px;
-}
-.inbox-tri-ligne {
-  justify-content: space-between;
-  padding: 3px 0;
-}
-.inbox-tri-titre,
-.inbox-tri-entree {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.inbox-tri-titre {
-  flex: 1;
-  min-height: 28px;
-}
-.inbox-tri-entree {
-  font-weight: 600;
-}
-.inbox-tri-entree:hover {
-  text-decoration: underline;
-}
-.inbox-tri-lignes {
-  margin: 0 0 6px;
-  padding: 0 0 0 18px;
-  list-style: none;
-}
-.inbox-tri-lignes li {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 4px 0;
-}
-.inbox-tri-lignes small {
-  display: block;
-}
-.inbox-tri-lignes .badge {
-  margin-left: 6px;
-}
-.inbox-message {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-/* Priority gauge: five segments, green (not urgent) to red (urgent); unlit ones stay grey. */
-.inbox-jauge {
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-}
-.inbox-jauge-case {
-  display: block;
-  width: 8px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--line);
-}
-.inbox-ouvrir {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  border: none;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-}
-.inbox-ouvrir .row1 {
-  justify-content: flex-start;
-}
-.inbox-type {
-  flex: none;
-  display: inline-flex;
-  color: var(--ink-3);
-}
-.inbox-type svg {
-  width: 15px;
-  height: 15px;
-}
-.inbox-ouvrir .vq-titre {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  line-height: 1.3;
-  /* Two lines at most: a long meeting title never pushes the rest down. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-/* Badges sit on their own line under the title, so a narrow list never squeezes the title to one word per line. */
-.inbox-ouvrir .inbox-badges {
-  flex-wrap: wrap;
-  margin-top: 6px;
-}
 /* The gauge closes the badge line on the right. */
-.inbox-badges .inbox-jauge {
-  margin-left: auto;
-}
-.vq-item .inbox-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 2px 12px;
-  margin-top: 6px;
-}
-.inbox-qui {
-  color: var(--ink-2, var(--ink-3));
-  font-weight: 600;
-}
-.inbox-quand {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.badge-instance {
-  border: 1px solid var(--line);
-  background: none;
-}
-.echeance.red,
-.meta-row .red {
+.echeance.red {
   color: var(--red);
 }
 .vq-filter select {
@@ -1600,117 +1283,21 @@ textarea.input {
   border-color: var(--navy);
 }
 /* Inbox urgency counters: the late ones turn red when there are some. */
-.inbox-compteurs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 12px 0;
-}
 .chip.alerte {
   color: var(--red);
   border-color: var(--red);
 }
 /* Inbox filters: quiet text tabs and small pills, so the list stays the focus. */
-.inbox-filtres {
-  align-items: center;
-  gap: 2px;
-  padding: 8px 12px;
-}
-.inbox-filtres .chip {
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink-2);
-  padding: 4px 9px;
-  font-size: 13px;
-}
-.inbox-filtres .chip.on {
-  background: var(--line-2);
-  color: var(--ink);
-  border-color: transparent;
-  font-weight: 600;
-}
-.inbox-filtres select {
-  font-size: 13px;
-  padding: 4px 8px;
-}
-.inbox-filtres .btn.carre {
-  width: 30px;
-  height: 30px;
-}
-.inbox-compteurs {
-  align-items: center;
-  gap: 2px;
-  padding: 0 12px 8px;
-}
-.inbox-compteurs .chip {
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink-2);
-  padding: 3px 9px;
-  font-size: 13px;
-}
-.inbox-compteurs .chip.on {
-  background: var(--line-2);
-  color: var(--ink);
-  font-weight: 600;
-}
-.inbox-compteurs .chip b {
-  margin-left: 2px;
-  color: var(--ink);
-}
-.inbox-compteurs .chip.alerte b {
-  color: var(--red);
-}
-.inbox-compteurs .inbox-tri {
-  width: auto;
-  margin-left: auto;
-  font-size: 13px;
-  padding: 3px 8px;
-}
 .chip.alerte.on {
   color: var(--white);
   background: var(--red);
   border-color: var(--red);
-}
-.inbox-section {
-  margin: 10px 8px 4px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-2);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .mail {
   border: 1px solid var(--line);
   border-radius: var(--r-m);
   overflow: hidden;
-}
-.mail-h {
-  background: #f8fafc;
-  padding: 10px 14px;
-  font-size: 14px;
-  border-bottom: 1px solid var(--line);
-}
-.mail-h div {
-  display: flex;
-  gap: 8px;
-}
-.mail-h span {
-  color: var(--ink-3);
-  width: 46px;
-  flex: none;
-}
-.mail-b {
-  padding: 16px 18px;
-  font-size: 15px;
-}
-.mail-b[contenteditable='true'] {
-  outline: 2px dashed var(--teal-mid);
-  outline-offset: -6px;
-}
-.mail-b ul {
-  padding-left: 20px;
 }
 .checks {
   list-style: none;
@@ -1750,17 +1337,6 @@ textarea.input {
   font-size: 13px;
   color: var(--ink-3);
   max-width: 34ch;
-}
-.meta-row {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  font-size: 14px;
-  color: var(--ink-2);
-}
-.meta-row b {
-  color: var(--ink);
-  font-weight: 600;
 }
 .diff td:nth-child(2) {
   color: var(--ink-3);
@@ -2488,9 +2064,6 @@ textarea.input {
 @media (max-width: 1100px) {
   .g-main,
   .g3 {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .vq {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -3769,64 +3342,6 @@ tr.sel {
   line-height: 1;
   padding: 6px 12px;
   min-width: 44px;
-}
-/* Add conversation with Claude, in the Inbox. */
-.chat-ajout {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 260px;
-  overflow-y: auto;
-}
-.chat-msg {
-  margin: 0;
-  padding: 6px 10px;
-  border-radius: var(--r-m);
-  max-width: 85%;
-  white-space: pre-line;
-}
-.chat-msg.pilote {
-  align-self: flex-end;
-  background: var(--blue-bg);
-}
-.chat-msg.claude {
-  align-self: flex-start;
-  background: var(--line-2);
-}
-.chat-brouillon {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--teal-mid);
-  border-radius: var(--r-m);
-}
-.chat-brouillon .row1 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Inbox views: columns by status, and step-by-step navigation. */
-.entete-slot {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.inbox-type,
-.inbox-mandat {
-  width: auto;
-}
-.inbox-tri {
-  margin-left: auto;
-  width: auto;
-}
-.inbox-pas {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
 }
 
 /* Diagnostic d'Endurance Commerciale */
@@ -8390,60 +7905,6 @@ div.pb-ligne {
 }
 
 /* Réponse préparée par la routine, dans le détail d'une entrée de l'Inbox. */
-/* Détail d'une entrée : le titre prend toute la largeur, les badges passent dessous. */
-.inbox-detail .panel-h {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 8px;
-}
-.inbox-detail .panel-h h2 {
-  flex: 1 1 100%;
-  margin: 0 0 2px;
-  font-size: 18px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-.inbox-detail .meta-row {
-  flex-wrap: wrap;
-  gap: 6px 16px;
-}
-.inbox-reglages {
-  margin: 12px 0;
-}
-/* Le pied d'actions s'étend jusqu'aux bords du panneau. */
-.inbox-detail .panel-b {
-  display: flex;
-  flex-direction: column;
-}
-.inbox-detail .panel-b > .decision {
-  margin: 16px -18px -16px;
-}
-.reponse-preparee .decision {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-/* .alert est en ligne : on empile ici titre, objet, texte et actions. */
-.reponse-preparee {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.reponse-preparee p {
-  margin: 0;
-}
-.reponse-texte {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-  margin: 4px 0;
-  padding: 10px 12px;
-  background: var(--white);
-  border-radius: var(--r-m);
-  max-height: 320px;
-  overflow: auto;
-}
 
 /* Radar : le pipe de détection, une colonne par étape. */
 .radar-intro {
@@ -9970,21 +9431,6 @@ button.recherche-carte:hover,
 .dossier {
   gap: 10px;
 }
-.dossier-titre {
-  margin: 18px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--line-2);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-}
-.dossier-titre:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
 .dossier .decision {
   padding: 0;
   border: 0;
@@ -10063,98 +9509,6 @@ button.recherche-carte:hover,
   border-radius: 99px;
   background: var(--line-2);
   font-size: 13px;
-}
-
-/* Colonne de gauche de l'Inbox : filtres sur une ligne, urgences en pastilles, entrées en cartes. */
-.inbox-filtres {
-  gap: 6px;
-  padding: 10px 12px;
-}
-.inbox-filtres select.inbox-type {
-  flex: 1 1 140px;
-  min-width: 0;
-  margin: 0;
-}
-.inbox-filtres .btn {
-  flex: none;
-}
-.inbox-compteurs {
-  gap: 6px;
-  padding: 0 12px 10px;
-  border-bottom: 1px solid var(--line-2);
-}
-.inbox-compteurs .chip {
-  border: 1px solid var(--line);
-  background: var(--white);
-  padding: 3px 10px;
-}
-.inbox-compteurs .chip.on {
-  background: var(--navy);
-  border-color: var(--navy);
-  color: var(--white);
-}
-.inbox-compteurs .chip.on b {
-  color: var(--white);
-}
-.inbox-compteurs .chip.vide {
-  color: var(--ink-3);
-  background: transparent;
-  border-style: dashed;
-}
-.inbox-compteurs .chip.vide b {
-  color: var(--ink-3);
-  font-weight: 400;
-}
-.inbox-compteurs .chip.alerte {
-  border-color: var(--red);
-}
-.inbox-compteurs .chip.alerte.on {
-  background: var(--red);
-}
-.inbox-compteurs select.inbox-tri {
-  flex: 1 1 100%;
-  margin: 2px 0 0;
-}
-.inbox-section {
-  margin: 14px 10px 6px;
-  font-size: 12px;
-}
-.inbox-groupe .vq-item {
-  margin: 0 0 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-2);
-  border-left: 3px solid transparent;
-  border-radius: var(--r-m);
-  background: var(--white);
-}
-.inbox-groupe .vq-item:hover {
-  border-color: var(--line);
-  background: #fbfcfd;
-}
-.inbox-groupe .vq-item.on {
-  border-color: var(--navy);
-  border-left-color: var(--navy);
-  background: var(--blue-bg);
-}
-.inbox-ouvrir .vq-titre {
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.inbox-ouvrir .inbox-badges {
-  gap: 6px;
-}
-.vq-item .inbox-meta {
-  margin-top: 8px;
-  font-size: 12.5px;
-}
-
-.dossier-fait {
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-m);
-  background: #fbfcfd;
-  font-size: 14px;
 }
 
 /* Gestion : plan de rémunération et cascade du mois. */

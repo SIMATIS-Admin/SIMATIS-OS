@@ -178,6 +178,17 @@ describe('Inbox : l’entrée ouverte', () => {
     await waitFor(() => expect(e.textContent).not.toContain('Revient'));
   });
 
+  it('écrit les trois gestes en clair, pas seulement en icônes', async () => {
+    ouvrir(trois(), 'a');
+    const e = await lue('Première');
+    expect(bouton('Classer sans suite', e).textContent).toBe('Sans suite');
+    expect(bouton('Mettre en attente', e).textContent).toBe('En attente');
+    // Le premier est dans la barre ; l'autre, en bas, est la décision attendue.
+    expect(within(e).getAllByRole('button', { name: 'En faire une tâche' })[0]?.textContent).toBe(
+      'Tâche',
+    );
+  });
+
   it('se conduit au clavier, sans rien ranger quand une touche reste enfoncée', async () => {
     const s = ouvrir(trois(), 'a');
     await lue('Première');

@@ -44,8 +44,7 @@ function echeance(t: TacheVue): string {
   const retard = joursDeRetard(t);
   if (retard > 0) return `En retard de ${pluriel(retard, 'jour', 'jours')}`;
   const quand = quandLong(t.echeance);
-  const texte = t.avecHeure ? quand : quand.replace(/ à .*$/, '');
-  return /^\d/.test(texte) ? `Pour le ${texte}` : enTete(texte);
+  return enTete(t.avecHeure ? quand : quand.replace(/ à .*$/, ''));
 }
 const parEcheance = (a: TacheVue, b: TacheVue) =>
   (a.echeance ?? '9999').localeCompare(b.echeance ?? '9999');

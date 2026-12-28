@@ -558,11 +558,12 @@
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: #f4e5dc;
+  background: #d97757;
 }
 .inbox-claude img {
   width: 16px;
   height: 16px;
+  filter: invert(1);
 }
 .inbox-propose {
   margin: 12px 16px 0;

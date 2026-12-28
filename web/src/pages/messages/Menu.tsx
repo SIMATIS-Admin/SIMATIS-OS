@@ -6,6 +6,8 @@ type Props = {
   nom: string;
   touche?: string;
   icone?: string;
+  // Écrit à côté de l'icône quand la barre a la place.
+  mot?: string;
   // À la place de l'icône seule.
   contenu?: ReactNode;
   classe?: string;
@@ -25,6 +27,7 @@ export function Menu({
   nom,
   touche,
   icone,
+  mot,
   contenu,
   classe = 'mails-bouton',
   droite = false,
@@ -114,6 +117,7 @@ export function Menu({
         onClick={() => setOuvert(!ouvert)}
       >
         {contenu ?? (icone && <Icon name={icone} />)}
+        {mot && <span className="mails-mot">{mot}</span>}
       </button>
       {ouvert && (
         <div

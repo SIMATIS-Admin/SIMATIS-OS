@@ -131,10 +131,8 @@ export function Entree({
   const n = s.echeance ? ecart(s.echeance, maintenant) : null;
   const dite =
     s.echeance === null || n === null
-      ? 'sans date'
-      : n < 0
-        ? `${-n} jour${n < -1 ? 's' : ''} de retard`
-        : jourDit(s.echeance, maintenant);
+      ? 'Ajouter une échéance'
+      : `Échéance : ${n < 0 ? `${-n} jour${n < -1 ? 's' : ''} de retard` : jourDit(s.echeance, maintenant)}`;
   const lien = lienWeb(s.lien);
   const decision: Decision = {
     slug,
@@ -183,15 +181,18 @@ export function Entree({
                 <Bouton
                   icone="archive"
                   nom="Classer sans suite"
+                  mot="Sans suite"
                   touche="E"
                   onClick={() => decider(() => gestes.sansSuite([s.id]))}
                 />
                 <MenuAttente
+                  mot="En attente"
                   touche="B"
                   promise={s.echeance}
                   onChoix={(quand) => decider(() => gestes.attendre([s.id], quand, maintenant))}
                 />
                 <MenuTache
+                  mot="Tâche"
                   touche="T"
                   s={s}
                   onCreer={(t, date) => decider(() => gestes.enTache(s.id, t, date, maintenant))}
@@ -334,8 +335,8 @@ export function Entree({
                 {rangeable && (
                   <MenuEcheance
                     echeance={s.echeance}
-                    nom={`Échéance : ${dite}`}
-                    contenu={s.echeance ? `Échéance : ${dite}` : 'Ajouter une échéance'}
+                    nom={dite}
+                    contenu={dite}
                     classe={`inbox-puce${n !== null && n < 0 ? ' retard' : ''}`}
                     onChoix={(date) => void gestes.dater([s.id], date, maintenant)}
                   />

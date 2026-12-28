@@ -8,7 +8,7 @@ import {
   type LigneSuite,
 } from '../../../api.js';
 import { Icon } from '../../../icons.js';
-import { CompteRenduRendu } from '../../inbox/CompteRenduRendu.js';
+import { CompteRenduRendu } from './CompteRenduRendu.js';
 import { quandLong } from '../textes.js';
 import { DejaFait, Pied, Principal, useDecision, useEnvoi } from './Pied.js';
 import { jourDit } from './regles.js';

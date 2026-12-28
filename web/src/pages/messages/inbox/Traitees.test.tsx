@@ -116,6 +116,24 @@ describe('Inbox : ce qui est déjà fait', () => {
     expect(s.vers('/remettre').map((x) => x.corps)).toEqual([{ ids: ['z'] }]);
   });
 
+  it('une proposition décidée dit sa décision et ne se reprend pas', async () => {
+    const proposee = (id: string, statut: 'appliquee' | 'ecartee') =>
+      close({
+        id,
+        titre: `Proposition ${id}`,
+        type: 'a_valider',
+        origine: 'os',
+        proposition: { id, statut, type: 'message', contenu: {} } as SujetVue['proposition'],
+      });
+    ouvrir([proposee('retenue', 'appliquee'), proposee('refusée', 'ecartee')]);
+    const lues = { retenue: 'Proposition validée', refusée: 'Proposition écartée' };
+    for (const [id, dit] of Object.entries(lues)) {
+      const li = await deplier(`Proposition ${id}`);
+      expect(simple(li.textContent)).toContain(dit);
+      expect(within(li).queryByRole('button', { name: 'Remettre à décider' })).toBeNull();
+    }
+  });
+
   it('dit pourquoi une remise est refusée, et la ligne reste', async () => {
     const s = ouvrir([close({ id: 'z', titre: 'Classée', contact: contact('Camille Exemple') })]);
     s.autres.set('/inbox/remettre', () => ({
