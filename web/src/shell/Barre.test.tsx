@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LigneMail } from '../messages.js';
+import { boiteCopiee, ligneMail } from '../pages/messages/essais.js';
+import { retenirCopie } from '../pages/messages/copie.js';
 import { Barre } from './Barre.js';
 
 type Call = { url: string; method: string; body: unknown };
@@ -8,6 +11,8 @@ let calls: Call[] = [];
 let droit = false;
 let echecs: string[] = [];
 let rechercheSimatisOk = true;
+let boite: object = { etat: 'a_copier', adresse: null };
+let mails: LigneMail[] = [];
 
 function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   const method = init?.method ?? 'GET';
@@ -39,6 +44,8 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
       copieExistante: null,
     });
   }
+  if (url.endsWith('/mails/etat')) return json(boite);
+  if (url.includes('/mails?')) return json({ aRepondre: [], lignes: mails, suite: null });
   if (url.includes('portee=mandats'))
     return json({
       echecs,
@@ -71,6 +78,9 @@ describe('Barre (recherche globale et ajout rapide)', () => {
     droit = false;
     echecs = [];
     rechercheSimatisOk = true;
+    boite = { etat: 'a_copier', adresse: null };
+    mails = [];
+    retenirCopie('simatis', null);
     location.hash = '';
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
@@ -127,6 +137,105 @@ describe('Barre (recherche globale et ajout rapide)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ajout rapide' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Organisation' }));
     expect(await screen.findByRole('dialog', { name: 'Nouvelle entreprise' })).toBeTruthy();
+  });
+
+  describe('dans les mails', () => {
+    const champ = () => screen.getByLabelText<HTMLInputElement>('Recherche globale');
+    const chercher = async (mot = 'vall') => {
+      fireEvent.change(champ(), { target: { value: mot } });
+      return screen.findByRole('listbox');
+    };
+    const groupes = () => screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
+    const appelsMails = () => calls.filter((c) => c.url.includes('/mails'));
+    const cinq = ['m1', 'm2', 'm3', 'm4', 'm5'].map((id) => ligneMail(id));
+
+    it('dans Messages, quatre mails passent devant les fiches', async () => {
+      boite = boiteCopiee();
+      mails = cinq;
+      render(<Barre slug="simatis" mails enMessages />);
+      const r = within(await chercher());
+      const premier = await r.findByRole('option', { name: /Objet m1/ });
+      expect(premier.textContent).toContain('Paul Fictif');
+      expect(r.queryByText('Objet m5')).toBeNull();
+      expect(groupes()).toEqual(['Mails', 'Affaires', 'Contacts', 'Organisations']);
+      fireEvent.click(premier);
+      expect(location.hash).toBe('#/simatis/messages/mail/m1');
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    it('ailleurs, les mails viennent après les fiches', async () => {
+      boite = boiteCopiee();
+      mails = cinq;
+      render(<Barre slug="simatis" mails />);
+      await within(await chercher()).findByText('Objet m1');
+      expect(groupes()).toEqual(['Affaires', 'Contacts', 'Organisations', 'Mails']);
+      fireEvent.keyDown(champ(), { key: 'Enter' });
+      expect(location.hash).toBe('#/simatis/fiche/affaire/o1');
+    });
+
+    it('mène à tous les mails qui parlent du mot, même avec des signes', async () => {
+      boite = boiteCopiee();
+      mails = cinq;
+      render(<Barre slug="simatis" mails enMessages />);
+      const r = within(await chercher('devis & plan #2'));
+      fireEvent.click(
+        await r.findByRole('option', {
+          name: 'Tous les mails qui parlent de « devis & plan #2 »',
+        }),
+      );
+      const [chemin, params] = location.hash.split('?');
+      expect(chemin).toBe('#/simatis/messages/onglet/mails');
+      expect(new URLSearchParams(params).get('q')).toBe('devis & plan #2');
+      expect(params).not.toContain('#');
+    });
+
+    it('dans Messages, Entrée cherche dans tous les mails', async () => {
+      boite = boiteCopiee();
+      render(<Barre slug="simatis" mails enMessages />);
+      await chercher();
+      await waitFor(() => expect(calls.some((c) => c.url.includes('/mails?'))).toBe(true));
+      champ().focus();
+      fireEvent.keyDown(champ(), { key: 'Enter' });
+      expect(location.hash).toBe('#/simatis/messages/onglet/mails?q=vall');
+      // Le clavier passe aux résultats.
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('n’interroge pas une boîte qui n’est pas copiée', async () => {
+      render(<Barre slug="simatis" mails enMessages />);
+      await chercher();
+      await waitFor(() => expect(appelsMails()).toHaveLength(1));
+      await chercher('vallière');
+      await waitFor(() =>
+        expect(calls.filter((c) => c.url.includes('/recherche?'))).toHaveLength(2),
+      );
+      expect(appelsMails().map((c) => c.url)).toEqual(['/api/i/simatis/mails/etat']);
+      expect(groupes()).toEqual(['Affaires', 'Contacts', 'Organisations']);
+      fireEvent.keyDown(champ(), { key: 'Enter' });
+      expect(location.hash).toBe('#/simatis/fiche/affaire/o1');
+    });
+
+    it('dans un mandat, ne demande rien aux mails', async () => {
+      render(<Barre slug="simatis" enMessages />);
+      await chercher();
+      expect(appelsMails()).toEqual([]);
+    });
+
+    it('la barre oblique amène dans la recherche, Échap en sort', () => {
+      render(<Barre slug="simatis" mails enMessages />);
+      expect(champ().placeholder).toBe('Rechercher un mail, une personne, une affaire…');
+      fireEvent.keyDown(document.body, { key: '/', shiftKey: true });
+      expect(document.activeElement).toBe(champ());
+      expect(fireEvent.keyDown(champ(), { key: '/', shiftKey: true })).toBe(true);
+      fireEvent.keyDown(champ(), { key: 'Escape' });
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('hors de Messages, la barre oblique ne fait rien', () => {
+      render(<Barre slug="simatis" mails />);
+      fireEvent.keyDown(document.body, { key: '/' });
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   describe('dans les mandats', () => {

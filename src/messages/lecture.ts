@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, not, or, sql, type SQL } from 'drizzle-orm';
-import { entreprises } from '../crm/schema.js';
+import { contactEmails, entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { chercher, estVisible } from './copie.js';
+import { contactDe, type ContactConversation } from './fiche.js';
 import { lienGmail } from './gmail.js';
 import {
   mailBoites,
@@ -65,6 +66,9 @@ export type ConversationVue = {
   messages: MessageVue[];
   attendReponse: boolean;
   lien: string;
+  contact: ContactConversation;
+  // Ses derniers échanges, hors celui-ci.
+  autres: LigneMail[];
 };
 
 const PAR_PAGE = 50;
@@ -261,6 +265,7 @@ export async function conversation(
       adresse: mailBoites.adresse,
       alias: mailBoites.alias,
       cleFil: mailConversations.cleFil,
+      choisi: mailConversations.contactId,
       attendReponse: sql<boolean>`(${attend(maintenant)})`,
     })
     .from(mailConversations)
@@ -278,6 +283,7 @@ export async function conversation(
       texte: mailMessages.texte,
       html: mailMessages.html,
       tronque: mailMessages.tronque,
+      automatique: mailMessages.automatique,
       emplacements: mailMessages.emplacements,
     })
     .from(mailMessages)
@@ -299,16 +305,32 @@ export async function conversation(
     )
     .orderBy(asc(mailPieces.nom));
   const miennes = new Set([boite.adresse, ...boite.alias].map((a) => a.toLowerCase()));
+  const vus = messages.map((m) => ({
+    ...m,
+    deMoi:
+      m.emplacements.includes('envoyes') ||
+      m.emplacements.includes('brouillons') ||
+      (m.de !== null && miennes.has(m.de.adresse)),
+  }));
+  const contact = await contactDe(tx, {
+    choisi: boite.choisi,
+    messages: vus,
+    estMoi: (adresse) => miennes.has(adresse),
+  });
   return {
     ligne,
-    messages: messages.map(({ emplacements, recuLe, ...m }) => ({
-      ...m,
-      recuLe: recuLe.toISOString(),
-      deMoi:
-        emplacements.includes('envoyes') ||
-        emplacements.includes('brouillons') ||
-        (m.de !== null && miennes.has(m.de.adresse)),
-      brouillon: emplacements.includes('brouillons'),
+    messages: vus.map((m) => ({
+      id: m.id,
+      de: m.de,
+      a: m.a,
+      cc: m.cc,
+      recuLe: m.recuLe.toISOString(),
+      deMoi: m.deMoi,
+      brouillon: m.emplacements.includes('brouillons'),
+      extrait: m.extrait,
+      texte: m.texte,
+      html: m.html,
+      tronque: m.tronque,
       pieces: pieces
         .filter((p) => p.messageId === m.id)
         .map((p) => ({
@@ -321,7 +343,47 @@ export async function conversation(
     })),
     attendReponse: boite.attendReponse,
     lien: lienGmail(boite.adresse, boite.cleFil),
+    contact,
+    autres: contact.etat === 'connu' ? await autresMails(tx, id, contact.id) : [],
   };
+}
+
+const AUTRES_MAILS = 3;
+
+// La recherche trouve vite les mails qui citent ses adresses ; on ne garde que ceux qu'il a écrits
+// ou reçus. Une conversation reliée à la main suit ce choix, quelles que soient ses adresses.
+async function autresMails(tx: Tx, id: string, contactId: string): Promise<LigneMail[]> {
+  const adresses = await tx
+    .select({ email: contactEmails.email })
+    .from(contactEmails)
+    .where(
+      and(eq(contactEmails.instanceId, currentInstance), eq(contactEmails.contactId, contactId)),
+    );
+  const siens = [];
+  for (const { email } of adresses) {
+    const citent = await chercher(tx, email);
+    if (citent.length === 0) continue;
+    const personne = JSON.stringify([{ adresse: email }]);
+    siens.push(
+      and(
+        isNull(mailConversations.contactId),
+        inArray(mailConversations.id, citent),
+        sql`exists (
+          select 1 from mail_messages m
+          where m.conversation_id = ${mailConversations.id}
+            and (m.de->>'adresse' = ${email} or m.a @> ${personne}::jsonb))`,
+      ),
+    );
+  }
+  return lireLignes(
+    tx,
+    and(
+      visible,
+      not(eq(mailConversations.id, id)),
+      or(eq(mailConversations.contactId, contactId), ...siens),
+    )!,
+    AUTRES_MAILS,
+  );
 }
 
 // « Pas de réponse à faire », jusqu'au dernier mail que le pilote a vu : celui qui arrive pendant

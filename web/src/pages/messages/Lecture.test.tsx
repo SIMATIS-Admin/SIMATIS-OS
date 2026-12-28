@@ -10,13 +10,8 @@ vi.mock('../../messages.js', () => ({
 }));
 
 import { ApiError } from '../../api.js';
-import {
-  fetchConversation,
-  fetchImagesMail,
-  marquerSansReponse,
-  type ConversationMail,
-} from '../../messages.js';
-import { libelleMail, ligneMail, messageMail } from './essais.js';
+import { fetchConversation, fetchImagesMail, marquerSansReponse } from '../../messages.js';
+import { conversationMail as conversation, libelleMail, ligneMail, messageMail } from './essais.js';
 import { Lecture } from './Lecture.js';
 
 type Props = Partial<Parameters<typeof Lecture>[0]>;
@@ -35,13 +30,6 @@ const ecran = (p: Props = {}) => (
     {...p}
   />
 );
-const conversation = (plus: Partial<ConversationMail> = {}): ConversationMail => ({
-  ligne: ligneMail('b', { objet: 'Étude du site' }),
-  messages: [messageMail('m1')],
-  attendReponse: false,
-  lien: 'https://mail.google.com/mail/#all/f1',
-  ...plus,
-});
 const cadres = () => [...document.querySelectorAll('iframe')];
 const contenu = () => cadres().map((c) => c.getAttribute('srcdoc') ?? '');
 
@@ -244,6 +232,44 @@ describe('Lecture d’une conversation', () => {
     const bouton = (nom: string) => screen.getByRole<HTMLButtonElement>('button', { name: nom });
     expect(bouton('Conversation suivante').disabled).toBe(true);
     expect(bouton('Conversation précédente').disabled).toBe(true);
+  });
+
+  describe('clavier', () => {
+    const touche = (key: string, cible: Element = document.body) => {
+      location.hash = '#/demo/messages/mail/b';
+      fireEvent.keyDown(cible, { key });
+      return location.hash;
+    };
+
+    it('j et k passent à la suivante et à la précédente, u et Échap reviennent', async () => {
+      render(ecran());
+      await screen.findByRole('heading', { name: 'Étude du site' });
+      expect(['j', 'k', 'u', 'Escape'].map((t) => touche(t))).toEqual([
+        '#/demo/messages/mail/c',
+        '#/demo/messages/mail/a',
+        '#/demo/messages/onglet/mails?vue=suivis',
+        '#/demo/messages/onglet/mails?vue=suivis',
+      ]);
+    });
+
+    it('au bout de la liste, j reste sur place', async () => {
+      render(ecran({ ordre: [ligneMail('a'), ligneMail('b')] }));
+      await screen.findByRole('heading', { name: 'Étude du site' });
+      expect(touche('j')).toBe('#/demo/messages/mail/b');
+    });
+
+    it('agit aussi quand on a cliqué dans le texte du mail', async () => {
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ messages: [messageMail('m1', { html: '<p>Oui</p>' })] }),
+      );
+      render(ecran());
+      await screen.findByRole('heading', { name: 'Étude du site' });
+      location.hash = '#/demo/messages/mail/b';
+      cadres()[0]!.contentDocument!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }),
+      );
+      expect(location.hash).toBe('#/demo/messages/mail/c');
+    });
   });
 
   it('dit qu’une conversation a disparu', async () => {

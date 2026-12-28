@@ -1,7 +1,17 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 // Les rubriques qui ne servent pas à chaque passage. Échap ou un clic ailleurs referme la liste.
-export function MenuPlus({ entrees }: { entrees: { titre: string; agir: () => void }[] }) {
+export function MenuPlus({
+  entrees,
+  bouton: contenu = 'Plus',
+  classe = 'btn',
+  entete,
+}: {
+  entrees: { titre: string; agir: () => void }[];
+  bouton?: ReactNode;
+  classe?: string;
+  entete?: ReactNode;
+}) {
   const [ouvert, setOuvert] = useState(false);
   const zone = useRef<HTMLDivElement>(null);
   const bouton = useRef<HTMLButtonElement>(null);
@@ -31,20 +41,21 @@ export function MenuPlus({ entrees }: { entrees: { titre: string; agir: () => vo
       <button
         ref={bouton}
         type="button"
-        className="btn"
+        className={classe}
         aria-expanded={ouvert}
         aria-controls={id}
         onClick={() => setOuvert(!ouvert)}
       >
-        Plus
+        {contenu}
       </button>
       <ul id={id} className="aj-plus-liste" hidden={!ouvert}>
+        {entete && <li>{entete}</li>}
         {entrees.map((e) => (
           <li key={e.titre}>
             <button
               type="button"
               onClick={() => {
-                // Le bouton « Plus » reprend le focus : la fenêtre le lui rendra en se fermant.
+                // Le bouton du menu reprend le focus : la fenêtre le lui rendra en se fermant.
                 bouton.current?.focus();
                 setOuvert(false);
                 e.agir();

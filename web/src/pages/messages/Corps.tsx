@@ -15,6 +15,18 @@ export function CorpsHtml({ html, integrees, distantes }: Html) {
     () => documentMail(html, { integrees, distantes }),
     [html, integrees, distantes],
   );
+  // Un clic dans le mail donne le clavier à son cadre : ses touches repartent d'ici.
+  useLayoutEffect(() => {
+    const doc = cadre.current?.contentDocument;
+    if (!doc) return;
+    const relayer = (e: KeyboardEvent) => {
+      const { key, ctrlKey, metaKey, altKey, shiftKey } = e;
+      const copie = { key, ctrlKey, metaKey, altKey, shiftKey, bubbles: true, cancelable: true };
+      if (!cadre.current?.dispatchEvent(new KeyboardEvent('keydown', copie))) e.preventDefault();
+    };
+    doc.addEventListener('keydown', relayer);
+    return () => doc.removeEventListener('keydown', relayer);
+  }, [charge]);
   useLayoutEffect(() => {
     const f = cadre.current;
     const doc = f?.contentDocument;
