@@ -1,0 +1,405 @@
+import { and, asc, desc, eq, gte, inArray, isNull, lt, not, or, sql, type SQL } from 'drizzle-orm';
+import { entreprises } from '../crm/schema.js';
+import type { Tx } from '../db.js';
+import { currentInstance } from '../db/columns.js';
+import { chercher, estVisible } from './copie.js';
+import { lienGmail } from './gmail.js';
+import {
+  mailBoites,
+  mailConversations,
+  mailLibelles,
+  mailMessageLibelles,
+  mailMessages,
+  mailPieces,
+} from './schema.js';
+import type { Adresse } from './types.js';
+
+export type VueMails =
+  'boite' | 'suivis' | 'envoyes' | 'brouillons' | 'tous' | 'spam' | 'corbeille' | `l:${string}`;
+export type FiltreMails = 'tous' | 'nonlus' | 'pj';
+export type LigneMail = {
+  id: string;
+  objet: string | null;
+  extrait: string;
+  interlocuteurs: Adresse[];
+  dernierDeMoi: boolean;
+  moi: boolean;
+  dernierLe: string;
+  nbMessages: number;
+  nonLu: boolean;
+  suivi: boolean;
+  enBoite: boolean;
+  pieces: boolean;
+  libelles: string[];
+};
+export type PageMails = { aRepondre: LigneMail[]; lignes: LigneMail[]; suite: string | null };
+export type Colonne = {
+  nonLus: number;
+  suivis: number;
+  brouillons: number;
+  libelles: {
+    id: string;
+    nom: string;
+    fond: string | null;
+    encre: string | null;
+    entreprise: { id: string; nom: string } | null;
+    nonLus: number;
+  }[];
+};
+export type MessageVue = {
+  id: string;
+  de: Adresse | null;
+  a: Adresse[];
+  cc: Adresse[];
+  recuLe: string;
+  deMoi: boolean;
+  brouillon: boolean;
+  extrait: string;
+  texte: string | null;
+  html: string | null;
+  tronque: boolean;
+  pieces: { id: string; nom: string; type: string; taille: number; integree: boolean }[];
+};
+export type ConversationVue = {
+  ligne: LigneMail;
+  messages: MessageVue[];
+  attendReponse: boolean;
+  lien: string;
+};
+
+const PAR_PAGE = 50;
+const JOURS_A_REPONDRE = 30;
+const JOUR = 86_400_000;
+
+const deLInstance = eq(mailConversations.instanceId, currentInstance);
+const visible = and(eq(mailConversations.spam, false), eq(mailConversations.corbeille, false))!;
+
+// Le dernier mot vient d'une personne qui s'adresse au pilote, il y a peu, et le pilote n'a pas dit
+// qu'il n'y avait rien à répondre depuis.
+const attend = (maintenant: Date): SQL =>
+  and(
+    visible,
+    eq(mailConversations.enBoite, true),
+    eq(mailConversations.attendReponse, true),
+    gte(mailConversations.dernierAt, new Date(maintenant.getTime() - JOURS_A_REPONDRE * JOUR)),
+    or(
+      isNull(mailConversations.sansReponseAt),
+      lt(mailConversations.sansReponseAt, mailConversations.dernierAt),
+    ),
+  )!;
+
+function dansLaVue(vue: VueMails): SQL {
+  switch (vue) {
+    case 'boite':
+      return and(visible, eq(mailConversations.enBoite, true))!;
+    case 'suivis':
+      return and(visible, eq(mailConversations.suivi, true))!;
+    case 'envoyes':
+      return and(visible, eq(mailConversations.envoye, true))!;
+    case 'brouillons':
+      return and(visible, eq(mailConversations.brouillon, true))!;
+    case 'tous':
+      return visible;
+    case 'spam':
+      return eq(mailConversations.spam, true);
+    case 'corbeille':
+      return eq(mailConversations.corbeille, true);
+    default:
+      return and(
+        visible,
+        sql`${mailConversations.id} in (
+          select m.conversation_id from mail_message_libelles x
+          join mail_messages m on m.id = x.message_id
+          where x.libelle_id = ${vue.slice(2)}::uuid)`,
+      )!;
+  }
+}
+
+const colonnesLigne = {
+  id: mailConversations.id,
+  objet: mailConversations.objet,
+  extrait: mailConversations.extrait,
+  interlocuteurs: mailConversations.interlocuteurs,
+  dernierDeMoi: mailConversations.dernierDeMoi,
+  moi: mailConversations.moi,
+  dernierAt: mailConversations.dernierAt,
+  nbMessages: mailConversations.nbMessages,
+  nonLus: mailConversations.nonLus,
+  suivi: mailConversations.suivi,
+  enBoite: mailConversations.enBoite,
+  pieces: mailConversations.pieces,
+};
+
+async function lireLignes(tx: Tx, condition: SQL, limite?: number): Promise<LigneMail[]> {
+  const requete = tx
+    .select(colonnesLigne)
+    .from(mailConversations)
+    .where(and(deLInstance, condition))
+    .orderBy(desc(mailConversations.dernierAt), desc(mailConversations.id));
+  const lignes = await (limite === undefined ? requete : requete.limit(limite));
+  if (lignes.length === 0) return [];
+  const portes = await tx
+    .selectDistinct({
+      conversationId: mailMessages.conversationId,
+      libelleId: mailMessageLibelles.libelleId,
+      nom: mailLibelles.nom,
+    })
+    .from(mailMessages)
+    .innerJoin(mailMessageLibelles, eq(mailMessageLibelles.messageId, mailMessages.id))
+    .innerJoin(mailLibelles, eq(mailLibelles.id, mailMessageLibelles.libelleId))
+    .where(
+      and(
+        eq(mailMessages.instanceId, currentInstance),
+        inArray(
+          mailMessages.conversationId,
+          lignes.map((l) => l.id),
+        ),
+      ),
+    );
+  portes.sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  return lignes.map(({ dernierAt, nonLus, ...l }) => ({
+    ...l,
+    dernierLe: dernierAt.toISOString(),
+    nonLu: nonLus > 0,
+    libelles: portes.filter((p) => p.conversationId === l.id).map((p) => p.libelleId),
+  }));
+}
+
+// La page suivante part de la dernière ligne lue, pas d'un numéro : un mail qui arrive entre deux
+// pages ne décale rien.
+const ecrireSuite = (l: LigneMail) => Buffer.from(`${l.dernierLe}|${l.id}`).toString('base64url');
+function lireSuite(suite: string | undefined): SQL | undefined {
+  if (!suite) return undefined;
+  const [date = '', id = ''] = Buffer.from(suite, 'base64url').toString().split('|');
+  if (Number.isNaN(Date.parse(date)) || !/^[\da-f-]{36}$/.test(id)) return undefined;
+  return sql`(${mailConversations.dernierAt}, ${mailConversations.id}) < (${date}::timestamptz, ${id}::uuid)`;
+}
+
+export async function pageMails(
+  tx: Tx,
+  o: { vue: VueMails; filtre: FiltreMails; q?: string; suite?: string },
+  maintenant = new Date(),
+): Promise<PageMails> {
+  const q = o.q?.trim();
+  const deuxParties = o.vue === 'boite' && o.filtre === 'tous' && !q;
+  const conditions: SQL[] = [];
+  if (q) {
+    const trouvees = await chercher(tx, q);
+    if (trouvees.length === 0) return { aRepondre: [], lignes: [], suite: null };
+    conditions.push(visible, inArray(mailConversations.id, trouvees));
+  } else conditions.push(dansLaVue(o.vue));
+  if (o.filtre === 'nonlus') conditions.push(sql`${mailConversations.nonLus} > 0`);
+  if (o.filtre === 'pj') conditions.push(eq(mailConversations.pieces, true));
+  if (deuxParties) conditions.push(not(attend(maintenant)));
+  const depuis = lireSuite(o.suite);
+  if (depuis) conditions.push(depuis);
+
+  const lignes = await lireLignes(tx, and(...conditions)!, PAR_PAGE + 1);
+  const montrees = lignes.slice(0, PAR_PAGE);
+  return {
+    aRepondre: deuxParties && !depuis ? await lireLignes(tx, attend(maintenant)) : [],
+    lignes: montrees,
+    suite: lignes.length > PAR_PAGE ? ecrireSuite(montrees.at(-1)!) : null,
+  };
+}
+
+export async function colonne(tx: Tx): Promise<Colonne> {
+  const [compte] = await tx
+    .select({
+      nonLus: sql<number>`count(*) filter (where ${mailConversations.enBoite} and ${mailConversations.nonLus} > 0)::int`,
+      suivis: sql<number>`count(*) filter (where ${mailConversations.suivi})::int`,
+      brouillons: sql<number>`count(*) filter (where ${mailConversations.brouillon})::int`,
+    })
+    .from(mailConversations)
+    .where(and(deLInstance, visible));
+  const libelles = await tx
+    .select({
+      id: mailLibelles.id,
+      nom: mailLibelles.nom,
+      fond: mailLibelles.fond,
+      encre: mailLibelles.encre,
+      entrepriseId: entreprises.id,
+      entreprise: entreprises.nom,
+    })
+    .from(mailLibelles)
+    .leftJoin(entreprises, eq(entreprises.id, mailLibelles.entrepriseId))
+    .where(eq(mailLibelles.instanceId, currentInstance));
+  const nonLus = await tx
+    .select({
+      libelleId: mailMessageLibelles.libelleId,
+      n: sql<number>`count(distinct ${mailConversations.id})::int`,
+    })
+    .from(mailConversations)
+    .innerJoin(mailMessages, eq(mailMessages.conversationId, mailConversations.id))
+    .innerJoin(mailMessageLibelles, eq(mailMessageLibelles.messageId, mailMessages.id))
+    .where(and(deLInstance, visible, sql`${mailConversations.nonLus} > 0`))
+    .groupBy(mailMessageLibelles.libelleId);
+  const parLibelle = new Map(nonLus.map((l) => [l.libelleId, l.n]));
+  return {
+    nonLus: compte?.nonLus ?? 0,
+    suivis: compte?.suivis ?? 0,
+    brouillons: compte?.brouillons ?? 0,
+    libelles: libelles
+      .map(({ entrepriseId, entreprise, ...l }) => ({
+        ...l,
+        entreprise: entrepriseId && entreprise ? { id: entrepriseId, nom: entreprise } : null,
+        nonLus: parLibelle.get(l.id) ?? 0,
+      }))
+      .sort((a, b) => a.nom.localeCompare(b.nom, 'fr')),
+  };
+}
+
+export async function conversation(
+  tx: Tx,
+  id: string,
+  maintenant = new Date(),
+): Promise<ConversationVue | null> {
+  const [ligne] = await lireLignes(tx, eq(mailConversations.id, id));
+  if (!ligne) return null;
+  const [boite] = await tx
+    .select({
+      adresse: mailBoites.adresse,
+      alias: mailBoites.alias,
+      cleFil: mailConversations.cleFil,
+      attendReponse: sql<boolean>`(${attend(maintenant)})`,
+    })
+    .from(mailConversations)
+    .innerJoin(mailBoites, eq(mailBoites.id, mailConversations.boiteId))
+    .where(and(deLInstance, eq(mailConversations.id, id)));
+  if (!boite) return null;
+  const tous = await tx
+    .select({
+      id: mailMessages.id,
+      de: mailMessages.de,
+      a: mailMessages.a,
+      cc: mailMessages.cc,
+      recuLe: mailMessages.recuLe,
+      extrait: mailMessages.extrait,
+      texte: mailMessages.texte,
+      html: mailMessages.html,
+      tronque: mailMessages.tronque,
+      emplacements: mailMessages.emplacements,
+    })
+    .from(mailMessages)
+    .where(and(eq(mailMessages.instanceId, currentInstance), eq(mailMessages.conversationId, id)))
+    .orderBy(asc(mailMessages.recuLe), asc(mailMessages.createdAt));
+  const visibles = tous.filter(estVisible);
+  const messages = visibles.length > 0 ? visibles : tous;
+  const pieces = await tx
+    .select()
+    .from(mailPieces)
+    .where(
+      and(
+        eq(mailPieces.instanceId, currentInstance),
+        inArray(
+          mailPieces.messageId,
+          messages.map((m) => m.id),
+        ),
+      ),
+    )
+    .orderBy(asc(mailPieces.nom));
+  const miennes = new Set([boite.adresse, ...boite.alias].map((a) => a.toLowerCase()));
+  return {
+    ligne,
+    messages: messages.map(({ emplacements, recuLe, ...m }) => ({
+      ...m,
+      recuLe: recuLe.toISOString(),
+      deMoi:
+        emplacements.includes('envoyes') ||
+        emplacements.includes('brouillons') ||
+        (m.de !== null && miennes.has(m.de.adresse)),
+      brouillon: emplacements.includes('brouillons'),
+      pieces: pieces
+        .filter((p) => p.messageId === m.id)
+        .map((p) => ({
+          id: p.id,
+          nom: p.nom,
+          type: p.type,
+          taille: p.taille,
+          integree: p.cid !== null,
+        })),
+    })),
+    attendReponse: boite.attendReponse,
+    lien: lienGmail(boite.adresse, boite.cleFil),
+  };
+}
+
+// « Pas de réponse à faire », ou son annulation. Rien ne change dans la boîte mail.
+export async function sansReponse(
+  tx: Tx,
+  id: string,
+  oui: boolean,
+  maintenant = new Date(),
+): Promise<boolean> {
+  const faites = await tx
+    .update(mailConversations)
+    .set({ sansReponseAt: oui ? maintenant : null })
+    .where(and(deLInstance, eq(mailConversations.id, id)))
+    .returning({ id: mailConversations.id });
+  return faites.length > 0;
+}
+
+export async function relierLibelle(
+  tx: Tx,
+  id: string,
+  entrepriseId: string | null,
+): Promise<boolean> {
+  if (entrepriseId !== null) {
+    const connue = await tx
+      .select({ id: entreprises.id })
+      .from(entreprises)
+      .where(and(eq(entreprises.instanceId, currentInstance), eq(entreprises.id, entrepriseId)));
+    if (connue.length === 0) return false;
+  }
+  const faits = await tx
+    .update(mailLibelles)
+    .set({ entrepriseId, updatedAt: new Date() })
+    .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.id, id)))
+    .returning({ id: mailLibelles.id });
+  return faits.length > 0;
+}
+
+export type PieceADonner = { cleMessage: string; cle: string; nom: string };
+
+export async function pieceADonner(tx: Tx, id: string): Promise<PieceADonner | null> {
+  const [p] = await tx
+    .select({ cleMessage: mailMessages.cle, cle: mailPieces.cle, nom: mailPieces.nom })
+    .from(mailPieces)
+    .innerJoin(mailMessages, eq(mailMessages.id, mailPieces.messageId))
+    .where(and(eq(mailPieces.instanceId, currentInstance), eq(mailPieces.id, id)));
+  return p ?? null;
+}
+
+// Jamais de SVG : il peut porter un script.
+const IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const MAX_IMAGES = 5_000_000;
+
+export async function imagesIntegrees(
+  tx: Tx,
+  messageId: string,
+): Promise<{ cleMessage: string; images: { cle: string; cid: string; type: string }[] } | null> {
+  const [message] = await tx
+    .select({ cle: mailMessages.cle })
+    .from(mailMessages)
+    .where(and(eq(mailMessages.instanceId, currentInstance), eq(mailMessages.id, messageId)));
+  if (!message) return null;
+  const pieces = await tx
+    .select({
+      cle: mailPieces.cle,
+      cid: mailPieces.cid,
+      type: mailPieces.type,
+      taille: mailPieces.taille,
+    })
+    .from(mailPieces)
+    .where(and(eq(mailPieces.instanceId, currentInstance), eq(mailPieces.messageId, messageId)))
+    .orderBy(asc(mailPieces.cle));
+  let total = 0;
+  return {
+    cleMessage: message.cle,
+    images: pieces.flatMap(({ cle, cid, type, taille }) => {
+      if (cid === null || !IMAGES.includes(type) || total + taille > MAX_IMAGES) return [];
+      total += taille;
+      return [{ cle, cid, type }];
+    }),
+  };
+}

@@ -9,6 +9,9 @@ export class FausseBoite implements SourceMail {
   panne: SourceIndisponible | null = null;
   repereExpire = false;
   lectures: string[][] = [];
+  // Contenu des pièces, par « message/pièce », et ce qui en a été demandé.
+  contenus = new Map<string, Buffer>();
+  demandes: string[][] = [];
   avantLecture: () => Promise<void> = () => Promise.resolve();
   private journal: { cle: string; supprime: boolean }[] = [];
 
@@ -74,8 +77,16 @@ export class FausseBoite implements SourceMail {
       };
     });
   }
-  piece() {
-    return this.repondre(() => Buffer.from('contenu fictif'));
+  pieces(cleMessage: string, cles: string[]) {
+    return this.repondre(() => {
+      this.demandes.push(cles);
+      return new Map(
+        cles.flatMap((cle): [string, Buffer][] => {
+          const octets = this.contenus.get(`${cleMessage}/${cle}`);
+          return octets ? [[cle, octets]] : [];
+        }),
+      );
+    });
   }
   private repondre<T>(fn: () => T): Promise<T> {
     return new Promise((ok) => {

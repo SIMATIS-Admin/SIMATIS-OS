@@ -352,10 +352,15 @@ export function sourceGmail(
       };
     },
     // Google ne garantit stable que le numéro de partie : l'identifiant de la pièce se relit.
-    async piece(cleMessage, clePiece) {
+    async pieces(cleMessage, cles) {
       const m = await lireBrut(cleMessage);
-      const piece = m?.payload && pieces(m.payload).find((p) => p.lue.cle === clePiece);
-      return piece ? octets(cleMessage, piece.corps) : null;
+      const voulues = m?.payload ? pieces(m.payload).filter((p) => cles.includes(p.lue.cle)) : [];
+      return new Map(
+        await parLots(voulues, async (p): Promise<[string, Buffer]> => [
+          p.lue.cle,
+          await octets(cleMessage, p.corps),
+        ]),
+      );
     },
   };
 }

@@ -45,8 +45,8 @@ export type SourceMail = {
   changements(
     repere: string,
   ): Promise<{ touches: string[]; supprimes: string[]; repere: string } | null>;
-  // null : la pièce ou son message n'existe plus.
-  piece(cleMessage: string, clePiece: string): Promise<Buffer | null>;
+  // Pièces d'un message, par clé. Une pièce qui n'existe plus manque dans la réponse.
+  pieces(cleMessage: string, cles: string[]): Promise<Map<string, Buffer>>;
 };
 
 // Le fournisseur ne répond pas, ou demande une nouvelle autorisation. Le message s'affiche tel quel :

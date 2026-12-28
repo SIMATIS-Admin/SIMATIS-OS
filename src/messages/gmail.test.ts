@@ -387,10 +387,15 @@ describe('Lecteur Gmail', () => {
     const s = sourceGmail(ctx, g);
     const { lus } = await s.lire(['m1']);
     expect(lus[0]?.pieces[0]?.cle).toBe('1');
-    expect((await s.piece('m1', '1'))?.toString()).toBe('%PDF');
-    expect((await s.piece('m1', '2'))?.toString()).toBe('a;b');
-    expect(await s.piece('m1', '9')).toBeNull();
-    expect(await s.piece('disparu', '1')).toBeNull();
+    const avant = g.appels.length;
+    const lues = await s.pieces('m1', ['1', '2', '9']);
+    expect([...lues].map(([cle, octets]) => [cle, octets.toString()])).toEqual([
+      ['1', '%PDF'],
+      ['2', 'a;b'],
+    ]);
+    // Le message ne se relit qu'une fois, quel que soit le nombre de pièces.
+    expect(g.appels.length - avant).toBe(2);
+    expect((await s.pieces('disparu', ['1'])).size).toBe(0);
   });
 
   it('ne fait que des lectures', async () => {
@@ -411,7 +416,7 @@ describe('Lecteur Gmail', () => {
     await s.lister(null);
     await s.changements('1');
     await s.lire(['m1']);
-    await s.piece('m1', '0');
+    await s.pieces('m1', ['0']);
     expect(g.appels.length).toBeGreaterThanOrEqual(8);
     expect(g.appels.every((a) => a.methode === 'GET' && a.url.startsWith(API))).toBe(true);
   });
