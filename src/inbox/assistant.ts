@@ -186,6 +186,8 @@ export type EntreeLot = {
   entreprise: string | null;
   // Mode « entrée » : la réponse déjà rangée dans l'entrée, que le pilote peut faire reprendre.
   reponse?: string | null;
+  // Mode « entrée » : le message d'origine en entier, quand l'entrée le garde.
+  contenu?: string | null;
 };
 export type DemandeAssistant = {
   instance: string;
@@ -256,7 +258,12 @@ export async function demandeAssistant(
         recueLe: (s.recuLe ?? s.createdAt).toISOString(),
         contact: l.contact,
         entreprise: l.entreprise,
-        ...(mode === 'entree' ? { reponse: s.reponsePreparee?.texte ?? null } : {}),
+        ...(mode === 'entree'
+          ? {
+              reponse: s.reponsePreparee?.texte ?? null,
+              contenu: s.contenu?.slice(0, RESUME_ENTREE_MAX) ?? null,
+            }
+          : {}),
       };
     }),
     messages: filDe(c.messages, mode === 'entree' ? ids[0] : undefined)

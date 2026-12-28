@@ -266,6 +266,30 @@ describe('Inbox screen', () => {
     expect(screen.queryByText('Tout est à jour.')).toBeNull();
   });
 
+  it('donne à lire le message entier quand l’entrée le garde', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: { method?: string; body?: string }) =>
+        url.includes('/inbox?')
+          ? Promise.resolve(
+              new Response(
+                JSON.stringify([
+                  sujet('m1', { contenu: 'Bonjour,\nLe message complet.\nCamille' }),
+                  sujet('m2'),
+                ]),
+              ),
+            )
+          : fakeFetch(url, init),
+      ),
+    );
+    render(<Inbox slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Sujet m1/ }));
+    expect(await screen.findByText('Lire le message entier')).toBeTruthy();
+    expect(screen.getByText(/Le message complet\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Sujet m2/ }));
+    await waitFor(() => expect(screen.queryByText('Lire le message entier')).toBeNull());
+  });
+
   it('essentiel : parle de « À traiter » et jamais d’Inbox', async () => {
     render(
       <EssentielContext.Provider value>
