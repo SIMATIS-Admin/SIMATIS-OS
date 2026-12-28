@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { creneauxLibres, zoned, type CreneauxOptions } from '../connecteurs/google/creneaux.js';
 import { freeBusy } from '../connecteurs/google/google.js';
@@ -10,13 +10,18 @@ import { classementAffaire } from '../crm/echanges.js';
 import { INACTIVITE_DEFAUT, rdvDeLAffaire } from '../crm/pipeline.js';
 import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
+import { libelleCreneau, refusCreneauPasse } from '../mail/creneaux-cites.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
+import { refusCloture } from '../pilotage/brief.js';
 import { jourDe } from '../pilotage/realisees.js';
-import '../pilotage/types-propositions.js';
+import { relanceEcartee } from '../pilotage/types-propositions.js';
 import '../conversion/types-rdv.js';
+import { niveauAction } from '../propositions/autonomie.js';
 import { propositions } from '../propositions/schema.js';
 import { propose } from '../propositions/service.js';
+import { nettoyerCorps } from '../prospection/redaction.js';
 import { loadInstanceSecrets } from '../secrets.js';
+import { lotDeRelances, personneDuLot } from './lot-relances.js';
 import { concerne, paramsOf, ROUTINES, rythme } from './params.js';
 import { FOURNISSEURS, tachesDeRelance, type Connexion } from './prealable.js';
 import { cleOf, getRoutine, noterEtape, RoutineArretee, terminerExecution } from './service.js';
@@ -200,41 +205,45 @@ registerTool({
   },
 });
 
+// Créneaux libres selon les réglages de la routine quotidienne ; `mails` en demande pour plusieurs.
+async function creneauxDeLaRoutine(ctx: ToolCtx, executionId?: string, mails = 1): Promise<Date[]> {
+  const agenda = await connexion(ctx, 'agenda', executionId);
+  const p = paramsOf('quotidienne', (await getRoutine(ctx.tx, 'quotidienne')).params);
+  const maintenant = new Date();
+  const calendriers = Array.isArray(agenda.reglages.calendriers)
+    ? (agenda.reglages.calendriers as string[])
+    : ['primary'];
+  const occupe =
+    agenda.fournisseur === 'fake'
+      ? []
+      : await freeBusy(
+          await google(ctx),
+          maintenant,
+          new Date(maintenant.getTime() + 45 * 864e5),
+          calendriers,
+        );
+  return creneauxLibres(
+    occupe,
+    {
+      nombre: p.creneaux * mails,
+      delaiJours: p.delai,
+      plages: PLAGES[p.plages] ?? [['09:30', '12:00']],
+      tamponMin: typeof agenda.reglages.tamponMin === 'number' ? agenda.reglages.tamponMin : 15,
+      jours: JOURS[p.jours] ?? 'ouvres',
+      fuseau: FUSEAU,
+    },
+    maintenant,
+  );
+}
+
 registerTool({
   name: 'creneaux_libres',
   description:
     "Créneaux libres à proposer dans un email, selon les réglages de la routine quotidienne (nombre, délai, plages). Exige l'agenda de l'instance.",
   input: z.object({ executionId: execution }),
   scope: 'instance',
-  handler: async (ctx, { executionId }) => {
-    const agenda = await connexion(ctx, 'agenda', executionId);
-    const p = paramsOf('quotidienne', (await getRoutine(ctx.tx, 'quotidienne')).params);
-    const maintenant = new Date();
-    const calendriers = Array.isArray(agenda.reglages.calendriers)
-      ? (agenda.reglages.calendriers as string[])
-      : ['primary'];
-    const occupe =
-      agenda.fournisseur === 'fake'
-        ? []
-        : await freeBusy(
-            await google(ctx),
-            maintenant,
-            new Date(maintenant.getTime() + 45 * 864e5),
-            calendriers,
-          );
-    const creneaux = creneauxLibres(
-      occupe,
-      {
-        nombre: p.creneaux,
-        delaiJours: p.delai,
-        plages: PLAGES[p.plages] ?? [['09:30', '12:00']],
-        tamponMin: typeof agenda.reglages.tamponMin === 'number' ? agenda.reglages.tamponMin : 15,
-        jours: JOURS[p.jours] ?? 'ouvres',
-        fuseau: FUSEAU,
-      },
-      maintenant,
-    );
-    return creneaux.map((d) => ({
+  handler: async (ctx, { executionId }) =>
+    (await creneauxDeLaRoutine(ctx, executionId)).map((d) => ({
       debut: d.toISOString(),
       libelle: d.toLocaleString('fr-FR', {
         weekday: 'long',
@@ -244,14 +253,13 @@ registerTool({
         minute: '2-digit',
         timeZone: FUSEAU,
       }),
-    }));
-  },
+    })),
 });
 
 registerTool({
   name: 'proposer_brouillon',
   description:
-    "Propose un brouillon d'email (HTML, sans signature) pour une tâche ou un contact, au plus un par adresse et par jour (un second est refusé). Il attend la validation du pilote dans l'Inbox, puis devient un brouillon dans la boîte mail de l'instance : jamais d'envoi.",
+    "Propose un brouillon d'email (HTML, sans signature) pour une tâche ou un contact, au plus un par adresse tant que le précédent n'est pas relu, et un par jour. Pour une personne de lot_relances, utiliser proposer_relance. Il attend la validation du pilote dans l'Inbox, puis devient un brouillon dans la boîte mail de l'instance : jamais d'envoi.",
   input: z.object({
     tacheId: z.uuid().optional(),
     contactId: z.uuid().optional(),
@@ -278,24 +286,30 @@ registerTool({
           .where(and(eq(contacts.instanceId, currentInstance), eq(contacts.id, contactId)))
       : [];
     if (!contact?.email) throw new Error('Contact sans email : brouillon impossible');
-    // One mail per person and per day, whatever the number of tasks or runs: matching on the
-    // address (not the contact id) also catches two records of the same person.
+    // One mail per person, whatever the number of tasks or runs: matching on the address (not the
+    // contact id) also catches two records of the same person. One that still waits to be reread
+    // blocks for as long as it waits; an applied one, for the day.
     const [dejaPropose] = await ctx.tx
-      .select({ id: propositions.id })
+      .select({ statut: propositions.statut })
       .from(propositions)
       .where(
         and(
           eq(propositions.instanceId, currentInstance),
           eq(propositions.type, 'email.brouillon'),
-          inArray(propositions.statut, ['proposee', 'appliquee']),
-          gte(propositions.createdAt, zoned(jourDe(new Date(), FUSEAU), '00:00', FUSEAU)),
+          or(
+            eq(propositions.statut, 'proposee'),
+            and(
+              eq(propositions.statut, 'appliquee'),
+              gte(propositions.createdAt, zoned(jourDe(new Date(), FUSEAU), '00:00', FUSEAU)),
+            ),
+          ),
           sql`lower(${propositions.contenu}->>'to') = lower(${contact.email})`,
         ),
       )
       .limit(1);
     if (dejaPropose) {
       throw new Error(
-        `Un brouillon pour ${contact.email} existe déjà aujourd’hui : ne pas en proposer un second, le signaler dans le rapport.`,
+        `Un brouillon pour ${contact.email} ${dejaPropose.statut === 'proposee' ? 'attend déjà la relecture du pilote' : 'existe déjà aujourd’hui'} : ne pas en proposer un second, le signaler dans le rapport.`,
       );
     }
     return propose(
@@ -312,6 +326,136 @@ registerTool({
           tacheId: input.tacheId ?? null,
           origine: 'Routine Claude',
           controles: input.controles ?? null,
+        },
+      },
+    );
+  },
+});
+
+const choixDuLot = async (ctx: ToolCtx) => {
+  const p = paramsOf('quotidienne', (await getRoutine(ctx.tx, 'quotidienne')).params);
+  return { max: p.aRelire, retardMaxJours: p.retard, jour: jourDe(new Date(), FUSEAU) };
+};
+
+registerTool({
+  name: 'lot_relances',
+  description:
+    "Les personnes à relancer par mail aujourd'hui, choisies par l'OS : une par adresse, les affaires avancées d'abord, avec leurs tâches et des créneaux libres déjà répartis (à reprendre tels quels). Pour chacune, une seule réponse : proposer_relance ou ne_pas_relancer. `enAttente` : relances que le pilote n'a pas encore relues ; `restantes` : personnes des prochains lots, à ne pas traiter.",
+  input: z.object({ executionId: execution }),
+  scope: 'instance',
+  handler: async (ctx) => {
+    const lot = await lotDeRelances(ctx.tx, await choixDuLot(ctx));
+    let agenda: string | null = null;
+    let libelles: string[] = [];
+    if (lot.personnes.length > 0) {
+      try {
+        libelles = (await creneauxDeLaRoutine(ctx, undefined, lot.personnes.length)).map(
+          libelleCreneau,
+        );
+      } catch (e) {
+        agenda = e instanceof Error ? e.message : String(e);
+      }
+    }
+    // Sur un agenda chargé, les créneaux reviennent d'une personne à l'autre plutôt que de manquer.
+    const { creneaux } = paramsOf('quotidienne', (await getRoutine(ctx.tx, 'quotidienne')).params);
+    const parMail = Math.min(creneaux, libelles.length);
+    return {
+      ...lot,
+      personnes: lot.personnes.map((p, i) => ({
+        ...p,
+        creneaux: Array.from(
+          { length: parMail },
+          (_, j) => libelles[(i * parMail + j) % libelles.length],
+        ),
+      })),
+      agenda,
+    };
+  },
+});
+
+registerTool({
+  name: 'proposer_relance',
+  description:
+    "Le mail de relance d'une personne de lot_relances (HTML, sans signature), avec sa raison. Le pilote le relit et l'envoie depuis le Cockpit : jamais d'envoi ici.",
+  input: z.object({
+    contactId: z.uuid(),
+    raison: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .describe('Pourquoi relancer maintenant, en une phrase, tirée des échanges'),
+    objet: z.string().trim().min(1).max(300),
+    corps: z.string().min(1).max(50_000),
+    controles: z.array(z.string().max(500)).max(20).optional(),
+    executionId: execution,
+  }),
+  scope: 'instance',
+  handler: async (ctx, input) => {
+    await connexion(ctx, 'messagerie', input.executionId);
+    const personne = await personneDuLot(ctx.tx, input.contactId, await choixDuLot(ctx));
+    const refus = refusCreneauPasse(input.corps, new Date());
+    if (refus) throw new Error(refus);
+    const seul = (await niveauAction(ctx.tx, 'brouillon')) === 'L3';
+    return propose(
+      ctx.tx,
+      { instance: ctx.instance, realWrites: ctx.deps.realWrites, secretsDir: ctx.deps.secretsDir },
+      {
+        type: 'email.brouillon',
+        auteur: ctx.acteur,
+        // Une relance se relit toujours dans le Cockpit, même quand l'OS dépose seul les brouillons.
+        ...(seul ? { niveau: 'L2' as const } : {}),
+        contenu: {
+          to: personne.email,
+          objet: input.objet,
+          corps: nettoyerCorps(input.corps),
+          contactId: input.contactId,
+          raison: input.raison,
+          tacheIds: personne.taches.map((x) => x.id),
+          origine: 'Routine Claude',
+          controles: input.controles ?? null,
+        },
+      },
+    );
+  },
+});
+
+registerTool({
+  name: 'ne_pas_relancer',
+  description:
+    "Déconseille de relancer une personne de lot_relances (elle a répondu, refusé, donné une date, ou un mail vient de partir), avec la raison et la suite : reporter ses tâches à une date, ou les clore. Rien ne change avant l'accord du pilote.",
+  input: z.object({
+    contactId: z.uuid(),
+    raison: z.string().trim().min(1).max(300).describe('Ce que disent les échanges, en une phrase'),
+    suite: relanceEcartee.shape.suite,
+    executionId: execution,
+  }),
+  scope: 'instance',
+  handler: async (ctx, { contactId, raison, suite }) => {
+    if (suite.action === 'reporter' && suite.date <= jourDe(new Date(), FUSEAU))
+      throw new Error('Reporter à une date à venir.');
+    const personne = await personneDuLot(ctx.tx, contactId, await choixDuLot(ctx));
+    if (suite.action === 'clore')
+      for (const { id } of personne.taches)
+        if (await refusCloture(ctx.tx, id))
+          throw new Error(
+            'Le CRM de cet espace est en lecture seule, l’OS ne peut pas clore : proposer un report, et dire dans la raison que la tâche est à clore dans le CRM.',
+          );
+    return propose(
+      ctx.tx,
+      { instance: ctx.instance, realWrites: ctx.deps.realWrites, secretsDir: ctx.deps.secretsDir },
+      {
+        type: 'relance.ecartee',
+        auteur: ctx.acteur,
+        // Le pilote décide toujours, même quand l'OS peut créer une tâche seul.
+        niveau: 'L2',
+        contenu: {
+          contactId,
+          to: personne.email,
+          raison,
+          suite,
+          tacheIds: personne.taches.map((x) => x.id),
+          origine: 'Routine Claude',
         },
       },
     );

@@ -52,6 +52,7 @@ const jour = (elements: CandidatCockpit[], modif: Partial<JourCockpit> = {}): Jo
     agenda: [],
     heures: { debut: dans(-60), fin: dans(300) },
     off: false,
+    relances: {},
     reporterAu: '2027-01-25',
   },
   presence: { slug: null, inconnus: [], autres: [] },

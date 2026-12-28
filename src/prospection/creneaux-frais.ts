@@ -109,7 +109,8 @@ export async function renouvelerCreneaux(
             eq(propositions.type, 'email.brouillon'),
             eq(propositions.statut, 'proposee'),
             // Même raison : sans tâche, ce peut être une réponse.
-            sql`${propositions.contenu}->>'tacheId' is not null`,
+            sql`(${propositions.contenu}->>'tacheId' is not null
+              or jsonb_typeof(${propositions.contenu}->'tacheIds') = 'array')`,
           ),
         )
         .orderBy(asc(propositions.id)),

@@ -18,6 +18,7 @@ import { logEvent } from '../journal/service.js';
 import { marketingPublications } from '../marketing/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import { prospectionBrouillons, prospectionCampagnes } from '../prospection/schema.js';
+import { relancesDeLEspace } from '../routines/relances-cockpit.js';
 import { agendaDuPilote } from './agenda-pilote.js';
 import { classerEvenement, estJourOff, HORIZON_JOURS, prochainJourTravaille } from './agenda.js';
 import { ecrireJour, lireJour, type JourCockpit } from './jours.js';
@@ -90,6 +91,8 @@ export type SelectionDuJour = {
   off: boolean;
   // Jour ouvré vers lequel « reporter » envoie une tâche (jours off sautés).
   reporterAu: string;
+  // Espaces où Claude prépare les relances : combien à la fois, et s'il est en train de le faire.
+  relances: Record<string, { max: number; preparation: 'demandee' | 'en_cours' | null }>;
 };
 
 export type JourDuCockpit = {
@@ -157,8 +160,11 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
   const lignesTaches: TacheCandidate[] = [];
   const lignesSujets: (EntreesProgramme['sujets'][number] & { echeance: Date | null })[] = [];
   const faits: ElementFait[] = [];
+  const relances: SelectionDuJour['relances'] = {};
   for (const instance of liste) {
     await withInstance(db, instance.id, async (tx) => {
+      const { pretes, attendues, routine } = await relancesDeLEspace(tx, instance, jour);
+      if (routine) relances[instance.slug] = routine;
       const t = await tx
         .select({
           id: taches.id,
@@ -244,9 +250,11 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
       ])
         if (f) faits.push(f);
       lignesTaches.push(
-        ...t.map(({ planActionId, missionIndicateurId, ...x }) => ({
+        ...t.map(({ planActionId, missionIndicateurId, ...x }): TacheCandidate => ({
           ...x,
           slug: instance.slug,
+          relance: pretes.has(x.id) ? 'prete' : attendues.has(x.id) ? 'attendue' : null,
+          personneId: pretes.get(x.id) ?? attendues.get(x.id) ?? x.personneId,
           ...(planActionId ? { planifiee: true } : {}),
           ...(missionIndicateurId ? { mission: true } : {}),
         })),
@@ -254,7 +262,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
       lignesSujets.push(...s.map((x) => ({ ...x, slug: instance.slug })));
     });
   }
-  return { taches: lignesTaches, sujets: lignesSujets, faits };
+  return { taches: lignesTaches, sujets: lignesSujets, faits, relances };
 }
 
 // Le temps prévu et réalisé de la semaine et du mois du jour, par espace du périmètre. Une seule
@@ -453,6 +461,7 @@ async function assembler(
     },
     off: estJourOff(lecture.rdv, jour, prenom),
     reporterAu: prochainJourTravaille(jour, lecture.rdv, prenom),
+    relances: travail.relances,
   };
   const candidatsDe = (faites: CleSeance[]) =>
     trierCandidats({

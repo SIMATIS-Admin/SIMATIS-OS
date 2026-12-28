@@ -43,7 +43,9 @@ export const paramsSchemas = {
     jours: z.enum(JOURS),
     canaux: z.array(z.enum(['email', 'appel'])).max(2),
     retard: z.number().int().min(0).max(90),
-    max: z.number().int().min(1).max(50),
+    // Mails préparés qui peuvent attendre la relecture du pilote. L'ancien `max` comptait par
+    // exécution : enregistré partout sans avoir été choisi, il est ignoré.
+    aRelire: z.number().int().min(1).max(50),
     creneaux: z.number().int().min(0).max(3),
     delai: z.number().int().min(1).max(15),
     plages: z.enum(PLAGES),
@@ -89,7 +91,7 @@ export const PARAMS_DEFAUT: { [K in CleRoutine]: z.infer<(typeof paramsSchemas)[
   quotidienne: {
     heure: '7h00',
     jours: 'Jours ouvrés',
-    max: 20,
+    aRelire: 8,
     canaux: ['email', 'appel'],
     retard: 30,
     creneaux: 3,
@@ -311,7 +313,9 @@ export function resume(cle: CleRoutine, params: Record<string, unknown>): string
   if (cle === 'quotidienne') {
     const p = paramsOf('quotidienne', params);
     const quoi = [
-      p.canaux.includes('email') ? `prépare au plus ${pluriel(p.max, 'relance')} par email` : null,
+      p.canaux.includes('email')
+        ? `garde au plus ${pluriel(p.aRelire, 'relance')} par email à relire`
+        : null,
       p.canaux.includes('appel') ? "prépare le planning d'appels" : null,
     ]
       .filter(Boolean)

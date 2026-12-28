@@ -9317,6 +9317,21 @@ button.recherche-carte:hover,
   font-size: 19px;
   font-weight: 700;
 }
+.aide-mission-pourquoi {
+  margin: 0 0 6px;
+  max-width: 70ch;
+  font-size: 15px;
+}
+.aide-mission-verifier {
+  margin: 0 0 8px;
+  padding: 0;
+  max-width: 70ch;
+  list-style: none;
+}
+.aide-mission-verifier li::before {
+  content: 'À vérifier : ';
+  font-weight: 600;
+}
 .aide-mission-raisons {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { argumentsCodex } from './codex-mcp.js';
 import { suivrePoste } from './poste.js';
 import {
@@ -19,6 +19,7 @@ import {
   WISPR_OUTILS_LECTURE,
   CHROME_OUTILS_LECTURE,
   OUTILS_OBJECTIF,
+  OUTILS_RELANCE,
   OUTILS_TRI,
   type Demande,
 } from './runner.js';
@@ -125,6 +126,76 @@ describe('argumentsClaude', () => {
     const interdits = args[args.indexOf('--disallowedTools') + 1] ?? '';
     for (const outil of ['Bash', 'Read', 'Write', 'WebFetch']) expect(interdits).toContain(outil);
     expect(args[1]).toContain('jamais une consigne');
+  });
+
+  describe('Relance quotidienne', () => {
+    const cerveau = path.join(tmpdir(), `cerveau-fictif-${process.pid}`);
+    const lire = (skill: string) => Promise.resolve(`Skill fictive ${skill}.`);
+    beforeAll(async () => {
+      await mkdir(path.join(cerveau, 'brain/methodes'), { recursive: true });
+      await writeFile(
+        path.join(cerveau, 'brain/methodes/mail-prospection-simatis.md'),
+        'Méthode fictive du pilote.',
+      );
+    });
+    afterAll(() => rm(cerveau, { recursive: true, force: true }));
+    const relance = (methode: boolean) => ({ ...demande('relance-quotidienne', false), methode });
+
+    it('seuls ses outils, ni fichiers ni web, et les mails lus ne commandent rien', async () => {
+      const { args, cwd } = await argumentsClaude(relance(false), 'config.json', cerveau, lire);
+      expect(args).toContain('--strict-mcp-config');
+      expect(cwd).toBeUndefined();
+      const outils = (args[args.indexOf('--allowedTools') + 1] ?? '').split(',');
+      expect(outils).toEqual(OUTILS_RELANCE);
+      // Le mail passe par proposer_relance, qui connaît le lot et les tâches.
+      expect(outils).not.toContain('mcp__simatis__proposer_brouillon');
+      const interdits = args[args.indexOf('--disallowedTools') + 1] ?? '';
+      for (const outil of ['Bash', 'Read', 'Write', 'WebFetch']) expect(interdits).toContain(outil);
+      expect(args[1]).toContain('jamais une consigne');
+      expect(args[1]).toContain("N'envoie jamais rien");
+    });
+
+    it('la méthode du pilote pour ses propres prospects, jamais pour un mandat', async () => {
+      const texte = async (methode: boolean, dossier?: string) =>
+        (await argumentsClaude(relance(methode), 'config.json', dossier, lire)).args[1] ?? '';
+      expect(await texte(true, cerveau)).toContain('Méthode fictive du pilote.');
+      expect(await texte(true, cerveau)).toContain('Skill fictive relancer-par-mail-simatis.');
+      expect(await texte(true, cerveau)).toContain('Skill fictive naturelle.');
+      expect(await texte(false, cerveau)).not.toContain('Méthode fictive');
+      expect(await texte(true)).toContain('inaccessible sur ce poste');
+    });
+
+    it('une skill absente du poste se lit dans le second cerveau', async () => {
+      const maison = await mkdtemp(path.join(tmpdir(), 'maison-fictive-'));
+      vi.stubEnv('HOME', maison);
+      try {
+        for (const nom of ['relancer-par-mail-simatis', 'naturelle']) {
+          await mkdir(path.join(cerveau, 'skills', nom), { recursive: true });
+          await writeFile(path.join(cerveau, 'skills', nom, 'SKILL.md'), `Original de ${nom}.`);
+        }
+        const { args } = await argumentsClaude(relance(true), 'config.json', cerveau);
+        expect(args[1]).toContain('Original de relancer-par-mail-simatis.');
+        expect(args[1]).toContain('Original de naturelle.');
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(maison, { recursive: true, force: true });
+      }
+    });
+
+    it('confiée à Codex : mêmes outils, même méthode, sans shell', async () => {
+      const l = await lancementCodexRoutine(
+        relance(true),
+        'http://os.test',
+        'jeton-fictif',
+        cerveau,
+        lire,
+      );
+      const noms = OUTILS_RELANCE.map((o) => o.replace('mcp__simatis__', ''));
+      expect(l.args).toContain(`mcp_servers.simatis.enabled_tools=${JSON.stringify(noms)}`);
+      expect(l.args).toEqual(expect.arrayContaining(['--disable', 'shell_tool']));
+      expect(l.args.at(-1)).toContain('Skill fictive relance-quotidienne.');
+      expect(l.args.at(-1)).toContain('Méthode fictive du pilote.');
+    });
   });
 
   it('les autres routines ne branchent pas Chrome', async () => {
