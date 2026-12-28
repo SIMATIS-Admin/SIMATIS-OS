@@ -11,7 +11,13 @@ import { jourDe } from '../pilotage/realisees.js';
 import { questionsEnAttente } from '../inbox/questions-partenaire.js';
 import { concerne, JOURS_SEMAINE, paramsOf } from './params.js';
 import { prealable } from './prealable.js';
-import { executions, type CauseExecution, type CleRoutine, type Routine } from './schema.js';
+import {
+  executions,
+  type CauseExecution,
+  type CleRoutine,
+  type Execution,
+  type Routine,
+} from './schema.js';
 import {
   abandonnerEnCoursPerimees,
   abandonnerNonPrises,
@@ -24,7 +30,7 @@ import {
 } from './service.js';
 
 const FUSEAU = 'Europe/Paris';
-const PLANIFIE = 'planification';
+export const PLANIFIE = 'planification';
 
 const hhmm = (heure: string) => {
   const [h, m] = heure.split('h');
@@ -201,6 +207,26 @@ const ESSAIS_MAX = 3;
 // La question d'un partenaire a sa propre reprise ; un envoi SalesNav ne se rejoue jamais.
 const SANS_REPRISE: CleRoutine[] = ['question', 'salesnav'];
 
+// Dernier passage du jour interrompu, et encore des essais possibles. `essais` : les passages de la
+// routine aujourd'hui, le plus récent d'abord.
+export const aReprendre = ({ cle, actif }: Pick<Routine, 'cle' | 'actif'>, essais: Execution[]) => {
+  const [dernier] = essais;
+  return (
+    actif &&
+    !SANS_REPRISE.includes(cle) &&
+    dernier?.demandePar === PLANIFIE &&
+    dernier.statut === 'echouee' &&
+    A_REFAIRE.has(dernier.rapport?.cause) &&
+    essais.filter((e) => e.demandePar === PLANIFIE).length < ESSAIS_MAX
+  );
+};
+
+// La question d'un partenaire est reposée une heure après chaque raté (voir plus haut) : elle n'est
+// en échec qu'au bout de plusieurs de suite.
+export const questionAReprendre = ({ cle }: Pick<Routine, 'cle'>, essais: Execution[]) =>
+  cle === 'question' &&
+  (essais.length < ESSAIS_MAX || essais.slice(0, ESSAIS_MAX).some((e) => e.statut !== 'echouee'));
+
 // Refait dans la journée ce qui a été interrompu, si rien d'autre n'a été lancé depuis.
 async function reprendre(tx: Tx, debutJour: Date, maintenant: Date): Promise<number> {
   const duJour = await tx
@@ -215,20 +241,15 @@ async function reprendre(tx: Tx, debutJour: Date, maintenant: Date): Promise<num
     )
     .orderBy(desc(executions.createdAt));
   let creees = 0;
-  for (const { cle, actif } of await listerRoutines(tx)) {
-    const essais = duJour.filter((e) => e.routine === cle);
-    const [dernier] = essais;
+  for (const routine of await listerRoutines(tx)) {
+    const essais = duJour.filter((e) => e.routine === routine.cle);
+    const fin = essais[0]?.fin;
     if (
-      actif &&
-      !SANS_REPRISE.includes(cle) &&
-      dernier?.demandePar === PLANIFIE &&
-      dernier.statut === 'echouee' &&
-      A_REFAIRE.has(dernier.rapport?.cause) &&
-      dernier.fin &&
-      maintenant.getTime() - dernier.fin.getTime() >= DELAI_ESSAI_MS &&
-      essais.filter((e) => e.demandePar === PLANIFIE).length < ESSAIS_MAX
+      aReprendre(routine, essais) &&
+      fin &&
+      maintenant.getTime() - fin.getTime() >= DELAI_ESSAI_MS
     )
-      creees += await demanderSiLibre(tx, cle);
+      creees += await demanderSiLibre(tx, routine.cle);
   }
   return creees;
 }

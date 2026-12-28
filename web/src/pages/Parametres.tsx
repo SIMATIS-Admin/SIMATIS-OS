@@ -168,7 +168,13 @@ export function Parametres({ slug, onRenamed }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [tab, setTab] = useState<
     'instance' | 'connexions' | 'partenaires' | 'routines' | 'prospection' | 'devis' | 'journal'
-  >(location.hash.includes('google=') ? 'connexions' : 'instance');
+  >(
+    location.hash.includes('google=')
+      ? 'connexions'
+      : location.hash.endsWith('/onglet/routines')
+        ? 'routines'
+        : 'instance',
+  );
 
   useEffect(() => {
     fetchInstanceFiche(slug).then(

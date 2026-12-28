@@ -38,6 +38,7 @@ import { registerMarketingRunnerRoutes } from '../marketing/retouches.routes.js'
 import { registerResumeRunnerRoutes } from '../visio/resume.routes.js';
 import { ROUTINES } from './params.js';
 import { connexionsAbsentes } from './prealable.js';
+import type { DemandeReconnexion } from './reconnexion.js';
 import { ETATS_CLAUDE } from './schema.js';
 import { signalerPoste } from './sante.js';
 import type { FileDictees } from '../dictee/file.js';
@@ -68,6 +69,7 @@ export function registerRunnerApi(
     engagement,
     dictees,
     relire = null,
+    reconnexion,
   }: {
     db: Database;
     codex?: ReturnType<typeof fileCodex>;
@@ -76,6 +78,7 @@ export function registerRunnerApi(
     engagement?: () => Promise<Pick<Options, 'claudeEngage' | 'chatgptEngage'>>;
     dictees?: FileDictees;
     relire?: Relire | null;
+    reconnexion: DemandeReconnexion;
   },
 ): void {
   const auth = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -157,7 +160,7 @@ export function registerRunnerApi(
     const { enMain, ...poste } = parsed.data;
     await signalerPoste(db, poste);
     if (enMain) await fermerOrphelines(db, enMain);
-    return { ok: true };
+    return { ok: true, reconnecter: reconnexion.prendre() };
   });
 
   app.get('/api/runner/demandes', async (request, reply) => {
