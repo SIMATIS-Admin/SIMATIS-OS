@@ -1244,7 +1244,8 @@
   /* `hidden` ferait du cadre une zone qui défile, et le pied n'y resterait plus collé en bas. */
   overflow: clip;
 }
-.mails-redaction.reponse .mails-pied {
+/* Avec ce qui empêche l'envoi : un bouton grisé sans sa raison ne dirait rien. */
+.mails-redaction.reponse .mails-bas {
   position: sticky;
   z-index: 2;
   bottom: 0;
@@ -1609,9 +1610,14 @@
 .mails-refus p + p {
   margin-top: 8px;
 }
+.mails-bas {
+  flex: none;
+}
+.mails-bas > .mails-refus {
+  margin-top: 10px;
+}
 .mails-pied {
   display: flex;
-  flex: none;
   align-items: center;
   gap: 4px;
   padding: 10px 14px;

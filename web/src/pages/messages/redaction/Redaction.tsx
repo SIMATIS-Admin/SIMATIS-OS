@@ -318,101 +318,103 @@ function Ecriture({
         )}
       </div>
 
-      {(refus || doutes.length > 0 || r.erreur || arrete) && (
-        <div role="alert" className="mails-refus">
-          <Icon name="alerte" />
-          <div>
-            {etat === 'ferme'
-              ? 'Ce mail est déjà parti, ou a été supprimé ailleurs. Copiez votre texte si vous en avez besoin.'
-              : refus ||
-                (etat === 'ailleurs' ? (
-                  <>
-                    Ce mail a été modifié sur un autre écran. Copiez votre texte si vous en avez
-                    besoin. {lien('Voir la dernière version', () => void relire())}
-                  </>
-                ) : (
-                  r.erreur
-                ))}
-            {!refus && doutes.map((d) => <p key={d}>{d}</p>)}
+      <div className="mails-bas">
+        {(refus || doutes.length > 0 || r.erreur || arrete) && (
+          <div role="alert" className="mails-refus">
+            <Icon name="alerte" />
+            <div>
+              {etat === 'ferme'
+                ? 'Ce mail est déjà parti, ou a été supprimé ailleurs. Copiez votre texte si vous en avez besoin.'
+                : refus ||
+                  (etat === 'ailleurs' ? (
+                    <>
+                      Ce mail a été modifié sur un autre écran. Copiez votre texte si vous en avez
+                      besoin. {lien('Voir la dernière version', () => void relire())}
+                    </>
+                  ) : (
+                    r.erreur
+                  ))}
+              {!refus && doutes.map((d) => <p key={d}>{d}</p>)}
+            </div>
           </div>
-        </div>
-      )}
-      <div className="mails-pied">
-        <div className="mails-envoyer">
+        )}
+        <div className="mails-pied">
+          <div className="mails-envoyer">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={envoi || arrete}
+              title="Envoyer (⌘ Entrée)"
+              onClick={() => void envoyer()}
+            >
+              <Icon name="send" />
+              {envoi ? 'Envoi…' : doutes.length > 0 ? 'Envoyer quand même' : 'Envoyer'}
+            </button>
+            <Menu nom="Envoyer plus tard" icone="down" classe="btn primary">
+              {(fermer) => (
+                <>
+                  {moments(new Date()).map((m) => (
+                    <Choix
+                      key={m.nom}
+                      icone="clock"
+                      aide={quandLong(m.le.toISOString())}
+                      onClick={() => programmer(fermer, m.le)}
+                    >
+                      {m.nom}
+                    </Choix>
+                  ))}
+                  <AutreMoment onChoix={(le) => programmer(fermer, le)} />
+                </>
+              )}
+            </Menu>
+          </div>
           <button
             type="button"
-            className="btn primary"
-            disabled={envoi || arrete}
-            title="Envoyer (⌘ Entrée)"
-            onClick={() => void envoyer()}
+            className="mails-bouton"
+            aria-label="Mise en forme"
+            title="Mise en forme"
+            aria-pressed={barre}
+            onClick={() => setBarre(!barre)}
           >
-            <Icon name="send" />
-            {envoi ? 'Envoi…' : doutes.length > 0 ? 'Envoyer quand même' : 'Envoyer'}
+            <Icon name="forme" />
           </button>
-          <Menu nom="Envoyer plus tard" icone="down" classe="btn primary">
-            {(fermer) => (
-              <>
-                {moments(new Date()).map((m) => (
-                  <Choix
-                    key={m.nom}
-                    icone="clock"
-                    aide={quandLong(m.le.toISOString())}
-                    onClick={() => programmer(fermer, m.le)}
-                  >
-                    {m.nom}
-                  </Choix>
-                ))}
-                <AutreMoment onChoix={(le) => programmer(fermer, le)} />
-              </>
-            )}
-          </Menu>
+          <button
+            type="button"
+            className="mails-bouton"
+            aria-label="Joindre un fichier"
+            title="Joindre un fichier"
+            onClick={() => fichiers.current?.click()}
+          >
+            <Icon name="trombone" />
+          </button>
+          <input
+            ref={fichiers}
+            type="file"
+            multiple
+            hidden
+            aria-label="Fichiers à joindre"
+            onChange={(e) => {
+              pieces.joindre([...(e.target.files ?? [])]);
+              // Le même fichier peut être choisi de nouveau.
+              e.target.value = '';
+            }}
+          />
+          <span className="mails-garde" role={etat === 'echec' ? 'status' : undefined}>
+            {etat === 'echec' ? 'Pas encore gardé, nouvel essai…' : etat === 'garde' ? 'Gardé' : ''}
+          </span>
+          <button
+            type="button"
+            className="mails-bouton"
+            aria-label="Supprimer le brouillon"
+            title="Supprimer le brouillon"
+            onClick={() => {
+              gardien.oublier();
+              onJeter(r);
+            }}
+          >
+            <Icon name="trash" />
+          </button>
         </div>
-        <button
-          type="button"
-          className="mails-bouton"
-          aria-label="Mise en forme"
-          title="Mise en forme"
-          aria-pressed={barre}
-          onClick={() => setBarre(!barre)}
-        >
-          <Icon name="forme" />
-        </button>
-        <button
-          type="button"
-          className="mails-bouton"
-          aria-label="Joindre un fichier"
-          title="Joindre un fichier"
-          onClick={() => fichiers.current?.click()}
-        >
-          <Icon name="trombone" />
-        </button>
-        <input
-          ref={fichiers}
-          type="file"
-          multiple
-          hidden
-          aria-label="Fichiers à joindre"
-          onChange={(e) => {
-            pieces.joindre([...(e.target.files ?? [])]);
-            // Le même fichier peut être choisi de nouveau.
-            e.target.value = '';
-          }}
-        />
-        <span className="mails-garde" role={etat === 'echec' ? 'status' : undefined}>
-          {etat === 'echec' ? 'Pas encore gardé, nouvel essai…' : etat === 'garde' ? 'Gardé' : ''}
-        </span>
-        <button
-          type="button"
-          className="mails-bouton"
-          aria-label="Supprimer le brouillon"
-          title="Supprimer le brouillon"
-          onClick={() => {
-            gardien.oublier();
-            onJeter(r);
-          }}
-        >
-          <Icon name="trash" />
-        </button>
       </div>
     </div>
   );
