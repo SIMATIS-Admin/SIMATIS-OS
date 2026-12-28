@@ -39,7 +39,7 @@ export async function noterContactsRecherches(
       for (const f of fiches)
         await ajouterNoteOrigine(tx, instanceId, f.id, {
           date: new Date().toISOString(),
-          origine: 'Recherche Codex',
+          origine: 'Recherche IA',
           texte: c.qualification,
           source: c.source,
         });
@@ -73,11 +73,12 @@ export async function lireOrigine(db: Database, instanceId: string, id: string) 
         ),
       );
     const notes: NoteOrigine[] = [...f.notesOrigine];
-    if (!notes.some((n) => n.origine === 'Enrichissement Codex'))
+    // « Enrichissement Codex » : notes écrites avant le passage des recherches à Claude.
+    if (!notes.some((n) => /^Enrichissement (IA|Codex)$/.test(n.origine)))
       for (const s of suggestions)
         notes.push({
           date: s.createdAt.toISOString(),
-          origine: 'Enrichissement Codex',
+          origine: 'Enrichissement IA',
           texte: `${[s.prenom, s.nom, s.fonction].filter(Boolean).join(' · ')}. Preuve : ${s.preuve ? LIBELLES_PREUVE[s.preuve] : `confiance ${s.confiance}`}.`,
           source: s.sourceUrl,
         });

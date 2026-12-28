@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -33,7 +33,7 @@ it('fait la recherche avec Claude quand le moteur choisi est Claude, et rend sa 
     const faux = path.join(dossier, 'claude');
     await writeFile(
       faux,
-      '#!/bin/sh\ncat >/dev/null\necho \'{"is_error":false,"structured_output":{"contacts":[]}}\'\n',
+      `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' "$@" > '${dossier}/args'\necho '{"is_error":false,"structured_output":{"contacts":[]}}'\n`,
       { mode: 0o755 },
     );
     let retour: unknown;
@@ -61,6 +61,11 @@ it('fait la recherche avec Claude quand le moteur choisi est Claude, et rend sa 
       ok: true,
       resultat: { contacts: [] },
     });
+    // Sans personne pour répondre, un outil proposé mais non autorisé est refusé : Claude
+    // répondrait alors de mémoire, sans avoir cherché.
+    const args = (await readFile(path.join(dossier, 'args'), 'utf8')).split('\n');
+    expect(args[args.indexOf('--tools') + 1]).toBe('WebSearch,WebFetch');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('WebSearch,WebFetch');
   } finally {
     await rm(dossier, { recursive: true, force: true });
   }

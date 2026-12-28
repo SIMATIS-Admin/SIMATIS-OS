@@ -12,13 +12,20 @@ const APRES_RENOUVELLEMENT = new Date('2026-11-03T11:40:00Z');
 const limites = (restant: number): LimitesIA => ({
   actualiseLe: '2026-11-03T08:50:00Z',
   fournisseurs: [
-    { id: 'claude', nom: 'Claude', etat: 'ok', plan: 'Pro', fenetre5h: null, hebdomadaire: null },
+    {
+      id: 'claude',
+      nom: 'Claude',
+      etat: 'ok',
+      plan: 'Max',
+      fenetre5h: { restant, reinitialiseLe: '2026-11-03T11:30:00Z' },
+      hebdomadaire: null,
+    },
     {
       id: 'chatgpt',
       nom: 'ChatGPT',
-      etat: 'ok',
-      plan: 'plus',
-      fenetre5h: { restant, reinitialiseLe: '2026-11-03T11:30:00Z' },
+      etat: 'indisponible',
+      plan: null,
+      fenetre5h: null,
       hebdomadaire: null,
     },
   ],
@@ -47,7 +54,7 @@ async function monter(slug: string) {
   return { t, instance };
 }
 
-it('n’entame pas la journée quand le quota ChatGPT est presque épuisé, puis cherche après son renouvellement', async () => {
+it('n’entame pas la journée quand le quota Claude est presque épuisé, puis cherche après son renouvellement', async () => {
   const { t, instance } = await monter('quota-attente');
   try {
     const demander = vi.fn(() => Promise.resolve({ json: { contacts: contacts(3) }, jetons: 0 }));
@@ -58,7 +65,7 @@ it('n’entame pas la journée quand le quota ChatGPT est presque épuisé, puis
     expect(demander).not.toHaveBeenCalled();
     const attente = await lireRoutineRecherche(t.app.db, instance.id);
     expect(attente.dernierJour).toBeUndefined();
-    expect(attente.bilan).toBe('Quota ChatGPT presque épuisé (2 % restant). Nouvel essai à 12:31.');
+    expect(attente.bilan).toBe('Quota Claude presque épuisé (2 % restant). Nouvel essai à 12:31.');
     // La fenêtre est renouvelée : la mesure d'avant ne compte plus, la recherche part.
     quota = limites(2);
     await tournerRecherche(t.app.db, { demander }, APRES_RENOUVELLEMENT, lire);
@@ -69,23 +76,23 @@ it('n’entame pas la journée quand le quota ChatGPT est presque épuisé, puis
   }
 });
 
-it('rouvre la journée quand Codex échoue avec un quota bas, au plus une fois', async () => {
+it('rouvre la journée quand la recherche échoue avec un quota bas, au plus une fois', async () => {
   const { t, instance } = await monter('quota-echec');
   try {
     const demander = vi.fn(() =>
-      Promise.reject(new ErreurIA('La recherche Codex a échoué sur le Mac.', true)),
+      Promise.reject(new ErreurIA('La recherche a échoué sur le Mac.', true)),
     );
-    // Le quota semblait suffisant au départ, il est bas quand Codex échoue.
+    // Le quota semblait suffisant au départ, il est bas quand la recherche échoue.
     const lectures = [limites(40), limites(1)];
     const lire = () => Promise.resolve(lectures.shift() ?? limites(1));
     await tournerRecherche(t.app.db, { demander }, A_10H, lire);
     const apresPremier = await lireRoutineRecherche(t.app.db, instance.id);
     expect(apresPremier.dernierJour).toBeUndefined();
     expect(apresPremier.essais).toEqual({ jour: '2026-11-03', n: 1 });
-    expect(apresPremier.bilan).toContain('Quota ChatGPT presque épuisé');
+    expect(apresPremier.bilan).toContain('Quota Claude presque épuisé');
     expect((await dernieresSessions(t.app.db, instance.id))[0]).toMatchObject({
       etat: 'erreur',
-      detail: 'Quota ChatGPT presque épuisé.',
+      detail: 'Quota Claude presque épuisé.',
     });
     // Après le renouvellement : second essai, qui échoue encore avec un quota bas → journée close.
     const lectures2 = [limites(60), limites(1)].map((l) => ({
@@ -112,14 +119,14 @@ it('dit la cause réelle et clôt la journée quand le quota n’est pas en caus
   const { t, instance } = await monter('quota-cause');
   try {
     const demander = vi.fn(() =>
-      Promise.reject(new ErreurIA('La recherche Codex a échoué sur le Mac.', true)),
+      Promise.reject(new ErreurIA('La recherche a échoué sur le Mac.', true)),
     );
     await tournerRecherche(t.app.db, { demander }, A_10H, () => Promise.resolve(limites(80)));
     const r = await lireRoutineRecherche(t.app.db, instance.id);
     expect(r.dernierJour).toBe('2026-11-03');
-    expect(r.bilan).toContain('Codex a échoué sur le Mac, sans en donner la cause');
+    expect(r.bilan).toContain('La recherche a échoué sur le Mac, sans en donner la cause');
     expect((await dernieresSessions(t.app.db, instance.id))[0]?.detail).toBe(
-      'La recherche Codex a échoué sur le Mac.',
+      'La recherche a échoué sur le Mac.',
     );
     // Sans lecture des limites (compteur absent), le comportement reste celui d'avant : un seul essai.
     await tournerRecherche(t.app.db, { demander }, new Date(A_10H.getTime() + 3_600_000));

@@ -21,10 +21,14 @@ const candidat = z.object({
 
 export async function chercherProspects(client: ClientIA, consignes: string, nombre: number) {
   const champs = {
-    entreprise: { type: 'string' },
+    // Claude ajoute sinon SIREN, ville ou commentaire : la fiche est sale et le doublon n'est plus reconnu.
+    entreprise: {
+      type: 'string',
+      description: 'Nom de la société seul, sans ville, SIREN, activité ni commentaire.',
+    },
     prenom: { type: 'string' },
     nom: { type: 'string' },
-    fonction: { type: 'string' },
+    fonction: { type: 'string', description: 'Intitulé du poste seul, sans commentaire.' },
     email: { type: ['string', 'null'] },
     linkedin: { type: ['string', 'null'] },
     source: { type: 'string', format: 'uri' },

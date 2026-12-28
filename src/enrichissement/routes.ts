@@ -213,7 +213,7 @@ export function registerEnrichissementRoutes(
   app.post<Route>(
     '/api/i/:slug/base/recherche/tache/continuer',
     surInstance(async (instanceId, request, reply) => {
-      if (!codex) return reply.code(409).send({ error: 'Codex est indisponible.' });
+      if (!codex) return reply.code(409).send({ error: 'La recherche par IA est indisponible.' });
       const precedente = await lireRecherche(db, instanceId);
       if (!precedente || precedente.etat === 'en_cours' || precedente.etat === 'terminee')
         throw new LotRefuse('Aucune recherche à compléter.');
@@ -237,7 +237,7 @@ export function registerEnrichissementRoutes(
   app.post<Route>(
     '/api/i/:slug/base/recherche/tache',
     surInstance(async (instanceId, request, reply) => {
-      if (!codex) return reply.code(409).send({ error: 'Codex est indisponible.' });
+      if (!codex) return reply.code(409).send({ error: 'La recherche par IA est indisponible.' });
       const input = z
         .object({
           consignes: z.string().trim().min(1).max(5000),
@@ -261,7 +261,7 @@ export function registerEnrichissementRoutes(
   app.post<Route>(
     '/api/i/:slug/base/recherche',
     surInstance(async (_instanceId, request, reply) => {
-      if (!codex) return reply.code(409).send({ error: 'Codex est indisponible.' });
+      if (!codex) return reply.code(409).send({ error: 'La recherche par IA est indisponible.' });
       const input = z
         .object({
           consignes: z.string().trim().min(1).max(5000),
@@ -274,7 +274,7 @@ export function registerEnrichissementRoutes(
         return await chercherProspects(codex, input.data.consignes, input.data.nombre);
       } catch (error) {
         throw new LotRefuse(
-          error instanceof ErreurIA ? error.message : 'Réponse de recherche Codex invalide.',
+          error instanceof ErreurIA ? error.message : 'Réponse de recherche invalide.',
         );
       }
     }),
@@ -293,7 +293,7 @@ export function registerEnrichissementRoutes(
         .object({ demande: z.string().trim().min(1).max(2000) })
         .safeParse(request.body);
       if (!input.success) throw new LotRefuse('Décrivez les entreprises que vous cherchez.');
-      // Codex tourne sur le Mac de Marc : s'il est éteint, la demande resterait en attente
+      // L'IA tourne sur le Mac de Marc : s'il est éteint, la demande resterait en attente
       // plusieurs minutes. Mieux vaut rendre la main pour saisir les critères à la main.
       let minuteur: NodeJS.Timeout | undefined;
       const patience = new Promise<never>((_, rejeter) => {

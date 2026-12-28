@@ -29,8 +29,10 @@ export async function setFavoris(
   return unique;
 }
 
-// Moteur qui exécute une tâche : fixe par type de tâche (Codex fait les recherches, Claude le reste).
 export type MoteurIA = 'claude' | 'codex';
+// Moteur des recherches de prospects et des enrichissements. Claude depuis l'arrêt de Codex par Marc ;
+// l'exécuteur sait encore lancer Codex, pour pouvoir revenir en arrière ou brancher un autre moteur.
+export const MOTEUR_RECHERCHE: MoteurIA = 'claude';
 // Engagement : coupe d'un geste la consommation d'une IA (absence du pilote). Les deux sont engagées par défaut.
 export type Options = { ensuite: boolean; claudeEngage: boolean; chatgptEngage: boolean };
 const OPTIONS_DEFAUT: Options = { ensuite: true, claudeEngage: true, chatgptEngage: true };

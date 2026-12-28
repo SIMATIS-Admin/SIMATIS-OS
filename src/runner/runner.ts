@@ -2599,6 +2599,9 @@ export async function tourCodex(opts: RunnerOptions, binaire: string) {
             JSON.stringify(travail.demande.schema),
             '--tools',
             'WebSearch,WebFetch',
+            // Proposés ne suffit pas : sans autorisation ils sont refusés, et Claude répond de mémoire.
+            '--allowedTools',
+            'WebSearch,WebFetch',
             '--strict-mcp-config',
             // La session laisse un fichier : le relevé de consommation IA la compte.
             '--session-id',

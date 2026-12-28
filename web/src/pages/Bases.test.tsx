@@ -549,16 +549,16 @@ describe('base vivante : liste unique, filtres, fiche, sélection', () => {
     });
   });
 
-  it('propose d’enrichir avec l’IA quand Codex est disponible', async () => {
+  it('propose d’enrichir avec l’IA quand elle est disponible', async () => {
     const { unmount } = render(<Bases slug="simatis" />);
     fireEvent.click(await screen.findByLabelText('Sélectionner Léa MARTIN'));
-    expect(screen.queryByText('Rechercher avec Codex')).toBeNull();
+    expect(screen.queryByText('Rechercher avec l’IA')).toBeNull();
     unmount();
     cleanup();
     enrichissement = { disponible: true, lotMax: 5, tacheEnCours: null };
     render(<Bases slug="simatis" />);
     fireEvent.click(await screen.findByLabelText('Sélectionner Léa MARTIN'));
-    fireEvent.click(await screen.findByText('Rechercher avec Codex'));
+    fireEvent.click(await screen.findByText('Rechercher avec l’IA'));
     expect(await screen.findByText('Lancer sur 1 fiche')).toBeTruthy();
   });
 

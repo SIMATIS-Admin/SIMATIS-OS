@@ -8,7 +8,7 @@ import { logEvent } from '../journal/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { preferences } from '../preferences/schema.js';
 import type { LimitesIA } from '../ia/limites.js';
-import type { MoteurIA } from '../preferences/service.js';
+import { MOTEUR_RECHERCHE } from '../preferences/service.js';
 import { CIBLE } from './cible.js';
 import type { ClientIA } from './client.js';
 import { chercherNouveauxProspects, type ProspectRecherche } from './recherche-nouveaux.js';
@@ -27,7 +27,7 @@ export type ReglagesRecherche = z.infer<typeof reglagesRecherche>;
 export type RoutineRecherche = ReglagesRecherche & {
   dernierJour?: string;
   bilan?: string;
-  // Essais du jour interrompus par un quota ChatGPT bas : la journée reste ouverte pour un nouvel
+  // Essais du jour interrompus par un quota bas : la journée reste ouverte pour un nouvel
   // essai après le renouvellement, au plus ESSAIS_PAR_JOUR fois.
   essais?: { jour: string; n: number };
 };
@@ -72,10 +72,8 @@ export async function tournerRecherche(
   db: Database,
   client: ClientIA,
   maintenant = new Date(),
-  // Compteur de limites de la console : sert à ne pas lancer Codex quand son quota est presque épuisé.
+  // Compteur de limites de la console : sert à ne pas lancer la recherche quand le quota est presque épuisé.
   limites?: () => Promise<LimitesIA | null>,
-  // Moteur choisi dans la console : c'est son quota qui décide si la recherche part.
-  moteur?: () => Promise<MoteurIA>,
 ) {
   const jour = jourDe(maintenant);
   const heure = new Intl.DateTimeFormat('fr-FR', {
@@ -92,8 +90,7 @@ export async function tournerRecherche(
     const routine = ligne.options.rechercheBase;
     if (!routine?.active || routine.heure > heure || routine.dernierJour === jour) continue;
     // Quota presque épuisé : la journée n'est pas entamée, la recherche attend le renouvellement.
-    const fournisseur =
-      (await moteur?.().catch(() => undefined)) === 'claude' ? 'claude' : 'chatgpt';
+    const fournisseur = MOTEUR_RECHERCHE === 'claude' ? 'claude' : 'chatgpt';
     const quota = limites
       ? quotaCodex(await limites().catch(() => null), maintenant, fournisseur)
       : null;
@@ -152,7 +149,7 @@ export async function tournerRecherche(
         ].join('\n');
         const imports = await creerImports(db, instanceId, {
           nomFichier: `Recherche quotidienne ${jour}.csv`,
-          provenance: 'Recherche Codex',
+          provenance: 'Recherche IA',
           texte,
           mandat: null,
           collecteLe: jour,
