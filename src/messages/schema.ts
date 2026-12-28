@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -13,8 +14,9 @@ import {
 } from 'drizzle-orm/pg-core';
 import { contacts, entreprises } from '../crm/schema.js';
 import { instanceIsolation, metierColumns } from '../db/columns.js';
+import { sujets } from '../inbox/schema.js';
 import { prospectionSignatures } from '../prospection/schema.js';
-import type { Adresse, Emplacement } from './types.js';
+import type { Adresse, Emplacement, UsageDossier } from './types.js';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
@@ -91,6 +93,9 @@ export const mailConversations = pgTable(
     attendReponse: boolean('attend_reponse').notNull().default(false),
     // Choix du pilote, que la copie ne touche jamais.
     sansReponseAt: date('sans_reponse_at'),
+    // Mise en attente jusqu'à cette date, au vu du dernier mail connu alors : un plus récent la ramène.
+    attenteAt: date('attente_at'),
+    attenteJusqua: date('attente_jusqua'),
     contactId: uuid('contact_id').references(() => contacts.id),
   },
   (t) => [
@@ -98,6 +103,7 @@ export const mailConversations = pgTable(
     index('mail_conversations_boite_idx').on(t.instanceId, t.enBoite, t.dernierAt),
     index('mail_conversations_date_idx').on(t.instanceId, t.dernierAt),
     index('mail_conversations_contact_idx').on(t.contactId),
+    index('mail_conversations_attente_idx').on(t.instanceId, t.attenteJusqua),
     instanceIsolation('mail_conversations'),
   ],
 );
@@ -115,6 +121,8 @@ export const mailMessages = pgTable(
     messageId: text('message_id'),
     enReponseA: text('en_reponse_a'),
     references: text('refs').array().notNull().default([]),
+    // Premier mail cité : retrouve la conversation quand le fournisseur n'en a pas.
+    racine: text('racine'),
     de: jsonb('de').$type<Adresse>(),
     a: jsonb('a').$type<Adresse[]>().notNull().default([]),
     cc: jsonb('cc').$type<Adresse[]>().notNull().default([]),
@@ -132,6 +140,10 @@ export const mailMessages = pgTable(
     emplacements: text('emplacements').array().$type<Emplacement[]>().notNull().default([]),
     // Dernière lecture chez le fournisseur : repère les messages qui n'y sont plus.
     vuAt: date('vu_at').notNull(),
+    // Classé dans l'OS et pas encore chez le fournisseur : tant qu'elle est posée, l'OS a raison.
+    aPousserAt: date('a_pousser_at'),
+    // Le geste a changé sa place ou ses libellés. Sinon le téléphone a raison sur l'endroit où il est.
+    aDeplacer: boolean('a_deplacer').notNull().default(false),
     recherche: text('recherche').notNull().default(''),
     indexRecherche: tsvector('index_recherche').generatedAlwaysAs(
       sql`to_tsvector('simple', recherche)`,
@@ -141,6 +153,9 @@ export const mailMessages = pgTable(
     uniqueIndex('mail_messages_cle_idx').on(t.boiteId, t.cle),
     index('mail_messages_conversation_idx').on(t.conversationId, t.recuLe),
     index('mail_messages_message_id_idx').on(t.messageId),
+    index('mail_messages_racine_idx').on(t.racine),
+    index('mail_messages_en_reponse_idx').on(t.enReponseA),
+    index('mail_messages_a_pousser_idx').on(t.boiteId, t.aPousserAt),
     index('mail_messages_recherche_idx').using('gin', t.indexRecherche),
     instanceIsolation('mail_messages'),
   ],
@@ -177,6 +192,8 @@ export const mailLibelles = pgTable(
     fond: text('fond'),
     encre: text('encre'),
     entrepriseId: uuid('entreprise_id').references(() => entreprises.id),
+    // Renommé dans l'OS, et pas encore son dossier chez le fournisseur.
+    aPousserAt: date('a_pousser_at'),
   },
   (t) => [
     uniqueIndex('mail_libelles_cle_idx').on(t.boiteId, t.cle),
@@ -198,6 +215,83 @@ export const mailMessageLibelles = pgTable(
     uniqueIndex('mail_message_libelles_paire_idx').on(t.messageId, t.libelleId),
     index('mail_message_libelles_libelle_idx').on(t.libelleId),
     instanceIsolation('mail_message_libelles'),
+  ],
+);
+
+// Ce qui classe un mail à son arrivée. Au moins un critère et une action.
+export const mailFiltres = pgTable(
+  'mail_filtres',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    // Une adresse, ou toute une société : « @acme.example ».
+    de: text('de'),
+    objet: text('objet'),
+    libelleId: uuid('libelle_id').references(() => mailLibelles.id, { onDelete: 'cascade' }),
+    horsBoite: boolean('hors_boite').notNull().default(false),
+  },
+  (t) => [
+    index('mail_filtres_libelle_idx').on(t.libelleId),
+    check('mail_filtres_critere', sql`${t.de} is not null or ${t.objet} is not null`),
+    check('mail_filtres_action', sql`${t.libelleId} is not null or ${t.horsBoite}`),
+    instanceIsolation('mail_filtres'),
+  ],
+);
+
+// Une boîte IMAP n'a ni libellés ni conversations, seulement des dossiers. Ce que l'OS sait de chacun.
+export const mailDossiers = pgTable(
+  'mail_dossiers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    chemin: text('chemin').notNull(),
+    nom: text('nom').notNull(),
+    usage: text('usage').$type<UsageDossier>().notNull(),
+    // État annoncé au dernier relevé mené à son terme : pareil, le dossier n'a pas bougé.
+    etat: text('etat'),
+    // Les numéros de ses mails ne valent que pour elle.
+    uidValidite: text('uid_validite'),
+    releveAt: date('releve_at'),
+    // Son libellé a été supprimé dans l'OS. Le dossier, lui, reste : il contient encore des mails.
+    oublie: boolean('oublie').notNull().default(false),
+    // Supprimé ou renommé chez le fournisseur. La ligne reste : un dossier peut reprendre ce nom.
+    disparu: boolean('disparu').notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex('mail_dossiers_chemin_idx').on(t.boiteId, t.chemin),
+    instanceIsolation('mail_dossiers'),
+  ],
+);
+export type Dossier = typeof mailDossiers.$inferSelect;
+
+// Un mail dans un dossier. Le même peut être dans plusieurs.
+export const mailExemplaires = pgTable(
+  'mail_exemplaires',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    dossierId: uuid('dossier_id')
+      .notNull()
+      .references(() => mailDossiers.id, { onDelete: 'cascade' }),
+    // null : le serveur a renuméroté le dossier, ce mail y est à retrouver.
+    uid: integer('uid'),
+    cle: text('cle').notNull(),
+    lu: boolean('lu').notNull(),
+    suivi: boolean('suivi').notNull(),
+    recuLe: date('recu_le').notNull(),
+    // Numéro du relevé qui l'a vu changer en dernier.
+    version: integer('version').notNull(),
+    // Sorti du dossier. La ligne reste le temps que la copie en tienne compte.
+    disparu: boolean('disparu').notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex('mail_exemplaires_uid_idx').on(t.dossierId, t.uid),
+    index('mail_exemplaires_cle_idx').on(t.boiteId, t.cle),
+    index('mail_exemplaires_version_idx').on(t.boiteId, t.version),
+    instanceIsolation('mail_exemplaires'),
   ],
 );
 
@@ -247,6 +341,10 @@ export const mailRedactions = pgTable(
     envoyeAt: date('envoye_at'),
     // Le dernier à avoir écrit : un autre écran, resté sur l'ancienne version, ne l'écrase pas.
     ecran: text('ecran'),
+    // Texte écrit par Claude, que le pilote n'a pas encore retouché.
+    claudeAt: date('claude_at'),
+    // L'entrée de l'Inbox dont la réponse préparée a été posée ici.
+    sujetId: uuid('sujet_id').references(() => sujets.id, { onDelete: 'set null' }),
   },
   (t) => [
     index('mail_redactions_etat_idx').on(t.instanceId, t.etat, t.envoyerAt),
@@ -276,5 +374,33 @@ export const mailRedactionPieces = pgTable(
   (t) => [
     index('mail_redaction_pieces_redaction_idx').on(t.redactionId),
     instanceIsolation('mail_redaction_pieces'),
+  ],
+);
+
+// Ce que le pilote demande à Claude sur une conversation, et ce qu'il en a dit : le dernier échange
+// seulement. Le texte rédigé, lui, est un brouillon comme un autre.
+export const mailDemandes = pgTable(
+  'mail_demandes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => mailConversations.id, { onDelete: 'cascade' }),
+    consigne: text('consigne').notNull(),
+    demandeAt: date('demande_at').notNull(),
+    // La réponse commencée que Claude doit réécrire, et sa version au moment de la demande.
+    redactionId: uuid('redaction_id').references(() => mailRedactions.id, { onDelete: 'set null' }),
+    versionAt: date('version_at'),
+    reponduAt: date('repondu_at'),
+    mot: text('mot'),
+    erreur: text('erreur'),
+    // Le texte remplacé, pour y revenir.
+    avant: text('avant'),
+  },
+  (t) => [
+    uniqueIndex('mail_demandes_conversation_idx').on(t.conversationId),
+    index('mail_demandes_attente_idx').on(t.instanceId, t.reponduAt),
+    instanceIsolation('mail_demandes'),
   ],
 );

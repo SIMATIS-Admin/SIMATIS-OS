@@ -9,6 +9,7 @@ import {
 } from 'imapflow';
 import type { SyncCtx } from '../../connexions/types.js';
 import { logEvent } from '../../journal/service.js';
+import { enTexte } from '../../mail/en-texte.js';
 import { estAutomatique, type EnTetes } from '../envoi-automatique.js';
 import {
   mimeBrut,
@@ -21,7 +22,12 @@ import {
 // A mailbox read over IMAP (Infomaniak): same reads as the Gmail connector. Two writes: a draft, and
 // the copy of an email just sent (smtp.ts). One short connection per call, closed when it returns.
 
-export class ImapError extends Error {}
+export class ImapError extends Error {
+  // Refused or missing password: only the pilot can fix it.
+  aReconnecter = false;
+}
+const acces = (message: string, options?: ErrorOptions) =>
+  Object.assign(new ImapError(message, options), { aReconnecter: true });
 
 type Ctx = Pick<SyncCtx, 'secrets' | 'instance'>;
 
@@ -33,14 +39,14 @@ const MAX_CORPS = 200_000;
 // How far back a thread's last message is looked for: an Inbox entry rarely waits longer.
 const JOURS_FIL = 90;
 
-async function avecBoite<T>(
+export async function avecBoite<T>(
   secrets: Record<string, string>,
   nom: string,
   fn: (client: ImapFlow, compte: string) => Promise<T>,
 ): Promise<T> {
   const { IMAP_USER, IMAP_PASSWORD } = secrets;
   if (!IMAP_USER || !IMAP_PASSWORD) {
-    throw new ImapError(
+    throw acces(
       `Messagerie non configurée pour ${nom} : adresse et mot de passe d'appareil à enregistrer dans Paramètres > Connexions`,
     );
   }
@@ -58,12 +64,13 @@ async function avecBoite<T>(
   try {
     await client.connect();
   } catch (error) {
-    throw new ImapError(
-      (error as { authenticationFailed?: boolean }).authenticationFailed
-        ? "La boîte mail refuse cette adresse ou ce mot de passe d'appareil."
-        : `Boîte mail injoignable (${host}) : vérifiez la connexion internet.`,
-      { cause: error },
-    );
+    if ((error as { authenticationFailed?: boolean }).authenticationFailed)
+      throw acces("La boîte mail refuse cette adresse ou ce mot de passe d'appareil.", {
+        cause: error,
+      });
+    throw new ImapError(`Boîte mail injoignable (${host}) : vérifiez la connexion internet.`, {
+      cause: error,
+    });
   }
   try {
     return await fn(client, IMAP_USER.toLowerCase());
@@ -144,10 +151,7 @@ async function texte(
   for await (const chunk of d.content) chunks.push(chunk as Buffer);
   const brut = Buffer.concat(chunks).toString('utf8');
   if (html || part.type !== 'text/html') return brut;
-  return brut
-    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (e) => ENTITES[e] ?? e);
+  return enTexte(brut).replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (e) => ENTITES[e] ?? e);
 }
 
 const extraitDe = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -205,7 +209,7 @@ export async function historique(
 }
 
 // The raw header block as name/value pairs (folded lines joined).
-const entetes = (m: FetchMessageObject): EnTetes =>
+export const entetes = (m: FetchMessageObject): EnTetes =>
   (m.headers?.toString('utf8') ?? '')
     .replace(/\r?\n[ \t]+/g, ' ')
     .split(/\r?\n/)

@@ -9,7 +9,9 @@ import {
   fetchImagesMail,
   marquerSansReponse,
   type Adresse,
+  type ClaudeMail,
   type ConversationMail,
+  type GesteMail,
   type LibelleMail,
   type LigneMail,
   type MessageMail,
@@ -17,15 +19,22 @@ import {
   type RedactionMail,
 } from '../../messages.js';
 import { CorpsHtml, CorpsTexte } from './Corps.js';
+import { DemandeClaude } from './DemandeClaude.js';
 import { Etiquette } from './Etiquette.js';
-import { Silhouettes } from './Liste.js';
+import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
+import { effet, enAttente, quitte } from './gestesMails.js';
+import { quandRevient } from './inbox/regles.js';
+import { Silhouettes, Suivi } from './Liste.js';
 import { adresseMail } from './onglets.js';
 import { Ecrit } from './redaction/Ecrit.js';
+import { gardienDe } from './redaction/gardien.js';
+import { estVide } from './redaction/nettoyer.js';
 import { Redaction } from './redaction/Redaction.js';
 import { seModifie, type Envois } from './redaction/useEnvois.js';
 import { sansContenu } from './redaction/useRedaction.js';
 import { aUnRetard, Volet } from './Volet.js';
 import { useFiche, useVolet } from './useFiche.js';
+import type { Gestes } from './useGestes.js';
 import { useTouches } from './useTouches.js';
 import { imagesDistantes, initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
 
@@ -41,11 +50,18 @@ type Props = {
   tour: number;
   retour: string;
   envois: Envois;
+  gestes: Gestes;
+  // La boîte se classe d'ici.
+  possible: boolean;
+  onAide: () => void;
+  // Classer à l'avenir les mails de cette adresse.
+  onFiltrer: (de: string) => void;
   onSuivante: () => void;
   onChange: () => void;
 };
 // Conversations restantes à partir desquelles la suite de la liste se charge.
 const AVANCE = 3;
+const estReponse = (r: RedactionMail) => r.mode === 'repondre' || r.mode === 'tous';
 
 export function Lecture({
   slug,
@@ -57,6 +73,10 @@ export function Lecture({
   tour,
   retour,
   envois,
+  gestes,
+  possible,
+  onAide,
+  onFiltrer,
   onSuivante,
   onChange,
 }: Props) {
@@ -71,6 +91,9 @@ export function Lecture({
   // Refermés par le pilote : ils ne se rouvrent pas tout seuls à la relecture suivante.
   const [refermes, setRefermes] = useState<string[]>([]);
   const [muette, setMuette] = useState(false);
+  const [vide, setVide] = useState(true);
+  // Compte les textes venus de Claude : chacun repart d'un éditeur neuf.
+  const [arrivee, setArrivee] = useState(0);
   const boutonFiche = useRef<HTMLButtonElement>(null);
   const titre = useRef<HTMLHeadingElement>(null);
   const defile = useRef<HTMLDivElement>(null);
@@ -113,6 +136,11 @@ export function Lecture({
   }, [affichee]);
 
   const rang = ordre.findIndex((l) => l.id === id);
+  // Lue, elle peut quitter la liste des non lus : ses voisines restent les mêmes.
+  const dernierRang = useRef(-1);
+  if (rang >= 0) dernierRang.current = rang;
+  const precedente = ordre[(rang >= 0 ? rang : dernierRang.current) - 1];
+  const suivante = rang >= 0 ? ordre[rang + 1] : ordre[dernierRang.current];
   const presqueAuBout = encore && rang >= 0 && rang >= ordre.length - AVANCE;
   useEffect(() => {
     if (presqueAuBout) onSuivante();
@@ -133,9 +161,41 @@ export function Lecture({
   const aller = (l: LigneMail | undefined) => {
     if (l) location.hash = adresseMail(slug, l.id);
   };
+  /* ---------- Classer ---------- */
+  const barre = useRef<HTMLDivElement>(null);
+  const { faire } = gestes;
+  const classer = useCallback(
+    (ligne: LigneMail, geste: GesteMail, muet?: boolean) => {
+      // Une relecture déjà partie montrerait encore l'ancien état.
+      jeton.current += 1;
+      setLue((l) => l && { ...l, ligne: effet(l.ligne, geste) });
+      void faire([ligne], geste, muet).then((tenu) => {
+        if (!tenu) void charger();
+      });
+    },
+    [faire, charger],
+  );
+  const marquee = useRef('');
+  const ranger = (geste: GesteMail) => {
+    if (!lue) return;
+    // Déjà vue sous ses yeux : l'afficher encore un instant ne la relit pas.
+    if (geste.geste === 'non_lu') marquee.current = lue.ligne.dernierLe;
+    classer(lue.ligne, geste);
+    if (geste.geste === 'non_lu' || (quitte(geste) && !suivante)) location.hash = retour;
+    else if (quitte(geste)) aller(suivante);
+  };
+  // Lue dès qu'elle s'affiche, une fois par dernier mail : « non lu » demandé ensuite reste.
+  const aMarquer = possible && lue?.ligne.nonLu ? lue.ligne : null;
+  useEffect(() => {
+    if (!aMarquer || marquee.current === aMarquer.dernierLe) return;
+    marquee.current = aMarquer.dernierLe;
+    classer(aMarquer, { geste: 'lu' }, true);
+  }, [aMarquer, classer]);
+
   /* ---------- Écrire ---------- */
   const { reprise, repris, jete } = envois;
   const redactions = lue?.redactions.filter((r) => !jete(r)) ?? [];
+  const setClaude = (suivant: ClaudeMail | null) => setLue((l) => l && { ...l, claude: suivant });
   const remplacer = (r: RedactionMail) =>
     setLue(
       (l) =>
@@ -165,6 +225,40 @@ export function Lecture({
     [relireBientot],
   );
   const laissee = ouverte ? undefined : redactions.find(seModifie);
+
+  /* ---------- Claude ---------- */
+  const claude = lue?.claude ?? null;
+  const reponse = [ouverte?.r, ...redactions].find((r) => r && seModifie(r) && estReponse(r));
+  const attendClaude = claude?.enCours ?? false;
+  const ailleurs = useRef(false);
+  ailleurs.current = ouverte !== null && !estReponse(ouverte.r);
+  const prendre = useCallback(
+    (c: ConversationMail, remplacee = false) => {
+      const r = c.redactions.find((x) => seModifie(x) && estReponse(x));
+      // Quelques mots au pilote, sans rien rédiger : son texte n'a pas bougé.
+      if (!r || !(r.claude || remplacee)) return;
+      gardienDe(slug, r.id).oublier();
+      setRefermes((x) => x.filter((y) => y !== r.id));
+      // Un transfert s'écrit : la réponse attend qu'il soit fini ou refermé.
+      if (ailleurs.current) return;
+      // Le pilote écrit peut-être ailleurs : le clavier ne lui est repris que s'il attendait ici.
+      const actif = document.activeElement;
+      setEcrite({
+        r,
+        auto: !actif || actif === document.body || actif.closest('.inbox-demande') !== null,
+      });
+      setArrivee((n) => n + 1);
+    },
+    [slug],
+  );
+  // La réponse arrive par cette relecture ou par celle de la boîte.
+  const attendait = useRef(false);
+  // Avant l'affichage : sinon la réponse s'ouvrirait deux fois de suite.
+  useLayoutEffect(() => {
+    if (attendait.current && lue?.claude && !attendClaude && !lue.claude.erreur) prendre(lue);
+    attendait.current = attendClaude;
+  }, [lue, attendClaude, prendre]);
+
   const cible = lue?.messages.filter((m) => !m.brouillon).at(-1);
   const ecrire = async (mode: ModeRedaction) => {
     if (!cible) return;
@@ -193,11 +287,23 @@ export function Lecture({
   useTouches(true, (touche) => {
     const mode = { r: 'repondre', a: plusieurs ? 'tous' : 'repondre', f: 'transferer' }[touche];
     if (mode) {
-      if (!ouverte) void ecrire(mode as ModeRedaction);
+      if (!ouverte && (!attendClaude || mode === 'transferer')) void ecrire(mode as ModeRedaction);
       return true;
     }
     if (touche === 'j' || touche === 'k') {
-      if (rang >= 0) aller(ordre[rang + (touche === 'j' ? 1 : -1)]);
+      aller(touche === 'j' ? suivante : precedente);
+      return true;
+    }
+    if (touche === 'b' || touche === 'l') {
+      const menu = barre.current?.querySelector<HTMLElement>(
+        `[data-touche="${touche.toUpperCase()}"]`,
+      );
+      menu?.click();
+      return Boolean(menu);
+    }
+    const geste = lue && gesteDeLaTouche(touche, [lue.ligne], possible);
+    if (geste) {
+      ranger(geste);
       return true;
     }
     if (touche !== 'u' && touche !== 'Escape') return false;
@@ -207,8 +313,9 @@ export function Lecture({
     return true;
   });
 
+  const auteur = lue?.messages.filter((m) => !m.deMoi && !m.brouillon && m.de).at(-1)?.de;
   const outils = (
-    <div className="mails-outils">
+    <div className="mails-outils" ref={barre}>
       <a
         className="mails-bouton"
         href={retour}
@@ -217,6 +324,28 @@ export function Lecture({
       >
         <Icon name="left" />
       </a>
+      {lue && !echec && (
+        <>
+          <GestesMail
+            lignes={[lue.ligne]}
+            libelles={libelles}
+            possible={possible}
+            creer={gestes.creer}
+            faire={ranger}
+          />
+          <AutresGestes
+            lignes={[lue.ligne]}
+            possible={possible}
+            faire={ranger}
+            onAide={onAide}
+            filtrer={
+              possible && auteur
+                ? { nom: nomDe(auteur), onClick: () => onFiltrer(auteur.adresse) }
+                : undefined
+            }
+          />
+        </>
+      )}
       <span className="mails-pousse" />
       {rang >= 0 && (
         <span className="mails-rang">
@@ -226,21 +355,21 @@ export function Lecture({
       )}
       <button
         type="button"
-        className="mails-bouton"
+        className="mails-bouton mails-voisine"
         aria-label="Conversation précédente"
-        title="Conversation précédente"
-        disabled={rang <= 0}
-        onClick={() => aller(ordre[rang - 1])}
+        title="Conversation précédente (K)"
+        disabled={!precedente}
+        onClick={() => aller(precedente)}
       >
         <Icon name="avant" />
       </button>
       <button
         type="button"
-        className="mails-bouton"
+        className="mails-bouton mails-voisine"
         aria-label="Conversation suivante"
-        title="Conversation suivante"
-        disabled={rang < 0 || rang >= ordre.length - 1}
-        onClick={() => aller(ordre[rang + 1])}
+        title="Conversation suivante (J)"
+        disabled={!suivante}
+        onClick={() => aller(suivante)}
       >
         <Icon name="apres" />
       </button>
@@ -255,7 +384,7 @@ export function Lecture({
           onClick={() => montrer(!volet)}
         >
           <Icon name="personne" />
-          Fiche
+          <span>Fiche</span>
           {enRetard && <i aria-hidden="true" />}
         </button>
       )}
@@ -274,7 +403,7 @@ export function Lecture({
           </h2>
           <p>
             {echec === 'absente'
-              ? 'Elle a été supprimée dans Gmail depuis la dernière copie.'
+              ? 'Elle a été supprimée depuis la dernière copie.'
               : 'Le serveur de l’OS n’a pas répondu.'}
           </p>
           {echec === 'absente' ? (
@@ -309,6 +438,7 @@ export function Lecture({
       type="button"
       className={`btn${fort ? ' primary' : ''}`}
       title={`${nom} (${touche})`}
+      disabled={attendClaude && mode !== 'transferer'}
       onClick={() => void ecrire(mode)}
     >
       <Icon name={icone} />
@@ -316,6 +446,7 @@ export function Lecture({
     </button>
   );
   const attend = lue.attendReponse && !retiree;
+  const maintenant = new Date();
   return (
     <>
       <section className="mails-lecture" aria-label={objetDe(ligne)}>
@@ -326,13 +457,14 @@ export function Lecture({
               <h2 ref={titre} tabIndex={-1}>
                 {objetDe(ligne)}
               </h2>
-              {ligne.suivi && (
-                <span className="mails-suivi">
-                  <Icon name="star" />
-                  <span className="sr-only">Suivi</span>
-                </span>
-              )}
+              <Suivi l={ligne} possible={possible} faire={ranger} />
               <p>
+                {enAttente(ligne, maintenant) && (
+                  <span className="mails-note attente">
+                    <Icon name="clock" />
+                    En attente, revient {quandRevient(ligne.attente!, maintenant)}
+                  </span>
+                )}
                 {libelles
                   .filter((l) => ligne.libelles.includes(l.id))
                   .map((l) => (
@@ -366,7 +498,7 @@ export function Lecture({
               ))}
             {ouverte && (
               <Redaction
-                key={ouverte.r.id}
+                key={`${ouverte.r.id} ${arrivee}`}
                 slug={slug}
                 depart={ouverte.r}
                 forme="reponse"
@@ -374,9 +506,12 @@ export function Lecture({
                 signatures={envois.signatures}
                 plusieurs={plusieurs}
                 auto={ouverte.auto}
+                occupe={attendClaude && estReponse(ouverte.r)}
+                onVide={setVide}
                 onPartie={(r) => {
                   setEcrite(null);
                   remplacer(r);
+                  setClaude(null);
                   titre.current?.focus({ preventScroll: true });
                   envois.partie(r);
                 }}
@@ -393,6 +528,7 @@ export function Lecture({
                 <button
                   type="button"
                   className="btn primary"
+                  disabled={attendClaude && estReponse(laissee)}
                   onClick={() => setEcrite({ r: laissee, auto: true })}
                 >
                   <Icon name="edit" />
@@ -406,7 +542,7 @@ export function Lecture({
                   {bouton('transferer', 'Transférer', 'transferer', 'F')}
                 </>
               )}
-              {messages.some((m) => m.brouillon) && (
+              {lien && messages.some((m) => m.brouillon) && (
                 <a className="btn" href={lien} target="_blank" rel="noopener noreferrer">
                   Finir le brouillon dans Gmail
                   <Icon name="external" />
@@ -427,6 +563,26 @@ export function Lecture({
                 </p>
               )}
             </div>
+            {cible && lue.contact.etat !== 'aucun' && (
+              <DemandeClaude
+                slug={slug}
+                id={id}
+                claude={claude}
+                ecrit={
+                  reponse !== undefined && !(ouverte?.r === reponse ? vide : estVide(reponse.corps))
+                }
+                longue={messages.length > 2}
+                garder={() =>
+                  reponse ? gardienDe(slug, reponse.id).garder() : Promise.resolve(true)
+                }
+                onChange={setClaude}
+                relire={(remplacee) =>
+                  void charger().then((c) => {
+                    if (c && remplacee) prendre(c, true);
+                  })
+                }
+              />
+            )}
             {muette && (
               <p role="alert" className="mails-erreur">
                 Votre réponse ne s’ouvre pas. Réessayez dans un instant.
@@ -544,7 +700,7 @@ function Message({
             <p className="mails-images">Les images jointes au texte ne se chargent pas.</p>
           )}
           {m.tronque && (
-            <p className="mails-images">Ce mail est très long, la fin se lit dans Gmail.</p>
+            <p className="mails-images">Ce mail est très long : la fin n’est pas copiée ici.</p>
           )}
           {pieces.length > 0 && (
             <ul className="mails-pieces" aria-label="Pièces jointes">

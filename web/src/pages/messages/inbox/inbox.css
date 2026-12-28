@@ -180,12 +180,24 @@
 }
 
 /* ---------- Ce qui vient d'être fait ---------- */
-.mails-annonce {
+.mails-annonce,
+.mails-annonces {
   position: absolute;
   z-index: 20;
   bottom: 12px;
   left: 10px;
   width: 204px;
+}
+/* Un envoi en cours et un rangement se montrent l'un au-dessus de l'autre. */
+.mails-annonces {
+  display: grid;
+  gap: 8px;
+}
+.mails-annonces > .mails-annonce {
+  position: static;
+  width: auto;
+}
+.mails-annonce {
   border-radius: 12px;
   background: var(--navy);
   color: #fff;
@@ -269,9 +281,15 @@
   appearance: none;
   cursor: pointer;
 }
-.inbox-case:checked {
+.inbox-case:is(:checked, :indeterminate) {
   border-color: var(--teal);
   background: var(--teal);
+}
+.inbox-case:indeterminate::after {
+  width: 9px;
+  height: 2px;
+  background: #fff;
+  content: '';
 }
 .inbox-case:checked::after {
   width: 9px;
@@ -307,10 +325,12 @@
   height: 64px;
   padding-left: 16px;
 }
-.inbox-ligne:hover {
+:is(.inbox-ligne, .mails-conv):hover {
   background: var(--surface-hover);
 }
-.inbox-ligne.choisie {
+:is(.inbox-ligne, .mails-conv).choisie {
+  /* Le gris clair ne se lit plus assez sur ce fond. */
+  --ink-3: var(--ink-2);
   background: #e6f3f0;
 }
 .main .inbox-etoile.mails-bouton {
@@ -319,6 +339,7 @@
   color: #7c8ea3;
 }
 .main .inbox-etoile.mails-bouton[aria-pressed='true'] {
+  background: none;
   color: #b87a08;
 }
 .inbox-etoile[aria-pressed='true'] svg {
@@ -330,7 +351,7 @@
   min-width: 0;
   padding: 0 16px 0 4px;
 }
-.main .inbox-ligne > a:hover {
+.main :is(.inbox-ligne, .mails-conv) > a:hover {
   background: none;
 }
 .inbox-qui,
@@ -507,32 +528,32 @@
   opacity: 0;
   pointer-events: none;
 }
-.inbox-ligne.choisie .inbox-rapides {
+.choisie .inbox-rapides {
   background: linear-gradient(90deg, transparent, #e6f3f0 24px);
 }
-.inbox-ligne:hover .inbox-rapides,
-.inbox-ligne:has(.inbox-rapides :is(:focus-visible, [aria-expanded='true'])) .inbox-rapides {
+.mails-ligne:hover .inbox-rapides,
+.mails-ligne:has(.inbox-rapides :is(:focus-visible, [aria-expanded='true'])) .inbox-rapides {
   opacity: 1;
   pointer-events: auto;
 }
-.inbox-ligne:has([aria-expanded='true']) {
+:is(.inbox-ligne, .mails-conv):has([aria-expanded='true']) {
   background: var(--surface-hover);
 }
 /* Glissée du doigt : la ligne suit, ce qu'elle va devenir se lit dessous. */
-.inbox-ligne {
+:is(.inbox-ligne, .mails-conv) {
   touch-action: pan-y;
 }
-.inbox-ligne[data-sens] {
+.mails-ligne[data-sens] {
   overflow: clip;
   background: #e3f3ec;
 }
-.inbox-ligne[data-sens='gauche'] {
+.mails-ligne[data-sens='gauche'] {
   background: #fff1d6;
 }
-.inbox-ligne[data-sens] > * {
+.mails-ligne[data-sens] > * {
   translate: var(--dx);
 }
-.inbox-ligne[data-sens]::before {
+.mails-ligne[data-sens]::before {
   position: absolute;
   left: 18px;
   color: var(--green);
@@ -540,13 +561,13 @@
   font-weight: 600;
   content: attr(data-droite);
 }
-.inbox-ligne[data-sens='gauche']::before {
+.mails-ligne[data-sens='gauche']::before {
   right: 18px;
   left: auto;
   color: var(--amber);
   content: attr(data-gauche);
 }
-.inbox-ligne[data-sens]:not([data-pret])::before {
+.mails-ligne[data-sens]:not([data-pret])::before {
   opacity: 0.6;
 }
 
@@ -737,16 +758,22 @@
 
 /* ---------- Tablette et téléphone ---------- */
 @media (max-width: 1100px) {
-  .mails-annonce {
+  .mails-annonce,
+  .mails-annonces {
     top: 12px;
     right: 12px;
     bottom: auto;
     left: 12px;
-    display: flex;
-    align-items: center;
     width: auto;
     max-width: 520px;
     margin: 0 auto;
+  }
+  .mails-annonces > .mails-annonce {
+    margin: 0;
+  }
+  .mails-annonce {
+    display: flex;
+    align-items: center;
   }
   .mails-annonce p {
     padding: 10px 14px;
@@ -767,19 +794,19 @@
     gap: 2px 10px;
     padding: 11px 14px 11px 6px;
   }
-  .inbox-ligne {
+  :is(.inbox-ligne, .mails-conv) {
     align-items: flex-start;
     height: auto;
     padding-left: 14px;
   }
-  .inbox-ligne > :is(.inbox-case, .inbox-case-vide) {
+  .mails-ligne > :is(.inbox-case, .inbox-case-vide) {
     width: 20px;
     margin-top: 13px;
   }
-  .inbox-ligne > .inbox-case {
+  .mails-ligne > .inbox-case {
     height: 20px;
   }
-  .main .inbox-ligne > .inbox-etoile.mails-bouton {
+  .main .mails-ligne > .inbox-etoile.mails-bouton {
     position: absolute;
     right: 4px;
     bottom: 4px;
@@ -1044,4 +1071,19 @@ form.inbox-consigne:focus-within {
   .inbox-liste form.inbox-consigne:not(:focus-within) .inbox-idees {
     display: none;
   }
+}
+
+/* ---------- Poser des libellés ---------- */
+.mails-libelles {
+  display: grid;
+  gap: 6px;
+  padding: 4px;
+}
+.mails-libelles-l {
+  max-height: min(320px, 44vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mails-item > .mails-pastille {
+  flex: none;
 }

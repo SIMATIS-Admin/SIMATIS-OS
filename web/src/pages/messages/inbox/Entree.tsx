@@ -3,6 +3,7 @@ import type { SujetVue } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import { corrigerSujet } from '../../../inbox.js';
 import { PastilleInstance } from '../../transfert/PastilleInstance.js';
+import { Bouton, sansDouble } from '../Boutons.js';
 import { Choix, Menu } from '../Menu.js';
 import { quandLong } from '../textes.js';
 import { useFiche, useVolet } from '../useFiche.js';
@@ -11,7 +12,6 @@ import { aUnRetard, Volet } from '../Volet.js';
 import { Contenu, Origine } from './Contenu.js';
 import { Corriger } from './Corriger.js';
 import type { Gestes } from './gestes.js';
-import { Bouton, sansDouble } from './Ligne.js';
 import { MenuAttente, MenuEcheance, MenuTache } from './MenusInbox.js';
 import { Decider, lienWeb, type Decision } from './Pied.js';
 import {

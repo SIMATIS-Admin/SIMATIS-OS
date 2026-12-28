@@ -32,6 +32,7 @@ function Ecran(p: Props) {
 }
 const ecran = (p: Props = {}) => <Ecran {...p} />;
 const page = (lignes: LigneMail[], plus: Partial<PageMails> = {}): PageMails => ({
+  revenues: [],
   aRepondre: [],
   lignes,
   suite: null,
@@ -76,7 +77,7 @@ describe('Mails', () => {
         await screen.findByRole('heading', { name: /n’est pas encore dans l’OS/ }),
       ).toBeTruthy();
       expect(document.body.textContent).toContain(
-        'L’OS en garde une copie, reliée à vos clients. Rien ne change dans Gmail.',
+        'L’OS en garde une copie, reliée à vos clients. Rien ne change dans votre boîte.',
       );
       expect(document.body.textContent).toContain('moi@exemple.example');
       expect(fetchPageMails).not.toHaveBeenCalled();
@@ -168,6 +169,9 @@ describe('Mails', () => {
 
     it('dit une seule fois ce qui se fait encore dans Gmail', async () => {
       localStorage.clear();
+      vi.mocked(fetchEtatBoite).mockResolvedValue(
+        boiteCopiee({ classement: { possible: false, raison: 'Plus tard.', enAttente: 0 } }),
+      );
       const { unmount } = render(ecran());
       expect(await screen.findByText(/en attendant, cela se fait dans Gmail/)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Compris' }));
@@ -280,7 +284,7 @@ describe('Mails', () => {
       // Le client d'abord ; sur un écran étroit, un seul libellé se voit et le compte change.
       expect(texte).toContain('ArchivéAcmeÀ lire+1+2');
       expect(texte).toContain('Pièce jointe');
-      expect(texte).toContain('Suivi');
+      expect(screen.getByRole('button', { name: 'Ne plus suivre' })).toBeTruthy();
     });
 
     it('filtre, et change d’avis d’un second appui', async () => {

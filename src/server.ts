@@ -15,6 +15,7 @@ import { startRelevePartenaires } from './partenaires/releve.js';
 import { startPartagePlan } from './plan-action/partage-minuterie.js';
 import { startEnvois } from './messages/envoi.js';
 import { startCopieMails, technique } from './messages/passage.js';
+import { startReports } from './messages/reporter.js';
 import { ouvrirBoite } from './messages/routes.js';
 import { startReleveSite } from './site/releve.js';
 import { startRelevePassations } from './diagnostic/passation.js';
@@ -98,6 +99,7 @@ let stopPlanification = () => {};
 let stopPassagesLinkedin = () => {};
 let stopCopieMails = () => {};
 let stopEnvois = () => Promise.resolve();
+let stopReports = () => Promise.resolve();
 let stopReleveSite = () => {};
 let stopPartagePlan = () => {};
 let stopReleveVma = () => {};
@@ -142,6 +144,11 @@ try {
     realWrites: config.realWrites,
     ouvrir: ouvrirBoite(db, config.secretsDir),
     onError: (err) => app.log.warn({ probleme: technique(err) }, 'mail sending pass failed'),
+  });
+  stopReports = startReports(db, {
+    realWrites: config.realWrites,
+    ouvrir: ouvrirBoite(db, config.secretsDir),
+    onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail filing pass failed'),
   });
   if (config.relaisUrl) {
     stopRelevePartenaires = startRelevePartenaires(db, {
@@ -221,7 +228,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopPlanification();
     stopPassagesLinkedin();
     stopCopieMails();
-    const envoisFinis = stopEnvois();
+    const envoisFinis = Promise.all([stopEnvois(), stopReports()]);
     stopReleveSite();
     stopPartagePlan();
     stopReleveVma();

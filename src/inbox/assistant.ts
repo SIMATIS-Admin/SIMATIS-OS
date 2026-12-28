@@ -11,6 +11,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
+import { poserReponses } from '../messages/claude.js';
 import { mettreEnAttente } from './attente.js';
 import { appliquerLot, LOT_MAX } from './lot.js';
 import { ranger, type LigneARanger } from './ranger.js';
@@ -492,8 +493,8 @@ async function rangerReponse(
       });
       continue;
     }
-    await withInstance(db, espace.id, (tx) =>
-      tx
+    await withInstance(db, espace.id, async (tx) => {
+      await tx
         .update(sujets)
         .set({
           reponsePreparee: {
@@ -506,8 +507,9 @@ async function rangerReponse(
           // texte en cours est celui des notes : il reste.
           ...(s.type === 'compte_rendu' ? {} : { brouillon: null, reponseCopieeLe: null }),
         })
-        .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, s.id))),
-    );
+        .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, s.id)));
+      await poserReponses(tx);
+    });
     bilan.faits.push(s.id);
   }
   return bilan;

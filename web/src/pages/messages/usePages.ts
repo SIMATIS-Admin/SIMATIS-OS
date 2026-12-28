@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchPageMails,
   type FiltreMails,
+  type GesteMail,
   type LigneMail,
   type PageMails,
   type VueMails,
 } from '../../messages.js';
+import { dansLaVue, effet } from './gestesMails.js';
 
 export type DemandeListe = { vue: VueMails; filtre: FiltreMails; q: string };
+// Un geste montré avant que la liste relue ne le montre. `tenu` : le serveur l'a enregistré.
+type Couche = { ids: ReadonlySet<string>; geste: GesteMail; tenu: boolean };
 type Lue = { cle: string; page: PageMails | null; pages: number; echec: boolean };
 export type Pages = {
   page: PageMails | null;
@@ -17,11 +21,16 @@ export type Pages = {
   ordre: LigneMail[];
   recharger: () => void;
   suivante: () => void;
+  // Montre un geste sans attendre. À la réponse, `finir` dit s'il tient ou s'il se défait.
+  couvrir: (ids: string[], geste: GesteMail) => (tenu: boolean) => void;
 };
 
+const toutes = (p: PageMails) => [...p.revenues, ...p.aRepondre, ...p.lignes];
+
 const reunir = (a: PageMails, b: PageMails): PageMails => {
-  const deja = new Set([...a.aRepondre, ...a.lignes].map((l) => l.id));
+  const deja = new Set(toutes(a).map((l) => l.id));
   return {
+    revenues: a.revenues,
     aRepondre: a.aRepondre,
     lignes: [...a.lignes, ...b.lignes.filter((l) => !deja.has(l.id))],
     suite: b.suite,
@@ -44,10 +53,14 @@ export function usePages(
   const courante = lue.cle === cle ? lue : null;
   const pages = useRef(1);
   pages.current = Math.max(1, courante?.pages ?? 1);
+  const couches = useRef<Couche[]>([]);
+  const [version, redessiner] = useState(0);
 
   const charger = useCallback(
     async (combien: number) => {
       const mien = ++jeton.current;
+      // Cette relecture part après leur réponse : ce qu'elle rend les contient déjà.
+      const contenues = couches.current.filter((c) => c.tenu);
       try {
         let page = await fetchPageMails(slug, { vue, filtre, q });
         let nb = 1;
@@ -55,7 +68,10 @@ export function usePages(
           page = reunir(page, await fetchPageMails(slug, { vue, filtre, q, suite: page.suite }));
           nb += 1;
         }
-        if (mien === jeton.current) setLue({ cle, page, pages: nb, echec: false });
+        if (mien !== jeton.current) return;
+        couches.current = couches.current.filter((c) => !contenues.includes(c));
+        setLue({ cle, page, pages: nb, echec: false });
+        redessiner((n) => n + 1);
       } catch {
         if (mien === jeton.current)
           setLue((l) => (l.cle === cle && l.page ? l : { cle, page: null, pages: 0, echec: true }));
@@ -98,16 +114,45 @@ export function usePages(
       });
   }, [slug, vue, filtre, q, suite]);
 
-  const page = courante?.page ?? null;
+  const couvrir = useCallback((ids: string[], geste: GesteMail) => {
+    const couche: Couche = { ids: new Set(ids), geste, tenu: false };
+    couches.current = [...couches.current, couche];
+    redessiner((n) => n + 1);
+    return (tenu: boolean) => {
+      if (tenu) couche.tenu = true;
+      else couches.current = couches.current.filter((c) => c !== couche);
+      redessiner((n) => n + 1);
+    };
+  }, []);
+  const brute = courante?.page ?? null;
+  const page = useMemo((): PageMails | null => {
+    if (!brute || couches.current.length === 0) return brute;
+    const maintenant = new Date();
+    const montrer = (lignes: LigneMail[]) =>
+      lignes.flatMap((l) => {
+        const siennes = couches.current.filter((c) => c.ids.has(l.id));
+        if (siennes.length === 0) return [l];
+        const apres = siennes.reduce((x, c) => effet(x, c.geste), l);
+        return dansLaVue(apres, { vue, filtre, q }, maintenant) ? [apres] : [];
+      });
+    return {
+      ...brute,
+      revenues: montrer(brute.revenues),
+      aRepondre: montrer(brute.aRepondre),
+      lignes: montrer(brute.lignes),
+    };
+    // `version` : les couches ne sont pas un état, elles le disent en changeant ce numéro.
+  }, [brute, version, vue, filtre, q]);
   return {
     page,
     echec: courante?.echec ?? false,
     echecSuite,
-    ordre: page ? [...page.aRepondre, ...page.lignes] : [],
+    ordre: page ? toutes(page) : [],
     recharger: () => {
       setLue({ cle: '', page: null, pages: 0, echec: false });
       void charger(1);
     },
     suivante,
+    couvrir,
   };
 }

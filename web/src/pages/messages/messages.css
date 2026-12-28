@@ -283,6 +283,32 @@
   font-weight: 600;
   letter-spacing: 0;
 }
+.mails-colonne > [role='group'] {
+  position: relative;
+}
+.main .mails-ajouter {
+  position: absolute;
+  top: 10px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.main .mails-ajouter:hover {
+  background: #e9eff5;
+  color: var(--ink);
+}
+.mails-ajouter svg {
+  width: 16px;
+  height: 16px;
+}
 .main .mails-colonne a,
 .mails-autres button {
   display: flex;
@@ -484,9 +510,33 @@
   height: 46px;
   border-bottom: 1px solid var(--line-2);
 }
+/* Une conversation : case, étoile, ce qu'elle dit ; ses gestes par-dessus la date, au survol. */
+.mails-conv {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 14px;
+  /* Maj + clic prend une suite de lignes, pas leur texte. */
+  user-select: none;
+}
+.main .mails-conv > a {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+.mails-conv > .inbox-rapides {
+  top: 4px;
+  right: 10px;
+}
+.mails-conv > .mails-suivi {
+  flex: none;
+  place-items: center;
+  width: 34px;
+}
 .main .mails-ligne a {
   display: grid;
-  grid-template-columns: 18px 172px minmax(0, 1fr) auto 72px;
+  grid-template-columns: 172px minmax(0, 1fr) auto 72px;
   align-items: center;
   gap: 14px;
   height: 100%;
@@ -561,6 +611,16 @@
 .mails-note.etroit {
   display: none;
 }
+.mails-note.attente {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--amber);
+}
+.mails-note.attente svg {
+  width: 15px;
+  height: 15px;
+}
 .mails-etiquette {
   max-width: 160px;
   padding: 1px 7px;
@@ -610,8 +670,8 @@
   color: var(--ink);
   font-size: 14px;
 }
-.mails-bandeau:last-of-type {
-  margin-bottom: 12px;
+.mails-bandeau + .mails-zone {
+  margin-top: 12px;
 }
 .mails-bandeau > div {
   flex: 1;
@@ -692,6 +752,9 @@
 }
 .mails-fil > header .mails-suivi {
   padding-top: 6px;
+}
+.main .mails-fil > header .inbox-etoile {
+  margin-top: -3px;
 }
 .mails-fil > header p {
   display: flex;
@@ -1053,7 +1116,7 @@
 
 @media (max-width: 1320px) {
   .main .mails-ligne a {
-    grid-template-columns: 18px 150px minmax(0, 1fr) auto 72px;
+    grid-template-columns: 150px minmax(0, 1fr) auto 72px;
   }
   .mails-ligne .mails-etiquette ~ .mails-etiquette,
   .mails-note.large {
@@ -1134,6 +1197,12 @@
   .mails-autres button {
     min-height: 44px;
   }
+  .main .mails-ajouter {
+    top: 2px;
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
   .mails-filtre {
     min-height: 40px;
   }
@@ -1165,11 +1234,37 @@
     -webkit-line-clamp: 2;
     white-space: normal;
   }
-  .mails-suivi {
-    grid-row: 2;
-    grid-column: 2;
-    align-self: end;
-    justify-self: end;
+  .mails-conv > .mails-suivi {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 44px;
+    height: 44px;
+  }
+  .main .mails-conv > a {
+    padding: 11px 14px 11px 6px;
+  }
+  .mails-conv .mails-quoi {
+    grid-column: 1 / -1;
+    padding-right: 34px;
+  }
+  /* La place manque : on range d'ici, on passe d'un mail à l'autre par la liste. */
+  .main .mails-voisine,
+  .mails-liste:not(.inbox-liste) > .mails-outils > .inbox-case,
+  .mails-liste:not(.inbox-liste) .inbox-compte > span,
+  .mails-fiche > span {
+    display: none;
+  }
+  .mails-lecture > .mails-outils,
+  .mails-liste:not(.inbox-liste) > .mails-outils:has(> .inbox-compte) {
+    gap: 0;
+    padding: 0 8px;
+  }
+  .main .mails-lecture .mails-fiche {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
   }
   .mails-marques {
     grid-column: 1 / -1;
@@ -1250,6 +1345,22 @@
   z-index: 2;
   bottom: 0;
   background: var(--white);
+}
+.mails-redaction[inert] {
+  opacity: 0.55;
+}
+.mails-prete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding-top: 10px;
+  color: #7b3d27;
+  font-size: 14px;
+  font-weight: 500;
+}
+.mails-fil > .inbox-demande {
+  margin-top: 14px;
 }
 .mails-redaction.survol::after {
   position: absolute;
@@ -1743,9 +1854,13 @@
   color: var(--red);
   font-weight: 600;
 }
+.main .mails-note.prete {
+  color: #7b3d27;
+  font-weight: 600;
+}
 .main .mails-ecrite > button {
   display: grid;
-  grid-template-columns: 18px 172px minmax(0, 1fr) auto 72px;
+  grid-template-columns: 50px 172px minmax(0, 1fr) auto 72px;
   align-items: center;
   gap: 14px;
   width: 100%;
@@ -1778,7 +1893,11 @@
     background: var(--navy-3);
     color: #fff;
   }
-  .mails > .mails-annonce {
+  /* Sous la barre d'outils : dessus, l'annonce cacherait le bouton du geste suivant. */
+  .mails > .mails-annonces {
+    top: 68px;
+    right: auto;
+    bottom: auto;
     left: 16px;
     width: min(320px, calc(100% - 32px));
   }
@@ -1809,7 +1928,8 @@
   /* En dessous de 16 px, iOS agrandit la page à la saisie. */
   .mails-ecrit,
   .main .mails-dest input,
-  .mails-lien-form input {
+  .mails-lien-form input,
+  .mails-libelles .input {
     font-size: 16px;
   }
   .main .mails-dest-un button {
@@ -1822,6 +1942,24 @@
   .main .mails-points {
     width: 48px;
     height: 36px;
+  }
+  .mails-pied {
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 4px 0;
+  }
+  .mails-garde {
+    min-width: 0;
+    padding: 0 4px;
+  }
+  /* « Envoyer quand même » ou un essai en cours : trop long pour tenir avec les outils. */
+  .mails-refus + .mails-pied .mails-envoyer,
+  .mails-garde[role='status'] {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+  .mails-refus + .mails-pied .mails-envoyer > .btn {
+    flex: 1;
   }
   .mails-dest {
     flex-wrap: wrap;

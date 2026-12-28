@@ -71,6 +71,7 @@ describe('Contact d’une conversation', () => {
     registerMessagesRoutes(app, {
       db: t.app.db,
       ouvrir: () => Promise.resolve(new FausseBoite()),
+      realWrites: true,
     });
   });
   beforeEach(async () => {

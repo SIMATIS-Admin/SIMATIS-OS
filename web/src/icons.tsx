@@ -86,6 +86,11 @@ const PATHS: Record<string, string> = {
   signature: '<path d="M3 17c3 0 5-9 7-9s-1 8 1 8 2-4 4-4 0 4 2 4h2"/><path d="M3 21h18"/>',
   reduire: '<path d="M5 19h14"/>',
   agrandir: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
+  mailOuvert:
+    '<path d="M2 10l10-7 10 7v9a2 2 0 01-2 2H4a2 2 0 01-2-2z"/><path d="M2.5 10.5L12 16l9.5-5.5"/>',
+  entonnoir: '<path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/>',
+  etiquette:
+    '<path d="M3 12V4a1 1 0 011-1h8l8.6 8.6a2 2 0 010 2.8l-6.2 6.2a2 2 0 01-2.8 0z"/><circle cx="7.6" cy="7.6" r="1.2"/>',
   trash:
     '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
 };

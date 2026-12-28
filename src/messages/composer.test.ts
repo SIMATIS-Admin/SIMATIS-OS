@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { signatureHtml } from '../prospection/signatures.js';
-import { composer, enveloppe, type AComposer } from './composer.js';
+import { composer, enveloppe, texteDuMail, type AComposer } from './composer.js';
 
 const PNG = Buffer.from('iVBORw0KGgo=', 'base64');
 const paul = { nom: 'Paul Fictif', adresse: 'paul@acme.example' };
@@ -36,6 +36,25 @@ const decode = (texte: string) =>
   )
     .toString('utf8')
     .replace(/\r\n/g, '\n');
+
+describe('Texte d’un mail', () => {
+  it.each([
+    ['<p>Bonjour,</p><p>À jeudi.<br>Marc</p>', 'Bonjour,\n\nÀ jeudi.\nMarc'],
+    ['<ul><li>Un</li><li>Deux</li></ul><div>Trois</div>quatre', 'Un\nDeux\nTrois\nquatre'],
+    ['<style>p { color: red }</style>Prix&nbsp;: 3 &lt; 5 &amp; <b>2</b>', 'Prix : 3 < 5 & 2'],
+  ])('garde les lignes de %s', (html, texte) => {
+    expect(texteDuMail(html)).toBe(texte);
+  });
+
+  it.each([['<'], ['<style'], ['<style>'], ['<script>'], ['<p '], ['\n'], [' ']])(
+    'lit sans s’éterniser un mail fabriqué avec %j',
+    (motif) => {
+      const debut = performance.now();
+      texteDuMail(motif.repeat(Math.ceil(200_000 / motif.length)));
+      expect(performance.now() - debut).toBeLessThan(500);
+    },
+  );
+});
 
 describe('Composition d’un mail', () => {
   it('porte ses en-têtes, une version texte et une version HTML', async () => {

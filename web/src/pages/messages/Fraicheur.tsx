@@ -54,8 +54,7 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
             {etat.nonCopies > 0 && (
               <>
                 <br />
-                {pluriel(etat.nonCopies, 'mail non copié', 'mails non copiés')}, à lire dans Gmail.
-                L’OS réessaie seul.
+                {pluriel(etat.nonCopies, 'mail non copié', 'mails non copiés')}. L’OS réessaie seul.
               </>
             )}
           </p>
@@ -97,7 +96,7 @@ function Effacer({ boite, onClose }: { boite: Boite; onClose: () => void }) {
   };
   return (
     <Modal title="Effacer la copie ?" onClose={onClose}>
-      <p>La copie sera effacée de l’OS. Vos mails restent dans Gmail.</p>
+      <p>La copie sera effacée de l’OS. Vos mails restent dans votre boîte.</p>
       {refus && (
         <p role="alert" className="mails-erreur">
           {refus}

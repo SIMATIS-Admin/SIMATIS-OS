@@ -20,6 +20,8 @@ type Props = {
 // Sans cette couche du navigateur, le menu reste affiché à sa place, dans la page.
 const COUCHE = 'showPopover' in HTMLElement.prototype ? 'manual' : undefined;
 const ACTIFS = 'input, select, button:not(:disabled), a';
+const SAISIE = 'input:not([type="checkbox"])';
+const auDoigt = () => window.matchMedia?.('(hover: none)').matches ?? false;
 
 // Un seul comportement de menu : flèches, Échap, clic au-dehors, retour du clavier sur le bouton.
 // Posé dans la couche du dessus : la liste qui défile dessous ne le coupe jamais.
@@ -55,7 +57,9 @@ export function Menu({
     const y = dessous ? b.bottom + 6 : b.top - h - 6;
     p.style.left = `${Math.max(8, Math.min(x, innerWidth - l - 8))}px`;
     p.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
-    p.querySelector<HTMLElement>(ACTIFS)?.focus();
+    // Le clavier du téléphone cacherait le menu avant qu'on l'ait lu.
+    const actifs = [...p.querySelectorAll<HTMLElement>(ACTIFS)];
+    actifs.find((x) => !auDoigt() || !x.matches(SAISIE))?.focus();
   }, [ouvert, droite]);
 
   useEffect(() => {
@@ -74,7 +78,10 @@ export function Menu({
     };
     // La liste a bougé dessous : le menu ne serait plus à sa place.
     const bouge = (e: Event) => {
-      if (e.target instanceof Node && !panneau.current?.contains(e.target)) setOuvert(false);
+      // Au doigt, le clavier qui s'ouvre ou se ferme déplace la page entière.
+      if (auDoigt() && !(e.target instanceof Element)) return;
+      if (e.target instanceof Node && panneau.current?.contains(e.target)) return;
+      setOuvert(false);
     };
     document.addEventListener('pointerdown', dehors, true);
     window.addEventListener('resize', bouge);
@@ -98,7 +105,8 @@ export function Menu({
           return fermer();
         }
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        if (e.target instanceof HTMLInputElement) return;
+        // Dans un champ de date, les flèches changent la date.
+        if (e.target instanceof HTMLInputElement && e.target.type === 'date') return;
         e.preventDefault();
         const actifs = [...(panneau.current?.querySelectorAll<HTMLElement>(ACTIFS) ?? [])];
         const ici = actifs.indexOf(document.activeElement as HTMLElement);
@@ -111,6 +119,7 @@ export function Menu({
         type="button"
         className={classe}
         aria-label={nom}
+        data-touche={touche}
         title={contenu ? undefined : touche ? `${nom} (${touche})` : nom}
         aria-expanded={ouvert}
         aria-controls={ouvert ? id : undefined}

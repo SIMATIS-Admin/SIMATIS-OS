@@ -1,17 +1,22 @@
-import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import { entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { enTexte } from '../mail/en-texte.js';
 import {
   mailConversations,
+  mailDossiers,
   mailLibelles,
   mailMessageLibelles,
   mailMessages,
   mailPieces,
+  mailRedactions,
   type Boite,
 } from './schema.js';
-import type { Adresse, Emplacement, LibelleLu, MessageLu } from './types.js';
+import type { Adresse, Emplacement, EtatLu, LibelleLu, MessageLu } from './types.js';
 
+// Clé d'un libellé créé dans l'OS, tant qu'aucun dossier ne lui correspond chez le fournisseur.
+export const SANS_DOSSIER = 'os:';
 const MAX_CORPS = 1_000_000;
 const MAX_RECHERCHE = 200_000;
 // Un index refuse les valeurs trop longues : 800 caractères tiennent même accentués.
@@ -25,34 +30,6 @@ const adresse = (a: Adresse): Adresse => ({
   nom: enTete(a.nom),
   adresse: propre(a.adresse, MAX_EN_TETE),
 });
-
-const EN_LIGNE = ['b', 'i', 'u', 'em', 'strong', 'span', 'a', 'font'];
-
-// Un seul parcours, jamais d'expression qui repart de chaque « < » : un mail fabriqué exprès
-// bloquerait tout l'OS pendant des minutes.
-export function enTexte(html: string): string {
-  const morceaux: string[] = [];
-  let ici = 0;
-  while (ici < html.length) {
-    const ouvre = html.indexOf('<', ici);
-    const ferme = ouvre < 0 ? -1 : html.indexOf('>', ouvre);
-    if (ferme < 0) {
-      morceaux.push(html.slice(ici));
-      break;
-    }
-    morceaux.push(html.slice(ici, ouvre));
-    const nom = /^<\/?([a-z0-9]+)/i.exec(html.slice(ouvre, ouvre + 12))?.[1]?.toLowerCase() ?? '';
-    if (!EN_LIGNE.includes(nom)) morceaux.push(' ');
-    ici = ferme + 1;
-    if ((nom === 'style' || nom === 'script') && html[ouvre + 1] !== '/') {
-      const fin = new RegExp(`</${nom}`, 'gi');
-      fin.lastIndex = ici;
-      const suite = fin.exec(html) ? html.indexOf('>', fin.lastIndex) : -1;
-      ici = suite < 0 ? html.length : suite + 1;
-    }
-  }
-  return morceaux.join('').replace(/&nbsp;/g, ' ');
-}
 
 // Mots nus, sans accents ni ponctuation : la même règle pour ce qui est rangé et ce qui est cherché.
 export const normaliser = (texte: string): string =>
@@ -78,6 +55,141 @@ function texteDeRecherche(m: MessageLu): string {
     .toWellFormed();
 }
 
+const duMail = (boite: Boite) =>
+  and(eq(mailMessages.instanceId, currentInstance), eq(mailMessages.boiteId, boite.id));
+
+async function idsDesLibelles(tx: Tx, boite: Boite): Promise<Map<string, string>> {
+  const lignes = await tx
+    .select({ id: mailLibelles.id, cle: mailLibelles.cle })
+    .from(mailLibelles)
+    .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.boiteId, boite.id)));
+  return new Map(lignes.map((l) => [l.cle, l.id]));
+}
+
+async function poserLibelles(
+  tx: Tx,
+  ids: Map<string, string>,
+  messageId: string,
+  { libelles, libellesQuittes }: Pick<MessageLu, 'libelles' | 'libellesQuittes'>,
+): Promise<void> {
+  const connus = (cles: string[]) => [...new Set(cles)].flatMap((cle) => ids.get(cle) ?? []);
+  const quittes = libellesQuittes && connus(libellesQuittes);
+  if (quittes?.length !== 0)
+    await tx
+      .delete(mailMessageLibelles)
+      .where(
+        and(
+          eq(mailMessageLibelles.messageId, messageId),
+          ...(quittes ? [inArray(mailMessageLibelles.libelleId, quittes)] : []),
+        ),
+      );
+  const poses = connus(libelles);
+  if (poses.length > 0)
+    await tx
+      .insert(mailMessageLibelles)
+      .values(poses.map((libelleId) => ({ instanceId: currentInstance, messageId, libelleId })))
+      .onConflictDoNothing();
+}
+
+// Une réponse a relié deux conversations : la première garde tout, choix du pilote compris.
+async function fusionner(tx: Tx, vers: string, depuis: string[]): Promise<void> {
+  const choix = await tx
+    .select()
+    .from(mailConversations)
+    .where(inArray(mailConversations.id, [vers, ...depuis]));
+  const [garde, ...autres] = choix.sort((a, b) => Number(b.id === vers) - Number(a.id === vers));
+  if (!garde) return;
+  const premier = <K extends 'sansReponseAt' | 'attenteAt' | 'attenteJusqua' | 'contactId'>(k: K) =>
+    [garde, ...autres].find((c) => c[k] !== null)?.[k] ?? null;
+  await tx
+    .update(mailConversations)
+    .set({
+      sansReponseAt: premier('sansReponseAt'),
+      attenteAt: premier('attenteAt'),
+      attenteJusqua: premier('attenteJusqua'),
+      contactId: premier('contactId'),
+    })
+    .where(eq(mailConversations.id, vers));
+  await tx
+    .update(mailMessages)
+    .set({ conversationId: vers })
+    .where(inArray(mailMessages.conversationId, depuis));
+  await tx
+    .update(mailRedactions)
+    .set({ conversationId: vers })
+    .where(inArray(mailRedactions.conversationId, depuis));
+}
+
+// Un fournisseur sans conversations : celle du mail cité, à défaut celle d'un mail qui cite le même,
+// à défaut celle des réponses arrivées avant lui. Rend null si rien ne le relie.
+async function conversationRetrouvee(
+  tx: Tx,
+  boite: Boite,
+  m: MessageLu,
+): Promise<{ id: string; absorbees: string[] } | null> {
+  const cites = [m.enReponseA, ...m.references.toReversed()].flatMap((r) => enTete(r) ?? []);
+  const lui = enTete(m.messageId);
+  const ids = [...cites, ...(lui ? [lui] : [])];
+  const voisins = await tx
+    .select({
+      cle: mailMessages.cle,
+      messageId: mailMessages.messageId,
+      racine: mailMessages.racine,
+      enReponseA: mailMessages.enReponseA,
+      conversationId: mailMessages.conversationId,
+    })
+    .from(mailMessages)
+    .where(
+      and(
+        duMail(boite),
+        or(
+          eq(mailMessages.cle, m.cle),
+          ...(cites.length > 0 ? [inArray(mailMessages.messageId, cites)] : []),
+          ...(ids.length > 0 ? [inArray(mailMessages.racine, ids)] : []),
+          ...(lui ? [eq(mailMessages.enReponseA, lui)] : []),
+        ),
+      ),
+    )
+    .orderBy(asc(mailMessages.recuLe));
+  const deja = voisins.find((v) => v.cle === m.cle);
+  if (deja) return { id: deja.conversationId, absorbees: [] };
+  const enfants = lui ? voisins.filter((v) => v.racine === lui || v.enReponseA === lui) : [];
+  const parent =
+    cites.flatMap((c) => voisins.find((v) => v.messageId === c) ?? [])[0] ??
+    voisins.find((v) => v.racine && cites.includes(v.racine));
+  const id = (parent ?? enfants[0])?.conversationId;
+  if (!id) return null;
+  const absorbees = [...new Set(enfants.map((e) => e.conversationId))].filter((c) => c !== id);
+  return { id, absorbees };
+}
+
+const GESTE = {
+  aPousserAt: mailMessages.aPousserAt,
+  aDeplacer: mailMessages.aDeplacer,
+  emplacements: mailMessages.emplacements,
+};
+type Geste = { aPousserAt: Date | null; aDeplacer: boolean; emplacements: Emplacement[] };
+
+const deplace = (connu?: Geste) =>
+  connu !== undefined && connu.aPousserAt !== null && connu.aDeplacer;
+
+// Ce que la copie retient de l'état lu. Un geste pas encore reporté l'emporte, sur ce qu'il a changé.
+function etatRetenu(
+  lu: Pick<EtatLu, 'lu' | 'suivi' | 'emplacements'>,
+  connu?: Geste,
+): Partial<Pick<EtatLu, 'lu' | 'suivi' | 'emplacements'>> {
+  if (deplace(connu)) return {};
+  // Jeté, un brouillon le reste : le dossier de la corbeille ne le dit plus.
+  const brouillonJete =
+    lu.emplacements.includes('corbeille') && connu?.emplacements.includes('brouillons');
+  return {
+    emplacements: brouillonJete
+      ? [...new Set<Emplacement>([...lu.emplacements, 'brouillons'])]
+      : lu.emplacements,
+    ...(connu?.aPousserAt ? {} : { lu: lu.lu, suivi: lu.suivi }),
+  };
+}
+
 // Range ou met à jour des messages ; rend les conversations touchées, à passer à `recalculer`.
 export async function rangerMessages(
   tx: Tx,
@@ -88,23 +200,17 @@ export async function rangerMessages(
   if (lus.length === 0) return [];
   const base = { instanceId: currentInstance, boiteId: boite.id };
   const touchees = new Set<string>();
-  const libelles = new Map(
-    (
-      await tx
-        .select({ id: mailLibelles.id, cle: mailLibelles.cle })
-        .from(mailLibelles)
-        .where(
-          and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.boiteId, boite.id)),
-        )
-    ).map((l) => [l.cle, l.id]),
-  );
+  const libelles = await idsDesLibelles(tx, boite);
   const avant = await tx
-    .select({ conversationId: mailMessages.conversationId })
+    .select({
+      cle: mailMessages.cle,
+      conversationId: mailMessages.conversationId,
+      ...GESTE,
+    })
     .from(mailMessages)
     .where(
       and(
-        eq(mailMessages.instanceId, currentInstance),
-        eq(mailMessages.boiteId, boite.id),
+        duMail(boite),
         inArray(
           mailMessages.cle,
           lus.map((m) => m.cle),
@@ -113,23 +219,34 @@ export async function rangerMessages(
     );
   // Un message peut changer de fil chez le fournisseur : l'ancien se recalcule aussi.
   for (const a of avant) touchees.add(a.conversationId);
+  const connus = new Map(avant.map((a) => [a.cle, a]));
 
   for (const m of lus) {
-    const [conversation] = await tx
-      .insert(mailConversations)
-      .values({ ...base, cleFil: m.cleFil, dernierAt: m.recuLe })
-      .onConflictDoUpdate({
-        target: [mailConversations.boiteId, mailConversations.cleFil],
-        set: { updatedAt: maintenant },
-      })
-      .returning({ id: mailConversations.id });
+    const connu = connus.get(m.cle);
+    const retrouvee = m.cleFil === null ? await conversationRetrouvee(tx, boite, m) : null;
+    if (retrouvee && retrouvee.absorbees.length > 0) {
+      await fusionner(tx, retrouvee.id, retrouvee.absorbees);
+      for (const id of retrouvee.absorbees) touchees.add(id);
+    }
+    const [conversation] = retrouvee
+      ? [retrouvee]
+      : await tx
+          .insert(mailConversations)
+          .values({ ...base, cleFil: m.cleFil ?? m.cle, dernierAt: m.recuLe })
+          .onConflictDoUpdate({
+            target: [mailConversations.boiteId, mailConversations.cleFil],
+            set: { updatedAt: maintenant },
+          })
+          .returning({ id: mailConversations.id });
     if (!conversation) throw new Error('Conversation non rangée');
     touchees.add(conversation.id);
+    const etat = { lu: m.lu, suivi: m.suivi, emplacements: m.emplacements };
     const valeurs = {
       conversationId: conversation.id,
       messageId: enTete(m.messageId),
       enReponseA: enTete(m.enReponseA),
       references: m.references.slice(-50).map((r) => propre(r, MAX_EN_TETE)),
+      racine: enTete(m.references[0] ?? m.enReponseA),
       de: m.de && adresse(m.de),
       a: m.a.map(adresse),
       cc: m.cc.map(adresse),
@@ -141,22 +258,21 @@ export async function rangerMessages(
       html: m.html === null ? null : propre(m.html, MAX_CORPS),
       tronque: m.tronque || [m.texte, m.html].some((c) => (c?.length ?? 0) > MAX_CORPS),
       automatique: m.automatique,
-      lu: m.lu,
-      suivi: m.suivi,
-      emplacements: m.emplacements,
       vuAt: maintenant,
       recherche: texteDeRecherche(m),
       updatedAt: maintenant,
     };
     const [ligne] = await tx
       .insert(mailMessages)
-      .values({ ...base, cle: m.cle, ...valeurs })
-      .onConflictDoUpdate({ target: [mailMessages.boiteId, mailMessages.cle], set: valeurs })
+      .values({ ...base, cle: m.cle, ...valeurs, ...etat })
+      .onConflictDoUpdate({
+        target: [mailMessages.boiteId, mailMessages.cle],
+        set: { ...valeurs, ...etatRetenu(m, connu) },
+      })
       .returning({ id: mailMessages.id });
     if (!ligne) throw new Error('Message non rangé');
     const duMessage = { instanceId: currentInstance, messageId: ligne.id };
     await tx.delete(mailPieces).where(eq(mailPieces.messageId, ligne.id));
-    await tx.delete(mailMessageLibelles).where(eq(mailMessageLibelles.messageId, ligne.id));
     if (m.pieces.length > 0)
       await tx.insert(mailPieces).values(
         m.pieces.map((p) => ({
@@ -168,11 +284,48 @@ export async function rangerMessages(
           cid: enTete(p.cid),
         })),
       );
-    const connus = [...new Set(m.libelles)].flatMap((cle) => libelles.get(cle) ?? []);
-    if (connus.length > 0)
-      await tx
-        .insert(mailMessageLibelles)
-        .values(connus.map((libelleId) => ({ ...duMessage, libelleId })));
+    if (!deplace(connu)) await poserLibelles(tx, libelles, ligne.id, m);
+  }
+  return [...touchees];
+}
+
+// Lu, suivi ou rangé ailleurs : le contenu ne se relit pas. Rend les conversations touchées.
+export async function rangerEtats(
+  tx: Tx,
+  boite: Boite,
+  etats: EtatLu[],
+  maintenant: Date,
+): Promise<string[]> {
+  if (etats.length === 0) return [];
+  const libelles = await idsDesLibelles(tx, boite);
+  const lignes = await tx
+    .select({
+      id: mailMessages.id,
+      cle: mailMessages.cle,
+      conversationId: mailMessages.conversationId,
+      ...GESTE,
+    })
+    .from(mailMessages)
+    .where(
+      and(
+        duMail(boite),
+        inArray(
+          mailMessages.cle,
+          etats.map((e) => e.cle),
+        ),
+      ),
+    );
+  const parCle = new Map(etats.map((e) => [e.cle, e]));
+  const touchees = new Set<string>();
+  for (const l of lignes) {
+    const e = parCle.get(l.cle)!;
+    if (deplace(l)) continue;
+    await tx
+      .update(mailMessages)
+      .set({ ...etatRetenu(e, l), vuAt: maintenant, updatedAt: maintenant })
+      .where(eq(mailMessages.id, l.id));
+    await poserLibelles(tx, libelles, l.id, e);
+    touchees.add(l.conversationId);
   }
   return [...touchees];
 }
@@ -195,7 +348,7 @@ export async function retirerMessages(tx: Tx, boite: Boite, cles: string[]): Pro
 
 // Un libellé porte souvent le nom d'un client, parfois rangé sous un autre (« Clients/Acme »). Deux
 // entreprises du même nom : aucune n'est choisie.
-async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | null> {
+export async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | null> {
   const parNom = new Map<string, string | null>();
   for (const e of await tx
     .select({ id: entreprises.id, nom: entreprises.nom })
@@ -207,24 +360,56 @@ async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | 
   return (libelle) => parNom.get(normaliser(libelle.split('/').at(-1) ?? '')) ?? null;
 }
 
-// Les libellés tels qu'ils sont chez le fournisseur : ceux qu'il n'a plus disparaissent. Le lien à
-// une entreprise appartient à l'OS et reste.
+// Un libellé créé dans l'OS prend le dossier du même nom quand il apparaît. Un dossier dont le libellé
+// a été supprimé n'en redonne pas un.
+async function adopterDossiers(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<LibelleLu[]> {
+  const oublies = await tx
+    .select({ chemin: mailDossiers.chemin })
+    .from(mailDossiers)
+    .where(
+      and(
+        eq(mailDossiers.instanceId, currentInstance),
+        eq(mailDossiers.boiteId, boite.id),
+        eq(mailDossiers.oublie, true),
+      ),
+    );
+  const gardes = lus.filter((l) => !oublies.some((o) => o.chemin === l.cle));
+  const la = await tx
+    .select({ id: mailLibelles.id, cle: mailLibelles.cle, nom: mailLibelles.nom })
+    .from(mailLibelles)
+    .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.boiteId, boite.id)));
+  const connus = new Set(la.map((l) => l.cle));
+  for (const l of gardes) {
+    const sien = la.find(
+      (x) => x.cle.startsWith(SANS_DOSSIER) && x.nom.toLowerCase() === l.nom.toLowerCase(),
+    );
+    if (sien && !connus.has(l.cle))
+      await tx.update(mailLibelles).set({ cle: l.cle }).where(eq(mailLibelles.id, sien.id));
+  }
+  return gardes;
+}
+
+// Les libellés tels qu'ils sont chez Gmail : ceux qu'il n'a plus disparaissent. Chez Infomaniak, où un
+// dossier n'est qu'un reflet du libellé, l'OS garde les siens. Le lien à une entreprise reste toujours.
 export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<void> {
   const deLaBoite = and(
     eq(mailLibelles.instanceId, currentInstance),
     eq(mailLibelles.boiteId, boite.id),
   );
-  await tx.delete(mailLibelles).where(
-    lus.length > 0
-      ? and(
-          deLaBoite,
-          notInArray(
-            mailLibelles.cle,
-            lus.map((l) => l.cle),
-          ),
-        )
-      : deLaBoite,
-  );
+  const aGarder = boite.fournisseur === 'infomaniak';
+  if (aGarder) lus = await adopterDossiers(tx, boite, lus);
+  if (!aGarder)
+    await tx.delete(mailLibelles).where(
+      lus.length > 0
+        ? and(
+            deLaBoite,
+            notInArray(
+              mailLibelles.cle,
+              lus.map((l) => l.cle),
+            ),
+          )
+        : deLaBoite,
+    );
   if (lus.length === 0) return;
   const connus = new Set(
     (await tx.select({ cle: mailLibelles.cle }).from(mailLibelles).where(deLaBoite)).map(
@@ -234,28 +419,28 @@ export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Pr
   const entrepriseDe = lus.every((l) => connus.has(l.cle))
     ? () => null
     : await entreprisesParNom(tx);
-  await tx
-    .insert(mailLibelles)
-    .values(
-      lus.map((l) => ({
-        instanceId: currentInstance,
-        boiteId: boite.id,
-        cle: l.cle,
-        nom: propre(l.nom, 300),
-        fond: l.fond,
-        encre: l.encre,
-        entrepriseId: connus.has(l.cle) ? null : entrepriseDe(l.nom),
-      })),
-    )
-    .onConflictDoUpdate({
-      target: [mailLibelles.boiteId, mailLibelles.cle],
-      set: {
-        nom: sql`excluded.nom`,
-        fond: sql`excluded.fond`,
-        encre: sql`excluded.encre`,
-        updatedAt: new Date(),
-      },
-    });
+  const ajout = tx.insert(mailLibelles).values(
+    lus.map((l) => ({
+      instanceId: currentInstance,
+      boiteId: boite.id,
+      cle: l.cle,
+      nom: propre(l.nom, 300),
+      fond: l.fond,
+      encre: l.encre,
+      entrepriseId: connus.has(l.cle) ? null : entrepriseDe(l.nom),
+    })),
+  );
+  await (aGarder
+    ? ajout.onConflictDoNothing()
+    : ajout.onConflictDoUpdate({
+        target: [mailLibelles.boiteId, mailLibelles.cle],
+        set: {
+          nom: sql`excluded.nom`,
+          fond: sql`excluded.fond`,
+          encre: sql`excluded.encre`,
+          updatedAt: new Date(),
+        },
+      }));
 }
 
 // Un message jeté ou indésirable ne compte plus dans une conversation qui en garde d'autres.
@@ -293,6 +478,24 @@ export async function recalculer(tx: Tx, boite: Boite, conversations: string[]):
       ),
     )
     .orderBy(asc(mailMessages.recuLe), asc(mailMessages.createdAt));
+  const enAttente = new Map(
+    (
+      await tx
+        .select({
+          id: mailConversations.id,
+          depuis: mailConversations.attenteAt,
+          jusqua: mailConversations.attenteJusqua,
+        })
+        .from(mailConversations)
+        .where(
+          and(
+            eq(mailConversations.instanceId, currentInstance),
+            inArray(mailConversations.id, conversations),
+            isNotNull(mailConversations.attenteJusqua),
+          ),
+        )
+    ).map((c) => [c.id, c]),
+  );
   const miennes = new Set([boite.adresse, ...boite.alias].map((a) => a.toLowerCase()));
   const estMoi = (a: Adresse | null) => a !== null && miennes.has(a.adresse);
   const vides: string[] = [];
@@ -315,6 +518,14 @@ export async function recalculer(tx: Tx, boite: Boite, conversations: string[]):
       messages.some((m) => m.emplacements.includes(e));
     const tous = (e: (typeof dernier.emplacements)[number]) =>
       messages.every((m) => m.emplacements.includes(e));
+    // Un mail reçu met fin à l'attente. Un mail du pilote, seulement s'il l'a écrit après son retour.
+    const attente = enAttente.get(id);
+    const finie =
+      attente &&
+      montres.some((m) => {
+        const limite = deMoi(m) ? attente.jusqua : attente.depuis;
+        return limite !== null && m.recuLe > limite;
+      });
     await tx
       .update(mailConversations)
       .set({
@@ -338,6 +549,7 @@ export async function recalculer(tx: Tx, boite: Boite, conversations: string[]):
         moi: montres.some(deMoi),
         dernierDeMoi: deMoi(dernier),
         attendReponse: !deMoi(dernier) && !dernier.automatique && dernier.a.some(estMoi),
+        ...(finie ? { attenteAt: null, attenteJusqua: null } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(mailConversations.instanceId, currentInstance), eq(mailConversations.id, id)));

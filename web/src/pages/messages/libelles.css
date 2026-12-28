@@ -1,0 +1,189 @@
+.libelles {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.libelles > .btn {
+  align-self: flex-start;
+}
+/* La fenêtre défile : son contenu garde sa hauteur. */
+.libelles > * {
+  flex: none;
+}
+.main .libelles h3,
+.libelles h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.libelles ul ~ h3,
+.libelles .btn ~ h3 {
+  margin-top: 18px;
+}
+.libelles > ul {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  list-style: none;
+}
+.libelles > ul > li + li {
+  border-top: 1px solid var(--line-2);
+}
+.libelles-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.libelles-ligne > p:first-of-type {
+  flex: 1 1 120px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.libelles-ligne b {
+  font-weight: 600;
+}
+.libelles small,
+.libelles-aide {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+.libelles-aide {
+  margin: 0;
+}
+.libelles-ligne .signatures-erreur {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.libelles-reglages {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+.libelles > .libelles-reglages {
+  border: 1px solid var(--line);
+}
+.libelles-reglages .field > label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.libelles-reglages .field > small {
+  display: block;
+  margin-top: 4px;
+}
+.libelles-couleurs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+.libelles-couleurs legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.libelles-couleurs label {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+.libelles-couleurs input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.libelles-couleurs span {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: #fff;
+}
+.libelles-couleurs span svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0;
+}
+.libelles-couleurs input:checked + span svg {
+  opacity: 1;
+}
+.libelles-couleurs input:focus-visible + span {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.libelles-entreprise {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+}
+.libelles-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.libelles-supprimer {
+  margin-left: auto;
+}
+.libelles-confirmer {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--amber-bg);
+  color: var(--ink);
+  font-size: 14px;
+}
+.libelles-confirmer p {
+  margin: 0;
+}
+.libelles-case {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.libelles-case input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--teal);
+}
+@media (max-width: 767px) {
+  .libelles .input {
+    font-size: 16px;
+  }
+  .libelles-couleurs label {
+    width: 44px;
+    height: 44px;
+  }
+  .libelles-case {
+    min-height: 44px;
+  }
+  .libelles-ligne .btn {
+    min-height: 44px;
+  }
+}

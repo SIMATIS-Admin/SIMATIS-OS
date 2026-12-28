@@ -10,6 +10,8 @@ export type TestImap = {
   // Drops a raw message in a folder, dated as given (IMAP searches on the arrival date).
   deposer: (dossier: string, brut: string, date: Date, flags?: string[]) => Promise<void>;
   lire: (dossier: string) => Promise<{ flags: string[]; source: string }[]>;
+  // What the owner does from another mail app.
+  avec: <T>(fn: (client: ImapFlow) => Promise<T>) => Promise<T>;
   stop: () => Promise<void>;
 };
 
@@ -46,6 +48,7 @@ export async function startImap(): Promise<TestImap> {
   });
   return {
     serveur,
+    avec,
     portSmtp: container.getMappedPort(3025),
     deposer: (dossier, brut, date, flags = []) =>
       avec(async (client) => {

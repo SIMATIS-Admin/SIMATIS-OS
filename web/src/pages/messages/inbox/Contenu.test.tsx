@@ -88,17 +88,36 @@ describe('Inbox : ce que montre chaque nature', () => {
       type: 'mail_a_repondre',
       origine: 'messagerie',
       lien: 'https://mail.exemple.example/m1',
-      conversation: 'c1',
     });
-    expect(
-      screen
-        .getByRole('link', { name: 'Lire la conversation dans vos mails' })
-        .getAttribute('href'),
-    ).toBe('#/simatis/messages/mail/c1');
     expect(principal().textContent).toContain('Répondre dans Gmail');
     expect(principal().getAttribute('href')).toBe('https://mail.exemple.example/m1');
     fireEvent.click(bouton('C’est déjà fait', pied()));
     expect(await partie(s, '/ranger')).toEqual({ lignes: [{ id: 'a', rangement: 'fait' }] });
+  });
+
+  it('mail copié dans l’OS : la réponse se relit et part des mails', async () => {
+    const mail: Partial<SujetVue> = {
+      type: 'mail_a_repondre',
+      origine: 'messagerie',
+      lien: 'https://mail.exemple.example/m1',
+      conversation: 'c1',
+    };
+    await ouvrir(mail);
+    expect(principal().textContent).toBe('Répondre');
+    expect(principal().getAttribute('href')).toBe('#/simatis/messages/mail/c1');
+    expect(document.body.textContent).not.toContain('Gmail');
+    cleanup();
+    await ouvrir({
+      ...mail,
+      reponsePreparee: preparee({ lienBrouillon: 'https://mail.exemple.example/b1' }),
+    });
+    expect(principal().textContent).toBe('Relire et envoyer');
+    expect(principal().getAttribute('href')).toBe('#/simatis/messages/mail/c1');
+    // Le texte se corrige là où il part.
+    expect(texte('Votre réponse').readOnly).toBe(true);
+    expect(texte('Votre réponse').value).toBe('Bonjour Camille, jeudi me va.');
+    expect(bouton('C’est déjà fait', pied())).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Gmail');
   });
 
   it('LinkedIn : copier et ouvrir, puis attendre la confirmation, même après un rechargement', async () => {

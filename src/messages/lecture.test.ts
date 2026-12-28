@@ -15,13 +15,14 @@ import {
   colonne,
   conversation,
   pageMails,
-  relierLibelle,
   sansReponse,
   type Colonne,
   type ConversationVue,
   type PageMails,
   type VueMails,
 } from './lecture.js';
+import { registerGestesRoutes } from './gestes.routes.js';
+import { modifierLibelle } from './libelles.js';
 import { boiteDe, creerBoite } from './passage.js';
 import { registerMessagesRoutes } from './routes.js';
 import type { LibelleLu, MessageLu } from './types.js';
@@ -67,7 +68,7 @@ describe('Lecture des mails', () => {
     return rows[0]!.id;
   };
   const appeler = (
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PATCH',
     suite: string,
     payload?: object,
     slug = 'siege',
@@ -79,7 +80,12 @@ describe('Lecture des mails', () => {
     autre = await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
     secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-lecture-mails-'));
     app = Fastify();
-    registerMessagesRoutes(app, { db: t.app.db, ouvrir: () => Promise.resolve(source) });
+    registerGestesRoutes(app, { db: t.app.db });
+    registerMessagesRoutes(app, {
+      db: t.app.db,
+      ouvrir: () => Promise.resolve(source),
+      realWrites: true,
+    });
   });
   beforeEach(async () => {
     await t.owner.pool.query('delete from mail_boites');
@@ -107,7 +113,7 @@ describe('Lecture des mails', () => {
       ],
       [libelle('L1', 'Projets')],
     );
-    const { libelles } = await dans(colonne);
+    const { libelles } = await dans((tx) => colonne(tx, MAINTENANT));
     const vues: [VueMails, string[]][] = [
       ['boite', ['reçu']],
       ['suivis', ['suivi']],
@@ -244,7 +250,7 @@ describe('Lecture des mails', () => {
       [libelle('L1', 'Projets'), libelle('L2', 'Clients/Acme')],
     );
     const [ligne] = (await page()).lignes;
-    const { libelles } = await dans(colonne);
+    const { libelles } = await dans((tx) => colonne(tx, MAINTENANT));
     expect(ligne).toEqual({
       id: expect.any(String) as string,
       objet: 'Étude du site',
@@ -257,6 +263,9 @@ describe('Lecture des mails', () => {
       nonLu: true,
       suivi: false,
       enBoite: true,
+      spam: false,
+      corbeille: false,
+      attente: null,
       pieces: false,
       libelles: libelles.map((l) => l.id),
     });
@@ -273,7 +282,7 @@ describe('Lecture des mails', () => {
       ],
       [libelle('L1', 'Projets'), libelle('L2', 'À lire')],
     );
-    expect(await dans(colonne)).toMatchObject({
+    expect(await dans((tx) => colonne(tx, MAINTENANT))).toMatchObject({
       nonLus: 1,
       suivis: 1,
       brouillons: 1,
@@ -322,6 +331,12 @@ describe('Lecture des mails', () => {
       ],
     });
     expect(vue.lien).toBe('https://mail.google.com/mail/?authuser=moi%40exemple.example#all/f');
+    // Infomaniak n'a pas d'adresse à ouvrir : tout se fait ici.
+    await t.owner.pool.query("update mail_boites set fournisseur = 'infomaniak'");
+    const chez = await dans(async (tx) =>
+      conversation(tx, await idDe('Étude du site'), MAINTENANT),
+    );
+    expect(chez!.lien).toBeNull();
   });
 
   it('relie d’office un libellé au nom exact d’une seule entreprise, à son arrivée', async () => {
@@ -338,7 +353,10 @@ describe('Lecture des mails', () => {
     ];
     await ranger([], libelles);
     const liens = async () =>
-      (await dans(colonne)).libelles.map((l) => [l.nom, l.entreprise?.id ?? null]);
+      (await dans((tx) => colonne(tx, MAINTENANT))).libelles.map((l) => [
+        l.nom,
+        l.entreprise?.id ?? null,
+      ]);
     expect(await liens()).toEqual([
       ['Ailleurs', null],
       ['Clients/société acme', acme],
@@ -346,8 +364,8 @@ describe('Lecture des mails', () => {
       ['Projets', null],
     ]);
     // Délié à la main, ou entreprise créée plus tard : la copie ne revient pas dessus.
-    const id = (await dans(colonne)).libelles[1]!.id;
-    await dans((tx) => relierLibelle(tx, id, null));
+    const id = (await dans((tx) => colonne(tx, MAINTENANT))).libelles[1]!.id;
+    await dans((tx) => modifierLibelle(tx, id, { entrepriseId: null }));
     await f.entreprise(siege, 'Projets');
     await ranger([], libelles);
     expect((await liens()).map(([, e]) => e)).toEqual([null, null, null, null]);
@@ -397,12 +415,13 @@ describe('Lecture des mails', () => {
         await appeler('POST', `/conversations/${id}/sans-reponse`, { vuJusqua: null }, 'autre'),
         await appeler('GET', `/messages/${message}/images`, undefined, 'autre'),
         await appeler('GET', `/pieces/${laPiece}`, undefined, 'autre'),
-        await appeler('PUT', `/libelles/${leLibelle}`, { entrepriseId: null }, 'autre'),
+        await appeler('PATCH', `/libelles/${leLibelle}`, { entrepriseId: null }, 'autre'),
         // Un libellé d'ici ne se relie pas à une entreprise d'ailleurs.
-        await appeler('PUT', `/libelles/${leLibelle}`, { entrepriseId: ailleurs }),
+        await appeler('PATCH', `/libelles/${leLibelle}`, { entrepriseId: ailleurs }),
       ].map((r) => r.statusCode);
       expect(codes).toEqual([404, 404, 404, 404, 404, 404]);
       expect((await appeler('GET', '?vue=tous', undefined, 'autre')).json()).toEqual({
+        revenues: [],
         aRepondre: [],
         lignes: [],
         suite: null,
@@ -416,11 +435,14 @@ describe('Lecture des mails', () => {
     it('relie un libellé à une entreprise', async () => {
       const acme = await fabrique(t).entreprise(siege, 'Acme');
       await ranger([], [libelle('L1', 'Projets')]);
-      const { id } = (await dans(colonne)).libelles[0]!;
-      expect((await appeler('PUT', `/libelles/${id}`, { entrepriseId: acme })).statusCode).toBe(
+      const { id } = (await dans((tx) => colonne(tx, MAINTENANT))).libelles[0]!;
+      expect((await appeler('PATCH', `/libelles/${id}`, { entrepriseId: acme })).statusCode).toBe(
         204,
       );
-      expect((await dans(colonne)).libelles[0]!.entreprise).toEqual({ id: acme, nom: 'Acme' });
+      expect((await dans((tx) => colonne(tx, MAINTENANT))).libelles[0]!.entreprise).toEqual({
+        id: acme,
+        nom: 'Acme',
+      });
     });
 
     it('donne une pièce en téléchargement, quel que soit son type', async () => {
