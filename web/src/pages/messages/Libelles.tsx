@@ -265,7 +265,8 @@ function Reglages({
           onChange={(e) => setNom(e.target.value)}
         />
         <small id="libelle-aide">
-          Une barre range l’un dans l’autre : «&nbsp;Clients/Acme&nbsp;» va sous «&nbsp;Clients&nbsp;».
+          Une barre range l’un dans l’autre : «&nbsp;Clients/Acme&nbsp;» va sous
+          «&nbsp;Clients&nbsp;».
         </small>
       </div>
       <fieldset className="libelles-couleurs">
