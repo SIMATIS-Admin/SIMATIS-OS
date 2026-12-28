@@ -109,6 +109,16 @@ export async function listerSignatures(tx: Executor): Promise<SignatureVue[]> {
     .orderBy(prospectionSignatures.nom);
 }
 
+export async function signatureExiste(tx: Executor, id: string): Promise<boolean> {
+  const connue = await tx
+    .select({ id: prospectionSignatures.id })
+    .from(prospectionSignatures)
+    .where(
+      and(eq(prospectionSignatures.instanceId, currentInstance), eq(prospectionSignatures.id, id)),
+    );
+  return connue.length > 0;
+}
+
 export async function ajouterSignature(
   tx: Executor,
   entree: ImageEntrante & { nom: string },

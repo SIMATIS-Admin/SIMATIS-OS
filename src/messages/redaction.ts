@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { prospectionSignatures } from '../prospection/schema.js';
+import { citationDe } from './citation.js';
 import { boiteDe } from './passage.js';
 import {
   mailMessages,
@@ -37,6 +38,8 @@ export type RedactionVue = {
   pieces: { id: string; nom: string; type: string; taille: number }[];
 };
 export type Refus = { refus: string };
+// Un oubli probable : le pilote confirme, et le mail part quand même.
+export type Doute = { aConfirmer: string[] };
 
 // Au-delà, Gmail et Infomaniak refusent le mail : une pièce grossit d'un tiers une fois encodée.
 export const MAX_PIECES = 20 * 1024 * 1024;
@@ -215,6 +218,7 @@ export async function creerRedaction(
       conversationId: m.conversationId,
       messageSourceId: m.id,
       objet: objetDe(o.mode, m.objet),
+      citation: citationDe(o.mode, m),
       ...(o.mode === 'transferer' ? {} : { enReponseA: m.messageId, references: fil }),
     })
     .returning();
@@ -323,12 +327,28 @@ export async function retirerPiece(
   return lireRedaction(tx, id);
 }
 
+const ANNONCE = /ci[- ]?joint|pi[èe]ces?[- ]jointes?|en pi[èe]ces?\b|en annexe/i;
+
+async function doutes(tx: Tx, r: Redaction): Promise<string[]> {
+  // Une mise en forme au milieu d'un mot ne le coupe pas.
+  const ecrit = r.corps
+    .replace(/<\/?(b|i|u|a|em|strong|span)\b[^>]*>/gi, '')
+    .replace(/<[^>]+>/g, ' ');
+  const { pieces } = await vue(tx, r);
+  return [
+    ...(r.objet.trim() ? [] : ['Ce mail n’a pas d’objet.']),
+    ...(pieces.length === 0 && ANNONCE.test(ecrit)
+      ? ['Vous annoncez une pièce jointe, mais il n’y en a pas.']
+      : []),
+  ];
+}
+
 export async function demanderEnvoi(
   tx: Tx,
   id: string,
-  { le }: { le?: Date },
+  { le, malgre = false }: { le?: Date; malgre?: boolean },
   maintenant = new Date(),
-): Promise<RedactionVue | Refus | 'fermee' | null> {
+): Promise<RedactionVue | Refus | Doute | 'fermee' | null> {
   const [r] = await tx.select().from(mailRedactions).where(celle(id)).for('update');
   if (!r) return null;
   if (!MODIFIABLES.includes(r.etat)) return 'fermee';
@@ -337,6 +357,8 @@ export async function demanderEnvoi(
   const fausse = tous.find((d) => !ADRESSE.test(d.adresse));
   if (fausse) return { refus: `Adresse à corriger : ${fausse.adresse}` };
   if (le && le <= maintenant) return { refus: 'Choisissez une date à venir.' };
+  const aConfirmer = malgre ? [] : await doutes(tx, r);
+  if (aConfirmer.length > 0) return { aConfirmer };
   const boite = await boiteDe(tx);
   return tantQueModifiable(tx, id, {
     etat: 'a_envoyer',
@@ -358,4 +380,64 @@ export async function annulerEnvoi(tx: Tx, id: string): Promise<RedactionVue | '
   if (!actuelle) return null;
   // Déjà annulé, d'un second clic ou d'un autre onglet.
   return MODIFIABLES.includes(actuelle.etat) ? actuelle : 'partie';
+}
+
+// Le pilote a regardé dans sa boîte : le mail coupé pendant l'envoi est parti, ou il est à renvoyer.
+export async function trancher(
+  tx: Tx,
+  id: string,
+  parti: boolean,
+): Promise<RedactionVue | 'fermee' | null> {
+  const [r] = await tx
+    .update(mailRedactions)
+    .set({
+      ...(parti
+        ? { etat: 'envoye' as const, envoyeAt: new Date() }
+        : { etat: 'brouillon' as const, envoyerAt: null }),
+      erreur: null,
+      updatedAt: new Date(),
+    })
+    .where(and(celle(id), eq(mailRedactions.etat, 'a_verifier')))
+    .returning();
+  if (!r) return (await lireRedaction(tx, id)) ? 'fermee' : null;
+  if (parti)
+    await tx
+      .delete(mailRedactionPieces)
+      .where(
+        and(
+          eq(mailRedactionPieces.instanceId, currentInstance),
+          eq(mailRedactionPieces.redactionId, id),
+        ),
+      );
+  return vue(tx, r);
+}
+
+export async function redactionsDe(tx: Tx, conversationId: string): Promise<RedactionVue[]> {
+  return vues(
+    tx,
+    await tx
+      .select()
+      .from(mailRedactions)
+      .where(
+        and(
+          eq(mailRedactions.instanceId, currentInstance),
+          eq(mailRedactions.conversationId, conversationId),
+        ),
+      )
+      .orderBy(asc(mailRedactions.createdAt)),
+  );
+}
+
+// Combien attendent le pilote, et combien partiront seuls à l'heure dite.
+export async function compterRedactions(
+  tx: Tx,
+): Promise<{ brouillons: number; programmes: number }> {
+  const [n] = await tx
+    .select({
+      brouillons: sql<number>`(count(*) filter (where ${mailRedactions.etat} in ('brouillon', 'echec', 'a_verifier')))::int`,
+      programmes: sql<number>`(count(*) filter (where ${mailRedactions.etat} = 'a_envoyer' and ${mailRedactions.envoyerAt} > now() + interval '15 seconds'))::int`,
+    })
+    .from(mailRedactions)
+    .where(eq(mailRedactions.instanceId, currentInstance));
+  return n!;
 }

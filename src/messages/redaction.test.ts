@@ -232,7 +232,7 @@ describe('Rédactions', () => {
 
   it('programme un envoi, jamais dans le passé', async () => {
     const r = await creer('nouveau');
-    await modifier(r.id, { a: [paul] });
+    await modifier(r.id, { a: [paul], objet: 'Bonjour' });
     const demain = new Date(MAINTENANT.getTime() + 86_400_000);
     expect(await envoyer(r.id, demain)).toMatchObject({ envoyerLe: demain.toISOString() });
     await dans((tx) => annulerEnvoi(tx, r.id));
@@ -243,7 +243,7 @@ describe('Rédactions', () => {
 
   it('dit qu’il est trop tard une fois l’envoi commencé', async () => {
     const r = await creer('nouveau');
-    await modifier(r.id, { a: [paul] });
+    await modifier(r.id, { a: [paul], objet: 'Bonjour' });
     await envoyer(r.id);
     await t.owner.pool.query("update mail_redactions set etat = 'envoi'");
     expect(await dans((tx) => annulerEnvoi(tx, r.id))).toBe('partie');
