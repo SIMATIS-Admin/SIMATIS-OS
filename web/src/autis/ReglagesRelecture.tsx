@@ -5,8 +5,10 @@ type Reglages = {
   revision: number;
   fournisseur: Fournisseur;
   actif: boolean;
+  automatique?: boolean;
   disponibles: Record<Fournisseur, boolean>;
 };
+const NOMS = { openai: 'OpenAI', anthropic: 'Anthropic' } as const;
 export function ReglagesRelecture() {
   const [etat, setEtat] = useState<Reglages | null>(null);
   const [choix, setChoix] = useState<Fournisseur>('openai');
@@ -31,6 +33,25 @@ export function ReglagesRelecture() {
       actif = false;
     };
   }, []);
+  const basculer = async (automatique: boolean) => {
+    if (!etat) return;
+    setOccupe(true);
+    setMessage('');
+    try {
+      const r = await api<Reglages>('/relecture', {
+        ...json({ revision: etat.revision, fournisseur: etat.fournisseur, automatique }),
+        method: 'PUT',
+      });
+      setEtat(r);
+      setMessage(
+        `Titre et synthèse automatiques ${automatique ? 'activés' : 'désactivés'}, sur tous vos appareils.`,
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Le réglage n’a pas pu être enregistré.');
+    } finally {
+      setOccupe(false);
+    }
+  };
   const enregistrer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!etat) return;
@@ -66,6 +87,24 @@ export function ReglagesRelecture() {
         utilisé pour les prochaines relectures.
       </p>
       {!etat && !message && <p role="status">Chargement des réglages…</p>}
+      {etat?.actif && (
+        <label className="autis-choix-ia autis-automatique">
+          <input
+            type="checkbox"
+            checked={!!etat.automatique}
+            disabled={occupe}
+            onChange={(e) => void basculer(e.target.checked)}
+          />
+          <span>
+            Titre et synthèse automatiques
+            <small>
+              Dès qu’une prise est relue, votre texte part vers {NOMS[etat.fournisseur]} pour
+              recevoir un nom, et une synthèse au-delà de deux minutes environ. Un nom que vous avez
+              choisi n’est jamais remplacé.
+            </small>
+          </span>
+        </label>
+      )}
       {etat && (
         <form onSubmit={(e) => void enregistrer(e)}>
           <fieldset disabled={occupe}>
@@ -84,7 +123,7 @@ export function ReglagesRelecture() {
                   }}
                 />
                 <span>
-                  {f === 'openai' ? 'OpenAI' : 'Anthropic'}
+                  {NOMS[f]}
                   <small>{etat.disponibles[f] ? 'Clé configurée' : 'Clé API à ajouter'}</small>
                 </span>
               </label>
@@ -92,10 +131,10 @@ export function ReglagesRelecture() {
           </fieldset>
           {!etat.disponibles[choix] ? (
             <label className="autis-cle">
-              Clé API {choix === 'openai' ? 'OpenAI' : 'Anthropic'}
+              Clé API {NOMS[choix]}
               <input
                 type="password"
-                aria-label={`Clé API ${choix === 'openai' ? 'OpenAI' : 'Anthropic'}`}
+                aria-label={`Clé API ${NOMS[choix]}`}
                 autoComplete="off"
                 spellCheck={false}
                 value={cle}
