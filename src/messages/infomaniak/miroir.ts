@@ -34,6 +34,14 @@ const DE_GMAIL: [RegExp, UsageDossier][] = [
   [/brouillon|draft/i, 'brouillons'],
 ];
 
+// Les dossiers qu'Infomaniak tient lui-même : où il trie les publicités et les réseaux sociaux dès leur
+// arrivée, et ceux de sa propre messagerie.
+const D_INFOMANIAK: [RegExp, UsageDossier][] = [
+  [/^(promotions|socialnetworks)$/i, 'boite'],
+  [/^\.ik\/ScheduledDrafts$/i, 'brouillons'],
+  [/^\.ik(\/|$)/i, 'aucun'],
+];
+
 export function lireDossier(d: Pick<ListResponse, 'path' | 'delimiter' | 'specialUse'>): {
   nom: string;
   usage: UsageDossier;
@@ -43,6 +51,8 @@ export function lireDossier(d: Pick<ListResponse, 'path' | 'delimiter' | 'specia
     .join('/')
     .trim();
   if (/^inbox$/i.test(d.path)) return { nom, usage: 'boite' };
+  const tenu = D_INFOMANIAK.find(([chemin]) => chemin.test(d.path));
+  if (tenu) return { nom, usage: tenu[1] };
   if (/^\[(gmail|google mail)\]/i.test(d.path))
     return {
       nom,
