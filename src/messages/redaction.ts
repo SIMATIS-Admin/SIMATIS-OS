@@ -37,6 +37,8 @@ export type RedactionVue = {
   modifieLe: string;
   pieces: { id: string; nom: string; type: string; taille: number }[];
 };
+// L'écran qui écrit, et la version du mail qu'il montre.
+export type Ecran = { id: string; vu: string | null };
 export type Refus = { refus: string };
 // Un oubli probable : le pilote confirme, et le mail part quand même.
 export type Doute = { aConfirmer: string[] };
@@ -140,11 +142,16 @@ function sansDoublon(gens: Adresse[], deja: Set<string>): Adresse[] {
 function destinataires(mode: Mode, m: Source, boite: Boite): { a: Adresse[]; cc: Adresse[] } {
   if (mode === 'transferer') return { a: [], cc: [] };
   const miennes = [boite.adresse, ...boite.alias].map((x) => x.toLowerCase());
+  const autres = (liste: Adresse[]) =>
+    liste.filter((g) => !miennes.includes(g.adresse.toLowerCase()));
+  const demandees = autres(m.repondreA);
+  // Relancer son propre mail, c'est écrire de nouveau à ceux qui l'avaient reçu. Le formulaire d'un
+  // site écrit aussi depuis l'adresse du pilote, mais ne l'envoie qu'à lui.
   const deMoi =
-    m.emplacements.includes('envoyes') || (m.de !== null && miennes.includes(m.de.adresse));
+    (m.emplacements.includes('envoyes') || (m.de !== null && autres([m.de]).length === 0)) &&
+    (autres(m.a).length > 0 || demandees.length === 0);
   const deja = new Set(miennes);
-  // Relancer son propre mail, c'est écrire de nouveau à ceux qui l'avaient reçu.
-  const premiers = deMoi ? m.a : m.repondreA.length > 0 ? m.repondreA : m.de ? [m.de] : [];
+  const premiers = deMoi ? m.a : demandees.length > 0 ? demandees : m.de ? [m.de] : [];
   const a = sansDoublon(premiers, deja);
   if (mode !== 'tous') return { a, cc: [] };
   a.push(...(deMoi ? [] : sansDoublon(m.a, deja)));
@@ -162,10 +169,11 @@ async function signatureParDefaut(tx: Tx, mode: Mode): Promise<string | null> {
   return s?.id ?? null;
 }
 
-// Une réponse commencée se reprend : une conversation n'en a jamais deux en cours.
+// Une réponse commencée se reprend : une conversation n'en a jamais deux en cours. Pour un autre mail
+// du fil, seul le texte du pilote reste.
 export async function creerRedaction(
   tx: Tx,
-  o: { mode: Mode; messageId?: string },
+  o: { mode: Mode; messageId?: string; ecran?: Ecran },
 ): Promise<RedactionVue | null> {
   const boite = await boiteDe(tx);
   if (!boite) return null;
@@ -174,6 +182,7 @@ export async function creerRedaction(
     boiteId: boite.id,
     mode: o.mode,
     signatureId: await signatureParDefaut(tx, o.mode),
+    ecran: o.ecran?.id ?? null,
   };
   if (o.mode === 'nouveau') {
     const [r] = await tx.insert(mailRedactions).values(base).returning();
@@ -185,6 +194,12 @@ export async function creerRedaction(
     .from(mailMessages)
     .where(and(eq(mailMessages.instanceId, currentInstance), eq(mailMessages.id, o.messageId)));
   if (!m) return null;
+  const fil = [...m.references, ...(m.messageId ? [m.messageId] : [])];
+  const cible = {
+    messageSourceId: m.id,
+    citation: citationDe(o.mode, m),
+    ...(o.mode === 'transferer' ? {} : { enReponseA: m.messageId, references: fil }),
+  };
   const gens = destinataires(o.mode, m, boite);
 
   if (REPONSES.includes(o.mode)) {
@@ -200,29 +215,34 @@ export async function creerRedaction(
         ),
       )
       .orderBy(desc(mailRedactions.updatedAt))
-      .limit(1);
-    if (commencee?.mode === o.mode) return vue(tx, commencee);
+      .limit(1)
+      .for('update');
+    const memeMail = commencee?.messageSourceId === m.id;
+    if (commencee && memeMail && commencee.mode === o.mode) return vue(tx, commencee);
     if (commencee) {
       const [r] = await tx
         .update(mailRedactions)
-        .set({ mode: o.mode, ...gens, updatedAt: new Date() })
+        .set({
+          mode: o.mode,
+          ...gens,
+          ...(memeMail ? {} : cible),
+          ecran: base.ecran,
+          updatedAt: apres(commencee),
+        })
         .where(celle(commencee.id))
         .returning();
       return vue(tx, r!);
     }
   }
 
-  const fil = [...m.references, ...(m.messageId ? [m.messageId] : [])];
   const [r] = await tx
     .insert(mailRedactions)
     .values({
       ...base,
       ...gens,
+      ...cible,
       conversationId: m.conversationId,
-      messageSourceId: m.id,
       objet: objetDe(o.mode, m.objet),
-      citation: citationDe(o.mode, m),
-      ...(o.mode === 'transferer' ? {} : { enReponseA: m.messageId, references: fil }),
     })
     .returning();
   if (o.mode === 'transferer') {
@@ -244,7 +264,8 @@ export async function creerRedaction(
           nom: p.nom,
           type: p.type,
           taille: p.taille,
-          pieceId: p.id,
+          cleMessage: m.cle,
+          clePiece: p.cle,
         })),
       );
   }
@@ -255,32 +276,75 @@ export type Retouche = Partial<
   Pick<RedactionVue, 'a' | 'cc' | 'cci' | 'objet' | 'corps' | 'citation' | 'signature'>
 >;
 
+// Deux versions n'ont jamais la même date, même écrites dans la même milliseconde.
+const apres = (r: Redaction) => new Date(Math.max(Date.now(), r.updatedAt.getTime() + 1));
+
+// Écrit par un autre écran, et pas encore vu sur celui-ci. Un écran n'est jamais en retard sur
+// lui-même : la réponse à son dernier envoi a pu se perdre en route.
+const depasse = (r: Redaction, ecran?: Ecran) =>
+  ecran !== undefined && r.ecran !== ecran.id && r.updatedAt.toISOString() !== ecran.vu;
+
 // Change une ligne tant qu'elle est encore modifiable ; « fermee » si elle part ou est partie.
 async function tantQueModifiable(
   tx: Tx,
   id: string,
   valeurs: Partial<typeof mailRedactions.$inferInsert>,
-): Promise<RedactionVue | 'fermee' | null> {
+  ecran?: Ecran,
+): Promise<RedactionVue | 'fermee' | 'ailleurs' | null> {
+  const [actuelle] = await tx.select().from(mailRedactions).where(celle(id)).for('update');
+  if (!actuelle) return null;
+  if (!MODIFIABLES.includes(actuelle.etat)) return 'fermee';
+  if (depasse(actuelle, ecran)) return 'ailleurs';
   const [r] = await tx
     .update(mailRedactions)
-    .set({ ...valeurs, updatedAt: new Date() })
-    .where(and(celle(id), inArray(mailRedactions.etat, MODIFIABLES)))
+    .set({ ...valeurs, ecran: ecran?.id ?? null, updatedAt: apres(actuelle) })
+    .where(celle(id))
     .returning();
-  if (r) return vue(tx, r);
-  return (await lireRedaction(tx, id)) ? 'fermee' : null;
+  return vue(tx, r!);
 }
 
 export async function modifierRedaction(
   tx: Tx,
   id: string,
   { signature, ...retouche }: Retouche,
-): Promise<RedactionVue | 'fermee' | null> {
-  return tantQueModifiable(tx, id, {
-    ...retouche,
-    ...(signature === undefined ? {} : { signatureId: signature }),
-    etat: 'brouillon',
-    erreur: null,
-  });
+  ecran?: Ecran,
+): Promise<RedactionVue | 'fermee' | 'ailleurs' | null> {
+  return tantQueModifiable(
+    tx,
+    id,
+    {
+      ...retouche,
+      ...(signature === undefined ? {} : { signatureId: signature }),
+      etat: 'brouillon',
+      erreur: null,
+    },
+    ecran,
+  );
+}
+
+// Rien d'écrit ni de joint par le pilote : la même règle que l'écran (`sansContenu`).
+function sansContenu(r: Redaction, pieces: { contenu: boolean }[]): boolean {
+  const texte = r.corps.replace(/<[^>]+>/g, '').replace(/&nbsp;|\s/g, '');
+  if (r.etat !== 'brouillon' || texte !== '' || pieces.some((p) => p.contenu)) return false;
+  if (REPONSES.includes(r.mode)) return true;
+  const personne = r.a.length + r.cc.length + r.cci.length === 0;
+  return personne && (r.mode === 'transferer' || r.objet.trim() === '');
+}
+
+// L'écran qui n'a rien à garder retire son brouillon, sauf si un autre y a écrit depuis.
+export async function retirerSiVide(tx: Tx, id: string): Promise<boolean | 'ailleurs'> {
+  const [r] = await tx.select().from(mailRedactions).where(celle(id)).for('update');
+  if (!r) return false;
+  const pieces = await tx
+    .select({ contenu: sql<boolean>`${mailRedactionPieces.contenu} is not null` })
+    .from(mailRedactionPieces)
+    .where(
+      and(
+        eq(mailRedactionPieces.instanceId, currentInstance),
+        eq(mailRedactionPieces.redactionId, id),
+      ),
+    );
+  return sansContenu(r, pieces) ? supprimerRedaction(tx, id) : 'ailleurs';
 }
 
 export async function supprimerRedaction(tx: Tx, id: string): Promise<boolean> {
@@ -295,9 +359,10 @@ export async function ajouterPiece(
   tx: Tx,
   id: string,
   p: { nom: string; type: string; contenu: Buffer },
-): Promise<RedactionVue | 'fermee' | 'trop_lourd' | null> {
-  const r = await tantQueModifiable(tx, id, {});
-  if (r === null || r === 'fermee') return r;
+  ecran?: Ecran,
+): Promise<RedactionVue | 'fermee' | 'ailleurs' | 'trop_lourd' | null> {
+  const r = await tantQueModifiable(tx, id, {}, ecran);
+  if (r === null || typeof r === 'string') return r;
   const deja = r.pieces.reduce((total, x) => total + x.taille, 0);
   if (deja + p.contenu.length > MAX_PIECES) return 'trop_lourd';
   await tx.insert(mailRedactionPieces).values({
@@ -315,9 +380,10 @@ export async function retirerPiece(
   tx: Tx,
   id: string,
   pieceId: string,
-): Promise<RedactionVue | 'fermee' | null> {
-  const r = await tantQueModifiable(tx, id, {});
-  if (r === null || r === 'fermee') return r;
+  ecran?: Ecran,
+): Promise<RedactionVue | 'fermee' | 'ailleurs' | null> {
+  const r = await tantQueModifiable(tx, id, {}, ecran);
+  if (r === null || typeof r === 'string') return r;
   await tx
     .delete(mailRedactionPieces)
     .where(
@@ -349,12 +415,13 @@ async function doutes(tx: Tx, r: Redaction): Promise<string[]> {
 export async function demanderEnvoi(
   tx: Tx,
   id: string,
-  { le, malgre = false }: { le?: Date; malgre?: boolean },
+  { le, malgre = false, ecran }: { le?: Date; malgre?: boolean; ecran?: Ecran },
   maintenant = new Date(),
-): Promise<RedactionVue | Refus | Doute | 'fermee' | null> {
+): Promise<RedactionVue | Refus | Doute | 'fermee' | 'ailleurs' | null> {
   const [r] = await tx.select().from(mailRedactions).where(celle(id)).for('update');
   if (!r) return null;
   if (!MODIFIABLES.includes(r.etat)) return 'fermee';
+  if (depasse(r, ecran)) return 'ailleurs';
   const tous = [...r.a, ...r.cc, ...r.cci];
   if (tous.length === 0) return { refus: 'Ajoutez un destinataire.' };
   const fausse = tous.find((d) => !ADRESSE.test(d.adresse));
@@ -363,13 +430,18 @@ export async function demanderEnvoi(
   const aConfirmer = malgre ? [] : await doutes(tx, r);
   if (aConfirmer.length > 0) return { aConfirmer };
   const boite = await boiteDe(tx);
-  return tantQueModifiable(tx, id, {
-    etat: 'a_envoyer',
-    envoyerAt: le ?? new Date(maintenant.getTime() + DELAI_ENVOI),
-    messageId: r.messageId ?? `<${randomUUID()}@${boite?.adresse.split('@')[1] ?? 'simatis-os'}>`,
-    tentatives: 0,
-    erreur: null,
-  });
+  return tantQueModifiable(
+    tx,
+    id,
+    {
+      etat: 'a_envoyer',
+      envoyerAt: le ?? new Date(maintenant.getTime() + DELAI_ENVOI),
+      messageId: r.messageId ?? `<${randomUUID()}@${boite?.adresse.split('@')[1] ?? 'simatis-os'}>`,
+      tentatives: 0,
+      erreur: null,
+    },
+    ecran,
+  );
 }
 
 export async function annulerEnvoi(tx: Tx, id: string): Promise<RedactionVue | 'partie' | null> {

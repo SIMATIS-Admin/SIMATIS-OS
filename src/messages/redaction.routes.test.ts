@@ -27,6 +27,14 @@ describe('Routes des rédactions', () => {
       url: `/api/i/${slug}/mails/${suite}`,
       ...(body === undefined ? {} : { body: body as object }),
     });
+  // Ce que l'écran `ecran` a vu en dernier.
+  const depuis = (ecran: string, vu: string, method: Methode, suite: string, body?: unknown) =>
+    app.inject({
+      method,
+      url: `/api/i/siege/mails/redactions/${suite}`,
+      headers: { 'x-ecran': ecran, 'x-vu': vu },
+      ...(body === undefined ? {} : { body: body as object }),
+    });
   const creer = async (body: object = { mode: 'nouveau' }) => {
     const r = await appeler('POST', 'redactions', body);
     expect(r.statusCode).toBe(201);
@@ -148,6 +156,88 @@ describe('Routes des rédactions', () => {
     expect(r.citation).toContain('ci-joint le plan');
     await appeler('PATCH', `redactions/${r.id}`, { corps: '<p>Merci</p>' });
     expect((await appeler('POST', `redactions/${r.id}/envoi`, {})).statusCode).toBe(200);
+  });
+
+  it('n’écrase ni n’envoie ce qu’un autre écran vient d’écrire', async () => {
+    const r = await creer();
+    const a = await depuis('A', r.modifieLe, 'PATCH', r.id, { a: [paul], objet: 'Étude' });
+    expect(a.statusCode).toBe(200);
+    for (const [methode, suite, corps] of [
+      ['PATCH', '', { objet: 'Ancien' }],
+      ['POST', '/envoi', {}],
+      ['DELETE', `/pieces/${INCONNU}`, undefined],
+    ] as const) {
+      const refuse = await depuis('B', r.modifieLe, methode, `${r.id}${suite}`, corps);
+      expect([suite, refuse.statusCode]).toEqual([suite, 409]);
+      expect(refuse.json()).toMatchObject({ ailleurs: true });
+    }
+    const garde = (await appeler('GET', `redactions/${r.id}`)).json<RedactionVue>();
+    expect(garde).toMatchObject({ objet: 'Étude', etat: 'brouillon' });
+    // Le même écran n'est jamais en retard sur lui-même : sa réponse a pu se perdre en route.
+    const encore = await depuis('A', r.modifieLe, 'PATCH', r.id, { objet: 'Étude 2' });
+    expect(encore.statusCode).toBe(200);
+    // Et l'autre écrit dès qu'il a vu la dernière version.
+    const { modifieLe } = encore.json<RedactionVue>();
+    expect((await depuis('B', modifieLe, 'PATCH', r.id, { objet: 'B' })).statusCode).toBe(200);
+    expect((await depuis('A', modifieLe, 'POST', `${r.id}/envoi`, {})).statusCode).toBe(409);
+  });
+
+  it('ne retire un brouillon vide que s’il l’est encore', async () => {
+    await recevoir(messageFictif('m1'));
+    const { id: messageId } = await messageDe('m1');
+    const r = await creer({ mode: 'repondre', messageId });
+    await appeler('PATCH', `redactions/${r.id}`, { corps: '<p>Un long texte</p>' });
+    const refuse = await appeler('DELETE', `redactions/${r.id}?vide=1`);
+    expect([refuse.statusCode, refuse.json()]).toMatchObject([409, { ailleurs: true }]);
+    await appeler('PATCH', `redactions/${r.id}`, { corps: '<div><br></div>&nbsp;' });
+    await joindre(r.id, Buffer.from('un plan'));
+    expect((await appeler('DELETE', `redactions/${r.id}?vide=1`)).statusCode).toBe(409);
+    const [piece] = (await appeler('GET', `redactions/${r.id}`)).json<RedactionVue>().pieces;
+    await appeler('DELETE', `redactions/${r.id}/pieces/${piece!.id}`);
+    expect((await appeler('DELETE', `redactions/${r.id}?vide=1`)).statusCode).toBe(204);
+
+    const nouveau = await creer();
+    await appeler('PATCH', `redactions/${nouveau.id}`, { a: [paul] });
+    expect((await appeler('DELETE', `redactions/${nouveau.id}?vide=1`)).statusCode).toBe(409);
+    await appeler('PATCH', `redactions/${nouveau.id}`, { a: [], objet: ' ' });
+    expect((await appeler('DELETE', `redactions/${nouveau.id}?vide=1`)).statusCode).toBe(204);
+  });
+
+  it('n’efface pas la copie tant qu’un mail écrit ici n’est pas parti', async () => {
+    const r = await creer();
+    const refuse = await appeler('DELETE', 'boite');
+    expect(refuse.statusCode).toBe(409);
+    expect(refuse.json()).toEqual({
+      error: 'Un mail écrit ici n’est pas encore parti. Envoyez-le ou supprimez-le d’abord.',
+    });
+    expect((await appeler('GET', `redactions/${r.id}`)).statusCode).toBe(200);
+    await etat('envoye');
+    expect((await appeler('DELETE', 'boite')).statusCode).toBe(204);
+  });
+
+  it('ne montre ni n’écrit au journal ce que dit un mail, même en cas de panne', async () => {
+    const lignes: string[] = [];
+    const bavarde = buildApp({
+      pool: t.app.pool,
+      db: t.app.db,
+      version: 'test',
+      logger: { level: 'info', stream: { write: (l: string) => void lignes.push(l) } },
+    });
+    const r = await creer();
+    // PostgreSQL refuse ce caractère : son erreur cite tout ce qui devait être écrit.
+    const panne = await bavarde.inject({
+      method: 'PATCH',
+      url: `/api/i/siege/mails/redactions/${r.id}`,
+      body: { corps: 'Une offre CONFIDENTIELLE \u0000' },
+    });
+    await bavarde.close();
+    expect(panne.statusCode).toBe(500);
+    expect(panne.body).not.toContain('CONFIDENTIELLE');
+    expect(panne.json<{ error: string }>().error).toContain('Réessayez');
+    expect(lignes.join('')).not.toContain('CONFIDENTIELLE');
+    expect(lignes.join('')).toContain('mail request failed');
+    // Une demande mal faite garde son code.
+    expect((await joindre(r.id, Buffer.alloc(MAX_PIECES + 2048))).statusCode).toBe(413);
   });
 
   it('programme un envoi', async () => {

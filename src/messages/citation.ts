@@ -1,4 +1,4 @@
-import { sansDanger } from '../prospection/redaction.js';
+import { sansDanger } from '../mail/sans-danger.js';
 import type { Mode } from './redaction.js';
 import type { Adresse } from './types.js';
 
@@ -28,12 +28,7 @@ const quand = (d: Date) => {
 // Le contenu seul : la page d'un mail a ses styles et ses en-têtes, qui déborderaient sur la réponse.
 function contenu(m: MailCite): string {
   if (m.html === null) return echapper((m.texte ?? '').trim()).replace(/\r?\n/g, '<br>');
-  return sansDanger(
-    m.html
-      .replace(/<head\b[\s\S]*?<\/head\s*>/i, '')
-      .replace(/<!doctype[^>]*>/i, '')
-      .replace(/<\/?(html|body|title)\b[^>]*>/gi, ''),
-  ).trim();
+  return sansDanger(m.html).trim();
 }
 
 // Le mail auquel on répond, tel que Gmail le cite : les autres messageries savent alors le replier.

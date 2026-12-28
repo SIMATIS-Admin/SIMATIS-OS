@@ -84,12 +84,10 @@ async function rassembler(tx: Tx, r: Redaction) {
       nom: mailRedactionPieces.nom,
       type: mailRedactionPieces.type,
       contenu: mailRedactionPieces.contenu,
-      cle: mailPieces.cle,
-      cleMessage: mailMessages.cle,
+      cle: mailRedactionPieces.clePiece,
+      cleMessage: mailRedactionPieces.cleMessage,
     })
     .from(mailRedactionPieces)
-    .leftJoin(mailPieces, eq(mailPieces.id, mailRedactionPieces.pieceId))
-    .leftJoin(mailMessages, eq(mailMessages.id, mailPieces.messageId))
     .where(
       and(
         eq(mailRedactionPieces.instanceId, currentInstance),

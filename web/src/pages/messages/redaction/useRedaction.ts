@@ -16,7 +16,10 @@ export const sansContenu = (r: RedactionMail) =>
 export function useRedaction(slug: string, depart: RedactionMail) {
   const gardien = gardienDe(slug, depart.id);
   // Un texte que le serveur n'a pas encore reçu l'emporte sur ce qu'il renvoie.
-  const [r, setR] = useState(() => ({ ...depart, ...gardien.attend }));
+  const [r, setR] = useState(() => {
+    gardien.voir(depart.modifieLe);
+    return { ...depart, ...gardien.attend };
+  });
   const [etat, setEtat] = useState<EtatGarde>(gardien.etat);
   const dernier = useRef(r);
 
@@ -39,7 +42,7 @@ export function useRedaction(slug: string, depart: RedactionMail) {
     };
     // Fermer la page pendant une coupure perdrait le texte : le navigateur prévient.
     const retenir = (e: BeforeUnloadEvent) => {
-      if (gardien.etat === 'echec') e.preventDefault();
+      if (gardien.etat === 'echec' || gardien.etat === 'ailleurs') e.preventDefault();
     };
     document.addEventListener('visibilitychange', cachee);
     window.addEventListener('beforeunload', retenir);
@@ -47,7 +50,8 @@ export function useRedaction(slug: string, depart: RedactionMail) {
       document.removeEventListener('visibilitychange', cachee);
       window.removeEventListener('beforeunload', retenir);
       fin();
-      if (gardien.etat !== 'ferme') gardien.quitter(sansContenu(dernier.current));
+      if (gardien.arrete) gardien.oublier();
+      else gardien.quitter(sansContenu(dernier.current));
     };
   }, [gardien]);
 

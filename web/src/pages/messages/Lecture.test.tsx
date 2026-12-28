@@ -9,6 +9,7 @@ vi.mock('../../messages.js', () => ({
   creerRedaction: vi.fn(),
   modifierRedaction: vi.fn(),
   supprimerRedaction: vi.fn(() => Promise.resolve({})),
+  retirerSiVide: vi.fn(() => Promise.resolve({})),
   envoyerRedaction: vi.fn(),
   trancherEnvoi: vi.fn(),
   chercherPersonnes: vi.fn(() => Promise.resolve([])),
@@ -97,7 +98,7 @@ describe('Lecture d’une conversation', () => {
       render(ecran({ envois: envoisMail({ partie }) }));
       fireEvent.click(await screen.findByRole('button', { name: 'Répondre' }));
       const texte = await zone();
-      expect(document.activeElement).toBe(texte);
+      await waitFor(() => expect(document.activeElement).toBe(texte));
       expect(creerRedaction).toHaveBeenCalledWith('demo', 'repondre', 'm1');
       expect(screen.queryByRole('button', { name: 'Répondre' })).toBeNull();
       (await zone()).innerHTML = 'Bonjour';

@@ -15,8 +15,10 @@ import {
   MAX_PIECES,
   modifierRedaction,
   retirerPiece,
+  retirerSiVide,
   supprimerRedaction,
   trancher,
+  type Ecran,
 } from './redaction.js';
 import { MODES } from './schema.js';
 
@@ -43,7 +45,14 @@ const REFUS = {
   partie: [409, 'Trop tard : ce mail est déjà parti.'],
   trop_lourd: [413, 'Les pièces jointes dépassent 20 Mo. Envoyez plutôt un lien.'],
   signature: [400, 'Cette signature n’existe plus.'],
+  ailleurs: [409, 'Ce mail a été modifié sur un autre écran.'],
 } as const;
+
+function ecranDe({ headers }: FastifyRequest): { ecran?: Ecran } {
+  const [id, vu] = [headers['x-ecran'], headers['x-vu']];
+  if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return {};
+  return { ecran: { id, vu: typeof vu === 'string' ? vu : null } };
+}
 
 export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Database }): void {
   type Slug = { slug: string };
@@ -75,7 +84,7 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
       if (rendu === null) return reply.code(404).send({ error: 'Ce mail n’existe plus.' });
       if (typeof rendu !== 'string') return rendu;
       const [code, error] = REFUS[rendu];
-      return reply.code(code).send({ error });
+      return reply.code(code).send({ error, ...(rendu === 'ailleurs' ? { ailleurs: true } : {}) });
     });
   const invalide = (reply: FastifyReply) => reply.code(400).send({ error: 'Demande invalide' });
   const base = '/api/i/:slug/mails/redactions';
@@ -90,7 +99,11 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
       const demande = creation.safeParse(request.body);
       if (!demande.success) return invalide(reply);
       const { mode, messageId } = demande.data;
-      const r = await creerRedaction(tx, { mode, ...(messageId ? { messageId } : {}) });
+      const r = await creerRedaction(tx, {
+        mode,
+        ...(messageId ? { messageId } : {}),
+        ...ecranDe(request),
+      });
       return r
         ? reply.code(201).send(r)
         : reply.code(404).send({ error: 'Ce mail n’est plus dans votre boîte.' });
@@ -111,13 +124,16 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
       const valeurs = Object.fromEntries(
         Object.entries(demande.data).filter(([, valeur]) => valeur !== undefined),
       );
-      return modifierRedaction(tx, id, valeurs);
+      return modifierRedaction(tx, id, valeurs, ecranDe(request).ecran);
     }),
   );
   app.delete<Route>(
     `${base}/:id`,
-    surRedaction(async ({ tx, id, reply }) => {
-      if (await supprimerRedaction(tx, id)) return reply.code(204).send();
+    surRedaction(async ({ tx, id, request, reply }) => {
+      const retirer = request.query.vide ? retirerSiVide : supprimerRedaction;
+      const fait = await retirer(tx, id);
+      if (fait === 'ailleurs') return fait;
+      if (fait) return reply.code(204).send();
       return (await lireRedaction(tx, id)) ? 'fermee' : null;
     }),
   );
@@ -131,6 +147,7 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
       const r = await demanderEnvoi(tx, id, {
         ...(le ? { le: new Date(le) } : {}),
         ...(malgre ? { malgre } : {}),
+        ...ecranDe(request),
       });
       if (r === null || typeof r === 'string') return r;
       if ('refus' in r) return reply.code(409).send({ error: r.refus });
@@ -168,11 +185,16 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
         if (!nom.success || !Buffer.isBuffer(contenu) || contenu.length === 0)
           return invalide(reply);
         const type = String(request.headers['x-type'] ?? '');
-        return ajouterPiece(tx, id, {
-          nom: nom.data,
-          type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream',
-          contenu,
-        });
+        return ajouterPiece(
+          tx,
+          id,
+          {
+            nom: nom.data,
+            type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream',
+            contenu,
+          },
+          ecranDe(request).ecran,
+        );
       }),
     );
     pret();
@@ -181,7 +203,7 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
     `${base}/:id/pieces/:piece`,
     surRedaction(async ({ tx, id, request }) => {
       const piece = z.uuid().safeParse(request.params.piece);
-      return piece.success ? retirerPiece(tx, id, piece.data) : null;
+      return piece.success ? retirerPiece(tx, id, piece.data, ecranDe(request).ecran) : null;
     }),
   );
 

@@ -156,9 +156,13 @@ export const adressePiece = (slug: string, id: string) =>
 
 const redaction = (slug: string, id: string, suite = '') =>
   mails(slug, `/redactions/${encodeURIComponent(id)}${suite}`);
-const json = (method: string, corps: unknown): RequestInit => ({
+// Cet onglet, et la version du mail qu'il montre (`vu`) : le serveur refuse (409, `ailleurs`) d'écraser
+// ce qu'un autre onglet ou le téléphone a écrit depuis. Pas de `randomUUID` : il manque en http.
+const ECRAN = Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 10)).join('');
+const depuis = (vu = '') => ({ 'x-ecran': ECRAN, 'x-vu': vu });
+const json = (method: string, corps: unknown, vu?: string): RequestInit => ({
   method,
-  headers: { 'content-type': 'application/json' },
+  headers: { 'content-type': 'application/json', ...depuis(vu) },
   body: JSON.stringify(corps),
 });
 // Au-delà, le navigateur refuse de finir un envoi après la fermeture de la page.
@@ -170,33 +174,42 @@ export const fetchRedaction = (slug: string, id: string) =>
   request<RedactionMail>(redaction(slug, id));
 export const creerRedaction = (slug: string, mode: ModeRedaction, messageId?: string) =>
   request<RedactionMail>(mails(slug, '/redactions'), json('POST', { mode, messageId }));
-export const modifierRedaction = (slug: string, id: string, retouche: RetoucheMail) => {
-  const init = json('PATCH', retouche);
+export const modifierRedaction = (slug: string, id: string, retouche: RetoucheMail, vu: string) => {
+  const init = json('PATCH', retouche, vu);
   const keepalive = new Blob([init.body as string]).size < LIMITE_KEEPALIVE;
   return request<RedactionMail>(redaction(slug, id), { ...init, keepalive });
 };
 export const supprimerRedaction = (slug: string, id: string) =>
   request<object>(redaction(slug, id), { method: 'DELETE', keepalive: true });
+// Refusé si un autre écran y a écrit entre-temps.
+export const retirerSiVide = (slug: string, id: string) =>
+  request<object>(redaction(slug, id, '?vide=1'), { method: 'DELETE', keepalive: true });
 // Refus 409 avec `aConfirmer` : un oubli probable, à redemander avec `malgre`.
 export const envoyerRedaction = (
   slug: string,
   id: string,
-  o: { le?: string; malgre?: boolean } = {},
-) => request<RedactionMail>(redaction(slug, id, '/envoi'), json('POST', o));
+  o: { le?: string; malgre?: boolean },
+  vu: string,
+) => request<RedactionMail>(redaction(slug, id, '/envoi'), json('POST', o, vu));
 export const annulerEnvoi = (slug: string, id: string) =>
   request<RedactionMail>(redaction(slug, id, '/envoi'), { method: 'DELETE' });
 // Après une coupure : le pilote a regardé dans sa boîte si le mail est parti.
 export const trancherEnvoi = (slug: string, id: string, parti: boolean) =>
   request<RedactionMail>(redaction(slug, id, '/parti'), json('POST', { parti }));
-export const joindrePiece = (slug: string, id: string, fichier: File) =>
+export const joindrePiece = (slug: string, id: string, fichier: File, vu: string) =>
   request<RedactionMail>(redaction(slug, id, `/pieces?nom=${encodeURIComponent(fichier.name)}`), {
     method: 'POST',
-    headers: { 'content-type': 'application/octet-stream', 'x-type': fichier.type },
+    headers: {
+      'content-type': 'application/octet-stream',
+      'x-type': fichier.type,
+      ...depuis(vu),
+    },
     body: fichier,
   });
-export const retirerPiece = (slug: string, id: string, piece: string) =>
+export const retirerPiece = (slug: string, id: string, piece: string, vu: string) =>
   request<RedactionMail>(redaction(slug, id, `/pieces/${encodeURIComponent(piece)}`), {
     method: 'DELETE',
+    headers: depuis(vu),
   });
 export const chercherPersonnes = (slug: string, q: string) =>
   request<PersonneMail[]>(mails(slug, `/personnes?q=${encodeURIComponent(q)}`));

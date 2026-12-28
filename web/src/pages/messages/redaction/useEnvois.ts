@@ -5,6 +5,7 @@ import {
   creerRedaction,
   fetchRedaction,
   fetchRedactions,
+  retirerSiVide,
   supprimerRedaction,
   type RedactionMail,
 } from '../../../messages.js';
@@ -45,6 +46,8 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
   const [signatures, setSignatures] = useState<SignatureProspection[]>([]);
   const [lus, setLus] = useState<RedactionMail[]>([]);
   const [jetes, setJetes] = useState<string[]>([]);
+  // Refermés sans rien écrire : cachés aussi, sauf si un autre écran y a écrit.
+  const [vides, setVides] = useState<string[]>([]);
   const [fenetre, setFenetre] = useState<RedactionMail | null>(null);
   const [taille, setTaille] = useState<Taille>('normale');
   const [reprise, setReprise] = useState<RedactionMail | null>(null);
@@ -86,6 +89,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
   const reprendre = useCallback(
     (r: RedactionMail) => {
       setJetes((j) => j.filter((id) => id !== r.id));
+      setVides((v) => v.filter((id) => id !== r.id));
       if (!r.conversation) {
         setTaille('normale');
         // Déjà ouverte : elle a un texte plus récent que la liste.
@@ -192,21 +196,23 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
       annoncer({ texte: '', refus: 'Le nouveau mail ne s’ouvre pas. Réessayez dans un instant.' });
     }
   };
-  const oublier = (id: string) =>
-    supprimerRedaction(slug, id)
-      .catch(() => undefined)
-      .then(actualiser);
+  const oublier = (faire: Promise<unknown>) => faire.catch(() => undefined).then(actualiser);
   const jeter = (r: RedactionMail) => {
     setFenetre((f) => (f?.id === r.id ? null : f));
+    if (sansContenu(r)) {
+      setVides((v) => [...v, r.id]);
+      return void oublier(retirerSiVide(slug, r.id));
+    }
     setJetes((j) => [...j, r.id]);
-    if (sansContenu(r)) return void oublier(r.id);
     annoncer({
       texte: 'Brouillon supprimé',
-      fini: () => void oublier(r.id),
+      fini: () => void oublier(supprimerRedaction(slug, r.id)),
       annuler: () => {
         // La dernière frappe n'était peut-être pas encore gardée.
         const { a, cc, cci, objet, corps, citation, signature } = r;
-        gardienDe(slug, r.id).noter({ a, cc, cci, objet, corps, citation, signature });
+        const gardien = gardienDe(slug, r.id);
+        gardien.voir(r.modifieLe);
+        gardien.noter({ a, cc, cci, objet, corps, citation, signature });
         reprendre(r);
         return Promise.resolve();
       },
@@ -214,10 +220,13 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
   };
   const fermerFenetre = (r: RedactionMail) => {
     setFenetre(null);
-    if (sansContenu(r)) setJetes((j) => [...j, r.id]);
+    if (sansContenu(r)) setVides((v) => [...v, r.id]);
     else setLus((l) => [r, ...l.filter((x) => x.id !== r.id)]);
     relireBientot();
   };
+
+  const jete = (r: RedactionMail) =>
+    jetes.includes(r.id) || (vides.includes(r.id) && sansContenu(r));
 
   return {
     signatures,
@@ -225,11 +234,11 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
     // Sans ce qui vient d'être jeté ni ce qui part à l'instant.
     ecrits: lus.filter(
       (r) =>
-        !jetes.includes(r.id) &&
+        !jete(r) &&
         !partants.some((p) => p.id === r.id) &&
         (seModifie(r) || estDouteux(r) || estProgramme(r)),
     ),
-    jetes,
+    jete,
     fenetre,
     taille,
     setTaille,
