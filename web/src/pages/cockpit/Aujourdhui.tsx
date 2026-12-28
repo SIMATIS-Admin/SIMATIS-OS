@@ -15,6 +15,7 @@ import {
   type CandidatCockpit,
   type JourCockpit,
 } from '../../api.js';
+import { texteEchecs, useBilanRoutines } from '../../bilanRoutines.js';
 import { Fenetre } from '../Fenetre.js';
 import { jourParis, parisVersIso } from '../taches/creneaux.js';
 import { Alertes, type Alerte } from './Alertes.js';
@@ -107,6 +108,7 @@ export function Aujourdhui({
   const [semaine, setSemaine] = useState<string | null>(null);
   const [mission, setMission] = useState<CandidatCockpit | null>(null);
   const [relances, setRelances] = useState<CandidatCockpit[] | null>(null);
+  const { bilan, alerte: routinesBloquees } = useBilanRoutines(slug);
   const titreAFaire = useRef<HTMLHeadingElement>(null);
   // Les écritures partent l'une après l'autre. Elles n'attendent jamais une lecture : celle-ci est
   // numérotée, et ignorée si une autre lecture ou une écriture a commencé depuis.
@@ -320,6 +322,8 @@ export function Aujourdhui({
       ? `à ${jourEnLettres(s.reporterAu, { weekday: 'long' })}`
       : `au ${jourEnLettres(s.reporterAu, { weekday: 'long', day: 'numeric', month: 'long' })}`;
   const lundi = d?.semaineAValider;
+  const echecs = bilan?.echecs ?? [];
+  const [echec] = echecs;
 
   const alertes: Alerte[] = [
     ...(erreur
@@ -333,12 +337,25 @@ export function Aujourdhui({
           },
         ]
       : []),
+    ...(routinesBloquees ? [routinesBloquees] : []),
     ...(d?.agenda === 'erreur'
       ? [
           {
             texte: 'Agenda indisponible : le temps libre affiché peut être faux.',
             action: 'Réessayer',
             agir: charger,
+          },
+        ]
+      : []),
+    ...(echec
+      ? [
+          {
+            texte:
+              echecs.length === 1
+                ? `${echec.routine} : échec pour ${echec.espace}.`
+                : texteEchecs(echecs.length),
+            action: 'Voir les routines',
+            lien: `#/${slug}/parametres/onglet/routines`,
           },
         ]
       : []),

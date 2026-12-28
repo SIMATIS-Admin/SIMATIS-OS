@@ -20,6 +20,7 @@ import { registerMcp } from './mcp/server.js';
 import { registerOriginGuard } from './origin-guard.js';
 import { registerPartenairesRoutes } from './partenaires/routes.js';
 import { registerCerveauRoutes } from './cerveau/routes.js';
+import { demandeReconnexion } from './routines/reconnexion.js';
 import { registerRunnerApi } from './routines/runner-api.js';
 import { registerAtelierRoutes } from './atelier/routes.js';
 import { registerPlanActionRoutes } from './plan-action/routes.js';
@@ -108,7 +109,8 @@ export function buildApp({
   registerOriginGuard(app, hotesAutorises);
   registerHealth(app, { pool, version, backupStatusFile });
   registerLimitesIARoutes(app, limitesIAFile);
-  registerApi(app, { db, secretsDir, realWrites, googleFetch, imapServeur });
+  const reconnexion = demandeReconnexion();
+  registerApi(app, { db, secretsDir, realWrites, googleFetch, imapServeur, reconnexion });
   registerBaseVivanteRoutes(app, { db, secretsDir, realWrites, googleFetch });
   if (transfertDb) registerTransfertRoutes(app, { db, transfertDb });
   registerVmaRoutes(app, { db, connexionDeps: { secretsDir, realWrites }, vma });
@@ -308,6 +310,7 @@ export function buildApp({
     db,
     dictees,
     relire,
+    reconnexion,
     codex,
     engagement,
     drive: { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },

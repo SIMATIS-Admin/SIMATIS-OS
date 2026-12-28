@@ -227,7 +227,9 @@ import {
 import { deciderProposition, listPropositions, type Filtre } from '../pilotage/validations.js';
 import { PropositionRefusee } from '../propositions/service.js';
 import { paramsOf, ROUTINES, rythme, concerne } from '../routines/params.js';
-import { santeRoutines } from '../routines/sante.js';
+import { bilanRoutines } from '../routines/bilan.js';
+import type { DemandeReconnexion } from '../routines/reconnexion.js';
+import { dernierPoste, santeRoutines } from '../routines/sante.js';
 import {
   cleOf,
   DejaEnCours,
@@ -349,11 +351,12 @@ export type ApiDeps = {
   googleFetch?: FetchLike | undefined;
   // Another IMAP server than Infomaniak's (tests).
   imapServeur?: Pick<CompteImap, 'host' | 'port' | 'secure'> | undefined;
+  reconnexion: DemandeReconnexion;
 };
 
 export function registerApi(
   app: FastifyInstance,
-  { db, secretsDir, realWrites, googleFetch, imapServeur }: ApiDeps,
+  { db, secretsDir, realWrites, googleFetch, imapServeur, reconnexion }: ApiDeps,
 ): void {
   const connexionDeps = { secretsDir, realWrites };
   const driveDeps = { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) };
@@ -2690,6 +2693,23 @@ export function registerApi(
   app.get<SlugParams>(
     '/api/i/:slug/routines/sante',
     surRoutine((i) => santeRoutines(db, i)),
+  );
+  app.get<SlugParams>(
+    '/api/i/:slug/routines/bilan',
+    surRoutine((i) => bilanRoutines(db, i)),
+  );
+  // Ouvre sur le Mac la page de connexion de Claude ; le pilote y confirme lui-même son compte.
+  app.post<SlugParams>(
+    '/api/i/:slug/routines/reconnecter',
+    onInstance(async (_i, _request, reply) => {
+      const { poste, enVie } = await dernierPoste(db, new Date());
+      if (!enVie || !poste?.etat)
+        return reply
+          .code(409)
+          .send({ error: 'Le Mac ne répond pas : réveillez-le, puis réessayez.' });
+      reconnexion.demander();
+      return { ok: true };
+    }),
   );
   app.patch<CleRoute>(
     '/api/i/:slug/routines/:cle',

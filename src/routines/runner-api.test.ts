@@ -10,7 +10,7 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
 import type { santeRoutines } from './sante.js';
-import { executions, type CleRoutine } from './schema.js';
+import { executions, postes, type CleRoutine } from './schema.js';
 import { demanderExecution, demarrerExecution, getExecution, noterEtape } from './service.js';
 
 type Sante = Awaited<ReturnType<typeof santeRoutines>>;
@@ -177,6 +177,37 @@ describe('interface de l’exécuteur', () => {
     expect(await controle('dernier-passage')).toMatchObject({
       etat: 'attention',
       detail: 'Arrêt fictif',
+    });
+  });
+
+  describe('reconnecter Claude à distance', () => {
+    const presence = (etat?: object) =>
+      envoyer('presence', { ...POSTE, ...(etat ? { etat } : {}) });
+    const DECONNECTE = { claude: 'deconnecte', depuis: '2026-10-08T04:10:00.000Z' };
+    const cliquer = () =>
+      app.inject({ method: 'POST', url: '/api/i/mandat-a/routines/reconnecter', payload: {} });
+
+    it('le clic part avec le signe de vie suivant, une seule fois', async () => {
+      expect((await presence(DECONNECTE)).json()).toEqual({ ok: true, reconnecter: false });
+      expect((await cliquer()).statusCode).toBe(200);
+      expect((await presence(DECONNECTE)).json()).toEqual({ ok: true, reconnecter: true });
+      expect((await presence(DECONNECTE)).json()).toEqual({ ok: true, reconnecter: false });
+    });
+
+    it('Mac muet, ou exécuteur trop ancien : le clic est refusé avec la raison', async () => {
+      await presence();
+      expect((await cliquer()).statusCode).toBe(409);
+      await presence(DECONNECTE);
+      await t.owner.db.update(postes).set({ vuLe: new Date(Date.now() - 10 * 60_000) });
+      const refus = await cliquer();
+      expect(refus.statusCode).toBe(409);
+      expect(refus.json<{ error: string }>().error).toMatch(/Mac ne répond pas/);
+    });
+
+    it('le bilan du matin est lisible depuis l’écran', async () => {
+      await presence(DECONNECTE);
+      const res = await app.inject({ method: 'GET', url: '/api/i/mandat-a/routines/bilan' });
+      expect(res.json()).toMatchObject({ blocage: { type: 'deconnecte' } });
     });
   });
 });
