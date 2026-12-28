@@ -4,9 +4,9 @@ import { messagerieDe, type Messagerie } from '../connecteurs/messagerie.js';
 import type { SyncCtx } from '../connexions/types.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { boiteDe } from './boite.js';
 import { texteDuMail } from './composer.js';
 import { chercher } from './copie.js';
-import { boiteDe } from './passage.js';
 import { mailConversations, mailMessages, mailRedactions, type Boite } from './schema.js';
 import type { Adresse } from './types.js';
 

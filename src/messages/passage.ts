@@ -4,6 +4,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
+import { boiteDe } from './boite.js';
 import { poserReponses } from './claude.js';
 import {
   rangerEtats,
@@ -15,6 +16,8 @@ import {
 import { filtrerArrivees } from './filtres.js';
 import { mailBoites, mailLibelles, mailMessages, mailRedactions, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
+
+export { boiteDe };
 
 // Un message complet coûte 60 unités sur les 6 000 que Google accorde par minute : 60 messages par
 // passage d'une minute laissent la place au reste de l'OS.
@@ -40,15 +43,6 @@ export class PasEncorePartis extends Error {}
 
 const deLaBoite = (id: string) =>
   and(eq(mailBoites.instanceId, currentInstance), eq(mailBoites.id, id));
-
-export async function boiteDe(tx: Tx): Promise<Boite | null> {
-  const [boite] = await tx
-    .select()
-    .from(mailBoites)
-    .where(eq(mailBoites.instanceId, currentInstance))
-    .limit(1);
-  return boite ?? null;
-}
 
 export async function creerBoite(
   db: Database,
