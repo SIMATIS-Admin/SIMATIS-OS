@@ -31,6 +31,7 @@ import { echangesAjout, inboxAssistant, reunionsWispr, sujets } from '../inbox/s
 import {
   mailBoites,
   mailConversations,
+  mailDemandes,
   mailDossiers,
   mailExemplaires,
   mailFiltres,
@@ -161,6 +162,7 @@ export const METIER_TABLES = [
   missions,
   partenaires,
   reunionsWispr,
+  mailDemandes,
   mailRedactionPieces,
   mailRedactions,
   mailMessageLibelles,

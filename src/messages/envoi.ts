@@ -11,6 +11,7 @@ import { prospectionSignatures } from '../prospection/schema.js';
 import { composer, enveloppe, type AComposer } from './composer.js';
 import { nomExpediteur } from './expediteur.js';
 import { boiteDe } from './passage.js';
+import { reglerSujets } from './redaction.js';
 import {
   mailConversations,
   mailMessages,
@@ -214,6 +215,7 @@ async function envoyer(
         .update(mailRedactions)
         .set({ ...valeurs, updatedAt: new Date() })
         .where(celle(r));
+      if (valeurs.etat === 'envoye') await reglerSujets(tx, r);
       if (valeurs.etat === 'envoye')
         await tx
           .delete(mailRedactionPieces)

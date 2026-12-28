@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { sujets } from '../inbox/schema.js';
 import { prospectionSignatures } from '../prospection/schema.js';
 import { citationDe } from './citation.js';
+import { classerSujets, fermerClaude } from './claude.js';
 import { boiteDe } from './passage.js';
 import {
   mailMessages,
@@ -34,6 +36,8 @@ export type RedactionVue = {
   etat: EtatRedaction;
   envoyerLe: string | null;
   erreur: string | null;
+  // Écrit par Claude, et pas encore retouché.
+  claude: boolean;
   modifieLe: string;
   pieces: { id: string; nom: string; type: string; taille: number }[];
 };
@@ -50,6 +54,7 @@ export const DELAI_ENVOI = 10_000;
 const ADRESSE = /^[^\s@<>,;:"']+@[^\s@<>,;:"']+\.[^\s@<>,;:"'.]+$/;
 const MODIFIABLES: EtatRedaction[] = ['brouillon', 'echec'];
 const REPONSES: Mode[] = ['repondre', 'tous'];
+export const enReponse = inArray(mailRedactions.mode, REPONSES);
 
 const celle = (id: string) =>
   and(eq(mailRedactions.instanceId, currentInstance), eq(mailRedactions.id, id));
@@ -90,6 +95,7 @@ async function vues(tx: Tx, lignes: Redaction[]): Promise<RedactionVue[]> {
     etat: r.etat,
     envoyerLe: r.envoyerAt?.toISOString() ?? null,
     erreur: r.erreur,
+    claude: r.claudeAt !== null,
     modifieLe: r.updatedAt.toISOString(),
     pieces: pieces.flatMap(({ redactionId, ...p }) => (redactionId === r.id ? [p] : [])),
   }));
@@ -210,7 +216,7 @@ export async function creerRedaction(
         and(
           eq(mailRedactions.instanceId, currentInstance),
           eq(mailRedactions.conversationId, m.conversationId),
-          inArray(mailRedactions.mode, REPONSES),
+          enReponse,
           inArray(mailRedactions.etat, MODIFIABLES),
         ),
       )
@@ -315,6 +321,7 @@ export async function modifierRedaction(
     {
       ...retouche,
       ...(signature === undefined ? {} : { signatureId: signature }),
+      ...(retouche.corps === undefined ? {} : { claudeAt: null }),
       etat: 'brouillon',
       erreur: null,
     },
@@ -351,7 +358,14 @@ export async function supprimerRedaction(tx: Tx, id: string): Promise<boolean> {
   const faites = await tx
     .delete(mailRedactions)
     .where(and(celle(id), inArray(mailRedactions.etat, [...MODIFIABLES, 'a_verifier'])))
-    .returning({ id: mailRedactions.id });
+    .returning({ sujetId: mailRedactions.sujetId });
+  // Jetée par le pilote, la réponse préparée ne doit pas revenir.
+  const preparees = faites.flatMap((r) => r.sujetId ?? []);
+  if (preparees.length > 0)
+    await tx
+      .update(sujets)
+      .set({ reponsePreparee: null })
+      .where(and(eq(sujets.instanceId, currentInstance), inArray(sujets.id, preparees)));
   return faites.length > 0;
 }
 
@@ -404,11 +418,14 @@ async function doutes(tx: Tx, r: Redaction): Promise<string[]> {
     .replace(/<\/?(b|i|u|a|em|strong|span)\b[^>]*>/gi, '')
     .replace(/<[^>]+>/g, ' ');
   const { pieces } = await vue(tx, r);
+  // Claude met entre crochets ce qu'il ne sait pas.
+  const aCompleter = /\[[^\]\d][^\]]{2,}\]/.exec(ecrit)?.[0];
   return [
     ...(r.objet.trim() ? [] : ['Ce mail n’a pas d’objet.']),
     ...(pieces.length === 0 && ANNONCE.test(ecrit)
       ? ['Vous annoncez une pièce jointe, mais il n’y en a pas.']
       : []),
+    ...(aCompleter ? [`Il reste un passage à compléter : ${aCompleter}.`] : []),
   ];
 }
 
@@ -429,6 +446,8 @@ export async function demanderEnvoi(
   if (le && le <= maintenant) return { refus: 'Choisissez une date à venir.' };
   const aConfirmer = malgre ? [] : await doutes(tx, r);
   if (aConfirmer.length > 0) return { aConfirmer };
+  // Le pilote a relu : ce que Claude en disait ne sert plus.
+  if (r.conversationId) await fermerClaude(tx, r.conversationId);
   const boite = await boiteDe(tx);
   return tantQueModifiable(
     tx,
@@ -455,6 +474,12 @@ export async function annulerEnvoi(tx: Tx, id: string): Promise<RedactionVue | '
   if (!actuelle) return null;
   // Déjà annulé, d'un second clic ou d'un autre onglet.
   return MODIFIABLES.includes(actuelle.etat) ? actuelle : 'partie';
+}
+
+// Une réponse partie règle l'entrée de l'Inbox qui la demandait.
+export async function reglerSujets(tx: Tx, r: Redaction): Promise<void> {
+  if (r.conversationId && REPONSES.includes(r.mode))
+    await classerSujets(tx, r.conversationId, r.corps);
 }
 
 // Le pilote a regardé dans sa boîte : le mail coupé pendant l'envoi est parti, ou il est à renvoyer.
@@ -485,6 +510,7 @@ export async function trancher(
     )
     .returning();
   if (!r) return (await lireRedaction(tx, id)) ? 'fermee' : null;
+  if (parti) await reglerSujets(tx, r);
   if (parti)
     await tx
       .delete(mailRedactionPieces)
@@ -513,13 +539,14 @@ export async function redactionsDe(tx: Tx, conversationId: string): Promise<Reda
   );
 }
 
-// Ce qui attend le pilote : à finir, à vérifier, refusé par une adresse, ou programmé. Les dix secondes pour annuler n'en font
+// Ce qui attend le pilote, hors réponses préparées par Claude : à finir, à vérifier, refusé par une adresse, ou programmé. Les dix secondes pour annuler n'en font
 // pas un mail programmé.
 export async function compterRedactions(tx: Tx): Promise<number> {
   const { rows } = await tx.execute<{ n: number }>(sql`
     select count(*)::int as n from ${mailRedactions}
     where ${mailRedactions.instanceId} = ${currentInstance}
-      and (${mailRedactions.etat} in ('brouillon', 'echec', 'a_verifier')
+      and ((${mailRedactions.etat} in ('brouillon', 'echec') and ${mailRedactions.claudeAt} is null)
+        or ${mailRedactions.etat} = 'a_verifier'
         or (${mailRedactions.etat} = 'envoye' and ${mailRedactions.erreur} is not null)
         or (${mailRedactions.etat} = 'a_envoyer'
           and ${mailRedactions.envoyerAt} > now() + interval '15 seconds'))`);

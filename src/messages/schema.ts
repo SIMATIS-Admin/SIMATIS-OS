@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { contacts, entreprises } from '../crm/schema.js';
 import { instanceIsolation, metierColumns } from '../db/columns.js';
+import { sujets } from '../inbox/schema.js';
 import { prospectionSignatures } from '../prospection/schema.js';
 import type { Adresse, Emplacement, UsageDossier } from './types.js';
 
@@ -336,6 +337,10 @@ export const mailRedactions = pgTable(
     envoyeAt: date('envoye_at'),
     // Le dernier à avoir écrit : un autre écran, resté sur l'ancienne version, ne l'écrase pas.
     ecran: text('ecran'),
+    // Texte écrit par Claude, que le pilote n'a pas encore retouché.
+    claudeAt: date('claude_at'),
+    // L'entrée de l'Inbox dont la réponse préparée a été posée ici.
+    sujetId: uuid('sujet_id').references(() => sujets.id, { onDelete: 'set null' }),
   },
   (t) => [
     index('mail_redactions_etat_idx').on(t.instanceId, t.etat, t.envoyerAt),
@@ -365,5 +370,33 @@ export const mailRedactionPieces = pgTable(
   (t) => [
     index('mail_redaction_pieces_redaction_idx').on(t.redactionId),
     instanceIsolation('mail_redaction_pieces'),
+  ],
+);
+
+// Ce que le pilote demande à Claude sur une conversation, et ce qu'il en a dit : le dernier échange
+// seulement. Le texte rédigé, lui, est un brouillon comme un autre.
+export const mailDemandes = pgTable(
+  'mail_demandes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => mailConversations.id, { onDelete: 'cascade' }),
+    consigne: text('consigne').notNull(),
+    demandeAt: date('demande_at').notNull(),
+    // La réponse commencée que Claude doit réécrire, et sa version au moment de la demande.
+    redactionId: uuid('redaction_id').references(() => mailRedactions.id, { onDelete: 'set null' }),
+    versionAt: date('version_at'),
+    reponduAt: date('repondu_at'),
+    mot: text('mot'),
+    erreur: text('erreur'),
+    // Le texte remplacé, pour y revenir.
+    avant: text('avant'),
+  },
+  (t) => [
+    uniqueIndex('mail_demandes_conversation_idx').on(t.conversationId),
+    index('mail_demandes_attente_idx').on(t.instanceId, t.reponduAt),
+    instanceIsolation('mail_demandes'),
   ],
 );

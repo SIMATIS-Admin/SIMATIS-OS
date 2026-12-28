@@ -5,6 +5,7 @@ import { EnvoiRefuse, type MailBrut } from '../connecteurs/envoi-refuse.js';
 import { configureConnexion, registerConnector } from '../connexions/service.js';
 import type { SyncCtx, WriteResult } from '../connexions/types.js';
 import { withInstance } from '../db/context.js';
+import { deposerSujet } from '../inbox/depot.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { ajouterSignature } from '../prospection/signatures.js';
@@ -117,6 +118,29 @@ describe('Envoi des mails', () => {
     expect(contenu(partis[0])).toContain('To: Paul Fictif <paul@acme.example>');
     expect(await lire(id)).toMatchObject({ etat: 'envoye', erreur: null });
     expect(await tourner(plus(2))).toBe(0);
+  });
+
+  it('une réponse partie règle l’entrée de l’Inbox qui la demandait, une simulation non', async () => {
+    await recevoir(messageFictif('m1', { cleFil: 'fil-1' }));
+    await dans((tx) =>
+      deposerSujet(tx, {
+        type: 'mail_a_repondre',
+        titre: 'Répondre à Paul',
+        origine: 'messagerie',
+        source: 'routine',
+        sourceId: 'gmail:fil-1',
+      }),
+    );
+    const statut = async () =>
+      (await t.owner.pool.query<{ statut: string }>('select statut from sujets')).rows[0]!.statut;
+    const id = await preparer('repondre', 'm1');
+    await demander(id);
+    await tourner(plus(1), false);
+    expect(await statut()).toBe('a_traiter');
+    await demander(id);
+    await tourner(plus(1));
+    expect(partis).toHaveLength(1);
+    expect(await statut()).toBe('traite');
   });
 
   it('part à la date choisie', async () => {

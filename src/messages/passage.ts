@@ -1,9 +1,10 @@
-import { and, eq, gte, inArray, lt, ne } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
+import { poserReponses } from './claude.js';
 import {
   rangerEtats,
   rangerLibelles,
@@ -77,7 +78,12 @@ export async function effacerBoite(db: Database, instance: Instance): Promise<vo
   await withInstance(db, instance.id, async (tx) => {
     const n = await tx.$count(
       mailRedactions,
-      and(eq(mailRedactions.instanceId, currentInstance), ne(mailRedactions.etat, 'envoye')),
+      and(
+        eq(mailRedactions.instanceId, currentInstance),
+        ne(mailRedactions.etat, 'envoye'),
+        // Écrit par Claude et jamais retouché : rien du pilote ne s'y perd.
+        isNull(mailRedactions.claudeAt),
+      ),
     );
     if (n > 0)
       throw new PasEncorePartis(
@@ -290,6 +296,7 @@ async function unPassage(
     });
   }
 
+  await ecrire((tx) => poserReponses(tx));
   if (listeRefusee) throw listeRefusee.erreur;
 
   await ecrire(async (tx, b) => {

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, not, or, sql, type SQL } 
 import { contactEmails, entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { claudeDe, type ClaudeVue } from './claude.js';
 import { chercher, estVisible } from './copie.js';
 import { contactDe, type ContactConversation } from './fiche.js';
 import { lienGmail } from './gmail.js';
@@ -93,6 +94,8 @@ export type ConversationVue = {
   autres: LigneMail[];
   // Écrits dans l'OS : en cours, en train de partir, ou partis et pas encore dans la copie.
   redactions: RedactionVue[];
+  // Le dernier échange avec Claude à son sujet.
+  claude: ClaudeVue | null;
 };
 
 const PAR_PAGE = 50;
@@ -423,6 +426,7 @@ export async function conversation(
     contact,
     autres: contact.etat === 'connu' ? await autresMails(tx, id, contact.id) : [],
     redactions: await redactionsDe(tx, id),
+    claude: await claudeDe(tx, id),
   };
 }
 
