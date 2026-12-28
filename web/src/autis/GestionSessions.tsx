@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BibliothequeAutis } from './bibliotheque.js';
-import { nomAffiche } from './classement.js';
+import { dureeLisible, dureeNote, nomAffiche } from './classement.js';
 import type { Brouillon } from './types.js';
 
 function Dialogue({
@@ -108,7 +108,7 @@ export function DialogueSession({
       >
         {mode === 'fusion' && (
           <label>
-            Nom de la session
+            Nom de l’enregistrement
             <input
               autoFocus
               required
@@ -122,8 +122,8 @@ export function DialogueSession({
         {mode === 'fusion' && (
           <>
             <p>
-              Choisissez les prises à réunir. Leurs audios et leurs textes seront copiés dans une
-              seule session. Les originaux resteront accessibles depuis celle-ci.
+              Choisissez les prises à réunir. Leurs audios et leurs textes seront copiés dans un
+              seul enregistrement. Les originaux resteront accessibles depuis celui-ci.
             </p>
             <fieldset disabled={attente}>
               <legend>Enregistrements disponibles</legend>
@@ -193,7 +193,7 @@ export function DialogueSession({
             {note.envoi && <p>La copie déjà envoyée au second cerveau sera conservée.</p>}
             {note.sourceVisio && (
               <p>
-                L’enregistrement d’origine reste dans Visios ; cette copie ne sera plus importée
+                L’enregistrement d’origine reste dans SIMATIS OS ; cette copie ne sera plus importée
                 dans le carnet.
               </p>
             )}
@@ -213,11 +213,7 @@ export function DialogueSession({
             type="submit"
             disabled={attente || (mode === 'fusion' && (!titre.trim() || selection.length < 2))}
           >
-            {attente
-              ? 'En cours…'
-              : mode === 'fusion'
-                ? 'Créer la session fusionnée'
-                : 'Supprimer définitivement'}
+            {attente ? 'En cours…' : mode === 'fusion' ? 'Réunir' : 'Supprimer définitivement'}
           </button>
         </div>
       </form>
@@ -264,51 +260,53 @@ export function PartiesSession({
   );
 }
 
+/** Un seul lecteur pour toute la prise ; ses parties se suivent tant que le son complet se prépare. */
 export function LecteurSession({ note }: { note: Brouillon }) {
   const [index, setIndex] = useState(0);
+  // Son complet introuvable, ou arrivé pendant l’écoute des parties : la couper serait pire.
+  const [parParties, setParParties] = useState(false);
   const lecteur = useRef<HTMLAudioElement>(null);
   const poursuivre = useRef(false);
-  const morceaux = note.morceaux;
+  const { morceaux, ecoute } = note;
+  const complet = !parParties && !!ecoute?.secondes && ecoute.nombre === morceaux.length;
+  const duree = dureeNote(note);
+  // Le navigateur peut refuser : les commandes restent là pour lancer la lecture.
+  const lire = () => void lecteur.current?.play().catch(() => undefined);
   return (
-    <details className="autis-audio">
-      <summary>Écouter</summary>
-      <label>
-        Morceau audio
-        <select
-          value={index}
-          onChange={(e) => {
-            poursuivre.current = false;
-            setIndex(Number(e.target.value));
-          }}
-        >
-          {morceaux.map((m, i) => (
-            <option key={m.rang} value={i}>
-              {i + 1} / {morceaux.length}
-            </option>
-          ))}
-        </select>
-      </label>
+    <details
+      className="autis-audio"
+      onToggle={(e) => {
+        if (e.currentTarget.open) lire();
+        else lecteur.current?.pause();
+      }}
+    >
+      <summary>Écouter{complet && duree ? ` · ${dureeLisible(duree)}` : ''}</summary>
       <audio
         ref={lecteur}
         controls
         preload="none"
-        src={`/api/autis/notes/${note.id}/morceaux/${morceaux[index]?.rang ?? 0}/audio`}
+        src={`/api/autis/notes/${note.id}/${complet ? 'audio' : `morceaux/${morceaux[index]?.rang ?? 0}/audio`}`}
+        onError={() => setParParties(true)}
+        onPlay={() => {
+          if (!complet) setParParties(true);
+        }}
         onEnded={() => {
-          if (index + 1 < morceaux.length) {
+          if (!complet && index + 1 < morceaux.length) {
             poursuivre.current = true;
             setIndex(index + 1);
           }
         }}
         onLoadedMetadata={() => {
-          if (poursuivre.current) {
-            poursuivre.current = false;
-            void lecteur.current?.play().catch(() => undefined);
-          }
+          if (!poursuivre.current) return;
+          poursuivre.current = false;
+          lire();
         }}
       />
-      <p>
-        Les morceaux sont lus dans l’ordre. Une coupure entre deux prises n’est pas reconstituée.
-      </p>
+      {!complet && morceaux.length > 1 && (
+        <p>
+          Partie {index + 1} sur {morceaux.length}, lues à la suite.
+        </p>
+      )}
     </details>
   );
 }

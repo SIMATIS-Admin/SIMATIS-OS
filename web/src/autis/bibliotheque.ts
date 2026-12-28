@@ -33,7 +33,7 @@ export class BibliothequeAutis {
       if (n.capture && !n.capture.terminee) {
         n.capture.terminee = true;
         this.message =
-          'Une dictée interrompue a été retrouvée. Les morceaux sauvegardés vont être récupérés.';
+          'Un enregistrement interrompu a été retrouvé. Les morceaux sauvegardés vont être récupérés.';
         await this.stockage.sauver(n);
       }
       this.notes.set(n.id, n);
@@ -47,7 +47,7 @@ export class BibliothequeAutis {
       id: crypto.randomUUID(),
       nature,
       titre: nature
-        ? `${nature === 'session' ? 'Session' : nature === 'reunion' ? 'Réunion' : 'Idée'} du ${new Date().toLocaleDateString('fr-FR')}`
+        ? `${nature === 'session' ? 'Note' : nature === 'reunion' ? 'Réunion' : 'Idée'} du ${new Date().toLocaleDateString('fr-FR')}`
         : '',
       texte: '',
       revision: 0,
@@ -83,7 +83,7 @@ export class BibliothequeAutis {
       await this.sauver();
       const n = this.notes.get(id)!;
       if (!this.connecte || n.local || n.conflit)
-        throw new Error('Reconnectez cet appareil pour reprendre cette session.');
+        throw new Error('Reconnectez cet appareil pour reprendre cet enregistrement.');
       await this.operation(async () => {
         await this.enregistrer(
           await this.appeler<Note>(`/notes/${id}/continuer`, json({ revision: n.revision })),
