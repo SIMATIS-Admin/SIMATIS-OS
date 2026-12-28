@@ -128,6 +128,11 @@ export function creerRelecture(
         throw new ErreurRelecture(
           'Les crédits de l’API IA sont épuisés. Rechargez le compte puis réessayez la relecture.',
         );
+      // Refus durable sur un compte sans moyen de paiement : inviter à vérifier la clé égarerait.
+      if (res.status === 429)
+        throw new ErreurRelecture(
+          'La limite d’utilisation du compte d’IA est atteinte. Relevez-la chez le fournisseur ou attendez.',
+        );
       throw new ErreurRelecture(
         'La relecture IA est momentanément indisponible. Vérifiez la clé et les crédits du fournisseur choisi.',
       );
