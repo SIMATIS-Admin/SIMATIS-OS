@@ -1,5 +1,5 @@
 {
-  "id": "be28738f-3f64-4540-ab50-95346e9056ba",
+  "id": "47556c59-5352-4329-a9ac-5374c48ec58d",
   "prevId": "d0662451-3b4f-40f8-833a-8054d9b17a3d",
   "version": "7",
   "dialect": "postgresql",
@@ -12298,7 +12298,7 @@
               "nulls": "last"
             },
             {
-              "expression": "attente_at",
+              "expression": "attente_jusqua",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

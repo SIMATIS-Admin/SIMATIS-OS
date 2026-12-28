@@ -107,7 +107,7 @@ describe('Lecture des mails', () => {
       ],
       [libelle('L1', 'Projets')],
     );
-    const { libelles } = await dans(colonne);
+    const { libelles } = await dans((tx) => colonne(tx, MAINTENANT));
     const vues: [VueMails, string[]][] = [
       ['boite', ['reçu']],
       ['suivis', ['suivi']],
@@ -244,7 +244,7 @@ describe('Lecture des mails', () => {
       [libelle('L1', 'Projets'), libelle('L2', 'Clients/Acme')],
     );
     const [ligne] = (await page()).lignes;
-    const { libelles } = await dans(colonne);
+    const { libelles } = await dans((tx) => colonne(tx, MAINTENANT));
     expect(ligne).toEqual({
       id: expect.any(String) as string,
       objet: 'Étude du site',
@@ -257,6 +257,9 @@ describe('Lecture des mails', () => {
       nonLu: true,
       suivi: false,
       enBoite: true,
+      spam: false,
+      corbeille: false,
+      attente: null,
       pieces: false,
       libelles: libelles.map((l) => l.id),
     });
@@ -273,7 +276,7 @@ describe('Lecture des mails', () => {
       ],
       [libelle('L1', 'Projets'), libelle('L2', 'À lire')],
     );
-    expect(await dans(colonne)).toMatchObject({
+    expect(await dans((tx) => colonne(tx, MAINTENANT))).toMatchObject({
       nonLus: 1,
       suivis: 1,
       brouillons: 1,
@@ -338,7 +341,10 @@ describe('Lecture des mails', () => {
     ];
     await ranger([], libelles);
     const liens = async () =>
-      (await dans(colonne)).libelles.map((l) => [l.nom, l.entreprise?.id ?? null]);
+      (await dans((tx) => colonne(tx, MAINTENANT))).libelles.map((l) => [
+        l.nom,
+        l.entreprise?.id ?? null,
+      ]);
     expect(await liens()).toEqual([
       ['Ailleurs', null],
       ['Clients/société acme', acme],
@@ -346,7 +352,7 @@ describe('Lecture des mails', () => {
       ['Projets', null],
     ]);
     // Délié à la main, ou entreprise créée plus tard : la copie ne revient pas dessus.
-    const id = (await dans(colonne)).libelles[1]!.id;
+    const id = (await dans((tx) => colonne(tx, MAINTENANT))).libelles[1]!.id;
     await dans((tx) => relierLibelle(tx, id, null));
     await f.entreprise(siege, 'Projets');
     await ranger([], libelles);
@@ -403,6 +409,7 @@ describe('Lecture des mails', () => {
       ].map((r) => r.statusCode);
       expect(codes).toEqual([404, 404, 404, 404, 404, 404]);
       expect((await appeler('GET', '?vue=tous', undefined, 'autre')).json()).toEqual({
+        revenues: [],
         aRepondre: [],
         lignes: [],
         suite: null,
@@ -416,11 +423,14 @@ describe('Lecture des mails', () => {
     it('relie un libellé à une entreprise', async () => {
       const acme = await fabrique(t).entreprise(siege, 'Acme');
       await ranger([], [libelle('L1', 'Projets')]);
-      const { id } = (await dans(colonne)).libelles[0]!;
+      const { id } = (await dans((tx) => colonne(tx, MAINTENANT))).libelles[0]!;
       expect((await appeler('PUT', `/libelles/${id}`, { entrepriseId: acme })).statusCode).toBe(
         204,
       );
-      expect((await dans(colonne)).libelles[0]!.entreprise).toEqual({ id: acme, nom: 'Acme' });
+      expect((await dans((tx) => colonne(tx, MAINTENANT))).libelles[0]!.entreprise).toEqual({
+        id: acme,
+        nom: 'Acme',
+      });
     });
 
     it('donne une pièce en téléchargement, quel que soit son type', async () => {

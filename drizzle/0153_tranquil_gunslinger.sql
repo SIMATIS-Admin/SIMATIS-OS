@@ -48,7 +48,7 @@ CREATE UNIQUE INDEX "mail_dossiers_chemin_idx" ON "mail_dossiers" USING btree ("
 CREATE UNIQUE INDEX "mail_exemplaires_uid_idx" ON "mail_exemplaires" USING btree ("dossier_id","uid");--> statement-breakpoint
 CREATE INDEX "mail_exemplaires_cle_idx" ON "mail_exemplaires" USING btree ("boite_id","cle");--> statement-breakpoint
 CREATE INDEX "mail_exemplaires_version_idx" ON "mail_exemplaires" USING btree ("boite_id","version");--> statement-breakpoint
-CREATE INDEX "mail_conversations_attente_idx" ON "mail_conversations" USING btree ("instance_id","attente_at");--> statement-breakpoint
+CREATE INDEX "mail_conversations_attente_idx" ON "mail_conversations" USING btree ("instance_id","attente_jusqua");--> statement-breakpoint
 CREATE INDEX "mail_messages_racine_idx" ON "mail_messages" USING btree ("racine");--> statement-breakpoint
 CREATE INDEX "mail_messages_en_reponse_idx" ON "mail_messages" USING btree ("en_reponse_a");--> statement-breakpoint
 CREATE INDEX "mail_messages_a_pousser_idx" ON "mail_messages" USING btree ("boite_id","a_pousser_at");--> statement-breakpoint

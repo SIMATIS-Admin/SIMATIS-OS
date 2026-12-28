@@ -102,7 +102,7 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
   }
 }
 
-const VUES = ['boite', 'suivis', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
+const VUES = ['boite', 'suivis', 'attente', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
 const pageSchema = z.object({
   vue: z
     .custom<VueMails>(
@@ -179,7 +179,7 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
 
   app.get<Slug>(
     '/api/i/:slug/mails/colonne',
-    surInstance((instance) => withInstance(db, instance.id, colonne)),
+    surInstance((instance) => withInstance(db, instance.id, (tx) => colonne(tx))),
   );
 
   app.get<Element>(

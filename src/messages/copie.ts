@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import { entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -450,6 +450,24 @@ export async function recalculer(tx: Tx, boite: Boite, conversations: string[]):
       ),
     )
     .orderBy(asc(mailMessages.recuLe), asc(mailMessages.createdAt));
+  const enAttente = new Map(
+    (
+      await tx
+        .select({
+          id: mailConversations.id,
+          depuis: mailConversations.attenteAt,
+          jusqua: mailConversations.attenteJusqua,
+        })
+        .from(mailConversations)
+        .where(
+          and(
+            eq(mailConversations.instanceId, currentInstance),
+            inArray(mailConversations.id, conversations),
+            isNotNull(mailConversations.attenteJusqua),
+          ),
+        )
+    ).map((c) => [c.id, c]),
+  );
   const miennes = new Set([boite.adresse, ...boite.alias].map((a) => a.toLowerCase()));
   const estMoi = (a: Adresse | null) => a !== null && miennes.has(a.adresse);
   const vides: string[] = [];
@@ -472,6 +490,14 @@ export async function recalculer(tx: Tx, boite: Boite, conversations: string[]):
       messages.some((m) => m.emplacements.includes(e));
     const tous = (e: (typeof dernier.emplacements)[number]) =>
       messages.every((m) => m.emplacements.includes(e));
+    // Un mail reçu met fin à l'attente. Un mail du pilote, seulement s'il l'a écrit après son retour.
+    const attente = enAttente.get(id);
+    const finie =
+      attente &&
+      montres.some((m) => {
+        const limite = deMoi(m) ? attente.jusqua : attente.depuis;
+        return limite !== null && m.recuLe > limite;
+      });
     await tx
       .update(mailConversations)
       .set({
@@ -495,6 +521,7 @@ export async function recalculer(tx: Tx, boite: Boite, conversations: string[]):
         moi: montres.some(deMoi),
         dernierDeMoi: deMoi(dernier),
         attendReponse: !deMoi(dernier) && !dernier.automatique && dernier.a.some(estMoi),
+        ...(finie ? { attenteAt: null, attenteJusqua: null } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(mailConversations.instanceId, currentInstance), eq(mailConversations.id, id)));

@@ -91,7 +91,7 @@ export const mailConversations = pgTable(
     attendReponse: boolean('attend_reponse').notNull().default(false),
     // Choix du pilote, que la copie ne touche jamais.
     sansReponseAt: date('sans_reponse_at'),
-    // Mise en attente : posée quand, et jusqu'à quand. Sans échéance, seul un mail la réveille.
+    // Mise en attente jusqu'à cette date, au vu du dernier mail connu alors : un plus récent la ramène.
     attenteAt: date('attente_at'),
     attenteJusqua: date('attente_jusqua'),
     contactId: uuid('contact_id').references(() => contacts.id),
@@ -101,7 +101,7 @@ export const mailConversations = pgTable(
     index('mail_conversations_boite_idx').on(t.instanceId, t.enBoite, t.dernierAt),
     index('mail_conversations_date_idx').on(t.instanceId, t.dernierAt),
     index('mail_conversations_contact_idx').on(t.contactId),
-    index('mail_conversations_attente_idx').on(t.instanceId, t.attenteAt),
+    index('mail_conversations_attente_idx').on(t.instanceId, t.attenteJusqua),
     instanceIsolation('mail_conversations'),
   ],
 );
