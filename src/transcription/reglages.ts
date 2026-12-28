@@ -9,6 +9,7 @@ const fichierSchema = z.object({
   revision: z.number().int().min(0),
   fournisseur: fournisseurSchema,
   cles: z.object({ openai: z.string().optional(), anthropic: z.string().optional() }),
+  automatique: z.boolean().optional(),
 });
 type Fichier = z.infer<typeof fichierSchema>;
 export class ReglagesRelecture {
@@ -44,13 +45,23 @@ export class ReglagesRelecture {
       revision: c.revision,
       fournisseur: c.fournisseur,
       actif: this.env.AUTIS_RELECTURE === 'on',
+      automatique: !!c.automatique,
       disponibles: { openai: !!this.cle(c, 'openai'), anthropic: !!this.cle(c, 'anthropic') },
     };
   }
   async etat() {
     return this.public(await this.lire());
   }
-  async sauver(revision: number, fournisseur: Fichier['fournisseur'], cle?: string) {
+  /** Titre et synthèse demandés dès qu’une prise est relue ; éteint tant que rien n’est choisi. */
+  async automatique() {
+    return !!(await this.lire()).automatique;
+  }
+  async sauver(
+    revision: number,
+    fournisseur: Fichier['fournisseur'],
+    cle?: string,
+    automatique?: boolean,
+  ) {
     const action = this.suite
       .catch(() => undefined)
       .then(async () => {
@@ -65,6 +76,7 @@ export class ReglagesRelecture {
           revision: c.revision + 1,
           fournisseur,
           cles: { ...c.cles, ...(cle ? { [fournisseur]: cle } : {}) },
+          ...(automatique === undefined ? {} : { automatique }),
         };
         if (!this.cle(suivant))
           throw new ErreurAutis('Ajoutez la clé API de ce fournisseur avant de l’utiliser.');

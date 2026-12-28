@@ -8,6 +8,7 @@ let calls: Call[] = [];
 // Present (null or a mandate) only for a deal of the own activity.
 let mandat: { slug: string; nom: string } | null | undefined;
 let droitTransfert = false;
+let notesAutis: unknown[] = [];
 let mailsFiche: { mails: unknown[]; adresses: number; message?: string } = {
   mails: [],
   adresses: 0,
@@ -118,6 +119,7 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   const method = init?.method ?? 'GET';
   calls.push({ url, method, body: init?.body ? (JSON.parse(init.body) as unknown) : undefined });
   const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
+  if (url.includes('/api/autis/')) return json(notesAutis);
   if (url.includes('/recherche'))
     return json({
       affaires: [],
@@ -189,6 +191,24 @@ describe('Fiche page', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('mène aux notes Autis rattachées, et n’affiche rien quand il n’y en a pas', async () => {
+    notesAutis = [
+      { id: 'n-1', titre: 'Jardin partagé', creeLe: '2026-12-01T10:00:00Z', synthese: true },
+      { id: 'n-2', titre: '', creeLe: '2026-11-20T10:00:00Z', synthese: false },
+    ];
+    const vue = render(<Fiche slug="simatis" kind="contact" id="c1" />);
+    const note = await screen.findByRole('link', { name: 'Jardin partagé' });
+    expect(note.getAttribute('href')).toBe('/autis/?note=n-1');
+    expect(screen.getByRole('link', { name: 'Sans titre' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Notes Autis (2)' })).toBeTruthy();
+    expect(calls.some((x) => x.url.endsWith('/api/autis/fiches/contact/c1/notes'))).toBe(true);
+    vue.unmount();
+    notesAutis = [];
+    render(<Fiche slug="simatis" kind="contact" id="c1" />);
+    await screen.findByRole('heading', { name: 'Agathe Vallière' });
+    expect(screen.queryByRole('heading', { name: /Notes Autis/ })).toBeNull();
   });
 
   it('shows a deal with its stage bar, days per stage, links and history', async () => {
