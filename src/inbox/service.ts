@@ -339,7 +339,7 @@ export async function compterInbox(db: Executor, instance: Instance): Promise<nu
 }
 
 // The subject, locked until the end of the transaction (a double click waits, then is refused).
-async function charger(tx: Tx, id: string) {
+export async function chargerSujet(tx: Tx, id: string) {
   const [s] = await tx
     .select()
     .from(sujets)
@@ -348,7 +348,7 @@ async function charger(tx: Tx, id: string) {
   return s ?? null;
 }
 
-const vue = async (tx: Tx, instance: Instance, id: string) =>
+export const vueSujet = async (tx: Tx, instance: Instance, id: string) =>
   (await vues(tx, instance, eq(sujets.id, id)))[0] ?? null;
 
 export type SujetSaisi = {
@@ -383,7 +383,7 @@ export async function ajouterSujetTx(
     action: `Sujet ajouté : ${saisie.titre}`,
     details: { sujet: id },
   });
-  const v = await vue(tx, instance, id);
+  const v = await vueSujet(tx, instance, id);
   if (!v) throw new Error('Sujet introuvable après ajout');
   return v;
 }
@@ -404,14 +404,14 @@ export async function attribuerReunionSujet(
   a: { contactId: string | null; entrepriseId: string | null; critique: boolean },
 ): Promise<SujetVue | null> {
   return withInstance(db, instance.id, async (tx) => {
-    if (!(await charger(tx, id))) return null;
+    if (!(await chargerSujet(tx, id))) return null;
     const [reunion] = await tx
       .select({ id: reunionsWispr.id })
       .from(reunionsWispr)
       .where(and(eq(reunionsWispr.instanceId, currentInstance), eq(reunionsWispr.sujetId, id)));
     if (!reunion) return null;
     await attribuerReunion(tx, id, a);
-    return vue(tx, instance, id);
+    return vueSujet(tx, instance, id);
   });
 }
 
@@ -422,7 +422,7 @@ export async function marquerTraite(
   issue: IssueSujet = 'fait',
 ): Promise<SujetVue | null> {
   return withInstance(db, instance.id, async (tx) => {
-    const s = await charger(tx, id);
+    const s = await chargerSujet(tx, id);
     if (!s) return null;
     if (s.type === 'a_valider') throw new SujetRefuse('Validez ou écartez la proposition.');
     if (s.statut !== 'a_traiter') throw new SujetRefuse('Sujet déjà traité.');
@@ -435,7 +435,7 @@ export async function marquerTraite(
       action: `Sujet traité : ${s.titre}`,
       details: { sujet: id },
     });
-    return vue(tx, instance, id);
+    return vueSujet(tx, instance, id);
   });
 }
 
@@ -450,7 +450,7 @@ export async function remettreATraiter(
   id: string,
 ): Promise<SujetVue | null> {
   return withInstance(db, instance.id, async (tx) => {
-    const s = await charger(tx, id);
+    const s = await chargerSujet(tx, id);
     if (!s) return null;
     if (s.type === 'a_valider') throw new SujetRefuse('Une proposition décidée ne revient pas.');
     if (partie(s)) throw new SujetRefuse('Un message parti ne se reprend pas.');
@@ -464,7 +464,7 @@ export async function remettreATraiter(
       action: `Sujet remis à traiter : ${s.titre}`,
       details: { sujet: id },
     });
-    return vue(tx, instance, id);
+    return vueSujet(tx, instance, id);
   });
 }
 
@@ -478,7 +478,7 @@ export async function modifierSujet(
   modif: SujetModifie,
 ): Promise<SujetVue | null> {
   return withInstance(db, instance.id, async (tx) => {
-    const s = await charger(tx, id);
+    const s = await chargerSujet(tx, id);
     if (!s) return null;
     if (s.type === 'a_valider') throw new SujetRefuse('Validez ou écartez la proposition.');
     await tx
@@ -490,7 +490,7 @@ export async function modifierSujet(
       action: `Sujet modifié : ${s.titre}`,
       details: { sujet: id },
     });
-    return vue(tx, instance, id);
+    return vueSujet(tx, instance, id);
   });
 }
 
@@ -504,7 +504,7 @@ export async function transformerEnTache(
   deps: ConnexionDeps,
 ): Promise<SujetVue | SimulationTache | null> {
   return withInstance(db, instance.id, async (tx) => {
-    const s = await charger(tx, id);
+    const s = await chargerSujet(tx, id);
     if (!s) return null;
     if (s.type === 'a_valider') throw new SujetRefuse('Validez ou écartez la proposition.');
     if (s.statut !== 'a_traiter') throw new SujetRefuse('Sujet déjà traité.');
@@ -524,7 +524,7 @@ export async function transformerEnTache(
       action: `Sujet transformé en tâche : ${s.titre}`,
       details: { sujet: id, tache: tache.id },
     });
-    return vue(tx, instance, id);
+    return vueSujet(tx, instance, id);
   });
 }
 
@@ -540,7 +540,7 @@ export async function envoyerLivreBlanc(
   deps: ConnexionDeps,
 ): Promise<EnvoiLivreBlanc | null> {
   return withInstance(db, instance.id, async (tx) => {
-    const s = await charger(tx, id);
+    const s = await chargerSujet(tx, id);
     if (!s) return null;
     if (s.statut !== 'a_traiter') throw new SujetRefuse('Sujet déjà traité.');
     const dest = destinataireLivreBlanc(s.titre, s.resume);
@@ -578,7 +578,7 @@ export async function envoyerLivreBlanc(
       action: `Livre blanc n° ${numero} envoyé : ${s.titre}`,
       details: { sujet: id, livreBlanc: numero },
     });
-    return vue(tx, instance, id);
+    return vueSujet(tx, instance, id);
   });
 }
 
@@ -617,7 +617,7 @@ async function deposerReponse(
   realWrites: boolean,
   par: 'pilote' | 'agent',
 ): Promise<SujetVue | null> {
-  const s = await withInstance(db, instance.id, (tx) => charger(tx, id));
+  const s = await withInstance(db, instance.id, (tx) => chargerSujet(tx, id));
   if (!s) return null;
   if (s.statut !== 'a_traiter') throw new SujetRefuse('Sujet déjà traité.');
   const source = cheminPartage(s.source, s.sourceId);
@@ -658,7 +658,7 @@ async function deposerReponse(
       chemin: depot.chemin,
     }).catch(() => undefined);
   return withInstance(db, instance.id, async (tx) => {
-    const actuel = await charger(tx, id);
+    const actuel = await chargerSujet(tx, id);
     // Traitée entre-temps (autre onglet) : la réponse est partie, rien à marquer de plus.
     if (actuel?.statut === 'a_traiter') {
       await tx
@@ -671,6 +671,6 @@ async function deposerReponse(
         details: { sujet: id, reponseA: source.chemin, message: depot.chemin ?? null },
       });
     }
-    return vue(tx, instance, id);
+    return vueSujet(tx, instance, id);
   });
 }

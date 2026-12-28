@@ -33,6 +33,7 @@ import { registerVmaRoutes } from './vma/routes.js';
 import { registerGestionRoutes } from './gestion/routes.js';
 import { registerProspectionRoutes } from './prospection/routes.js';
 import { registerSalesnavRoutes } from './salesnav/routes.js';
+import { registerInboxRoutes } from './inbox/routes.js';
 import { ouvrirBoite, registerMessagesRoutes } from './messages/routes.js';
 import { registerVisioRoutes } from './visio/routes.js';
 import { registerEnregistrementRoutes } from './visio/enregistrement.routes.js';
@@ -307,6 +308,7 @@ export function buildApp({
     file: dictees,
     existe: async (slug) => !!(await getInstanceBySlug(db, slug)),
   });
+  registerInboxRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerMessagesRoutes(app, { db, ouvrir: ouvrirBoite(db, secretsDir, googleFetch) });
   registerVisioRoutes(app, { db, secretsDir, realWrites, googleFetch, hote: visioNomHote });
   registerProspectionRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });

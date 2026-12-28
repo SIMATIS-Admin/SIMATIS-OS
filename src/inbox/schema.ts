@@ -262,6 +262,8 @@ export type OperationAssistant =
   | { op: 'sans_suite'; ids: string[] }
   | { op: 'a_traiter'; ids: string[] }
   | { op: 'tache'; ids: string[]; echeance: string | null }
+  // L'entrée quitte la liste jusqu'à cet instant.
+  | { op: 'attente'; ids: string[]; jusqua: string }
   | { op: 'priorite'; ids: string[]; priorite: number }
   | { op: 'echeance'; ids: string[]; echeance: string | null }
   // Réponse rédigée pour une entrée : rangée dans l'entrée à l'application, jamais envoyée.
@@ -286,6 +288,8 @@ export type MessageAssistant = {
   statut?: 'en_attente' | 'appliquee' | 'ecartee';
   appliquees?: number[];
   bilan?: string;
+  // Par quoi commencer, d'après Claude : des entrées du lot, la première d'abord.
+  ordre?: string[];
 };
 export type ConversationAssistant = {
   messages: MessageAssistant[];
