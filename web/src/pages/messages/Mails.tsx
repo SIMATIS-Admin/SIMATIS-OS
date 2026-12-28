@@ -14,7 +14,7 @@ import { estCopiee } from './copie.js';
 import { Fenetre } from './redaction/Fenetre.js';
 import { useEnvois } from './redaction/useEnvois.js';
 import { Filtre } from './Filtres.js';
-import { Libelles } from './Libelles.js';
+import { Libelles, type DepartLibelles } from './Libelles.js';
 import { Signatures } from './Signatures.js';
 import type { Boite } from './useBoite.js';
 import { usePages } from './usePages.js';
@@ -32,7 +32,7 @@ type Props = {
 
 type Reglage =
   | { ecran: 'signatures' }
-  | { ecran: 'libelles'; nouveau: boolean }
+  | { ecran: 'libelles'; depart?: DepartLibelles }
   // Pour cette adresse, s'il y en a une.
   | { ecran: 'filtre'; de: string };
 
@@ -116,7 +116,12 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         onFermer={fermer}
         onEcrire={() => void envois.nouveau()}
         onSignatures={() => setReglage({ ecran: 'signatures' })}
-        onLibelles={possible ? (nouveau) => setReglage({ ecran: 'libelles', nouveau }) : undefined}
+        onLibelles={
+          possible
+            ? (nouveau) =>
+                setReglage({ ecran: 'libelles', depart: nouveau ? 'nouveau' : undefined })
+            : undefined
+        }
       />
       {colonneOuverte && (
         <button
@@ -146,7 +151,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
               slug={slug}
               etat={etat}
               basculer={boite.basculer}
-              onFiltres={() => setReglage({ ecran: 'libelles', nouveau: false })}
+              onFiltres={() => setReglage({ ecran: 'libelles', depart: 'filtres' })}
             />
             {pont}
           </>
@@ -201,7 +206,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           <Libelles
             slug={slug}
             libelles={libelles}
-            nouveau={reglage.nouveau}
+            depart={reglage.depart}
             onChange={boite.actualiser}
             onFiltrer={() => setReglage({ ecran: 'filtre', de: '' })}
           />

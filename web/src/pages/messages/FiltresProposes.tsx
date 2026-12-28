@@ -1,12 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api.js';
 import { creerFiltre, fetchFiltresProposes, type FiltrePropose } from '../../messages.js';
 import { phraseFiltre } from './Filtres.js';
 import { nombre, pluriel } from './textes.js';
 
 // Les filtres qui rangeraient les prochains mails là où sont déjà les anciens.
-export function FiltresProposes({ slug, onCree }: { slug: string; onCree: () => void }) {
+export function FiltresProposes({
+  slug,
+  attendus,
+  onCree,
+}: {
+  slug: string;
+  // On est venu pour eux : la fenêtre s'ouvre là, même s'il n'y en a pas.
+  attendus: boolean;
+  onCree: () => void;
+}) {
   const [proposes, setProposes] = useState<FiltrePropose[]>([]);
+  const [aucun, setAucun] = useState(false);
+  const titre = useRef<HTMLElement>(null);
   const [refuses, setRefuses] = useState<Set<string>>(new Set());
   const [enCours, setEnCours] = useState(false);
   const [crees, setCrees] = useState(0);
@@ -15,13 +26,27 @@ export function FiltresProposes({ slug, onCree }: { slug: string; onCree: () => 
     let actuel = true;
     // En panne, rien n'est proposé : la fenêtre sert sans cela.
     fetchFiltresProposes(slug).then(
-      (f) => actuel && setProposes(f),
+      (f) => {
+        if (!actuel) return;
+        setProposes(f);
+        setAucun(f.length === 0);
+      },
       () => undefined,
     );
     return () => {
       actuel = false;
     };
   }, [slug]);
+
+  const la = proposes.length > 0 || aucun;
+  useEffect(() => {
+    if (!attendus || !la) return;
+    const attente = window.setTimeout(() => {
+      titre.current?.scrollIntoView({ block: 'start' });
+      titre.current?.focus({ preventScroll: true });
+    });
+    return () => window.clearTimeout(attente);
+  }, [attendus, la]);
 
   const choisis = proposes.filter((f) => !refuses.has(f.de));
   const creer = async () => {
@@ -58,9 +83,28 @@ export function FiltresProposes({ slug, onCree }: { slug: string; onCree: () => 
       <p role="status" className={crees > 0 ? 'libelles-aide' : 'sr-only'}>
         {crees > 0 && `${pluriel(crees, 'filtre créé', 'filtres créés')}.`}
       </p>
+      {attendus && aucun && (
+        <p
+          className="libelles-aide"
+          tabIndex={-1}
+          ref={(e) => {
+            titre.current = e;
+          }}
+        >
+          Aucun filtre à proposer pour l’instant. L’OS en propose quand les mails d’un expéditeur
+          vont toujours dans le même libellé.
+        </p>
+      )}
       {proposes.length > 0 && (
         <fieldset className="libelles-proposes">
-          <legend>Proposés d’après vos libellés</legend>
+          <legend
+            tabIndex={-1}
+            ref={(e) => {
+              titre.current = e;
+            }}
+          >
+            Proposés d’après vos libellés
+          </legend>
           {proposes.map((f) => (
             <label key={f.de} className="libelles-case">
               <input

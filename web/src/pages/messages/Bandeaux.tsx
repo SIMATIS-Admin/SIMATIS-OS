@@ -93,7 +93,7 @@ function Passer({ basculer }: { basculer: Boite['basculer'] }) {
   const bouton = (nom: string, quandMeme: boolean) => (
     <button
       type="button"
-      className="btn primary"
+      className={quandMeme ? 'btn' : 'btn primary'}
       disabled={enCours}
       onClick={() => void demander(quandMeme)}
     >
@@ -159,7 +159,7 @@ function Passe({
       {gardes > 0
         ? `, ${nombre(gardes)} gardé${gardes > 1 ? 's' : ''} seulement dans l’OS.`
         : '. Rien ne manque.'}{' '}
-      Les filtres de Gmail ne suivent pas : l’OS en propose d’après vos libellés.
+      Les filtres de Gmail ne suivent pas&nbsp;: l’OS en propose d’après vos libellés.
     </Bandeau>
   );
 }

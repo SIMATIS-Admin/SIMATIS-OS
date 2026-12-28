@@ -92,7 +92,7 @@ describe('Libellés', () => {
       <Libelles
         slug="demo"
         libelles={libelles}
-        nouveau={nouveau}
+        depart={nouveau ? 'nouveau' : undefined}
         onChange={change}
         onFiltrer={() => undefined}
       />,
@@ -215,10 +215,11 @@ describe('Libellés', () => {
 });
 
 describe('Filtres proposés', () => {
-  const ouvrir = () =>
+  const ouvrir = (depart?: 'filtres') =>
     render(
       <Libelles
         slug="demo"
+        depart={depart}
         libelles={libelles}
         onChange={() => Promise.resolve()}
         onFiltrer={() => undefined}
@@ -238,6 +239,32 @@ describe('Filtres proposés', () => {
       },
       { de: 'luc@divers.example', libelle: acme, horsBoite: false, mails: 5 },
     ];
+  });
+
+  it('s’ouvre sur eux quand on vient les voir, sous de longs libellés', async () => {
+    const vus: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      vus.push(this.textContent);
+    };
+    const { unmount } = ouvrir('filtres');
+    const titre = await screen.findByText('Proposés d’après vos libellés');
+    await waitFor(() => expect(document.activeElement).toBe(titre));
+    expect(vus).toEqual(['Proposés d’après vos libellés']);
+    unmount();
+    ouvrir();
+    await screen.findByText('Proposés d’après vos libellés');
+    expect(vus).toHaveLength(1);
+  });
+
+  it('sans rien à proposer, le dit à qui vient les voir', async () => {
+    proposes = [];
+    const { unmount } = ouvrir('filtres');
+    const rien = await screen.findByText(/^Aucun filtre à proposer pour l’instant\./);
+    await waitFor(() => expect(document.activeElement).toBe(rien));
+    unmount();
+    ouvrir();
+    await waitFor(() => expect(bouton('Nouveau filtre')).toBeTruthy());
+    expect(screen.queryByText(/^Aucun filtre à proposer/)).toBeNull();
   });
 
   it('crée ceux qui restent cochés', async () => {
