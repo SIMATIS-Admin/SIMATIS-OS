@@ -10,6 +10,7 @@ import type { Database, Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { refusCreneauPasse } from '../mail/creneaux-cites.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import { CampagneIntrouvable, CampagneInvalide, type BrouillonVue } from './campagnes.js';
 import { destinataireFroidToujoursEligible } from './froid.js';
@@ -24,6 +25,7 @@ import {
   type ResultatCampagne,
   type SuiviBrouillon,
 } from './schema.js';
+import { titreRelanceFroide } from './taches-froides.js';
 
 const FUSEAU = 'Europe/Paris';
 const THEMES: Record<ReglageCampagne['offre'], string> = {
@@ -276,6 +278,15 @@ export async function finaliserCampagne(
           .where(eq(prospectionBrouillons.id, b.id));
         continue;
       }
+      const passe = refusCreneauPasse(b.corps ?? '', new Date());
+      if (passe) {
+        resultat.echecs += 1;
+        await tx
+          .update(prospectionBrouillons)
+          .set({ note: passe })
+          .where(eq(prospectionBrouillons.id, b.id));
+        continue;
+      }
       let ecrit;
       try {
         ecrit = await writeVia(
@@ -370,7 +381,7 @@ export async function finaliserCampagne(
             : (echeanceDe.get(b.id) as string);
         const tache = {
           titre: froid
-            ? `Relance à froid (MAIL), touche ${b.touche + 1} : ${b.contactNom}`
+            ? titreRelanceFroide(b.touche + 1, b.contactNom)
             : reponse
               ? `Suite de la réponse (MAIL) : ${b.contactNom}`
               : `RELANCE de prospection (MAIL) : ${b.contactNom}`,

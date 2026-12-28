@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insererFiche } from '../../test/fiche-base.js';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -10,6 +10,7 @@ import { contacts, entreprises, taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import { createInstance } from '../instances/service.js';
 import type { Instance } from '../instances/schema.js';
+import { libelleCreneau } from '../mail/creneaux-cites.js';
 import {
   CampagneInvalide,
   creerCampagneRelance,
@@ -605,6 +606,29 @@ describe('Finalisation d’une campagne à froid', () => {
     ).toBe(true);
   });
 
+  it('garde dans la campagne un mail dont un créneau est passé, et envoie les autres', async () => {
+    ecrits.length = 0;
+    const { campagneId, brouillons } = await enRelecture(['Farid', 'Gaëlle']);
+    const passe = libelleCreneau(new Date(Date.now() - 86_400_000));
+    await dans((tx) =>
+      modifierBrouillon(tx, brouillons[0]!.id, {
+        corps: `<p>Bonjour,</p><ul><li>${passe}</li></ul>`,
+      }),
+    );
+    const r = await finaliserCampagne(t.app.db, instance, campagneId, {
+      secretsDir,
+      realWrites: true,
+    });
+    expect(r).toMatchObject({ brouillons: 1, echecs: 1 });
+    expect(ecrits).toHaveLength(1);
+    const c = await dans((tx) => lireCampagne(tx, campagneId));
+    expect(c.statut).toBe('relecture');
+    expect(c.brouillons.find((b) => b.id === brouillons[0]!.id)).toMatchObject({
+      etat: 'pret',
+      note: `Ce mail propose un créneau passé : ${passe}.`,
+    });
+  });
+
   it('en simulation, aucune trace : ni suivi ni tâche', async () => {
     const { campagneId, baseIds } = await enRelecture(['Denis']);
     const r = await finaliserCampagne(t.app.db, instance, campagneId, {
@@ -640,7 +664,19 @@ describe('Finalisation d’une campagne à froid', () => {
       return { id: r.campagneId, touche: c.brouillons[0]?.touche };
     });
     expect(suite.touche).toBe(2);
-    await finaliserCampagne(t.app.db, instance, suite.id, { secretsDir, realWrites: true });
+    const r2 = await finaliserCampagne(t.app.db, instance, suite.id, {
+      secretsDir,
+      realWrites: true,
+    });
+    // La tâche « touche 2 » est faite : seule la suivante reste ouverte.
+    expect(r2.faites).toBe(1);
+    const ouvertes = await t.owner.db
+      .select({ titre: taches.titre })
+      .from(taches)
+      .where(and(eq(taches.instanceId, instance.id), isNull(taches.faitAt)));
+    expect(ouvertes.map((x) => x.titre).filter((x) => x.endsWith('Emma Fictif'))).toEqual([
+      'Relance à froid (MAIL), touche 3 : Emma Fictif',
+    ]);
     const [l] = await t.owner.db
       .select()
       .from(prospectionSuiviFroid)

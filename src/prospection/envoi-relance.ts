@@ -4,6 +4,7 @@ import type { Database } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { refusCreneauPasse } from '../mail/creneaux-cites.js';
 import { echapper } from '../mail/gabarit.js';
 import { CampagneInvalide } from './campagnes.js';
 import { prospectionSignatures } from './schema.js';
@@ -21,13 +22,19 @@ export type ResultatMailRelance = { simulation: boolean };
 
 const ADRESSE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
-// Le texte tapé par Marc devient du HTML : jamais de balise venue du texte, un paragraphe par bloc.
+// Le texte tapé par Marc devient du HTML : jamais de balise venue du texte, un paragraphe par bloc,
+// une liste à puces pour un bloc dont chaque ligne commence par un tiret (les créneaux proposés).
 export function texteEnHtml(texte: string): string {
   return texte
     .replace(/\r\n/g, '\n')
     .trim()
     .split(/\n{2,}/)
-    .map((p) => `<p>${echapper(p).replace(/\n/g, '<br>')}</p>`)
+    .map((p) => {
+      const lignes = echapper(p).split('\n');
+      return lignes.every((l) => l.startsWith('- '))
+        ? `<ul>${lignes.map((l) => `<li>${l.slice(2)}</li>`).join('')}</ul>`
+        : `<p>${lignes.join('<br>')}</p>`;
+    })
     .join('');
 }
 
@@ -43,6 +50,8 @@ export async function envoyerMailRelance(
   if (!ADRESSE.test(mail.to)) throw new CampagneInvalide('Adresse du destinataire invalide.');
   if (!mail.objet.trim()) throw new CampagneInvalide("Indiquez l'objet du mail.");
   if (!mail.corps.trim()) throw new CampagneInvalide('Le mail est vide.');
+  const passe = refusCreneauPasse(mail.corps, new Date());
+  if (passe) throw new CampagneInvalide(passe);
   return withInstance(db, instance.id, async (tx) => {
     const [signature] = mail.signatureId
       ? await tx

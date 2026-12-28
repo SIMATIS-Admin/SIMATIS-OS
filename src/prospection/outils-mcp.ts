@@ -1,7 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { creneauxLibres } from '../connecteurs/google/creneaux.js';
-import { freeBusy, type Message } from '../connecteurs/google/google.js';
+import { htmlEnTexte, type Message } from '../connecteurs/google/google.js';
 import { messagerieDe } from '../connecteurs/messagerie.js';
 import { baseVivante } from '../base-vivante/schema.js';
 import { contacts, taches } from '../crm/schema.js';
@@ -9,8 +8,9 @@ import { currentInstance } from '../db/columns.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
 import { connexion, google } from '../routines/outils-mcp.js';
 import { CampagneInvalide, lireCampagne } from './campagnes.js';
+import { reserveDeCreneaux } from './creneaux-frais.js';
 import { attribuerCreneaux, deposerBrouillons } from './redaction.js';
-import type { ReglageCampagne } from './schema.js';
+import { prospectionBrouillons, type ReglageCampagne } from './schema.js';
 
 // Outils de Claude pendant la rédaction d'une campagne : lire le contexte de chaque mail, puis
 // déposer les brouillons. Rien d'autre : il n'écrit ni dans la messagerie ni dans le CRM.
@@ -94,57 +94,24 @@ const tronquer = (m: Message) => ({
   texte: (m.corps ?? m.extrait).slice(0, CARACTERES_PAR_MESSAGE),
 });
 
-async function reserveDeCreneaux(
-  ctx: ToolCtx,
-): Promise<{ libelles: string[]; avertissement: string | null }> {
-  let agenda;
-  try {
-    agenda = await connexion(ctx, 'agenda');
-  } catch (e) {
-    return { libelles: [], avertissement: e instanceof Error ? e.message : String(e) };
-  }
-  const maintenant = new Date();
-  const calendriers = Array.isArray(agenda.reglages.calendriers)
-    ? (agenda.reglages.calendriers as string[])
-    : ['primary'];
-  const occupe =
-    agenda.fournisseur === 'fake'
-      ? []
-      : await freeBusy(
-          await google(ctx),
-          maintenant,
-          new Date(maintenant.getTime() + 45 * 864e5),
-          calendriers,
-        );
-  const creneaux = creneauxLibres(
-    occupe,
-    {
-      // Une semaine de jours ouvrés au-delà d'une semaine : les créneaux tombent dans la fenêtre « 1 à 2 semaines ».
-      nombre: 6,
-      delaiJours: 5,
-      plages: [
-        ['09:30', '12:00'],
-        ['14:00', '17:00'],
-      ],
-      tamponMin: typeof agenda.reglages.tamponMin === 'number' ? agenda.reglages.tamponMin : 15,
-      jours: 'ouvres',
-      fuseau: FUSEAU,
-    },
-    maintenant,
-  );
-  const libelles = creneaux.map((d) => {
-    const t = d.toLocaleString('fr-FR', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: FUSEAU,
-    });
-    return t[0]?.toUpperCase() + t.slice(1);
-  });
-  return { libelles, avertissement: null };
-}
+// À froid, le contact n'est pas dans le CRM : son fil, ce sont les mails des campagnes précédentes.
+const mailsPrecedents = (ctx: ToolCtx, baseId: string) =>
+  ctx.tx
+    .select({
+      date: prospectionBrouillons.updatedAt,
+      objet: prospectionBrouillons.objet,
+      corps: prospectionBrouillons.corps,
+    })
+    .from(prospectionBrouillons)
+    .where(
+      and(
+        eq(prospectionBrouillons.instanceId, currentInstance),
+        eq(prospectionBrouillons.baseId, baseId),
+        eq(prospectionBrouillons.etat, 'cree'),
+      ),
+    )
+    .orderBy(desc(prospectionBrouillons.updatedAt))
+    .limit(MESSAGES_PAR_CONTACT);
 
 registerTool({
   name: 'campagne_contexte',
@@ -190,7 +157,13 @@ registerTool({
           ...reformulationDe(b),
           provenance: fiche?.provenance ?? null,
           collecteLe: fiche?.collecteLe ?? null,
-          fil: [],
+          fil: (b.baseId ? await mailsPrecedents(ctx, b.baseId) : []).map((m) => ({
+            date: m.date,
+            de: 'Marc',
+            a: b.contactEmail,
+            objet: m.objet,
+            texte: htmlEnTexte(m.corps ?? '').trim().slice(0, CARACTERES_PAR_MESSAGE),
+          })),
           creneaux: parMail[i] ?? [],
         });
         continue;
