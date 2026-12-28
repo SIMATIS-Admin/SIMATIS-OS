@@ -24,6 +24,7 @@ Le partage des rôles : **les Mails contiennent les échanges, l'Inbox contient 
 | Disposition | Une section « Messages », deux onglets de classeur en haut : Mails, puis Inbox |
 | Mails | Conversations, libellés, archivage et recherche comme dans Gmail |
 | Agenda | Philosophie de Google Agenda, à la place de l'écran actuel |
+| Fournisseur | Infomaniak pour les mails, l'agenda et les visios de Marc ; sa seconde boîte reste chez Google |
 | Signatures | Images PNG, gérées dans l'OS, visibles en bas de chaque message |
 | Agendas | Reliés (associé, équipe) ou propres à l'OS (jours fériés, salle) |
 | Visio | Invitation simple depuis l'agenda, pas de serveur de visio à nous |
@@ -82,7 +83,7 @@ Rendu : image incorporée au message, largeur écrite en attribut (Outlook ignor
 
 ### Plusieurs boîtes
 
-Marc peut avoir plusieurs adresses. Chaque boîte appartient à une instance et y reste cloisonnée. Dans son espace, il affiche une boîte ou toutes. Une réponse part toujours de la boîte qui a reçu le message. Copier la boîte fournie par un client demande l'accord de ce client.
+Marc peut avoir plusieurs adresses. Chaque boîte appartient à une instance et y reste cloisonnée. Dans son espace, il affiche une boîte ou toutes. Une réponse part toujours de la boîte qui a reçu le message. Sa seconde boîte reste chez Google : elle s'affiche dans le même écran et se traite de la même façon, sans que Marc ait à savoir où elle est hébergée. Reliée aujourd'hui en lecture seule, elle demandera une nouvelle autorisation pour répondre et classer depuis l'OS. Copier la boîte fournie par un client demande l'accord de ce client.
 
 ### Libellés hors de Gmail
 
@@ -272,7 +273,8 @@ L'API `POST /1/kmeet/rooms` planifie la salle (attente, mot de passe). À défau
 - Mails par IMAP et SMTP, agendas par CalDAV : le même moteur servira aux boîtes des clients.
 - Première copie en tâche de fond, les plus récents d'abord, utilisable aussitôt. Puis mise à jour continue et sur demande.
 - Infomaniak injoignable : l'OS affiche la copie, dit de quand elle date, garde les envois et les fait partir au retour.
-- Le connecteur Google reste, pour les instances qui l'utilisent.
+- La seconde boîte de Marc reste chez Google. Gmail accepte aussi IMAP et SMTP : le même moteur la sert, une fois l'autorisation donnée. À défaut, le connecteur Google actuel la lit et y prépare les réponses.
+- Le connecteur Google reste, pour cette boîte et pour les instances qui l'utilisent.
 - Les mails n'apparaissent ni dans les journaux ni dans les exports. Déconnecter une boîte propose d'effacer sa copie.
 
 ### Approches écartées
@@ -289,10 +291,10 @@ L'API `POST /1/kmeet/rooms` planifie la salle (attente, mot de passe). À défau
 
 Chacune est utilisable seule et aura son plan.
 
-0. **Essayer** avant tout engagement : kMeet affiché dans l'OS (sinon ouvert dans un onglet, les notes restant dans l'OS) ; son capté par Autis ; invité sans compte sur ordinateur et téléphone ; droits de modification d'un agenda partagé. Et la correction de `creerVisio`.
+0. **Essayer** avant tout engagement : kMeet affiché dans l'OS (sinon ouvert dans un onglet, les notes restant dans l'OS) ; son capté par Autis ; invité sans compte sur ordinateur et téléphone ; droits de modification d'un agenda partagé ; seconde boîte lue et utilisée chez Google par le même moteur. Et la correction de `creerVisio`.
 1. **Lire** : section Messages, onglets, conversations, libellés, recherche, fiche client. Lecture seule, sur une boîte Infomaniak où l'historique a été importé.
 2. **Traiter** : écrire, répondre, classer, mettre en attente, signatures, réponse préparée.
-3. **Basculer** la messagerie : libellés, domaine, période de double fonctionnement.
+3. **Basculer** la messagerie principale : libellés, domaine, période de double fonctionnement.
 4. **Agenda** : les trois sortes d'agendas, les gestes, les tâches, à la place de l'écran actuel.
 5. **Visio** : invitation, salle, Autis, compte rendu d'office.
 6. **Alléger** les routines de l'Inbox, étape par étape.
