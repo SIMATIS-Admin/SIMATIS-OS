@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { argumentsCodex } from './codex-mcp.js';
 import { suivrePoste } from './poste.js';
 import {
@@ -547,7 +547,7 @@ describe('délai maximal d’un lancement', () => {
     });
     expect(corps).toHaveLength(1);
     expect(String(corps[0]?.erreur)).toMatch(/dépassait 50 minutes/);
-    expect(corps[0]?.cause).toBe('interrompue');
+    expect(corps[0]?.cause).toBe('delai');
   });
 
   it('arrête un processus figé et rend le code de délai', async () => {
@@ -733,15 +733,124 @@ describe('attendre plutôt qu’échouer', () => {
     expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
   });
 
-  it('serveur injoignable à la fin : la routine n’est plus en main, l’OS la fermera', async () => {
+  it('la série s’arrête si le Mac se rendort entre deux routines', async () => {
+    const os = osFictif([uneDemande(1), uneDemande(2)]);
+    let lectures = 0;
+    // Éveillé à l'ouverture de la série et avant la première routine, plus ensuite.
+    await tour(options(os, { eveille: () => Promise.resolve((lectures += 1) <= 2) }));
+    expect(os.vers('/demarrer')).toHaveLength(1);
+  });
+
+  it('veille pendant la routine : elle est rendue comme interrompue, pour être refaite', async () => {
     const os = osFictif([uneDemande(1)]);
+    await tour(options(os, { lancer: () => Promise.resolve(CODE_VEILLE) }));
+    expect(os.vers('/fin')[0]?.corps).toMatchObject({ cause: 'interrompue' });
+    expect(os.vers('/fin')[0]?.corps.erreur).toMatch(/en veille/);
+  });
+
+  it('une routine a 50 minutes, et la veille du Mac est guettée', async () => {
+    const os = osFictif([uneDemande(1)]);
+    const recues: unknown[] = [];
+    await tour(
+      options(os, {
+        lancer: (_c, _a, _d, _e, o) => {
+          recues.push(o);
+          return Promise.resolve(0);
+        },
+      }),
+    );
+    expect(recues).toEqual([
+      expect.objectContaining({
+        delaiMs: 50 * 60_000,
+        veille: { toutesLesMs: 15_000, ecartMaxMs: 180_000 },
+      }),
+    ]);
+  });
+
+  it('après une panne passée, une routine réussie remet l’état à « ok »', async () => {
+    const os = osFictif([uneDemande(1), uneDemande(2)]);
     const suivi = suivrePoste();
-    const fetch = ((url: string, init?: RequestInit) =>
-      url.endsWith('/fin')
-        ? Promise.reject(new TypeError('fetch failed'))
-        : os.fetch(url, init)) as unknown as typeof globalThis.fetch;
-    await expect(tour(options(os, { suivi, fetch }))).rejects.toThrow('fetch failed');
-    expect([...suivi.enMain]).toEqual([]);
+    suivi.panne('limite', new Date(Date.now() - 11 * 60_000));
+    const etats: unknown[] = [];
+    await tour(
+      options(os, {
+        suivi,
+        lancer: () => {
+          etats.push(suivi.etat()?.claude);
+          return Promise.resolve(0);
+        },
+      }),
+    );
+    expect(etats).toEqual(['limite', 'ok']);
+  });
+
+  it('file vide après une panne passée : l’état repasse à « ok »', async () => {
+    const suivi = suivrePoste();
+    suivi.panne('reseau', new Date(Date.now() - 11 * 60_000));
+    await tour(options(osFictif([]), { suivi }));
+    expect(suivi.etat()?.claude).toBe('ok');
+  });
+
+  describe('fin que le serveur n’a pas reçue', () => {
+    const coupure = (os: ReturnType<typeof osFictif>) => {
+      const etat: { fin: 'coupee' | 502 | 404 | 'ok' } = { fin: 'coupee' };
+      const fetch = ((url: string, init?: RequestInit) => {
+        if (!url.endsWith('/fin') || etat.fin === 'ok') return os.fetch(url, init);
+        return etat.fin === 'coupee'
+          ? Promise.reject(new TypeError('fetch failed'))
+          : Promise.resolve(new Response('', { status: etat.fin }));
+      }) as unknown as typeof globalThis.fetch;
+      return { etat, fetch };
+    };
+
+    it.each(['coupee', 502] as const)(
+      '%s : gardée en main, puis renvoyée telle quelle au signe de vie suivant',
+      async (panne) => {
+        const os = osFictif([uneDemande(1)]);
+        const { etat, fetch } = coupure(os);
+        etat.fin = panne;
+        const o = options(os, { fetch, lancer: quiDit('API Error: Connection error.') });
+        await expect(tour(o)).rejects.toThrow();
+        // Le signe de vie passe quand même, et dit au serveur de ne pas la croire perdue.
+        await battement(o);
+        expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([uuid(1)]);
+        expect(os.vers('/fin')).toEqual([]);
+        etat.fin = 'ok';
+        await battement(o);
+        expect(os.vers('/fin').map((x) => x.corps)).toEqual([
+          { instance: 'fictif', tokenId: 't1', remettre: true },
+        ]);
+        await battement(o);
+        expect(os.vers('/fin')).toHaveLength(1);
+        expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+      },
+    );
+
+    it('jamais reçue : oubliée au bout d’une heure, le serveur l’aura fermée', async () => {
+      const os = osFictif([uneDemande(1)]);
+      const { fetch } = coupure(os);
+      const o = options(os, { fetch });
+      await expect(tour(o)).rejects.toThrow();
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 });
+      try {
+        await battement(o);
+        expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('refusée par le serveur : abandonnée, sans insister', async () => {
+      const os = osFictif([uneDemande(1)]);
+      const { etat, fetch } = coupure(os);
+      etat.fin = 404;
+      const o = options(os, { fetch });
+      await expect(tour(o)).rejects.toThrow('404');
+      etat.fin = 'ok';
+      await battement(o);
+      expect(os.vers('/fin')).toEqual([]);
+      expect(os.vers('presence').at(-1)?.corps.enMain).toEqual([]);
+    });
   });
 
   it('ouvre la connexion de Claude quand l’OS le demande, au signe de vie comme en série', async () => {

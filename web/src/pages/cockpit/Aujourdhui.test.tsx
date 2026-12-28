@@ -518,7 +518,7 @@ describe('Aujourdhui', () => {
       [
         'reseau',
         2,
-        'Le Mac n’arrive pas à joindre Claude : 2 routines attendent. Nouvel essai toutes les 10 minutes.',
+        'Claude ne répond pas : 2 routines attendent. Nouvel essai toutes les 10 minutes.',
       ],
       ['mac', 3, 'Le Mac ne répond plus depuis 6 h 10 : 3 routines partiront à son réveil.'],
     ] as const)('%s : le dit, sans geste à faire', async (type, enAttente, texte) => {

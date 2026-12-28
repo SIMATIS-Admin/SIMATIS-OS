@@ -30,7 +30,7 @@ export function texteBlocage({ blocage, enAttente: n, jour }: BilanRoutines): st
     case 'limite':
       return `Limite d’usage de Claude atteinte : ${routines} attend${s ? 'ent' : ''} et partir${s ? 'ont toutes seules' : 'a toute seule'}.`;
     case 'reseau':
-      return `Le Mac n’arrive pas à joindre Claude : ${routines} attend${s ? 'ent' : ''}. Nouvel essai toutes les 10 minutes.`;
+      return `Claude ne répond pas : ${routines} attend${s ? 'ent' : ''}. Nouvel essai toutes les 10 minutes.`;
     case 'mac':
       return `Le Mac ne répond ${quand ? `plus${quand}` : 'pas'} : ${routines} partir${s ? 'ont' : 'a'} à son réveil.`;
   }

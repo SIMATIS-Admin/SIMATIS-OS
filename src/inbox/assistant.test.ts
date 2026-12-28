@@ -294,6 +294,39 @@ describe('Inbox : assistant sur un lot', () => {
       return (await lireAssistant(t.app.db, i)).messages.at(-1)!;
     };
 
+    it('ne donne à Claude que les échanges sur la même entrée, ou ceux des lots', async () => {
+      const a = await deposer(mandat, { titre: 'Entrée A' });
+      const b = await deposer(mandat, { titre: 'Entrée B' });
+      await viderAssistant(t.app.db, mandat);
+      const tour = async (
+        texte: string,
+        ids: string[],
+        mode: 'lot' | 'entree',
+        reponse: string,
+      ) => {
+        const c = await demanderAssistant(t.app.db, mandat, texte, ids, mode);
+        await poserReponseAssistant(t.app.db, mandat, c.enCours!.demandeLe, {
+          reponse: { texte: reponse, operations: [] },
+        });
+      };
+      const fil = async (texte: string, ids: string[], mode: 'lot' | 'entree') => {
+        await demanderAssistant(t.app.db, mandat, texte, ids, mode);
+        const vue = await demandeAssistant(t.app.db, mandat);
+        await annulerDemandeAssistant(t.app.db, mandat);
+        return vue?.messages.map((m) => m.texte);
+      };
+      await tour('Sur A', [a], 'entree', 'Réponse pour A');
+      await tour('Sur le lot', [a, b], 'lot', 'Réponse pour le lot');
+      await tour('Sur B', [b], 'entree', 'Réponse pour B');
+      expect(await fil('Encore A', [a], 'entree')).toEqual(['Sur A', 'Réponse pour A', 'Encore A']);
+      expect(await fil('Encore B', [b], 'entree')).toEqual(['Sur B', 'Réponse pour B', 'Encore B']);
+      expect(await fil('Encore le lot', [a], 'lot')).toEqual([
+        'Sur le lot',
+        'Réponse pour le lot',
+        'Encore le lot',
+      ]);
+    });
+
     it('donne à l’exécuteur l’entrée en entier, avec la réponse déjà rangée', async () => {
       const a = await deposer(mandat, { titre: 'Demande fictive', resume: 'r'.repeat(9000) });
       const b = await deposer(mandat);

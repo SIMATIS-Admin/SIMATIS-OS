@@ -244,6 +244,7 @@ describe('Routines Claude', () => {
     const after = await withInstance(t.app.db, i.id, (tx) => getExecution(tx, execution.id));
     expect(after.statut).toBe('echouee');
     expect(after.rapport?.echec).toEqual([res.text]);
+    expect(after.rapport?.cause).toBe('connexion');
   });
 
   it('proposer_brouillon : jamais deux brouillons pour la même adresse le même jour', async () => {

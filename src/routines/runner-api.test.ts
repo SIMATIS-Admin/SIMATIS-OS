@@ -11,7 +11,7 @@ import { createInstance } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
 import type { santeRoutines } from './sante.js';
 import { executions, postes, type CleRoutine } from './schema.js';
-import { demanderExecution, demarrerExecution, getExecution } from './service.js';
+import { demanderExecution, demarrerExecution, getExecution, noterEtape } from './service.js';
 
 type Sante = Awaited<ReturnType<typeof santeRoutines>>;
 const POSTE = { nom: 'mac-fictif', claude: '2.1', skills: ['alimenter-inbox'] };
@@ -117,6 +117,37 @@ describe('interface de l’exécuteur', () => {
     const res = await envoyer(`executions/${remise}/fin`, { instance: 'mandat-a', remettre: true });
     expect(res.json()).toEqual({ statut: 'demandee' });
     expect(await lire(remise)).toMatchObject({ statut: 'demandee', rapport: null });
+  });
+
+  describe('Claude s’arrête alors que des étapes sont faites', () => {
+    const avecEtape = async () => {
+      const id = await prendre('inbox', 1);
+      await dans((tx) => noterEtape(tx, id, 'Lire les messages', 'fait'));
+      return id;
+    };
+
+    it('sans rapport : la refaire pourrait doubler son travail, elle reste en échec', async () => {
+      const id = await avecEtape();
+      await envoyer(`executions/${id}/fin`, { instance: 'mandat-a' });
+      const { statut, rapport } = await lire(id);
+      expect(statut).toBe('echouee');
+      expect(rapport).toMatchObject({ fait: ['Lire les messages'] });
+      expect(rapport?.cause).toBeUndefined();
+    });
+
+    it('limite atteinte en route : un essai est compté, la trace des étapes reste', async () => {
+      const id = await avecEtape();
+      await envoyer(`executions/${id}/fin`, { instance: 'mandat-a', remettre: true });
+      expect(await lire(id)).toMatchObject({
+        statut: 'echouee',
+        rapport: { cause: 'interrompue', fait: ['Lire les messages'] },
+      });
+    });
+  });
+
+  it('fin d’une exécution qui n’existe plus : refusée clairement, l’exécuteur n’insiste pas', async () => {
+    const res = await envoyer(`executions/${crypto.randomUUID()}/fin`, { instance: 'mandat-a' });
+    expect(res.statusCode).toBe(404);
   });
 
   it('une routine arrêtée sans rapport ni explication pourra être refaite', async () => {

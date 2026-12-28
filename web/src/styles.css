@@ -1372,6 +1372,17 @@ textarea.input {
   gap: 8px;
   margin-top: 6px;
 }
+.inbox-contenu {
+  margin: 8px 0;
+}
+.inbox-contenu summary {
+  cursor: pointer;
+  font-size: 0.9em;
+}
+.inbox-contenu .reponse-texte {
+  max-height: 420px;
+  overflow-y: auto;
+}
 .inbox-assistant-portee {
   display: flex;
   flex-wrap: wrap;

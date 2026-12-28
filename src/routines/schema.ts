@@ -29,7 +29,7 @@ export type EtapeExecution = { etape: string; statut: 'en_cours' | 'fait' | 'ech
 // Pourquoi une exécution s'est arrêtée, ou n'est pas partie. Absente quand la routine est allée au
 // bout, et sur les exécutions d'avant décembre 2026.
 export type CauseExecution =
-  'mac' | 'interrompue' | 'arret' | 'skill' | 'engagement' | 'connexion' | 'rien';
+  'mac' | 'interrompue' | 'delai' | 'arret' | 'skill' | 'engagement' | 'connexion' | 'rien';
 export type Rapport = {
   fait: string[];
   attente: string[];

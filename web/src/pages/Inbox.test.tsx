@@ -126,7 +126,7 @@ const execution = (statut: string) => ({
   demandePar: 'marc',
   debut: null,
   fin: null,
-  createdAt: '2026-10-16T06:30:00Z',
+  createdAt: new Date().toISOString(),
   etapes: [],
   rapport: null,
 });
@@ -264,6 +264,30 @@ describe('Inbox screen', () => {
       await screen.findByText('Aucun sujet dans cette sélection. Essaie un autre filtre.'),
     ).toBeTruthy();
     expect(screen.queryByText('Tout est à jour.')).toBeNull();
+  });
+
+  it('donne à lire le message entier quand l’entrée le garde', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: { method?: string; body?: string }) =>
+        url.includes('/inbox?')
+          ? Promise.resolve(
+              new Response(
+                JSON.stringify([
+                  sujet('m1', { contenu: 'Bonjour,\nLe message complet.\nCamille' }),
+                  sujet('m2'),
+                ]),
+              ),
+            )
+          : fakeFetch(url, init),
+      ),
+    );
+    render(<Inbox slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Sujet m1/ }));
+    expect(await screen.findByText('Lire le message entier')).toBeTruthy();
+    expect(screen.getByText(/Le message complet\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Sujet m2/ }));
+    await waitFor(() => expect(screen.queryByText('Lire le message entier')).toBeNull());
   });
 
   it('essentiel : parle de « À traiter » et jamais d’Inbox', async () => {
@@ -505,6 +529,17 @@ describe('Inbox screen', () => {
     expect(screen.getByText('Routine en pause')).toBeTruthy();
     // A square icon button: the name is for screen readers, nothing is written in it.
     expect(screen.getByRole('button', { name: "Mettre à jour l'Inbox" }).textContent).toBe('');
+  });
+
+  it('demande qui attend le Mac : le bouton le dit au lieu de tourner toute la journée', async () => {
+    derniereRoutine = {
+      ...execution('demandee'),
+      createdAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+    };
+    render(<AvecEntete slug="simatis" />);
+    const bouton = await screen.findByRole('button', { name: /^En attente du Mac ou de Claude/ });
+    expect(bouton.hasAttribute('disabled')).toBe(true);
+    expect(bouton.classList.contains('tourne')).toBe(false);
   });
 
   it('keeps the button busy on an untouched request, and says nothing beside it', async () => {

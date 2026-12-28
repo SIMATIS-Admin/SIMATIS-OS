@@ -178,6 +178,23 @@ describe('bilan du matin', () => {
       });
     });
 
+    it('mise en pause depuis : ni échec à signaler, ni « rien à faire »', async () => {
+      await echouer(mandat, 'inbox', a('06:31'), 'skill');
+      await demander(mandat, 'quotidienne', a('07:00'));
+      const actif = (v: boolean) =>
+        dans(mandat, async (tx) => {
+          for (const cle of ['inbox', 'quotidienne'] as const)
+            await modifierRoutine(tx, cle, { actif: v });
+        });
+      await actif(false);
+      try {
+        expect((await bilan(a('08:00'))).echecs).toEqual([]);
+        expect(await cellule(a('08:00'), 'quotidienne')).toMatchObject({ etat: 'pause' });
+      } finally {
+        await actif(true);
+      }
+    });
+
     it('un échec d’hier ne compte plus', async () => {
       await echouer(mandat, 'inbox', a('06:31', '2026-10-07'), 'skill');
       expect((await bilan(a('08:00'))).echecs).toEqual([]);

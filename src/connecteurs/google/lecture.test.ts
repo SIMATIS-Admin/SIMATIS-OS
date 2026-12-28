@@ -7,6 +7,7 @@ import {
   evenements,
   filsRecents,
   lireMessage,
+  texteDuFil,
 } from './google.js';
 
 const ctx = {
@@ -199,5 +200,40 @@ describe('Lecture HTML d’un message Gmail', () => {
       cc: 'copie@exemple.test',
       inReplyTo: '<original@exemple.test>',
     });
+  });
+});
+
+describe('texteDuFil', () => {
+  const encode = (t: string) => Buffer.from(t).toString('base64url');
+  const fil =
+    (
+      parts: { mimeType: string; body: { data: string } }[],
+      messages = [{ id: 'a' }, { id: 'b' }],
+    ) =>
+    (url: string) => {
+      const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
+      if (url.startsWith('https://oauth2.googleapis.com/token'))
+        return json({ access_token: 'at' });
+      if (url.includes('/threads/t9')) return json({ id: 't9', messages });
+      if (url.includes('/messages/b')) return json({ id: 'b', payload: { headers: [], parts } });
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    };
+
+  it('rend le texte entier du dernier message du fil', async () => {
+    const fetch = fil([
+      {
+        mimeType: 'text/plain',
+        body: { data: encode('Bonjour,\r\n\r\n\r\n\r\nÀ jeudi.  \nCamille\n') },
+      },
+      { mimeType: 'text/html', body: { data: encode('<p>ignoré</p>') } },
+    ]);
+    expect(await texteDuFil(ctx, 't9', { fetch })).toBe('Bonjour,\n\nÀ jeudi.\nCamille');
+  });
+
+  it('retombe sur le HTML sans ses balises, et sur rien quand le fil est vide', async () => {
+    const html = '<style>p{}</style><p>Bonjour &amp; merci</p><div>À jeudi&nbsp;!<br>Camille</div>';
+    const fetch = fil([{ mimeType: 'text/html', body: { data: encode(html) } }]);
+    expect(await texteDuFil(ctx, 't9', { fetch })).toBe('Bonjour & merci\nÀ jeudi !\nCamille');
+    expect(await texteDuFil(ctx, 't9', { fetch: fil([], []) })).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 {
-  "id": "c2026834-0183-411a-b2a7-b0b40325c0e8",
+  "id": "bd63a236-db96-4ce9-b29a-451592ba08f7",
   "prevId": "e28af483-3d4e-41f1-a7bf-ee6760d7bb07",
   "version": "7",
   "dialect": "postgresql",
@@ -10384,6 +10384,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "contenu": {
+          "name": "contenu",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "origine": {
           "name": "origine",
           "type": "text",
@@ -17171,12 +17177,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
-        },
-        "etat": {
-          "name": "etat",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},

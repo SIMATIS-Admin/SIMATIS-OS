@@ -110,18 +110,19 @@ async function espace(tx: Tx, instance: Instance, jour: string, maintenant: Date
     if (!routine) continue;
     const essais = passages(cle);
     const [dernier] = essais;
-    cases.push(
-      dernier
-        ? passee(cle, dernier, aReprendre(routine, essais))
-        : routine.actif
-          ? aVenir(
-              { ...routine, cle },
-              cases.find((c) => c.cle === APRES[cle]),
-              jour,
-              maintenant,
-            )
-          : uneCase(cle, 'pause'),
-    );
+    // Mise en pause avant son passage : la demande retirée ne dit rien d'utile.
+    if (!routine.actif && (!dernier || dernier.rapport?.cause === 'rien'))
+      cases.push(uneCase(cle, 'pause'));
+    else if (dernier) cases.push(passee(cle, dernier, aReprendre(routine, essais)));
+    else
+      cases.push(
+        aVenir(
+          { ...routine, cle },
+          cases.find((c) => c.cle === APRES[cle]),
+          jour,
+          maintenant,
+        ),
+      );
   }
 
   const echecs = routines.flatMap((r) => {
@@ -129,6 +130,7 @@ async function espace(tx: Tx, instance: Instance, jour: string, maintenant: Date
     const [dernier] = essais;
     // Un lancement du pilote se suit là où il a cliqué : seuls comptent les passages prévus.
     if (
+      !r.actif ||
       dernier?.statut !== 'echouee' ||
       dernier.rapport?.cause === 'connexion' ||
       !essais.some((e) => e.demandePar === PLANIFIE) ||

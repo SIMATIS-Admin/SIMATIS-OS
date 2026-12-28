@@ -188,6 +188,7 @@ import {
 } from '../connecteurs/google/oauth.js';
 import { MESSAGERIES, messagerieDe } from '../connecteurs/messagerie.js';
 import { loadInstanceSecrets, type CompteImap } from '../secrets.js';
+import { completerContenu } from '../inbox/contenu.js';
 import { siteWebActif, siteWebService, SiteWebIndisponible } from '../site/analytics.js';
 import { getFavoris, getOptions, setFavoris, setOptions } from '../preferences/service.js';
 import {
@@ -1790,6 +1791,9 @@ export function registerApi(
     surAssistant<SlugParams & { Body: unknown }>(async (i, request, reply) => {
       const corps = consigneSchema.safeParse(request.body);
       if (!corps.success) return reply.code(400).send({ error: 'Consigne invalide' });
+      // Claude répond à partir du message entier : on le range dans l'entrée s'il n'y est pas.
+      if (corps.data.mode === 'entree' && corps.data.ids[0])
+        await completerContenu(db, i, corps.data.ids[0], secretsDir);
       return demanderAssistant(db, i, corps.data.texte, corps.data.ids, corps.data.mode);
     }),
   );

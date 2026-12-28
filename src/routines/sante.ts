@@ -62,7 +62,7 @@ const CONNEXION_CLAUDE: Record<
   reseau: {
     etat: 'attention',
     detail: (d) =>
-      `Injoignable depuis ${d}, sans doute le réseau du Mac. Un nouvel essai a lieu toutes les 10 minutes.`,
+      `Injoignable depuis ${d} : le réseau du Mac, ou Claude surchargé. Un nouvel essai a lieu toutes les 10 minutes.`,
   },
 };
 
