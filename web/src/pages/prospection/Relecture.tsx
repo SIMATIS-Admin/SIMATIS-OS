@@ -470,7 +470,7 @@ export function Relecture({
         >
           {campagne.mode === 'reponse'
             ? 'Créer le brouillon de réponse dans la messagerie'
-            : `Créer les ${prets} ${prets > 1 ? 'brouillons' : 'brouillon'} dans la messagerie`}
+            : `Créer ${prets === 1 ? 'le brouillon' : `les ${prets} brouillons`} dans la messagerie`}
         </button>
         {envoiPossible ? (
           confirmerEnvoi ? (
