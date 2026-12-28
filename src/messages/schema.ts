@@ -1,0 +1,191 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { contacts, entreprises } from '../crm/schema.js';
+import { instanceIsolation, metierColumns } from '../db/columns.js';
+import type { Adresse, Emplacement } from './types.js';
+
+const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
+const date = (nom: string) => timestamp(nom, { withTimezone: true });
+
+// Copie en lecture seule d'une boîte mail. Tout l'écran Mails lit ces tables, jamais le fournisseur.
+export const mailBoites = pgTable(
+  'mail_boites',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    adresse: text('adresse').notNull(),
+    alias: text('alias').array().notNull().default([]),
+    fournisseur: text('fournisseur', { enum: ['gmail', 'infomaniak'] })
+      .notNull()
+      .default('gmail'),
+    // Nombre de mails annoncé par le fournisseur, pour montrer l'avancement.
+    total: integer('total').notNull().default(0),
+    // Jusqu'où les changements ont été suivis, et où en est la première copie.
+    repere: text('repere'),
+    curseur: text('curseur'),
+    aLire: text('a_lire').array().notNull().default([]),
+    copieDebutAt: date('copie_debut_at'),
+    copieFinieAt: date('copie_finie_at'),
+    libellesAt: date('libelles_at'),
+    releveAt: date('releve_at'),
+    echecs: integer('echecs').notNull().default(0),
+    prochainEssaiAt: date('prochain_essai_at'),
+    erreur: text('erreur'),
+    aReconnecter: boolean('a_reconnecter').notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex('mail_boites_adresse_idx').on(t.instanceId, t.adresse),
+    instanceIsolation('mail_boites'),
+  ],
+);
+export type Boite = typeof mailBoites.$inferSelect;
+
+const boiteId = () =>
+  uuid('boite_id')
+    .notNull()
+    .references(() => mailBoites.id, { onDelete: 'cascade' });
+
+export const mailConversations = pgTable(
+  'mail_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    cleFil: text('cle_fil').notNull(),
+    // Résumé recalculé à chaque changement d'un message.
+    objet: text('objet'),
+    extrait: text('extrait').notNull().default(''),
+    interlocuteurs: jsonb('interlocuteurs').$type<Adresse[]>().notNull().default([]),
+    dernierAt: date('dernier_at').notNull(),
+    nbMessages: integer('nb_messages').notNull().default(0),
+    nonLus: integer('non_lus').notNull().default(0),
+    enBoite: boolean('en_boite').notNull().default(false),
+    suivi: boolean('suivi').notNull().default(false),
+    envoye: boolean('envoye').notNull().default(false),
+    brouillon: boolean('brouillon').notNull().default(false),
+    spam: boolean('spam').notNull().default(false),
+    corbeille: boolean('corbeille').notNull().default(false),
+    pieces: boolean('pieces').notNull().default(false),
+    moi: boolean('moi').notNull().default(false),
+    dernierDeMoi: boolean('dernier_de_moi').notNull().default(false),
+    attendReponse: boolean('attend_reponse').notNull().default(false),
+    // Choix du pilote, que la copie ne touche jamais.
+    sansReponseAt: date('sans_reponse_at'),
+    contactId: uuid('contact_id').references(() => contacts.id),
+  },
+  (t) => [
+    uniqueIndex('mail_conversations_fil_idx').on(t.boiteId, t.cleFil),
+    index('mail_conversations_boite_idx').on(t.instanceId, t.enBoite, t.dernierAt),
+    index('mail_conversations_date_idx').on(t.instanceId, t.dernierAt),
+    index('mail_conversations_contact_idx').on(t.contactId),
+    instanceIsolation('mail_conversations'),
+  ],
+);
+
+export const mailMessages = pgTable(
+  'mail_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => mailConversations.id, { onDelete: 'cascade' }),
+    cle: text('cle').notNull(),
+    messageId: text('message_id'),
+    enReponseA: text('en_reponse_a'),
+    references: text('refs').array().notNull().default([]),
+    de: jsonb('de').$type<Adresse>(),
+    a: jsonb('a').$type<Adresse[]>().notNull().default([]),
+    cc: jsonb('cc').$type<Adresse[]>().notNull().default([]),
+    objet: text('objet'),
+    recuLe: date('recu_le').notNull(),
+    extrait: text('extrait').notNull().default(''),
+    texte: text('texte'),
+    html: text('html'),
+    tronque: boolean('tronque').notNull().default(false),
+    automatique: boolean('automatique').notNull().default(false),
+    lu: boolean('lu').notNull().default(true),
+    suivi: boolean('suivi').notNull().default(false),
+    emplacements: text('emplacements').array().$type<Emplacement[]>().notNull().default([]),
+    // Dernière lecture chez le fournisseur : repère les messages qui n'y sont plus.
+    vuAt: date('vu_at').notNull(),
+    recherche: text('recherche').notNull().default(''),
+    indexRecherche: tsvector('index_recherche').generatedAlwaysAs(
+      sql`to_tsvector('simple', recherche)`,
+    ),
+  },
+  (t) => [
+    uniqueIndex('mail_messages_cle_idx').on(t.boiteId, t.cle),
+    index('mail_messages_conversation_idx').on(t.conversationId, t.recuLe),
+    index('mail_messages_message_id_idx').on(t.messageId),
+    index('mail_messages_recherche_idx').using('gin', t.indexRecherche),
+    instanceIsolation('mail_messages'),
+  ],
+);
+
+const messageId = () =>
+  uuid('message_id')
+    .notNull()
+    .references(() => mailMessages.id, { onDelete: 'cascade' });
+
+export const mailPieces = pgTable(
+  'mail_pieces',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    messageId: messageId(),
+    cle: text('cle').notNull(),
+    nom: text('nom').notNull(),
+    type: text('type').notNull(),
+    taille: integer('taille').notNull().default(0),
+    cid: text('cid'),
+  },
+  (t) => [index('mail_pieces_message_idx').on(t.messageId), instanceIsolation('mail_pieces')],
+);
+
+export const mailLibelles = pgTable(
+  'mail_libelles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    cle: text('cle').notNull(),
+    nom: text('nom').notNull(),
+    fond: text('fond'),
+    encre: text('encre'),
+    entrepriseId: uuid('entreprise_id').references(() => entreprises.id),
+  },
+  (t) => [
+    uniqueIndex('mail_libelles_cle_idx').on(t.boiteId, t.cle),
+    instanceIsolation('mail_libelles'),
+  ],
+);
+
+export const mailMessageLibelles = pgTable(
+  'mail_message_libelles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    messageId: messageId(),
+    libelleId: uuid('libelle_id')
+      .notNull()
+      .references(() => mailLibelles.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    uniqueIndex('mail_message_libelles_paire_idx').on(t.messageId, t.libelleId),
+    index('mail_message_libelles_libelle_idx').on(t.libelleId),
+    instanceIsolation('mail_message_libelles'),
+  ],
+);

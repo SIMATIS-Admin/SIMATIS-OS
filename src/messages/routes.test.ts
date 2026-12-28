@@ -1,0 +1,200 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setupTestApp, type TestApp } from '../../test/database.js';
+import { buildApp } from '../app.js';
+import { googleTokenPath } from '../secrets.js';
+import type { Instance } from '../instances/schema.js';
+import { createInstance } from '../instances/service.js';
+import type { EtatBoite } from './routes.js';
+
+const TEMOIN = 'Contenu confidentiel fictif';
+const MOI = 'moi@exemple.example';
+const b64 = (texte: string) => Buffer.from(texte).toString('base64url');
+
+describe('Routes de la copie des mails', () => {
+  let t: TestApp;
+  let app: ReturnType<typeof buildApp>;
+  let secretsDir: string;
+  let siege: Instance;
+  let journal: string[];
+  let google: (chemin: string) => Response | object | undefined;
+  let methodes: string[];
+
+  const messages = ['m1', 'm2'];
+  const boiteGmail = (chemin: string): object | undefined => {
+    if (chemin === '/profile') return { emailAddress: MOI, messagesTotal: 2, historyId: '7' };
+    if (chemin === '/settings/sendAs') return { sendAs: [] };
+    if (chemin === '/labels') return { labels: [] };
+    if (chemin === '/history') return { historyId: '7' };
+    if (chemin === '/messages') return { messages: messages.map((id) => ({ id })) };
+    const id = chemin.replace('/messages/', '');
+    if (messages.includes(id))
+      return {
+        id,
+        threadId: `f-${id}`,
+        internalDate: '1790000000000',
+        labelIds: ['INBOX'],
+        snippet: TEMOIN,
+        payload: {
+          mimeType: 'text/plain',
+          headers: [
+            { name: 'From', value: 'Paul <paul@acme.example>' },
+            { name: 'Subject', value: TEMOIN },
+          ],
+          body: { data: b64(TEMOIN) },
+        },
+      };
+    return undefined;
+  };
+  const appeler = (method: 'GET' | 'POST' | 'DELETE', suite: string, slug = 'siege') =>
+    app.inject({ method, url: `/api/i/${slug}/mails/${suite}` });
+  const etat = async (slug = 'siege') => (await appeler('GET', 'etat', slug)).json<EtatBoite>();
+  const brancher = async (fournisseur = 'gmail', statut = 'ok') =>
+    t.owner.pool.query(
+      `insert into connexions (instance_id, kind, fournisseur, etat) values ($1, 'messagerie', $2, $3)
+       on conflict (instance_id, kind) do update set fournisseur = $2, etat = $3`,
+      [siege.id, fournisseur, statut],
+    );
+
+  beforeAll(async () => {
+    t = await setupTestApp();
+    siege = await createInstance(t.owner.db, { slug: 'siege', nom: 'Siège', type: 'propre' });
+    await createInstance(t.owner.db, { slug: 'mandat', nom: 'Mandat', type: 'mandat' });
+    secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-copie-mails-'));
+    await writeFile(
+      googleTokenPath(secretsDir, 'siege'),
+      JSON.stringify({ refresh_token: 'fictif' }),
+    );
+    await writeFile(path.join(secretsDir, 'google-client.json'), JSON.stringify({ secret: 's' }));
+    app = buildApp({
+      pool: t.app.pool,
+      db: t.app.db,
+      version: 'test',
+      secretsDir,
+      logger: {
+        level: 'trace',
+        stream: { write: (ligne: string) => void journal.push(ligne) },
+      },
+      googleFetch: (url, init) => {
+        if (url.startsWith('https://oauth2.googleapis.com/'))
+          return Promise.resolve(new Response(JSON.stringify({ access_token: 'at' })));
+        methodes.push(init.method ?? 'GET');
+        const r = google(new URL(url).pathname.replace('/gmail/v1/users/me', ''));
+        if (r instanceof Response) return Promise.resolve(r);
+        return Promise.resolve(new Response(JSON.stringify(r ?? {}), { status: r ? 200 : 404 }));
+      },
+    });
+  });
+  beforeEach(async () => {
+    journal = [];
+    methodes = [];
+    google = boiteGmail;
+    await t.owner.pool.query('delete from mail_boites');
+    await t.owner.pool.query('delete from connexions');
+  });
+  afterAll(async () => {
+    await app.close();
+    await t.drop();
+    await rm(secretsDir, { recursive: true, force: true });
+  });
+
+  it('dit pourquoi la copie n’est pas possible', async () => {
+    expect(await etat()).toEqual({ etat: 'indisponible', raison: 'connexion' });
+    expect(await etat('mandat')).toEqual({ etat: 'indisponible', raison: 'espace' });
+    expect((await appeler('POST', 'boite')).statusCode).toBe(409);
+    expect((await appeler('POST', 'boite', 'mandat')).statusCode).toBe(409);
+    await brancher('imap');
+    expect(await etat()).toEqual({ etat: 'indisponible', raison: 'connexion' });
+    expect((await appeler('GET', 'etat', 'inconnu')).statusCode).toBe(404);
+  });
+
+  it('propose de copier la boîte branchée, puis la copie', async () => {
+    await brancher();
+    expect(await etat()).toEqual({ etat: 'a_copier', adresse: MOI });
+    const r = await appeler('POST', 'boite');
+    expect(r.statusCode).toBe(201);
+    expect(r.json<EtatBoite>()).toMatchObject({ adresse: MOI });
+    await vi.waitFor(async () =>
+      expect(await etat()).toMatchObject({
+        etat: 'a_jour',
+        adresse: MOI,
+        copies: 2,
+        total: 2,
+        erreur: null,
+        aReconnecter: false,
+        releveLe: expect.any(String) as string,
+      }),
+    );
+    // Lecture seule : aucun appel n'écrit chez Google.
+    expect(new Set(methodes)).toEqual(new Set(['GET']));
+  });
+
+  it('propose encore de copier quand Google ne répond pas', async () => {
+    await brancher();
+    google = () => new Response('{}', { status: 503 });
+    expect(await etat()).toEqual({ etat: 'a_copier', adresse: null });
+    const r = await appeler('POST', 'boite');
+    expect(r.statusCode).toBe(502);
+    expect(r.json()).toEqual({ error: 'Gmail ne répond pas.' });
+  });
+
+  it('garde lisible une boîte débranchée, à reconnecter', async () => {
+    await brancher();
+    await appeler('POST', 'boite');
+    await vi.waitFor(async () => expect(await etat()).toMatchObject({ copies: 2 }));
+    await brancher('gmail', 'non_configuree');
+    expect(await etat()).toMatchObject({ copies: 2, aReconnecter: true });
+  });
+
+  it('actualise à la demande, sans attendre l’heure du prochain essai', async () => {
+    await brancher();
+    expect((await appeler('POST', 'actualiser')).statusCode).toBe(409);
+    await appeler('POST', 'boite');
+    await vi.waitFor(async () => expect(await etat()).toMatchObject({ etat: 'a_jour' }));
+    google = () => new Response('{}', { status: 503 });
+    expect((await appeler('POST', 'actualiser')).json<EtatBoite>()).toMatchObject({
+      erreur: 'Gmail ne répond pas.',
+    });
+    google = boiteGmail;
+    expect((await appeler('POST', 'actualiser')).json<EtatBoite>()).toMatchObject({ erreur: null });
+  });
+
+  it('efface toute la copie sans toucher à la connexion', async () => {
+    await brancher();
+    await appeler('POST', 'boite');
+    await vi.waitFor(async () => expect(await etat()).toMatchObject({ copies: 2 }));
+    expect((await appeler('DELETE', 'boite')).statusCode).toBe(204);
+    const { rows: tables } = await t.owner.pool.query<{ tablename: string }>(
+      "select tablename from pg_tables where tablename like 'mail\\_%'",
+    );
+    expect(tables).toHaveLength(6);
+    for (const { tablename } of tables) {
+      const { rows } = await t.owner.pool.query(`select count(*)::int as n from ${tablename}`);
+      expect([tablename, rows[0]]).toEqual([tablename, { n: 0 }]);
+    }
+    expect((await t.owner.pool.query('select fournisseur, etat from connexions')).rows).toEqual([
+      { fournisseur: 'gmail', etat: 'ok' },
+    ]);
+    expect(await etat()).toEqual({ etat: 'a_copier', adresse: MOI });
+  });
+
+  it('ne laisse rien d’un mail dans les réponses d’erreur ni dans le journal', async () => {
+    await brancher();
+    google = (c) =>
+      c.startsWith('/messages/')
+        ? new Response(JSON.stringify({ error: { message: `${TEMOIN} paul@acme.example` } }), {
+            status: 503,
+          })
+        : boiteGmail(c);
+    const r = await appeler('POST', 'boite');
+    await vi.waitFor(async () =>
+      expect(await etat()).toMatchObject({ erreur: 'Gmail ne répond pas.' }),
+    );
+    await vi.waitFor(() => expect(journal.join('')).toContain('Gmail ne répond pas.'));
+    const tout = `${r.body} ${JSON.stringify(await etat())} ${journal.join('')}`;
+    expect(tout).not.toContain(TEMOIN);
+    expect(tout).not.toContain('paul@acme.example');
+  });
+});

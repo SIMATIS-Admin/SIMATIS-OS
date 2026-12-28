@@ -13,6 +13,8 @@ import { startPassagesLinkedin } from './inbox/linkedin-passages.js';
 import { startPlanification } from './routines/planification.js';
 import { startRelevePartenaires } from './partenaires/releve.js';
 import { startPartagePlan } from './plan-action/partage-minuterie.js';
+import { startCopieMails } from './messages/passage.js';
+import { ouvrirBoite } from './messages/routes.js';
 import { startReleveSite } from './site/releve.js';
 import { startRelevePassations } from './diagnostic/passation.js';
 import { startReleveVma } from './vma/releve.js';
@@ -93,6 +95,7 @@ async function prepareDatabase(): Promise<void> {
 let stopScheduler = () => {};
 let stopPlanification = () => {};
 let stopPassagesLinkedin = () => {};
+let stopCopieMails = () => {};
 let stopReleveSite = () => {};
 let stopPartagePlan = () => {};
 let stopReleveVma = () => {};
@@ -127,6 +130,10 @@ try {
       if (r.nouveaux > 0) app.log.info(r, 'linkedin messages filed');
     },
     onError: (err, slug) => app.log.warn({ err, slug }, 'linkedin pass failed'),
+  });
+  stopCopieMails = startCopieMails(db, {
+    ouvrir: ouvrirBoite({ db, secretsDir: config.secretsDir }),
+    onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail copy pass failed'),
   });
   if (config.relaisUrl) {
     stopRelevePartenaires = startRelevePartenaires(db, {
@@ -205,6 +212,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopScheduler();
     stopPlanification();
     stopPassagesLinkedin();
+    stopCopieMails();
     stopReleveSite();
     stopPartagePlan();
     stopReleveVma();

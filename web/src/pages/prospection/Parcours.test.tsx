@@ -410,8 +410,8 @@ describe('Relecture et fin', () => {
 
   it('un mail à vérifier attend sans bloquer les autres, puis compte après relecture', async () => {
     await relecture();
-    const creer = () => screen.getByRole('button', { name: /Créer les \d+ brouillons?/ });
-    expect(creer().textContent).toContain('1 brouillon');
+    const creer = () => screen.getByRole('button', { name: /Créer (le|les \d+) brouillons?/ });
+    expect(creer().textContent).toContain('le brouillon');
     expect(creer().hasAttribute('disabled')).toBe(false);
     expect(screen.getByText(/1 à vérifier/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le mail de Bruno' }));
@@ -426,7 +426,7 @@ describe('Relecture et fin', () => {
     resultat = { ...resultat, restants: 1 };
     await relecture();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Cocher le mail de Bruno' }));
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     const reste = (await screen.findByText('Mails encore à relire dans la campagne')).closest(
       'tr',
     )!;
@@ -495,9 +495,7 @@ describe('Relecture et fin', () => {
   it('crée les brouillons et affiche le résumé', async () => {
     campagne.brouillons = [brouillon('b1', 'Alice')];
     await relecture();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Créer les 1 brouillon dans la messagerie' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Créer le brouillon dans la messagerie' }));
     expect(await screen.findByText('Brouillons créés')).toBeTruthy();
     const ligne = screen.getByText('Tâches de suivi créées').closest('tr')!;
     expect(within(ligne).getByText('1')).toBeTruthy();
@@ -507,7 +505,7 @@ describe('Relecture et fin', () => {
     campagne.brouillons = [brouillon('b1', 'Alice')];
     resultat = { ...resultat, simulation: true, brouillons: 0 };
     await relecture();
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     expect(await screen.findByText(/Simulation :/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Revenir à la relecture' }));
     expect(await screen.findByText('Objet : Re: Alice')).toBeTruthy();
@@ -517,7 +515,7 @@ describe('Relecture et fin', () => {
     campagne.brouillons = [brouillon('b1', 'Alice')];
     await relecture();
     refus = { url: /\/finaliser$/, message: 'Aucune messagerie branchée sur cette instance.' };
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     expect(await screen.findByText(/Aucune messagerie branchée/)).toBeTruthy();
   });
 });
@@ -728,7 +726,7 @@ describe('Valider et envoyer', () => {
   it('créer les brouillons envoie le mode « brouillons »', async () => {
     vue.envoiPossible = true;
     await relecture();
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     await screen.findByText('Brouillons créés');
     expect(calls.find((c) => c.url.endsWith('/finaliser'))?.body).toEqual({ mode: 'brouillons' });
   });
@@ -873,7 +871,9 @@ describe('Reformuler un mail avec Claude', () => {
       true,
     );
     expect(
-      screen.getByRole('button', { name: /Créer les \d+ brouillons?/ }).hasAttribute('disabled'),
+      screen
+        .getByRole('button', { name: /Créer (le|les \d+) brouillons?/ })
+        .hasAttribute('disabled'),
     ).toBe(true);
     expect(screen.getByText(/Un mail est en cours de reformulation/)).toBeTruthy();
     // Claude rend le mail : la campagne repasse en relecture avec le nouveau texte.
@@ -883,7 +883,9 @@ describe('Reformuler un mail avec Claude', () => {
     expect(await screen.findByText('Version courte')).toBeTruthy();
     expect(screen.queryByText(/Claude reformule ce mail/)).toBeNull();
     expect(
-      screen.getByRole('button', { name: /Créer les \d+ brouillons?/ }).hasAttribute('disabled'),
+      screen
+        .getByRole('button', { name: /Créer (le|les \d+) brouillons?/ })
+        .hasAttribute('disabled'),
     ).toBe(false);
   });
 

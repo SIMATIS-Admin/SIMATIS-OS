@@ -145,7 +145,7 @@ describe('Brouillon de relance depuis une tâche de mail', () => {
     fireEvent.click(screen.getByRole('button', { name: /Préparer un brouillon/ }));
     await screen.findByText('Objet : Première version');
     campagne = mail('Version corrigée');
-    fireEvent.click(screen.getByRole('button', { name: /Créer les 1 brouillon/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Créer le brouillon/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Continuer la relecture' }));
     expect(await screen.findByText('Objet : Version corrigée')).toBeTruthy();
   });
