@@ -1,0 +1,62 @@
+export type Adresse = { nom: string | null; adresse: string };
+export type Emplacement = 'boite' | 'envoyes' | 'brouillons' | 'spam' | 'corbeille';
+export type PieceLue = {
+  cle: string;
+  nom: string;
+  type: string;
+  taille: number;
+  cid: string | null;
+};
+export type MessageLu = {
+  // Identifiants chez le fournisseur.
+  cle: string;
+  cleFil: string;
+  messageId: string | null;
+  enReponseA: string | null;
+  references: string[];
+  de: Adresse | null;
+  a: Adresse[];
+  cc: Adresse[];
+  objet: string | null;
+  recuLe: Date;
+  extrait: string;
+  texte: string | null;
+  html: string | null;
+  tronque: boolean;
+  automatique: boolean;
+  lu: boolean;
+  suivi: boolean;
+  emplacements: Emplacement[];
+  // Clés du fournisseur.
+  libelles: string[];
+  pieces: PieceLue[];
+};
+export type LibelleLu = { cle: string; nom: string; fond: string | null; encre: string | null };
+
+// Ce que la copie demande à un fournisseur, en lecture seule. Gmail d'abord, Infomaniak ensuite.
+export type SourceMail = {
+  profil(): Promise<{ adresse: string; total: number; repere: string }>;
+  // Les autres adresses d'envoi de la boîte.
+  alias(): Promise<string[]>;
+  libelles(): Promise<LibelleLu[]>;
+  lister(curseur: string | null): Promise<{ cles: string[]; suivant: string | null }>;
+  lire(cles: string[]): Promise<{ lus: MessageLu[]; absents: string[]; illisibles: string[] }>;
+  // null : le repère a expiré, tout est à relire.
+  changements(
+    repere: string,
+  ): Promise<{ touches: string[]; supprimes: string[]; repere: string } | null>;
+  // null : la pièce ou son message n'existe plus.
+  piece(cleMessage: string, clePiece: string): Promise<Buffer | null>;
+};
+
+// Le fournisseur ne répond pas, ou demande une nouvelle autorisation. Le message s'affiche tel quel :
+// il ne reprend jamais la réponse du fournisseur, qui peut citer une adresse.
+export class SourceIndisponible extends Error {
+  constructor(
+    message: string,
+    readonly aReconnecter: boolean,
+    readonly statut?: number,
+  ) {
+    super(message);
+  }
+}
