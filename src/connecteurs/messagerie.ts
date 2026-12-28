@@ -31,6 +31,7 @@ export function messagerieDe(
     return {
       historique: (email, o) => imap.historique(ctx, email, o),
       filsRecents: (jours) => imap.filsRecents(ctx, jours),
+      texteFil: (threadId) => imap.texteDuFil(ctx, threadId),
       brouillons: () => imap.brouillons(ctx),
       compte: () => Promise.resolve((ctx.secrets.IMAP_USER ?? '').toLowerCase()),
       // Infomaniak's webmail has no address for one message.
