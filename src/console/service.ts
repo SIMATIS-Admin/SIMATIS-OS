@@ -42,6 +42,17 @@ const enJournal = (e: LigneJournal): LigneConsole => ({
 // done, what waits for Marc, what failed — the same words as the Inbox header.
 function enRoutine(x: Execution, maintenant: Date): LigneConsole[] {
   const base = { source: 'routine' as const, acteur: `routine:${x.routine}` };
+  // Jamais lancée, faute de travail : une ligne suffit.
+  if (x.statut === 'terminee' && (x.rapport?.cause === 'rien' || x.rapport?.cause === 'connexion'))
+    return [
+      {
+        ...base,
+        id: `x${x.id}:rien`,
+        at: (x.fin ?? x.updatedAt).toISOString(),
+        niveau: 'info',
+        texte: `Routine « ${x.routine} » pas lancée. ${x.rapport.fait[0] ?? ''}`.trim(),
+      },
+    ];
   const lignes: LigneConsole[] = [
     {
       ...base,
@@ -59,7 +70,9 @@ function enRoutine(x: Execution, maintenant: Date): LigneConsole[] {
       at: silence.toISOString(),
       niveau: 'attention',
       texte:
-        "L'exécuteur ne répond pas : la demande sera abandonnée au bout de 15 minutes. Vérifiez qu'il tourne sur l'ordinateur.",
+        x.routine === 'salesnav'
+          ? 'Le Mac ne répond pas : la demande sera abandonnée au bout de 15 minutes.'
+          : 'Le Mac ne répond pas : la demande partira à son réveil.',
     });
   }
   if (x.statut === 'en_cours' && x.debut) {
@@ -82,10 +95,11 @@ function enRoutine(x: Execution, maintenant: Date): LigneConsole[] {
       texte: `Routine « ${x.routine} » ${ok ? 'terminée' : 'échouée'}`,
     });
   }
-  const points: [keyof NonNullable<Execution['rapport']>, NiveauConsole][] = [
+  const points: ['fait' | 'attente' | 'echec', NiveauConsole][] = [
     ['fait', 'ok'],
     ['attente', 'attention'],
-    ['echec', 'erreur'],
+    // D'une routine terminée, c'est une remarque : le travail est fait.
+    ['echec', x.statut === 'terminee' ? 'attention' : 'erreur'],
   ];
   for (const [cle, niveau] of points) {
     (x.rapport?.[cle] ?? []).forEach((texte, i) =>

@@ -155,7 +155,7 @@ export const ROUTINES: {
     skill: 'nettoyage-taches',
     etapes: [
       e('Constater dans la messagerie les relances réellement envoyées', 'messagerie'),
-      e('Clôturer les tâches correspondantes'),
+      e('Repérer les tâches à clôturer'),
       e('Proposer les tâches de suivi à recréer, à valider'),
     ],
   },
@@ -323,7 +323,7 @@ export function resume(cle: CleRoutine, params: Record<string, unknown>): string
   }
   if (cle === 'nettoyage') {
     const p = paramsOf('nettoyage', params);
-    return `${p.declenchement} : clôture les tâches dont la relance est partie, propose un suivi à ${pluriel(p.suivi, 'jour')}.`;
+    return `${p.declenchement} : repère les tâches dont la relance est partie, que vous clôturez, et propose un suivi à ${pluriel(p.suivi, 'jour')}.`;
   }
   if (cle === 'hebdo') {
     const p = paramsOf('hebdo', params);

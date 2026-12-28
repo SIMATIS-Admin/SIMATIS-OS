@@ -5,11 +5,13 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { abandonnerEchanges } from '../inbox/echanges.js';
 import { compterATrier } from '../inbox/tri.js';
+import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { questionsEnAttente } from '../inbox/questions-partenaire.js';
 import { concerne, JOURS_SEMAINE, paramsOf } from './params.js';
-import { executions, type CleRoutine } from './schema.js';
+import { prealable } from './prealable.js';
+import { executions, type CauseExecution, type CleRoutine, type Routine } from './schema.js';
 import {
   abandonnerEnCoursPerimees,
   abandonnerNonPrises,
@@ -17,6 +19,7 @@ import {
   demanderExecution,
   getRoutine,
   listerRoutines,
+  noterSansLancer,
 } from './service.js';
 
 const FUSEAU = 'Europe/Paris';
@@ -60,8 +63,34 @@ export function heurePrevue(
   return null;
 }
 
+// Demande une routine dont l'heure est venue, ou note qu'elle n'a rien à faire. Rend le nombre de
+// demandes créées.
+async function demander(tx: Tx, routine: Routine, instance: Instance, jour: string) {
+  const inutile = await prealable(tx, routine, instance, jour);
+  if (inutile) {
+    await noterSansLancer(tx, routine.cle, PLANIFIE, inutile);
+    return 0;
+  }
+  return demanderSiLibre(tx, routine.cle);
+}
+
+async function demanderSiLibre(tx: Tx, cle: CleRoutine): Promise<number> {
+  try {
+    await demanderExecution(tx, cle, PLANIFIE);
+    return 1;
+  } catch (error) {
+    if (error instanceof DejaEnCours) return 0;
+    throw error;
+  }
+}
+
 // « Après chaque envoi de relances »: once today's daily run has ended, the cleanup follows once.
-async function nettoyerApresRelance(tx: Tx, debutJour: Date): Promise<number> {
+async function nettoyerApresRelance(
+  tx: Tx,
+  instance: Instance,
+  jour: string,
+  debutJour: Date,
+): Promise<number> {
   const nettoyage = (await listerRoutines(tx)).find((r) => r.cle === 'nettoyage');
   if (
     !nettoyage?.actif ||
@@ -94,13 +123,7 @@ async function nettoyerApresRelance(tx: Tx, debutJour: Date): Promise<number> {
       ),
     );
   if (suite) return 0;
-  try {
-    await demanderExecution(tx, 'nettoyage', PLANIFIE);
-    return 1;
-  } catch (error) {
-    if (error instanceof DejaEnCours) return 0;
-    throw error;
-  }
+  return demander(tx, nettoyage, instance, jour);
 }
 
 // « Après chaque routine Inbox » : une fois le passage du jour terminé, le tri suit une fois, et
@@ -134,13 +157,7 @@ async function trierApresInbox(tx: Tx, debutJour: Date): Promise<number> {
       ),
     );
   if (suite || (await compterATrier(tx)) === 0) return 0;
-  try {
-    await demanderExecution(tx, 'tri', PLANIFIE);
-    return 1;
-  } catch (error) {
-    if (error instanceof DejaEnCours) return 0;
-    throw error;
-  }
+  return demanderSiLibre(tx, 'tri');
 }
 
 const RELANCE_APRES_ECHEC_MS = 3_600_000;
@@ -162,17 +179,45 @@ async function repondreAuxQuestions(tx: Tx, maintenant: Date): Promise<number> {
     maintenant.getTime() - dernier.createdAt.getTime() >= RELANCE_APRES_ECHEC_MS;
   if (!nouvelle && !aReprendre) return 0;
   if (!(await getRoutine(tx, 'question')).actif) return 0;
-  try {
-    await demanderExecution(tx, 'question', PLANIFIE);
-    return 1;
-  } catch (error) {
-    if (error instanceof DejaEnCours) return 0;
-    throw error;
-  }
+  return demanderSiLibre(tx, 'question');
 }
 
-// Creates the requests whose time has come. A run missed while the computer was off is caught up
-// once, never more than one per routine and day.
+// Causes passagères : le même lancement peut réussir un peu plus tard.
+const A_REFAIRE = new Set<CauseExecution | undefined>(['interrompue', 'arret']);
+const DELAI_ESSAI_MS = 5 * 60_000;
+// Le premier lancement compris.
+const ESSAIS_MAX = 3;
+// La question d'un partenaire a sa propre reprise ; un envoi SalesNav ne se rejoue jamais.
+const SANS_REPRISE: CleRoutine[] = ['question', 'salesnav'];
+
+// Refait dans la journée ce qui a été interrompu, si rien d'autre n'a été lancé depuis.
+async function reprendre(tx: Tx, debutJour: Date, maintenant: Date): Promise<number> {
+  const duJour = await tx
+    .select()
+    .from(executions)
+    .where(and(eq(executions.instanceId, currentInstance), gte(executions.createdAt, debutJour)))
+    .orderBy(desc(executions.createdAt));
+  let creees = 0;
+  for (const { cle, actif } of await listerRoutines(tx)) {
+    const essais = duJour.filter((e) => e.routine === cle);
+    const [dernier] = essais;
+    if (
+      actif &&
+      !SANS_REPRISE.includes(cle) &&
+      dernier?.demandePar === PLANIFIE &&
+      dernier.statut === 'echouee' &&
+      A_REFAIRE.has(dernier.rapport?.cause) &&
+      dernier.fin &&
+      maintenant.getTime() - dernier.fin.getTime() >= DELAI_ESSAI_MS &&
+      essais.filter((e) => e.demandePar === PLANIFIE).length < ESSAIS_MAX
+    )
+      creees += await demanderSiLibre(tx, cle);
+  }
+  return creees;
+}
+
+// Creates the requests whose time has come. A run missed while the computer was off waits for it:
+// never more than one request per routine and day, apart from the few retries above.
 export async function planifier(db: Database, maintenant = new Date()): Promise<number> {
   const jour = jourDe(maintenant, FUSEAU);
   const debutJour = zoned(jour, '00:00', FUSEAU);
@@ -202,14 +247,10 @@ export async function planifier(db: Database, maintenant = new Date()): Promise<
             ),
           );
         if (deja) continue;
-        try {
-          await demanderExecution(tx, r.cle, PLANIFIE);
-          n += 1;
-        } catch (error) {
-          if (!(error instanceof DejaEnCours)) throw error;
-        }
+        n += await demander(tx, r, instance, jour);
       }
-      n += await nettoyerApresRelance(tx, debutJour);
+      n += await reprendre(tx, debutJour, maintenant);
+      n += await nettoyerApresRelance(tx, instance, jour, debutJour);
       n += await trierApresInbox(tx, debutJour);
       if (concerne('question', instance)) n += await repondreAuxQuestions(tx, maintenant);
       return n;

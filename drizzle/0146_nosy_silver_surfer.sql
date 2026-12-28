@@ -1,0 +1,1 @@
+ALTER TABLE "postes" ADD COLUMN "etat" jsonb;

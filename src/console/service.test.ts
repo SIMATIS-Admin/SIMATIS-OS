@@ -37,12 +37,13 @@ describe('fusionnerConsole', () => {
             attente: ['Test de VMA reçu : non rangé'],
             echec: ['Fiche introuvable'],
           },
+          statut: 'echouee',
         }),
       ],
     );
     expect(lignes.map((l) => [l.niveau, l.texte])).toEqual([
       ['info', 'Routine « inbox » demandée par pilote'],
-      ['ok', 'Routine « inbox » terminée'],
+      ['erreur', 'Routine « inbox » échouée'],
       ['ok', 'Mails lus'],
       ['attention', 'Test de VMA reçu : non rangé'],
       ['erreur', 'Fiche introuvable'],
@@ -61,6 +62,40 @@ describe('fusionnerConsole', () => {
     expect(ouverte.enCours).toBe(true);
     expect(ouverte.lignes.at(-1)?.texte).toMatch(/Claude travaille/);
     expect(fusionnerConsole([], [run({})]).enCours).toBe(false);
+  });
+
+  it('une remarque d’une routine terminée n’est pas une erreur', () => {
+    const rapport = { fait: ['Mails lus'], attente: [], echec: ['Agenda non branché'] };
+    const niveau = (statut: Execution['statut']) =>
+      fusionnerConsole([], [run({ statut, rapport })]).lignes.at(-1)?.niveau;
+    expect(niveau('terminee')).toBe('attention');
+    expect(niveau('echouee')).toBe('erreur');
+  });
+
+  it('une routine qui n’avait rien à faire tient en une ligne', () => {
+    const { lignes } = fusionnerConsole(
+      [],
+      [
+        run({
+          routine: 'quotidienne',
+          rapport: { fait: ['Aucune relance à faire.'], attente: [], echec: [], cause: 'rien' },
+        }),
+      ],
+    );
+    expect(lignes.map((l) => [l.niveau, l.texte])).toEqual([
+      ['info', 'Routine « quotidienne » pas lancée. Aucune relance à faire.'],
+    ]);
+  });
+
+  it('une demande sans réponse part au réveil du Mac, sauf un envoi SalesNav', () => {
+    const texte = (routine: Execution['routine']) =>
+      fusionnerConsole(
+        [],
+        [run({ routine, statut: 'demandee', fin: null })],
+        new Date('2026-10-22T08:03:00Z'),
+      ).lignes.at(-1)?.texte;
+    expect(texte('inbox')).toMatch(/partira à son réveil/);
+    expect(texte('salesnav')).toMatch(/abandonnée au bout de 15 minutes/);
   });
 
   it('warns when a request nobody took stays unanswered for two minutes', () => {

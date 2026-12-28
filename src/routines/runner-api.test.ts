@@ -1,0 +1,151 @@
+import { eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setupTestApp, type TestApp } from '../../test/database.js';
+import { buildApp } from '../app.js';
+import { configureConnexion } from '../connexions/service.js';
+import type { Tx } from '../db.js';
+import { withInstance } from '../db/context.js';
+import type { Instance } from '../instances/schema.js';
+import { createInstance } from '../instances/service.js';
+import { createToken } from '../mcp/tokens.js';
+import type { santeRoutines } from './sante.js';
+import { executions, type CleRoutine } from './schema.js';
+import { demanderExecution, demarrerExecution, getExecution } from './service.js';
+
+type Sante = Awaited<ReturnType<typeof santeRoutines>>;
+const POSTE = { nom: 'mac-fictif', claude: '2.1', skills: ['alimenter-inbox'] };
+
+describe('interface de l’exécuteur', () => {
+  let t: TestApp;
+  let app: FastifyInstance;
+  let i: Instance;
+  let headers: { authorization: string };
+
+  const dans = <T>(fn: (tx: Tx) => Promise<T>) => withInstance(t.app.db, i.id, fn);
+  const envoyer = (url: string, payload: object) =>
+    app.inject({ method: 'POST', url: `/api/runner/${url}`, headers, payload });
+  const demander = (cle: CleRoutine, par: string, ageMin = 0) =>
+    dans(async (tx) => {
+      const { id } = await demanderExecution(tx, cle, par);
+      await tx
+        .update(executions)
+        .set({ createdAt: new Date(Date.now() - ageMin * 60_000) })
+        .where(eq(executions.id, id));
+      return id;
+    });
+  const prendre = async (cle: CleRoutine, ilYaMin: number) => {
+    const id = await demander(cle, 'planification', ilYaMin);
+    await dans(async (tx) => {
+      await demarrerExecution(tx, id);
+      await tx
+        .update(executions)
+        .set({ debut: new Date(Date.now() - ilYaMin * 60_000) })
+        .where(eq(executions.id, id));
+    });
+    return id;
+  };
+  const lire = (id: string) => dans((tx) => getExecution(tx, id));
+  const controle = async (id: string) => {
+    const s = (
+      await app.inject({ method: 'GET', url: '/api/i/mandat-a/routines/sante' })
+    ).json<Sante>();
+    return s.routines.find((r) => r.cle === 'inbox')?.controles.find((c) => c.id === id);
+  };
+
+  beforeAll(async () => {
+    t = await setupTestApp();
+    i = await createInstance(t.owner.db, { slug: 'mandat-a', nom: 'Mandat A', type: 'mandat' });
+    const { token } = await createToken(t.owner.db, { nom: 'runner', portee: 'runner' });
+    headers = { authorization: `Bearer ${token}` };
+    app = buildApp({ pool: t.app.pool, db: t.app.db, version: 'test' });
+  });
+  afterAll(async () => {
+    await app.close();
+    await t.drop();
+  });
+  beforeEach(() => dans(async (tx) => void (await tx.delete(executions))));
+
+  it('la demande du pilote passe devant, puis les plus anciennes', async () => {
+    const recente = await demander('quotidienne', 'planification', 10);
+    const pilote = await demander('hebdo', 'pilote');
+    const ancienne = await demander('inbox', 'planification', 30);
+    const res = await app.inject({ method: 'GET', url: '/api/runner/demandes', headers });
+    expect(res.json<{ id: string }[]>().map((d) => d.id)).toEqual([pilote, ancienne, recente]);
+  });
+
+  it('dit quelles connexions manquent dans l’espace', async () => {
+    await demander('inbox', 'pilote');
+    const absentes = async () =>
+      (await app.inject({ method: 'GET', url: '/api/runner/demandes', headers })).json<
+        { absentes: string[] }[]
+      >()[0]?.absentes;
+    expect(await absentes()).toEqual(['messagerie', 'agenda']);
+    await dans((tx) => configureConnexion(tx, { kind: 'messagerie', fournisseur: 'infomaniak' }));
+    expect(await absentes()).toEqual(['agenda']);
+  });
+
+  it('le signe de vie ferme les exécutions que l’exécuteur n’a plus en main', async () => {
+    const perdue = await prendre('inbox', 10);
+    const enMain = await prendre('quotidienne', 10);
+    expect((await envoyer('presence', { ...POSTE, enMain: [enMain] })).statusCode).toBe(200);
+    expect(await lire(perdue)).toMatchObject({
+      statut: 'echouee',
+      rapport: { cause: 'interrompue' },
+    });
+    expect((await lire(enMain)).statut).toBe('en_cours');
+  });
+
+  it('un ancien exécuteur, qui n’annonce rien, ne ferme rien', async () => {
+    const id = await prendre('inbox', 10);
+    expect((await envoyer('presence', POSTE)).statusCode).toBe(200);
+    expect((await lire(id)).statut).toBe('en_cours');
+  });
+
+  it('fin : la cause est gardée, ou la demande reprend sa place', async () => {
+    const arretee = await prendre('inbox', 1);
+    await envoyer(`executions/${arretee}/fin`, {
+      instance: 'mandat-a',
+      erreur: 'Arrêt fictif',
+      cause: 'interrompue',
+    });
+    expect((await lire(arretee)).rapport).toMatchObject({
+      cause: 'interrompue',
+      echec: ['Arrêt fictif'],
+    });
+    const remise = await prendre('quotidienne', 1);
+    const res = await envoyer(`executions/${remise}/fin`, { instance: 'mandat-a', remettre: true });
+    expect(res.json()).toEqual({ statut: 'demandee' });
+    expect(await lire(remise)).toMatchObject({ statut: 'demandee', rapport: null });
+  });
+
+  it('une routine arrêtée sans rapport ni explication pourra être refaite', async () => {
+    const id = await prendre('inbox', 1);
+    await envoyer(`executions/${id}/fin`, { instance: 'mandat-a' });
+    expect((await lire(id)).rapport).toMatchObject({ cause: 'arret' });
+  });
+
+  it('Claude déconnecté : la routine ne peut pas tourner, avec la date et le geste', async () => {
+    const depuis = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    await envoyer('presence', { ...POSTE, etat: { claude: 'deconnecte', depuis } });
+    expect(await controle('connexion-claude')).toMatchObject({
+      etat: 'manque',
+      action: 'reconnecter',
+    });
+    expect((await controle('connexion-claude'))?.detail).toMatch(/depuis 3 h/);
+    await envoyer('presence', { ...POSTE, etat: { claude: 'limite', depuis } });
+    expect((await controle('connexion-claude'))?.etat).toBe('attention');
+    await envoyer('presence', { ...POSTE, etat: { claude: 'ok', depuis } });
+    expect((await controle('connexion-claude'))?.etat).toBe('ok');
+  });
+
+  it('un dernier passage en échec se voit sur la routine, avec son motif', async () => {
+    expect(await controle('dernier-passage')).toBeUndefined();
+    const id = await prendre('inbox', 1);
+    await envoyer(`executions/${id}/fin`, { instance: 'mandat-a', erreur: 'Arrêt fictif' });
+    expect(await controle('dernier-passage')).toMatchObject({
+      etat: 'attention',
+      detail: 'Arrêt fictif',
+    });
+  });
+});

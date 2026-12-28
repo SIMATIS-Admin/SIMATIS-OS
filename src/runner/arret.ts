@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { userInfo } from 'node:os';
+import type { Panne } from './poste.js';
 
 // Un code de sortie 1 de Claude vient le plus souvent d'une connexion expirée : on le vérifie
 // pour dire quoi faire, au lieu d'afficher un code que personne ne sait lire.
@@ -16,7 +18,9 @@ export function lireStatutClaude(claude: string): () => Promise<string> {
   return () =>
     new Promise((resolve) => {
       // `claude auth status` sort en erreur quand on est déconnecté, mais écrit quand même le JSON.
-      execFile(claude, ['auth', 'status'], { timeout: 10_000 }, (_e, stdout) =>
+      // Sans USER, il ne retrouve pas la session et se dit déconnecté à tort.
+      const env = { ...process.env, USER: process.env.USER ?? userInfo().username };
+      execFile(claude, ['auth', 'status'], { timeout: 10_000, env }, (_e, stdout) =>
         resolve(String(stdout)),
       );
     });
@@ -38,3 +42,16 @@ export async function messageArret(
   }
   return `${moteur} s'est arrêté avec le code ${code}.${suite}`;
 }
+
+// Fin de la sortie d'un Claude arrêté en erreur. Ces trois causes passent : la demande peut attendre.
+const PANNES: [Panne, RegExp][] = [
+  [
+    'deconnecte',
+    /session expired|oauth|\/login|not logged in|invalid api key|authentication_error/i,
+  ],
+  ['limite', /usage limit|limit reached|hit your .{0,20}limit/i],
+  ['reseau', /connection error|fetch failed|unable to connect|ENOTFOUND|ECONNREFUSED|ECONNRESET/i],
+];
+
+export const causeArret = (sortie: string): Panne | null =>
+  PANNES.find(([, motif]) => motif.test(sortie))?.[0] ?? null;
