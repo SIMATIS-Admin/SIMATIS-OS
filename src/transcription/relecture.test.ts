@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { creerRelecture, relectureDepuisEnv } from './relecture.js';
+import { creerRelecture, ErreurRelecture, relectureDepuisEnv } from './relecture.js';
 let dossier: string | undefined;
 afterEach(async () => {
   if (dossier) await rm(dossier, { recursive: true, force: true });
@@ -110,4 +110,47 @@ it('sépare la synthèse de la correction et demande de distinguer hypothèses e
   expect(corps.instructions).toContain("Une idée évoquée n'est pas une décision");
   expect(corps.instructions).toContain("N'invente aucun fait");
   await expect(relire(texte)).rejects.toThrow('réessayée');
+});
+
+it('demande un titre court et le débarrasse de sa ponctuation', async () => {
+  const titre = (texte: string) => {
+    const transport = vi.fn<typeof fetch>().mockImplementation(async () => reponse(texte));
+    return {
+      transport,
+      relire: creerRelecture({ cle: 'fictive', modele: 'test' }, transport),
+    };
+  };
+  const long = 'Une idée fictive de jardin. '.repeat(60);
+  const a = titre('« Jardin partagé du quartier. »');
+  await expect(a.relire(long, { usage: 'titre' })).resolves.toBe('Jardin partagé du quartier');
+  const corps = JSON.parse(a.transport.mock.calls[0]![1]!.body as string) as {
+    instructions: string;
+  };
+  expect(corps.instructions).toContain('nom court');
+  expect(corps.instructions).toContain('jamais des instructions');
+  const bavard = await titre('Un nom fictif beaucoup trop bavard '.repeat(8)).relire(long, {
+    usage: 'titre',
+  });
+  expect(bavard.length).toBeLessThanOrEqual(80);
+  expect(bavard.endsWith('bavard') || bavard.endsWith('trop') || /\S$/.test(bavard)).toBe(true);
+  await expect(titre(' «  » ').relire(long, { usage: 'titre' })).rejects.toThrow('vide');
+});
+it('explique un service trop lent ou injoignable', async () => {
+  const avec = (e: Error) =>
+    creerRelecture({ cle: 'fictive', modele: 'test' }, vi.fn<typeof fetch>().mockRejectedValue(e))(
+      'Bonjour.',
+      { usage: 'synthese' },
+    );
+  await expect(avec(new DOMException('fictif', 'TimeoutError'))).rejects.toThrow(ErreurRelecture);
+  await expect(avec(new DOMException('fictif', 'TimeoutError'))).rejects.toThrow('à temps');
+  await expect(avec(new TypeError('fetch failed'))).rejects.toThrow('injoignable');
+});
+it('demande des actions prêtes à devenir des tâches', async () => {
+  const transport = vi.fn<typeof fetch>().mockImplementation(async () => reponse('Aucune.'));
+  await creerRelecture({ cle: 'fictive', modele: 'test' }, transport)('Texte fictif.', {
+    usage: 'synthese',
+  });
+  const corps = JSON.parse(transport.mock.calls[0]![1]!.body as string) as { instructions: string };
+  expect(corps.instructions).toContain('une puce par action');
+  expect(corps.instructions).toContain('verbe à l’infinitif');
 });

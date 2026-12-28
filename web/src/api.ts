@@ -756,6 +756,10 @@ export const fetchRadar = (slug: string) => getJson<EtatRadar>(inst(slug, 'radar
 export const fetchContacts = (slug: string, q: string) =>
   getJson<Contact[]>(`/api/i/${encodeURIComponent(slug)}/contacts?q=${encodeURIComponent(q)}`);
 
+export type NoteAutisLiee = { id: string; titre: string; creeLe: string; synthese: boolean };
+export const fetchNotesAutis = (kind: 'entreprise' | 'contact', id: string) =>
+  getJson<NoteAutisLiee[]>(`/api/autis/fiches/${kind}/${encodeURIComponent(id)}/notes`);
+
 export const fetchEntreprise = (slug: string, id: string) =>
   getJson<FicheEntreprise>(inst(slug, `entreprises/${encodeURIComponent(id)}`));
 export const fetchContact = (slug: string, id: string) =>

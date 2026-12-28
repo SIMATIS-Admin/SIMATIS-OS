@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { NotesAutis } from './store.js';
 import { TravailleurAutis } from './worker.js';
 import { registerAutisRoutes } from './routes.js';
 import { ajouterVisio } from './visios.js';
+import { ErreurRelecture, type Relire } from '../transcription/relecture.js';
 let dossier: string;
 let notes: NotesAutis;
 beforeEach(async () => {
@@ -241,4 +242,159 @@ it('reprend une synthèse interrompue au redémarrage et conserve le texte aprè
   await w.passer();
   expect((await notes.lire(a.id)).synthese?.etat).toBe('echec');
   expect((await notes.lire(a.id)).texte).toBe(a.texte);
+});
+
+describe('titre et synthèse automatiques', () => {
+  const longue = 'Une piste fictive de jardin partagé à explorer. '.repeat(40);
+  const nomDuJour = () =>
+    `Note du ${new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}`;
+  async function captee(titre: string, son: string) {
+    const relues = new NotesAutis(dossier, true);
+    const id = randomUUID();
+    await relues.sauver(id, titre, '', 0, 'session');
+    await relues.ajouterAudio(id, 0, 'audio/mp4', Buffer.from(son));
+    await relues.terminer(id, 1);
+    return id;
+  }
+  const travailleur = (relire: Relire, automatique = true) =>
+    new TravailleurAutis(
+      notes,
+      (sons) => Promise.resolve(sons.map((s) => s.audio.toString()).join(' ')),
+      null,
+      relire,
+      null,
+      () => Promise.resolve(automatique),
+    );
+  const ia =
+    (
+      appels: string[],
+      suite: Partial<Record<'relecture' | 'titre' | 'synthese', () => string>>,
+    ): Relire =>
+    (texte, contexte) => {
+      const usage = contexte?.usage ?? 'relecture';
+      appels.push(usage);
+      return new Promise((resoudre) => resoudre(suite[usage]?.() ?? texte));
+    };
+
+  it('ne demande rien de plus que la relecture tant que le réglage est éteint', async () => {
+    const id = await captee(nomDuJour(), longue);
+    const appels: string[] = [];
+    await travailleur(ia(appels, {}), false).passer();
+    expect(appels).toEqual(['relecture']);
+    const n = await notes.lire(id);
+    expect(n.titre).toBe(nomDuJour());
+    expect(n.synthese).toBeUndefined();
+  });
+
+  it('nomme et résume une prise longue, en une seule nouvelle version du texte', async () => {
+    const id = await captee(nomDuJour(), longue);
+    const appels: string[] = [];
+    const w = travailleur(
+      ia(appels, { titre: () => 'Jardin partagé', synthese: () => '## Synthèse\n\nUn jardin.' }),
+    );
+    await w.passer();
+    const n = await notes.lire(id);
+    expect(appels).toEqual(['relecture', 'titre', 'synthese']);
+    expect(n).toMatchObject({
+      titre: 'Jardin partagé',
+      relecture: { etat: 'corrige' },
+      synthese: { etat: 'prete', texte: '## Synthèse\n\nUn jardin.' },
+      // Transcription puis relecture : un titre écrit à part ferait un conflit avec une saisie.
+      revision: 3,
+    });
+    expect(n.synthese?.revision).toBe(n.revision);
+    await w.passer();
+    expect(appels).toHaveLength(3);
+  });
+
+  it('garde un nom choisi et ne résume pas une prise courte', async () => {
+    const id = await captee('Idées pour la clairière', 'Une phrase fictive.');
+    const appels: string[] = [];
+    await travailleur(ia(appels, {})).passer();
+    expect(appels).toEqual(['relecture']);
+    expect(await notes.lire(id)).toMatchObject({ titre: 'Idées pour la clairière' });
+  });
+
+  it('ne retarde pas une dictée que le Mac attend pour l’écrire dans une autre application', async () => {
+    await captee('Note dictée sur Mac', 'Une phrase fictive.');
+    const appels: string[] = [];
+    await travailleur(ia(appels, {})).passer();
+    expect(appels).toEqual(['relecture']);
+  });
+
+  it('laisse les anciennes notes tranquilles quand le réglage s’allume', async () => {
+    await prise(nomDuJour(), longue);
+    const appels: string[] = [];
+    await travailleur(ia(appels, {})).passer();
+    expect(appels).toEqual([]);
+  });
+
+  it('garde le texte relu et la synthèse quand seul le titre échoue', async () => {
+    const id = await captee(nomDuJour(), longue);
+    await travailleur(
+      ia([], {
+        titre: () => {
+          throw new Error('Panne fictive');
+        },
+        synthese: () => 'Synthèse fictive.',
+      }),
+    ).passer();
+    expect(await notes.lire(id)).toMatchObject({
+      titre: nomDuJour(),
+      relecture: { etat: 'corrige' },
+      synthese: { etat: 'prete' },
+    });
+  });
+
+  it('un nom donné pendant la relecture l’emporte sur celui de l’IA', async () => {
+    const id = await captee(nomDuJour(), longue);
+    let renomme = false;
+    const w = travailleur(async (texte, contexte) => {
+      if (contexte?.usage !== 'titre') return texte;
+      if (!renomme) {
+        renomme = true;
+        await notes.renommer(id, 'Mon nom à moi', (await notes.lire(id)).revision);
+      }
+      return 'Nom de l’IA';
+    });
+    await w.passer();
+    await w.passer();
+    expect(await notes.lire(id)).toMatchObject({
+      titre: 'Mon nom à moi',
+      relecture: { etat: 'corrige' },
+      synthese: { etat: 'prete' },
+    });
+  });
+});
+
+it('dit pourquoi une synthèse a échoué et le signale au journal, sans le contenu de la note', async () => {
+  const a = await prise('Atelier fictif', 'Texte de démonstration.');
+  const demander = () =>
+    notes.modifier(a.id, (n) => ({
+      ...n!,
+      synthese: { etat: 'attente', revision: n!.revision, texte: '' },
+    }));
+  const signales: string[] = [];
+  const passer = async (erreur: Error) => {
+    await demander();
+    await new TravailleurAutis(
+      notes,
+      null,
+      null,
+      () => Promise.reject(erreur),
+      null,
+      undefined,
+      (message) => signales.push(message),
+    ).passer();
+    return (await notes.lire(a.id)).synthese;
+  };
+  const credits = await passer(new ErreurRelecture('Les crédits fictifs sont épuisés.'));
+  expect(credits?.etat).toBe('echec');
+  expect(credits?.erreur).toContain('Les crédits fictifs sont épuisés.');
+  const s = await passer(new SyntaxError('Unexpected token: Texte de démonstration.'));
+  expect(s?.erreur).toContain('La synthèse n’a pas abouti.');
+  expect(signales).toEqual([
+    'synthèse : Les crédits fictifs sont épuisés.',
+    'synthèse : SyntaxError',
+  ]);
 });

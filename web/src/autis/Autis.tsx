@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BibliothequeAutis } from './bibliotheque.js';
 import { ChoisirDossier } from './ChoisirDossier.js';
+import { ChoisirFiche } from './ChoisirFiche.js';
 import {
   ACCUEIL,
   ARCHIVES,
@@ -13,6 +14,7 @@ import {
   TOUS,
   type Lieu,
 } from './classement.js';
+import { CreerTache } from './CreerTache.js';
 import { DockCapture } from './DockCapture.js';
 import { cheminsDossiers } from './dossiers.js';
 import { Fenetre, type Ancre } from './Fenetre.js';
@@ -41,6 +43,8 @@ import './autis.css';
 type FenetreOuverte =
   | { type: 'ranger'; ids: string[]; ancre?: Ancre }
   | { type: 'menu'; id: string; ancre?: Ancre }
+  | { type: 'fiche'; id: string; ancre?: Ancre }
+  | { type: 'tache'; id: string; action: string; repere: string; ancre?: Ancre }
   | { type: 'dossier'; edition?: DossierAutis; ancre?: Ancre }
   | { type: 'session'; note: Brouillon; mode: ModeSession };
 
@@ -189,7 +193,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   // Une autre session peut supprimer l’enregistrement pendant que sa fenêtre est ouverte.
   const fenetreVide =
     (fenetre?.type === 'ranger' && !fenetre.ids.some((i) => b.notes.has(i))) ||
-    (fenetre?.type === 'menu' && !b.notes.has(fenetre.id));
+    ((fenetre?.type === 'menu' || fenetre?.type === 'fiche' || fenetre?.type === 'tache') &&
+      !b.notes.has(fenetre.id));
   useEffect(() => {
     if (fenetreVide) setFenetre(null);
   }, [fenetreVide]);
@@ -496,6 +501,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     else void ranger([cible], destination || null);
   };
   const noteMenu = fenetre?.type === 'menu' ? b.notes.get(fenetre.id) : undefined;
+  const noteFiche =
+    fenetre?.type === 'fiche' || fenetre?.type === 'tache' ? b.notes.get(fenetre.id) : undefined;
   const fermerFenetre = () => setFenetre(null);
   const occupe = attente || preparation;
   const dossierOuvert: DossierAutis | undefined =
@@ -838,6 +845,13 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                     Aucun envoi ne se fait sans votre demande. Une note archivée reste récupérable
                     dans Archives.
                   </p>
+                  <h3>De la note à l’action</h3>
+                  <p>
+                    La synthèse liste les prochaines actions : « Tâche » envoie celle que vous
+                    choisissez dans l’OS. Le menu « … » rattache la note à une entreprise ou à un
+                    contact. Dans les réglages, vous pouvez demander un titre et une synthèse
+                    automatiques.
+                  </p>
                   <h3>Ranger vos enregistrements</h3>
                   <p>
                     Les nouveaux enregistrements arrivent dans « {b.nomAccueil} ». Depuis la liste,
@@ -881,6 +895,18 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                     <Icone nom={note.local || note.conflit ? 'reprise' : 'check'} />
                     {contexteNote(note)} · {sauvegarde}
                   </p>
+                  {note.fiche && b.serveur?.os && (
+                    <p className="autis-fiche">
+                      <Icone nom={note.fiche.type} />
+                      <a
+                        href={`/#/${b.serveur.os}/fiche/${note.fiche.type}/${note.fiche.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {note.fiche.nom}
+                      </a>
+                    </p>
+                  )}
                   <div className="autis-gestion">
                     <button
                       data-geste="ranger-note"
@@ -1147,6 +1173,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                         bibliotheque={b}
                         occupe={bloquee || attente || !!note.archive}
                         executer={garde}
+                        creerTache={(action, ancre, repere) =>
+                          setFenetre({ type: 'tache', id: note.id, action, repere, ancre })
+                        }
                       />
                     )}
                   <TexteNote
@@ -1324,6 +1353,16 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               <span>Fusionner…</span>
             </button>
           )}
+          {b.serveur?.os && (
+            <button
+              className="autis-nu autis-entree"
+              disabled={!!noteMenu.conflit}
+              onClick={() => setFenetre({ type: 'fiche', id: noteMenu.id, ancre: fenetre.ancre })}
+            >
+              <Icone nom="entreprise" />
+              <span>{noteMenu.fiche ? 'Changer de fiche…' : 'Rattacher à une fiche…'}</span>
+            </button>
+          )}
           <button
             className="autis-nu autis-entree"
             data-premier=""
@@ -1345,6 +1384,21 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
             <span>Supprimer…</span>
           </button>
         </Fenetre>
+      )}
+      {noteFiche && fenetre?.type === 'fiche' && (
+        <ChoisirFiche b={b} note={noteFiche} ancre={fenetre.ancre} fermer={fermerFenetre} />
+      )}
+      {noteFiche && fenetre?.type === 'tache' && (
+        <CreerTache
+          b={b}
+          note={noteFiche}
+          action={fenetre.action}
+          ancre={fenetre.ancre}
+          fermer={() => {
+            fermerFenetre();
+            viser.current = [`${fenetre.repere} a, ${fenetre.repere} button`];
+          }}
+        />
       )}
       {fenetre?.type === 'dossier' && (
         <FenetreDossier
