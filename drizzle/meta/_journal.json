@@ -1037,6 +1037,20 @@
       "when": 1798451074863,
       "tag": "0147_condemned_madame_masque",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1798454322758,
+      "tag": "0148_square_wither",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1798454327415,
+      "tag": "0149_mail_chercher",
+      "breakpoints": true
     }
   ]
 }

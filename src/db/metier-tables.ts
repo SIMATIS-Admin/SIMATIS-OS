@@ -28,6 +28,14 @@ import {
   gestionTvaMois,
 } from '../gestion/schema.js';
 import { echangesAjout, inboxAssistant, reunionsWispr, sujets } from '../inbox/schema.js';
+import {
+  mailBoites,
+  mailConversations,
+  mailLibelles,
+  mailMessageLibelles,
+  mailMessages,
+  mailPieces,
+} from '../messages/schema.js';
 import { enregistrementsVisio, morceauxVisio } from '../visio/schema.js';
 import {
   crmPartages,
@@ -148,6 +156,12 @@ export const METIER_TABLES = [
   missions,
   partenaires,
   reunionsWispr,
+  mailMessageLibelles,
+  mailPieces,
+  mailMessages,
+  mailConversations,
+  mailLibelles,
+  mailBoites,
   enregistrementsVisio,
   morceauxVisio,
   sujets,
