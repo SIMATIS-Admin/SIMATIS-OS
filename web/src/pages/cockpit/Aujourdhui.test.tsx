@@ -87,6 +87,15 @@ const jour = (
   missions: [],
   ...modif,
 });
+const bilan = (b: Partial<BilanRoutines> = {}): BilanRoutines => ({
+  jour: JOUR,
+  poste: { etat: 'eveille', claude: 'ok' },
+  blocage: null,
+  enAttente: 0,
+  echecs: [],
+  espaces: [],
+  ...b,
+});
 const RDV = {
   titre: 'V - Nordalis x Marc - Diagnostic',
   debut: a('09:50'),
@@ -228,6 +237,7 @@ describe('Aujourdhui', () => {
     api.mettreEnCours.mockResolvedValue({});
     fireEvent.click(bandeau.getByRole('button', { name: 'Mettre en pause' }));
     await waitFor(() => expect(api.mettreEnCours).toHaveBeenCalledWith('simatis', JOUR, null));
+    expect(await screen.findByText('Remise à faire : Tâche 1')).toBeTruthy();
     await waitFor(() => expect(enCours().getAttribute('aria-busy')).toBe('false'));
     api.marquerTacheFaite.mockResolvedValue({ tache: {}, simulation: false });
     api.fetchJourCockpit.mockResolvedValue(jour());
@@ -397,7 +407,7 @@ describe('Aujourdhui', () => {
     expect(screen.queryByRole('region', { name: 'À faire vous-même' })).toBeNull();
     expect(screen.queryByText(/à valider/)).toBeNull();
     api.reporterTachesDuJour.mockResolvedValue({});
-    fireEvent.click(bouton('Reporter à jeudi'));
+    fireEvent.click(bouton('Reporter les 2 tâches à jeudi'));
     expect(await screen.findByText('2 tâches reportées à jeudi')).toBeTruthy();
     expect(api.reporterTachesDuJour.mock.calls[0]?.[2]).toHaveLength(2);
     fireEvent.click(bouton('Travailler quand même'));
@@ -483,7 +493,10 @@ describe('Aujourdhui', () => {
     await afficher(jour({ candidats: [carte('1', { espace: 'mandat-a' })] }));
     api.reporterTachesDuJour.mockResolvedValue({});
     api.annulerReportDuJour.mockResolvedValue({});
-    fireEvent.click(bouton('Reporter à jeudi : Tâche 1'));
+    const reporter = bouton('Reporter à jeudi : Tâche 1');
+    // Le verbe se lit : au téléphone, aucune infobulle ne le donne.
+    expect(reporter.textContent).toBe('Reporter à jeudi');
+    fireEvent.click(reporter);
     expect(await screen.findByText('Reporté à jeudi : Tâche 1')).toBeTruthy();
     expect(api.reporterTachesDuJour).toHaveBeenCalledWith('simatis', JOUR, [
       { slug: 'mandat-a', id: '1' },
@@ -536,6 +549,20 @@ describe('Aujourdhui', () => {
       }),
     );
     await waitFor(() => expect(champ.value).toBe(''));
+    // Derrière cinq autres, elle est repliée : le message dit qu'elle existe.
+    expect(screen.getByText("Ajoutée pour aujourd'hui : Appeler le garage")).toBeTruthy();
+  });
+
+  it('le message d’un report en nombre laisse le temps de l’annuler', async () => {
+    vi.useFakeTimers({ now: new Date(a('09:00')), shouldAdvanceTime: true });
+    await afficherConge({ candidats: [carte('1'), carte('2')] });
+    api.reporterTachesDuJour.mockResolvedValue({});
+    fireEvent.click(bouton('Reporter les 2 tâches à jeudi'));
+    await screen.findByText('2 tâches reportées à jeudi');
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(bouton('Annuler')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
   });
 
   it('une tâche ajoutée reste une chose à faire, même si son titre parle de réunion', async () => {
@@ -591,11 +618,11 @@ describe('Aujourdhui', () => {
     await afficher(jour({ candidats: [carte('1')] }));
     api.fetchJourCockpit.mockRejectedValue(new Error('réseau coupé'));
     visible();
-    expect(await screen.findByText(/pas pu se mettre à jour : réseau coupé/)).toBeTruthy();
+    expect(await screen.findByText("L'écran n'est plus à jour. réseau coupé")).toBeTruthy();
     expect(titres()).toEqual(['Tâche 1']);
     vi.setSystemTime(new Date('2027-01-13T07:00:00Z'));
     visible();
-    expect(await screen.findByText(/Programme du jour indisponible : réseau coupé/)).toBeTruthy();
+    expect(await screen.findByText('réseau coupé')).toBeTruthy();
     expect(screen.queryByText('Tâche 1')).toBeNull();
     expect(api.fetchJourCockpit).toHaveBeenLastCalledWith('simatis', '2027-01-13');
   });
@@ -614,7 +641,7 @@ describe('Aujourdhui', () => {
     );
     expect(screen.getByText(/^Agenda indisponible :/)).toBeTruthy();
     expect(screen.queryByText('2 rendez-vous à confirmer')).toBeNull();
-    fireEvent.click(bouton('et 3 autres'));
+    fireEvent.click(bouton('et 3 autres alertes'));
     const fenetre = screen.getByRole('dialog', { name: 'À régler' });
     expect(within(fenetre).getAllByRole('listitem')).toHaveLength(4);
     expect(
@@ -623,15 +650,6 @@ describe('Aujourdhui', () => {
   });
 
   describe('routines bloquées', () => {
-    const bilan = (b: Partial<BilanRoutines> = {}): BilanRoutines => ({
-      jour: JOUR,
-      poste: { etat: 'eveille', claude: 'ok' },
-      blocage: null,
-      enAttente: 0,
-      echecs: [],
-      espaces: [],
-      ...b,
-    });
     const echec = (routine: string, espace: string) => ({
       slug: 'mandat-a',
       espace,
@@ -757,7 +775,7 @@ describe('Aujourdhui', () => {
     api.fetchJourCockpit.mockRejectedValueOnce(new Error('panne fictive'));
     render(ecran());
     expect(await screen.findByText(/panne fictive/)).toBeTruthy();
-    expect(phrase()).toBe('Votre journée');
+    expect(phrase()).toBe("Votre journée n'a pas pu s'afficher");
     fireEvent.click(bouton('Plus'));
     fireEvent.click(bouton('Relances'));
     expect(screen.getByText('Relances du jour')).toBeTruthy();
@@ -1012,6 +1030,23 @@ describe('Aujourdhui', () => {
           await screen.findByText('Claude va bientôt préparer 2 relances pour Mandat Alpha.'),
         ).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Préparer maintenant/ })).toBeNull();
+      });
+
+      it('ne promet pas « bientôt » quand le Mac dort', async () => {
+        api.fetchBilanRoutines.mockResolvedValue(
+          bilan({ blocage: { type: 'mac', depuis: null }, enAttente: 1 }),
+        );
+        await afficher(
+          jour({
+            candidats: [attendue('m1')],
+            relances: { 'mandat-a': { max: 8, preparation: 'demandee' } },
+          }),
+        );
+        expect(
+          await screen.findByText(
+            'Claude préparera 1 relance pour Mandat Alpha dès que le Mac sera réveillé.',
+          ),
+        ).toBeTruthy();
       });
 
       it('ne dit que Claude y travaille que lorsqu’il a commencé', async () => {

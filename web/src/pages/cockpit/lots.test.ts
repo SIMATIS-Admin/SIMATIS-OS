@@ -93,7 +93,7 @@ describe('lots', () => {
       id: 'inbox',
       titre: '8 entrées dans l’Inbox',
       detail:
-        "3 comptes rendus à écrire, 2 messages LinkedIn, 1 visio enregistrée et 2 autres. Claude propose d'en ranger 3.",
+        '3 comptes rendus à écrire, 2 messages LinkedIn, 1 visio enregistrée et 2 autres. 3 peuvent être rangées tout de suite.',
       // Une entrée déjà triée se valide en une minute.
       minutes: 28,
       lien: '#/propre/messages/onglet/inbox',

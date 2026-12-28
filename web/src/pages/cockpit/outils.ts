@@ -34,3 +34,10 @@ export const heureLisible = (instant: string | number) => {
     .map((p) => p.value);
   return `${Number(h)} h${m === '00' ? '' : ` ${m}`}`;
 };
+
+// Pourquoi l'OS n'a pas répondu, en mots de pilote. Le code et l'adresse restent dans la console.
+export const raisonDe = (e: unknown) => {
+  if (e instanceof TypeError) return "L'OS ne répond pas : vérifiez votre connexion.";
+  const texte = e instanceof Error ? e.message : String(e);
+  return /^Erreur \d+ sur /.test(texte) ? "L'OS a rencontré une erreur." : texte;
+};

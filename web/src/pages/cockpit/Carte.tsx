@@ -69,7 +69,7 @@ const OUVRIR = {
   marketing: 'Ouvrir les publications',
 } as const;
 
-// Le jour où part un report : « à jeudi » dans une phrase, « jeudi » sur le bouton.
+// Le jour où part un report : en entier dans une phrase, plus court sur le bouton s'il est lointain.
 export type Report = { quand: string; court: string };
 
 function Reporter({
@@ -85,12 +85,10 @@ function Reporter({
     <button
       type="button"
       className="aj-reporter"
-      title={`Reporter ${quand}`}
       aria-label={`Reporter ${quand} : ${quoi}`}
       onClick={onReporter}
     >
-      <Icon name="right" />
-      <span>{court}</span>
+      Reporter {court}
     </button>
   );
 }

@@ -59,10 +59,10 @@ const dateDeReport = (vers: string, jour: string) => {
   const proche = Date.parse(vers) - Date.parse(jour) < 7 * 86_400_000;
   const semaine = jourEnLettres(vers, { weekday: 'long' });
   return proche
-    ? { quand: `à ${semaine}`, court: semaine }
+    ? { quand: `à ${semaine}`, court: `à ${semaine}` }
     : {
         quand: `au ${jourEnLettres(vers, { weekday: 'long', day: 'numeric', month: 'long' })}`,
-        court: jourEnLettres(vers, { day: 'numeric', month: 'short' }),
+        court: `au ${jourEnLettres(vers, { day: 'numeric', month: 'short' })}`,
       };
 };
 
@@ -142,6 +142,10 @@ export function Aujourdhui({
   const lienDe = (c: CandidatCockpit) =>
     c.genre === 'sujet' ? adresseOnglet(slug, 'inbox') : (c.ecran ?? c.fiche);
 
+  const remise = (c: CandidatCockpit) => ({
+    texte: `Remise à faire : ${c.titre}`,
+    annuler: () => mettreEnCours(slug, jour, c.id),
+  });
   const commencer = (c: CandidatCockpit) => {
     const ici = surPlace(c);
     if (ici) return ici();
@@ -153,16 +157,11 @@ export function Aujourdhui({
         const lien = lienDe(c);
         if (lien) location.hash = lien;
       },
-      avant
-        ? {
-            dire: () => ({
-              texte: `Remise à faire : ${avant.titre}`,
-              annuler: () => mettreEnCours(slug, jour, avant.id),
-            }),
-          }
-        : {},
+      avant ? { dire: () => remise(avant) } : {},
     );
   };
+  const remettre = (c: CandidatCockpit) =>
+    void agir(c.id, () => mettreEnCours(slug, jour, null), { dire: () => remise(c) });
 
   const finir = (c: CandidatCockpit) => {
     const { genre, sourceId, espace } = c;
@@ -209,6 +208,7 @@ export function Aujourdhui({
             ? `Reporté ${report.quand} : ${taches[0]?.titre}`
             : `${taches.length} tâches reportées ${report.quand}`,
         annuler: () => annulerReportDuJour(slug, jour, avant),
+        lot: taches.length > 1,
       }),
     });
   };
@@ -216,18 +216,22 @@ export function Aujourdhui({
   const ajouter = () => {
     const titre = ajout.trim();
     if (!titre) return;
-    void agir('ajout', async () => {
-      const t = await createTache(slug, {
-        titre,
-        echeance: parisVersIso(jour, '12:00'),
-        hubspot: false,
-      });
-      verifier(t);
-      // Le type vient du titre : « Préparer la réunion » passerait pour une réunion, que le cockpit
-      // ne montre pas. Ce qui est saisi ici est toujours une chose à faire.
-      if ('type' in t && (t.type === 'reunion' || t.type === 'dejeuner'))
-        verifier(await updateTache(slug, t.id, { type: 'tache' }));
-    }).then((reussi) => {
+    void agir(
+      'ajout',
+      async () => {
+        const t = await createTache(slug, {
+          titre,
+          echeance: parisVersIso(jour, '12:00'),
+          hubspot: false,
+        });
+        verifier(t);
+        // Le type vient du titre : « Préparer la réunion » passerait pour une réunion, que le cockpit
+        // ne montre pas. Ce qui est saisi ici est toujours une chose à faire.
+        if ('type' in t && (t.type === 'reunion' || t.type === 'dejeuner'))
+          verifier(await updateTache(slug, t.id, { type: 'tache' }));
+      },
+      { dire: () => ({ texte: `Ajoutée pour aujourd'hui : ${titre}` }) },
+    ).then((reussi) => {
       if (reussi) setAjout('');
     });
   };
@@ -256,9 +260,7 @@ export function Aujourdhui({
     ...(erreur
       ? [
           {
-            texte: d
-              ? `L'écran n'a pas pu se mettre à jour : ${erreur}`
-              : `Programme du jour indisponible : ${erreur}`,
+            texte: d ? `L'écran n'est plus à jour. ${erreur}` : erreur,
             action: 'Réessayer',
             agir: charger,
           },
@@ -461,7 +463,8 @@ export function Aujourdhui({
           aria-busy={!!attente.off}
           onClick={() => reporter('off', taches)}
         >
-          Reporter {report.quand}
+          {taches.length > 1 ? `Reporter les ${taches.length} tâches` : 'Reporter la tâche'}{' '}
+          {report.quand}
         </button>
       )}
       <button type="button" className="btn" onClick={() => setTravaillerQuandMeme(jour)}>
@@ -472,7 +475,7 @@ export function Aujourdhui({
   ) : (
     <EnTete
       jour={dateLongue(jour)}
-      titre={ditPar?.titre ?? 'Votre journée'}
+      titre={ditPar?.titre ?? "Votre journée n'a pas pu s'afficher"}
       sous={ditPar?.sous}
       repere={titre}
     >
@@ -498,9 +501,7 @@ export function Aujourdhui({
           lien={lienDe(s.enCours)}
           onReprendre={surPlace(s.enCours)}
           onFini={() => s.enCours && finir(s.enCours)}
-          onPause={() =>
-            s.enCours && void agir(s.enCours.id, () => mettreEnCours(slug, jour, null))
-          }
+          onPause={() => s.enCours && remettre(s.enCours)}
         />
       )}
 
@@ -527,6 +528,7 @@ export function Aujourdhui({
                 <Preparation
                   key={p.espace}
                   prep={p}
+                  blocage={bilan?.blocage?.type ?? null}
                   espace={nomEspace(p.espace)}
                   occupe={!!attente[`preparer:${p.espace}`]}
                   onPreparer={() =>
@@ -554,7 +556,7 @@ export function Aujourdhui({
                   À faire vous-même
                 </h3>
                 <button type="button" className="aj-lien" onClick={() => setSemaine('')}>
-                  Ma semaine
+                  Planifier la semaine
                 </button>
               </header>
               <div className="aj-panneau">

@@ -40,7 +40,9 @@ describe('frise', () => {
           : `${b.genre} ${b.nom}`,
     );
 
-  it('arrondit le temps libre aux cinq minutes', () => {
+  it('arrondit le temps libre aux cinq minutes, sans compter les secondes', () => {
+    const agenda = [rdv('V - Nordalis x Marc', '10:10', '11:00')];
+    expect(frise({ agenda, heures }, t('09:00') + 50_000)[1]).toMatchObject({ minutes: 70 });
     expect(vue([rdv('V - Nordalis x Marc', '10:14', '11:00')], '09:00')).toEqual([
       'maintenant',
       'libre 70',

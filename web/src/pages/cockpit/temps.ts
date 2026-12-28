@@ -18,8 +18,9 @@ export function fenetreDeTemps(agenda: CreneauCockpit[], maintenant: number): Fe
   const occupe = (instant: number) =>
     rdv.find((r) => Date.parse(r.debut) <= instant && instant < Date.parse(r.fin));
   const enRdv = occupe(maintenant) ?? null;
+  // Sans les secondes : le compte tombe juste avec l'heure affichée.
   // Deux rendez-vous qui s'enchaînent ou se chevauchent : libre seulement à la fin du dernier.
-  let depart = maintenant;
+  let depart = Math.floor(maintenant / MINUTE) * MINUTE;
   for (let r = occupe(depart); r; r = occupe(depart)) depart = Date.parse(r.fin);
   const prochain = rdv.find((r) => Date.parse(r.debut) > depart) ?? null;
   return {

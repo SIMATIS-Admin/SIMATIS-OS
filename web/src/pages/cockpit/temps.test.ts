@@ -19,6 +19,11 @@ describe('fenetreDeTemps', () => {
     expect(f.prochain?.titre).toBe('RDV 10:00');
   });
 
+  it('compte comme l’horloge affichée, sans les secondes', () => {
+    const f = fenetreDeTemps([rdv('10:10', '10:30')], t('09:00') + 50_000);
+    expect(f.minutes).toBe(70);
+  });
+
   it('sans rendez-vous à venir, rien n’arrête le temps', () => {
     expect(fenetreDeTemps([rdv('08:00', '09:00')], t('09:00'))).toMatchObject({
       prochain: null,

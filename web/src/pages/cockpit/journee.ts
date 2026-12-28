@@ -68,7 +68,8 @@ export function frise(
     { genre: 'maintenant' },
   ];
   const finJournee = Date.parse(heures.fin);
-  let libreDepuis = Math.max(maintenant, Date.parse(heures.debut));
+  // À la minute, comme l'heure affichée.
+  let libreDepuis = Math.max(Math.floor(maintenant / MINUTE) * MINUTE, Date.parse(heures.debut));
   for (const r of vrais) {
     const debut = Date.parse(r.debut);
     const fin = Date.parse(r.fin);

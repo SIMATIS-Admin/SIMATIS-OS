@@ -344,7 +344,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 16px;
-  padding: 6px 4px 0;
+  padding-top: 6px;
   color: var(--ink-2);
   font-size: 14px;
 }
@@ -399,15 +399,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 14px;
+  gap: 0 10px;
   min-height: 28px;
   color: var(--ink-2);
   font-size: 14px;
 }
 .main .aj-reporter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   min-height: 44px;
   padding: 8px 10px;
   border: 0;
@@ -422,10 +419,6 @@
 .main .aj-reporter:hover {
   background: var(--surface-subtle);
   color: var(--ink);
-}
-.aj-reporter svg {
-  width: 17px;
-  height: 17px;
 }
 .aj ul.aj-detail {
   grid-column: 1 / -1;
@@ -446,7 +439,7 @@
 .aj-duree.modifiable {
   display: inline-grid;
   align-items: center;
-  min-width: 102px;
+  min-width: 92px;
   height: 28px;
 }
 .main .aj-duree > button {
@@ -750,9 +743,6 @@
   }
   .aj-carte > .btn {
     grid-column: 3;
-  }
-  .aj-meta {
-    column-gap: 10px;
   }
   .aj-ajout {
     padding-inline: 14px;

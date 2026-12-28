@@ -57,7 +57,7 @@ const NATURES: Record<Exclude<NatureEntree, 'autre'>, [string, string]> = {
   visio: ['visio enregistrée', 'visios enregistrées'],
   linkedin: ['message LinkedIn', 'messages LinkedIn'],
   test: ['Test de VMA', 'Tests de VMA'],
-  mail_a_repondre: ['mail à répondre', 'mails à répondre'],
+  mail_a_repondre: ['réponse à préparer', 'réponses à préparer'],
   devis: ['devis à préparer', 'devis à préparer'],
   diagnostic: ['diagnostic à préparer', 'diagnostics à préparer'],
   compte_rendu: ['compte rendu à écrire', 'comptes rendus à écrire'],
@@ -78,7 +78,8 @@ function detailInbox({ n, natures, proposees }: AttenteCockpit['inbox']) {
       ? [nommees.length > 0 ? `${autres} autre${s(autres)}` : `${autres} à lire`]
       : []),
   ]);
-  return proposees > 0 ? `${liste}. Claude propose d'en ranger ${proposees}.` : liste;
+  if (proposees === 0) return liste;
+  return `${liste}. ${proposees} ${proposees > 1 ? 'peuvent être rangées' : 'peut être rangée'} tout de suite.`;
 }
 
 export function lots(

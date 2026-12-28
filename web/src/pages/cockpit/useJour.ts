@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchJourCockpit, type JourCockpit } from '../../api.js';
 import { jourParis } from '../taches/creneaux.js';
+import { raisonDe } from './outils.js';
 
 const RELECTURE = 5 * 60_000;
 // Claude prépare des relances que le pilote vient de demander : il les attend devant l'écran.
 const RELECTURE_PREPARATION = 60_000;
 const DUREE_MESSAGE = 8_000;
+// Un geste qui touche plusieurs tâches : le temps de lire, et de se raviser.
+const DUREE_MESSAGE_LOT = 20_000;
 
-export type Message = { texte: string; annuler?: () => Promise<unknown> };
+export type Message = { texte: string; annuler?: () => Promise<unknown>; lot?: boolean };
 type Options = {
   genre?: 'fait' | 'autre';
   dire?: (reponse: unknown) => Message;
@@ -17,8 +20,6 @@ export type Agir = (
   action: () => Promise<unknown>,
   options?: Options,
 ) => Promise<boolean>;
-
-const messageDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // Le jour affiché et ce qu'on y écrit. L'écran relit le serveur après chaque geste, réussi ou non :
 // il ne montre jamais un état supposé.
@@ -55,7 +56,7 @@ export function useJour(slug: string, onDisparu: () => void) {
       setErreur(null);
     } catch (e) {
       if (numero !== lecture.current) return;
-      setErreur(messageDe(e));
+      setErreur(raisonDe(e));
       throw e;
     }
   }, [slug, jour]);
@@ -92,7 +93,7 @@ export function useJour(slug: string, onDisparu: () => void) {
 
   useEffect(() => {
     if (!message || messageTenu) return;
-    const id = setTimeout(() => setMessage(null), DUREE_MESSAGE);
+    const id = setTimeout(() => setMessage(null), message.lot ? DUREE_MESSAGE_LOT : DUREE_MESSAGE);
     return () => clearTimeout(id);
   }, [message, messageTenu]);
 
@@ -111,7 +112,7 @@ export function useJour(slug: string, onDisparu: () => void) {
       reussi = true;
       if (dire) setMessage(dire(reponse));
     } catch (e) {
-      setErreurAction(messageDe(e));
+      setErreurAction(raisonDe(e));
     }
     await relire().catch(() =>
       setErreurAction((e) => e ?? "C'est enregistré, mais l'écran n'a pas pu se recharger."),

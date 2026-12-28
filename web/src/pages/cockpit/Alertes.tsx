@@ -44,7 +44,7 @@ export function Alertes({ alertes }: { alertes: Alerte[] }) {
         <Geste a={premiere} />
         {autres.length > 0 && (
           <button type="button" onClick={() => setOuvert(true)}>
-            et {autres.length} autre{autres.length > 1 ? 's' : ''}
+            et {autres.length} autre{autres.length > 1 ? 's alertes' : ' alerte'}
           </button>
         )}
       </p>

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { BilanRoutines } from '../../api.js';
 import { Icon } from '../../icons.js';
 import type { APreparer, Lot } from './lots.js';
 import { arrondir, duree } from './outils.js';
@@ -74,13 +75,23 @@ export function AValider({
   );
 }
 
-const etat = ({ n, max, etat }: APreparer, espace: string) => {
+type Blocage = NonNullable<BilanRoutines['blocage']>['type'];
+const LEVEE: Record<Blocage, string> = {
+  mac: 'le Mac sera réveillé',
+  deconnecte: 'sa connexion sera refaite',
+  reseau: 'il répondra de nouveau',
+  limite: "sa limite d'usage sera passée",
+};
+
+const etat = ({ n, max, etat }: APreparer, espace: string, blocage: Blocage | null) => {
   const relances = `${n} relance${n > 1 ? 's' : ''} pour ${espace}`;
   switch (etat) {
     case 'en_cours':
       return `Claude prépare ${relances} en ce moment.`;
     case 'demandee':
-      return `Claude va bientôt préparer ${relances}.`;
+      return blocage
+        ? `Claude préparera ${relances} dès que ${LEVEE[blocage]}.`
+        : `Claude va bientôt préparer ${relances}.`;
     case 'plein':
       return `${n} autre${n > 1 ? 's' : ''} relance${n > 1 ? 's' : ''} pour ${espace}, dès que celles-ci seront relues.`;
     case 'possible':
@@ -92,12 +103,15 @@ const etat = ({ n, max, etat }: APreparer, espace: string) => {
 export function Preparation({
   prep,
   espace,
+  blocage,
   occupe,
   onPreparer,
   children,
 }: {
   prep: APreparer;
   espace: string;
+  // Ce qui empêche Claude de travailler en ce moment.
+  blocage: Blocage | null;
   occupe: boolean;
   onPreparer: () => void;
   children: ReactNode;
@@ -105,7 +119,7 @@ export function Preparation({
   const [ouvert, setOuvert] = useState(false);
   return (
     <div className="aj-prep">
-      <p role="status">{etat(prep, espace)}</p>
+      <p role="status">{etat(prep, espace, blocage)}</p>
       {prep.etat === 'possible' && (
         <button
           type="button"
