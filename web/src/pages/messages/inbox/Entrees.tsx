@@ -1,3 +1,7 @@
+// Avant les composants : à force égale, l'Inbox reprend les règles des Mails.
+import '../messages.css';
+import './inbox.css';
+import './entree.css';
 import { useEffect, useRef, useState } from 'react';
 import type { SujetVue } from '../../../api.js';
 import { Annonce } from '../Annonce.js';
@@ -17,7 +21,6 @@ import {
   type VueInbox,
 } from './regles.js';
 import { useEntrees } from './useEntrees.js';
-import './inbox.css';
 
 type Props = {
   slug: string;

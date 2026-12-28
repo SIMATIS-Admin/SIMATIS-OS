@@ -25,7 +25,6 @@ import {
   quandRevient,
 } from './regles.js';
 import type { Entrees } from './useEntrees.js';
-import './entree.css';
 
 type Props = {
   slug: string;
@@ -280,7 +279,7 @@ export function Entree({
             onClick={() => montrer(!volet)}
           >
             <Icon name="personne" />
-            Fiche
+            <span>Fiche</span>
             {enRetard && <i aria-hidden="true" />}
           </button>
           {revue && (

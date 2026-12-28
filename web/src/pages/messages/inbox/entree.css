@@ -481,6 +481,36 @@
     padding-left: 0;
   }
 }
+@media (max-width: 767px) {
+  /* Huit boutons de 44 px : tout l'écran d'un petit téléphone. */
+  .inbox-entree .mails-outils {
+    gap: 0;
+    padding: 8px 4px;
+  }
+  .inbox-entree .inbox-outils {
+    gap: 0;
+  }
+  .main .inbox-entree .mails-bouton {
+    flex: none;
+  }
+  .main .inbox-entree .mails-fiche {
+    position: relative;
+    flex: none;
+    justify-content: center;
+    width: 44px;
+    margin: 0;
+    padding: 0;
+    border-color: transparent;
+  }
+  .inbox-entree .mails-fiche > span {
+    display: none;
+  }
+  .inbox-entree .mails-fiche > i {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .inbox-avance::-webkit-progress-value,
   .inbox-cr > summary::before {
