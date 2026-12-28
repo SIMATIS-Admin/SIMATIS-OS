@@ -199,8 +199,8 @@ export function Relecture({
           </div>
         </div>
       )}
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(280px,1fr) 2.4fr', gap: 14 }}>
-        <div className="stack" style={{ alignContent: 'start' }}>
+      <div className="grid relecture-mails">
+        <div className="stack relecture-liste">
           {brouillons.map((x) => (
             <div
               key={x.id}
