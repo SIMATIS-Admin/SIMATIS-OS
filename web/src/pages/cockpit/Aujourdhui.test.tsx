@@ -860,6 +860,18 @@ describe('Aujourdhui', () => {
         expect(screen.getByText(/Action 1 sur 2/)).toBeTruthy();
       });
 
+      it('un conseil suivi compte comme une relance reportée, pas comme un mail envoyé', async () => {
+        await relire([
+          conseil('m1', { action: 'reporter', date: '2099-01-11' }),
+          conseil('m2', { action: 'clore' }),
+        ]);
+        fireEvent.click(bouton(/^Reporter au/));
+        await screen.findByText(/Action 2 sur 2/);
+        fireEvent.click(bouton(/^Clore/));
+        const bilan = await screen.findByRole('dialog', { name: 'Séquence terminée' });
+        expect(bilan.textContent).toContain('0 faite(s), 2 reportée(s)');
+      });
+
       it('Marc peut relancer quand même : l’OS propose son texte', async () => {
         await relire([conseil('m1', { action: 'clore' }), brouillon('m2')]);
         fireEvent.click(bouton('Relancer quand même'));

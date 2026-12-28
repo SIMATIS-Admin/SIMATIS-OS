@@ -80,7 +80,7 @@ function ConseilRelance({
   sequence?: EtapeSequence | undefined;
   onFermer: () => void;
   onRelancer: () => void;
-  onFait: (jours: number, simulation?: boolean) => void;
+  onFait: (jours: number, simulation: boolean, ecartee: true) => void;
 }) {
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -110,7 +110,7 @@ function ConseilRelance({
         suite.action === 'reporter'
           ? Math.ceil((Date.parse(suite.date) - Date.now()) / 86_400_000)
           : 0;
-      onFait(jours, resultat?.simulation === true);
+      onFait(jours, resultat?.simulation === true, true);
     } catch (e) {
       setErreur(`Rien n’a changé : ${e instanceof Error ? e.message : String(e)}`);
       setEnCours(false);
@@ -209,8 +209,9 @@ function VoletAction({
   ecarter?: boolean;
   onFermer: () => void;
   onMasquer: (jours: number, pourToujours: boolean) => void;
-  // `simulation` : fait dans l'OS, mais HubSpot n'a pas été modifié.
-  onFait: (jours: number, simulation?: boolean) => void;
+  // `simulation` : fait dans l'OS, mais HubSpot n'a pas été modifié. `ecartee` : relance reportée ou
+  // close sur le conseil de Claude, sans qu'un mail soit parti.
+  onFait: (jours: number, simulation?: boolean, ecartee?: boolean) => void;
 }) {
   // Une action d'un autre mandat s'écrit dans ce mandat, jamais dans l'espace affiché.
   const espace = action.instance?.slug ?? slug;

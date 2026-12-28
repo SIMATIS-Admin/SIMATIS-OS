@@ -49,10 +49,10 @@ export function SequenceRelance({
           onMasquer(courante, jours, pourToujours);
           avancer('reportees');
         }}
-        onFait={(jours, simulation) => {
+        onFait={(jours, simulation, ecartee) => {
           onFait(courante, jours);
           if (simulation) setBilan((b) => ({ ...b, simulees: b.simulees + 1 }));
-          avancer('faites');
+          avancer(ecartee ? 'reportees' : 'faites');
         }}
         onFermer={onFermer}
       />
