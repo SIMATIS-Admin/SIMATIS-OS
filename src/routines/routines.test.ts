@@ -82,13 +82,13 @@ describe('Routines Claude', () => {
 
   it('checks settings against their bounds and lets them drive taches_du_jour', async () => {
     expect(
-      (await api('PATCH', '/api/i/simatis/routines/quotidienne', { params: { max: 99 } }))
+      (await api('PATCH', '/api/i/simatis/routines/quotidienne', { params: { aRelire: 99 } }))
         .statusCode,
     ).toBe(400);
     const ok = await api('PATCH', '/api/i/simatis/routines/quotidienne', {
       params: { canaux: ['email'], retard: 90 },
     });
-    expect(ok.json()).toMatchObject({ params: { canaux: ['email'], max: 20 } });
+    expect(ok.json()).toMatchObject({ params: { canaux: ['email'], aRelire: 8 } });
 
     const { token } = await createToken(t.owner.db, {
       nom: 'test',
@@ -282,23 +282,28 @@ describe('Routines Claude', () => {
     expect((await proposer(a.id)).isError).toBe(false);
     const second = await proposer(a.id);
     expect(second.isError).toBe(true);
-    expect(second.text).toContain('existe déjà aujourd’hui');
+    expect(second.text).toContain('attend déjà la relecture');
     // Same address on another contact record, in other letter case: still the same person.
     expect((await proposer(doublon.rows[0]?.id ?? '')).isError).toBe(true);
     expect(await brouillons(a.email)).toBe(1);
     // Someone else the same day is not affected.
     expect((await proposer(b.id)).isError).toBe(false);
 
-    // A draft the pilot discarded or an older one does not block a new proposal.
+    // A draft the pilot discarded does not block a new proposal.
     await t.owner.pool.query(
       "update propositions set statut = 'ecartee' where instance_id = $1 and type = 'email.brouillon' and lower(contenu->>'to') = lower($2)",
       [demo.id, a.email],
     );
     expect((await proposer(a.id)).isError).toBe(false);
-    await t.owner.pool.query(
-      "update propositions set created_at = now() - interval '2 days' where instance_id = $1 and type = 'email.brouillon' and lower(contenu->>'to') = lower($2)",
-      [demo.id, b.email],
-    );
+    // One that still waits blocks however old it is; once applied, only for the day.
+    const vieillir = (statut: string) =>
+      t.owner.pool.query(
+        "update propositions set created_at = now() - interval '2 days', statut = $3 where instance_id = $1 and type = 'email.brouillon' and lower(contenu->>'to') = lower($2)",
+        [demo.id, b.email, statut],
+      );
+    await vieillir('proposee');
+    expect((await proposer(b.id)).isError).toBe(true);
+    await vieillir('appliquee');
     expect((await proposer(b.id)).isError).toBe(false);
 
     // Leave the demo as found: discarded drafts do not block the other tests.
