@@ -745,9 +745,7 @@ describe('Aujourdhui', () => {
         });
       await afficher(jour({ candidats: [mail('m1'), mail('m2')] }));
       expect(titres()).toEqual(['Relire 2 relances de campagne']);
-      fireEvent.click(
-        bouton('Ouvrir la campagne : Relire 2 relances de campagne, Mandat Alpha'),
-      );
+      fireEvent.click(bouton('Ouvrir la campagne : Relire 2 relances de campagne, Mandat Alpha'));
       expect(location.hash).toBe('#/mandat-a/prospection/k1');
       expect(screen.queryByRole('dialog')).toBeNull();
       location.hash = '';

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
-import { configureConnexion } from '../connexions/service.js';
+import { configureConnexion, registerConnector } from '../connexions/service.js';
 import { taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -13,6 +13,7 @@ import { creneauxCites, libelleCreneau } from '../mail/creneaux-cites.js';
 import { propositions } from '../propositions/schema.js';
 import { reglageParDefaut } from './campagnes.js';
 import { entretenirMailsEnAttente, renouvelerCreneaux } from './creneaux-frais.js';
+import { finaliserCampagne } from './finalisation.js';
 import {
   prospectionBrouillons,
   prospectionCampagnes,
@@ -66,9 +67,13 @@ describe('Créneaux des mails en attente', () => {
       instance = avecAgenda,
       statut = 'relecture',
       etat = 'pret',
+      mode = 'froid',
+      creneaux = true,
       ...reste
     }: {
       instance?: Instance;
+      mode?: 'froid' | 'reponse';
+      creneaux?: boolean;
       statut?: StatutCampagne;
       etat?: EtatBrouillon;
       note?: string;
@@ -77,7 +82,12 @@ describe('Créneaux des mails en attente', () => {
   ) => {
     const [c] = await t.owner.db
       .insert(prospectionCampagnes)
-      .values({ instanceId: instance.id, mode: 'froid', statut, reglage: reglageParDefaut() })
+      .values({
+        instanceId: instance.id,
+        mode,
+        statut,
+        reglage: { ...reglageParDefaut(), creneaux },
+      })
       .returning();
     const [b] = await t.owner.db
       .insert(prospectionBrouillons)
@@ -101,7 +111,7 @@ describe('Créneaux des mails en attente', () => {
   const debuts = (corps: string | null) =>
     creneauxCites(corps ?? '', new Date()).map((c) => c.debut.getTime());
 
-  it('remplace les créneaux d’un mail dès que l’un d’eux est passé, sans toucher au reste', async () => {
+  it('remplace les créneaux passés d’un mail, sans toucher aux autres ni au reste', async () => {
     const id = await brouillon(mail(hier, dansDixJours), {
       note: `Ce mail propose un créneau passé : ${hier}.`,
     });
@@ -109,6 +119,7 @@ describe('Créneaux des mails en attente', () => {
     const apres = await lire(id);
     expect(debuts(apres.corps)).toHaveLength(2);
     expect(debuts(apres.corps).every((d) => d > Date.now())).toBe(true);
+    expect(apres.corps).toContain(`<li>${dansDixJours}</li>`);
     expect(apres.corps).toMatch(/^<p>Bonjour Alice,<\/p><ul>.*<\/ul><p>Bien à vous,<\/p>$/);
     // Le refus d'envoi ne vaut plus.
     expect(apres.note).toBeNull();
@@ -134,6 +145,81 @@ describe('Créneaux des mails en attente', () => {
     for (const id of ids) expect((await lire(id)).corps).toBe(mail(hier));
   });
 
+  it('ne change jamais la date d’une réponse, ni d’un mail sans créneaux demandés', async () => {
+    const ids = [
+      await brouillon(mail(hier), { mode: 'reponse' }),
+      await brouillon(mail(hier), { creneaux: false }),
+    ];
+    await t.owner.db.insert(propositions).values({
+      instanceId: avecAgenda.id,
+      type: 'email.brouillon',
+      contenu: { to: 'alice@exemple.test', objet: 'Re', corps: mail(hier), tacheId: null },
+      auteur: 'agent:routine',
+      niveau: 'L1',
+    });
+    expect(await renouvelerCreneaux(deps(), avecAgenda)).toBe(0);
+    for (const id of ids) expect((await lire(id)).corps).toBe(mail(hier));
+  });
+
+  it('laisse tranquille une campagne en cours d’envoi : aucun mail ne part deux fois', async () => {
+    const reel = await createInstance(t.owner.db, {
+      slug: 'envoi',
+      nom: 'C',
+      type: 'mandat',
+      config: { ecrituresReelles: true },
+    });
+    const partis: unknown[] = [];
+    let commence = () => {};
+    let liberer = () => {};
+    const enEnvoi = new Promise<void>((r) => (commence = r));
+    const attente = new Promise<void>((r) => (liberer = r));
+    registerConnector({
+      fournisseur: 'boite-lente',
+      sync: () => Promise.resolve({ lus: 0, crees: 0, maj: 0, erreurs: [] }),
+      write: async (_ctx, op) => {
+        partis.push(op.data.to);
+        commence();
+        await attente;
+        return { simulation: false, id: 'm1' };
+      },
+    });
+    await withInstance(t.app.db, reel.id, async (tx) => {
+      await configureConnexion(tx, { kind: 'messagerie', fournisseur: 'boite-lente' });
+      await configureConnexion(tx, { kind: 'agenda', fournisseur: 'fake' });
+    });
+    const premier = await brouillon(mail(hier), { instance: reel, contactNom: 'Zoé' });
+    const { campagneId } = await lire(premier);
+    const autres = [
+      ['Bruno', '<p>Bonjour,</p>'],
+      ['Alice', mail(hier)],
+    ] as const;
+    await t.owner.db.insert(prospectionBrouillons).values(
+      autres.map(([contactNom, corps]) => ({
+        instanceId: reel.id,
+        campagneId,
+        contactNom,
+        contactEmail: `${contactNom.toLowerCase()}@exemple.test`,
+        objet: 'Suite',
+        corps,
+        etat: 'pret' as const,
+      })),
+    );
+    await t.owner.db
+      .update(prospectionCampagnes)
+      .set({ mode: 'relance' })
+      .where(eq(prospectionCampagnes.id, campagneId));
+    const reglages = { secretsDir, realWrites: true };
+    const envoi = finaliserCampagne(t.app.db, reel, campagneId, reglages, { envoi: true });
+    await enEnvoi;
+    // L'agenda fictif n'est admis que dans un espace de démonstration.
+    expect(await renouvelerCreneaux(deps(), { ...reel, type: 'prospect' })).toBe(0);
+    liberer();
+    expect(await envoi).toMatchObject({ brouillons: 1, echecs: 2, restants: 2 });
+    expect(partis).toEqual(['bruno@exemple.test']);
+    // Une fois l'envoi fini, le passage suivant reprend la main.
+    expect(await renouvelerCreneaux(deps(), { ...reel, type: 'prospect' })).toBe(2);
+  });
+
   it('renouvelle aussi les mails préparés par la routine, pas ceux déjà décidés', async () => {
     const proposition = async (statut: 'proposee' | 'ecartee') => {
       const [p] = await t.owner.db
@@ -141,7 +227,12 @@ describe('Créneaux des mails en attente', () => {
         .values({
           instanceId: avecAgenda.id,
           type: 'email.brouillon',
-          contenu: { to: 'alice@exemple.test', objet: 'Suite', corps: mail(hier) },
+          contenu: {
+            to: 'alice@exemple.test',
+            objet: 'Suite',
+            corps: mail(hier),
+            tacheId: crypto.randomUUID(),
+          },
           auteur: 'agent:routine',
           statut,
           niveau: 'L1',
@@ -153,8 +244,11 @@ describe('Créneaux des mails en attente', () => {
     const ecartee = await proposition('ecartee');
     expect(await renouvelerCreneaux(deps(), avecAgenda)).toBe(1);
     const contenu = async (id: string) =>
-      (await t.owner.db.select().from(propositions).where(eq(propositions.id, id)))[0]
-        ?.contenu as { to: string; objet: string; corps: string };
+      (await t.owner.db.select().from(propositions).where(eq(propositions.id, id)))[0]?.contenu as {
+        to: string;
+        objet: string;
+        corps: string;
+      };
     const apres = await contenu(attend);
     expect(apres).toMatchObject({ to: 'alice@exemple.test', objet: 'Suite' });
     expect(debuts(apres.corps).every((d) => d > Date.now())).toBe(true);

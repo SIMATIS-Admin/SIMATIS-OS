@@ -32,12 +32,13 @@ final class Dictaphone: ObservableObject {
     private var limite: Task<Void, Never>?
     private var session: UUID?
     private var cible: CibleInsertion?
+    private var depuisRaccourci = false
     private let veille = ResteEveille()
 
     init(os: OsClient, notes: FileNotesAutis?) { self.os = os; self.notes = notes }
     var actif: Bool { etat != .repos }
 
-    func basculer(microVisio: Bool, cible: CibleInsertion? = nil) {
+    func basculer(microVisio: Bool, cible: CibleInsertion? = nil, depuisRaccourci: Bool = false) {
         if etat == .ecoute { arreter(); return }
         guard etat == .repos else { return }
         let id = UUID()
@@ -45,6 +46,7 @@ final class Dictaphone: ObservableObject {
         noteID = nil
         texte = ""
         self.cible = cible
+        self.depuisRaccourci = depuisRaccourci
         etat = .preparation
         message = nil
         echec = false
@@ -97,11 +99,15 @@ final class Dictaphone: ObservableObject {
                 let resultat = try await os.attendreNoteAutis(note)
                 try Task.checkCancellation()
                 guard session == id else { return }
-                texte = resultat
-                if let cible, cible.inserer(resultat) {
-                    message = "Texte inséré. La note est aussi conservée dans Mes notes."
+                texte = resultat.texte
+                let relecture = resultat.relectureEchouee ? " La relecture IA n’a pas abouti : relisez-le." : ""
+                if let cible, cible.inserer(resultat.texte) {
+                    message = "Texte inséré. La note est aussi conservée dans Mes notes." + relecture
+                } else if depuisRaccourci, !AutorisationInsertion.accordee {
+                    message = "Texte prêt à copier. Pour qu’il s’écrive seul dans vos applications, choisissez « Autoriser Autis »." + relecture
+                    montrerResultat?()
                 } else {
-                    message = "Dictée sauvegardée dans Mes notes. Relisez-la avant de l’envoyer au second cerveau."
+                    message = "Dictée sauvegardée dans Mes notes. Relisez-la avant de l’envoyer au second cerveau." + relecture
                     montrerResultat?()
                 }
             } catch {

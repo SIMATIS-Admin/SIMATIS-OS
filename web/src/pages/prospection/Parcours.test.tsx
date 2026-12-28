@@ -439,6 +439,22 @@ describe('Relecture et fin', () => {
     expect(await screen.findByText('Objet : Re: Alice')).toBeTruthy();
   });
 
+  it('dit pourquoi un mail prêt n’est pas parti', async () => {
+    const note = 'Ce mail propose un créneau passé : Mardi 22 décembre à 15:00.';
+    campagne.brouillons = [{ ...brouillon('b1', 'Alice'), note }];
+    await relecture();
+    expect(screen.getByText(note)).toBeTruthy();
+  });
+
+  it('écarter le dernier mail en attente termine la campagne, sans retour possible', async () => {
+    campagne.brouillons = [brouillon('b1', 'Alice', { etat: 'cree' }), brouillon('b2', 'Bruno')];
+    await relecture();
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le mail de Bruno' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Écarter' }));
+    expect(await screen.findByText(/la campagne est terminée/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rétablir' }).hasAttribute('disabled')).toBe(true);
+  });
+
   it('modifie le texte (HTML refait à partir du texte) et l’objet', async () => {
     await relecture();
     fireEvent.click(screen.getByRole('button', { name: 'Modifier le texte' }));
@@ -520,6 +536,23 @@ describe('Accueil : campagnes récentes', () => {
     ];
     render(<Prospection slug="simatis" />);
     expect(await screen.findByText('Relance de tâches')).toBeTruthy();
+  });
+
+  it('une campagne à moitié envoyée annonce les mails qui attendent encore', async () => {
+    vue.recentes = [
+      {
+        id: 'c0',
+        mode: 'froid',
+        statut: 'relecture',
+        creeLe: '2026-10-29T10:00:00Z',
+        brouillons: 30,
+        envoyes: 1,
+        resultat: { ...resultat, brouillons: 1, restants: 29 },
+      },
+    ];
+    render(<Prospection slug="simatis" />);
+    const ligne = (await screen.findByText('À relire')).closest('tr')!;
+    expect(within(ligne).getByText('29')).toBeTruthy();
   });
 });
 

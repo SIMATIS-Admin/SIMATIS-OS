@@ -296,7 +296,9 @@ describe('Radar', () => {
       '#/simatis/prospection/ouvrir/froid',
     );
     expect(await lien('Contactés', 'Relancer')).toBe('#/simatis/prospection/ouvrir/froid');
-    expect(await lien('Ont répondu', /Répondre/)).toBe('#/simatis/cockpit');
+    expect(await lien('Ont répondu', "Répondre depuis l'Inbox")).toBe(
+      '#/simatis/messages/onglet/inbox',
+    );
     expect(await lien('RDV accepté', /Pipeline/)).toBe('#/simatis/pipeline');
   });
 

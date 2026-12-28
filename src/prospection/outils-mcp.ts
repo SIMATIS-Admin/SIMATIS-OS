@@ -162,7 +162,9 @@ registerTool({
             de: 'Marc',
             a: b.contactEmail,
             objet: m.objet,
-            texte: htmlEnTexte(m.corps ?? '').trim().slice(0, CARACTERES_PAR_MESSAGE),
+            texte: htmlEnTexte(m.corps ?? '')
+              .trim()
+              .slice(0, CARACTERES_PAR_MESSAGE),
           })),
           creneaux: parMail[i] ?? [],
         });
