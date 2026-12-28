@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fetchCompteurInbox, fetchCompteurRdv } from '../api.js';
 import { Icon } from '../icons.js';
 import { Enregistrements } from '../visio/Enregistrements.js';
@@ -27,24 +27,26 @@ const dateDuJour = () =>
   });
 
 // Le poste de pilotage. Mon activité : ce qu'il y a à faire maintenant. Un mandat : son brief, son
-// état commercial et des onglets. L'Inbox se résume à un nombre, qui mène à la section Messages.
+// état commercial et des onglets, avec le nombre d'entrées de son Inbox.
 export function Cockpit({ slug, propre = false }: Props) {
-  const { essentiel, boite } = useLibelles();
+  const { essentiel, boite, dansBoite } = useLibelles();
   const [aTraiter, setATraiter] = useState<number | null>(null);
   // Blocs de l'agenda que l'OS n'a pas su classer (Mon activité : le cockpit d'un mandat a sa tuile).
   const [aConfirmer, setAConfirmer] = useState(0);
 
-  const compter = useCallback(() => {
-    fetchCompteurInbox(slug).then(setATraiter, () => setATraiter(null));
-  }, [slug]);
-  useEffect(compter, [compter]);
   useEffect(() => {
-    if (!propre) return;
     let actif = true;
-    fetchCompteurRdv(slug).then(
-      (n) => actif && setAConfirmer(Number.isInteger(n) ? n : 0),
-      () => actif && setAConfirmer(0),
-    );
+    // Mon activité lit son Inbox avec le jour.
+    if (propre)
+      fetchCompteurRdv(slug).then(
+        (n) => actif && setAConfirmer(Number.isInteger(n) ? n : 0),
+        () => actif && setAConfirmer(0),
+      );
+    else
+      fetchCompteurInbox(slug).then(
+        (n) => actif && setATraiter(n),
+        () => actif && setATraiter(null),
+      );
     return () => {
       actif = false;
     };
@@ -92,9 +94,7 @@ export function Cockpit({ slug, propre = false }: Props) {
       {propre ? (
         <Aujourdhui
           slug={slug}
-          inbox={{ nom: boite, etat: etatInbox }}
-          onInbox={ouvrirInbox}
-          onSujet={compter}
+          dansBoite={dansBoite}
           aConfirmer={aConfirmer}
           rubriques={[
             ...onglets,

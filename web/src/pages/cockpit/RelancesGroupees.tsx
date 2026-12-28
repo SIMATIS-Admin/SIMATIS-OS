@@ -12,12 +12,12 @@ import { actionsParPersonne, type ActionRelance, type Masquees } from '../../aid
 import { dansJours } from '../AideRelanceVolet.js';
 import { Fenetre } from '../Fenetre.js';
 import { SequenceRelance } from '../SequenceRelance.js';
-import { personneDe } from './temps.js';
+import { personneDe } from './lots.js';
 
 // Un réseau bloqué ne doit pas retenir la fenêtre.
 const ATTENTE_MAX = 3_000;
 
-// La séquence de relance sur les mails d'une carte du cockpit, un contact à la fois. L'OS prépare,
+// La séquence de relance sur les mails d'une ligne du cockpit, un contact à la fois. L'OS prépare,
 // le pilote relit et envoie.
 export function RelancesGroupees({
   slug,
@@ -27,7 +27,7 @@ export function RelancesGroupees({
 }: {
   slug: string;
   jour: string;
-  // Toutes du même espace, dans l'ordre de la carte.
+  // Un lot réunit plusieurs espaces : ils se suivent, chacun dans l'ordre reçu.
   taches: CandidatCockpit[];
   // Nombre de tâches qui n'ont pas pu changer de date.
   onFermer: (echecs: number) => void;
@@ -46,26 +46,36 @@ export function RelancesGroupees({
   // Reports partis sans faire attendre l'écran : la fermeture les attend, pour relire le vrai état.
   const enRoute = useRef<Promise<unknown>[]>([]);
   const echecs = useRef(0);
-  const espace = demandees[0]?.espace ?? slug;
 
   const charger = useCallback(() => {
     setErreur(null);
-    const personnes = new Map<string, string[]>();
-    for (const t of demandees)
-      personnes.set(personneDe(t), [...(personnes.get(personneDe(t)) ?? []), t.sourceId]);
+    const lireEspace = async (espace: string) => {
+      const personnes = new Map<string, string[]>();
+      for (const t of demandees)
+        if (t.espace === espace)
+          personnes.set(personneDe(t), [...(personnes.get(personneDe(t)) ?? []), t.sourceId]);
+      const [semaine, brouillons] = await Promise.all([
+        fetchTaches(espace, jourDemande, jourDemande),
+        // Sans les brouillons de la routine, l'OS propose son propre texte.
+        fetchBrouillonsPrepares(espace).catch(() => []),
+      ]);
+      const actions = actionsParPersonne([...personnes.values()], semaine, slug);
+      return { actions, brouillons, absentes: personnes.size - actions.length };
+    };
     Promise.all([
-      fetchTaches(espace, jourDemande, jourDemande),
-      // Sans les brouillons de la routine, l'OS propose son propre texte.
-      fetchBrouillonsPrepares(espace).catch(() => []),
       fetchMasqueesRelance(slug).catch(() => ({})),
+      Promise.all([...new Set(demandees.map((t) => t.espace))].map(lireEspace)),
     ]).then(
-      ([semaine, brouillons, masquees]) => {
-        const actions = actionsParPersonne([...personnes.values()], semaine, slug);
-        setLu({ actions, brouillons, masquees, absentes: personnes.size - actions.length });
-      },
+      ([masquees, lus]) =>
+        setLu({
+          masquees,
+          actions: lus.flatMap((l) => l.actions),
+          brouillons: lus.flatMap((l) => l.brouillons),
+          absentes: lus.reduce((n, l) => n + l.absentes, 0),
+        }),
       (e: unknown) => setErreur(e instanceof Error ? e.message : String(e)),
     );
-  }, [demandees, espace, jourDemande, slug]);
+  }, [demandees, jourDemande, slug]);
   useEffect(charger, [charger]);
 
   // Même mémoire que l'aide à la relance : elle ne repropose pas tout de suite la même entreprise.
@@ -79,7 +89,10 @@ export function RelancesGroupees({
     masquer(a, jusqua.getTime());
     for (const id of a.tacheIds)
       enRoute.current.push(
-        updateTache(espace, id, { echeance: jusqua.toISOString(), localSeul: true }).catch(() => {
+        updateTache(a.instance?.slug ?? slug, id, {
+          echeance: jusqua.toISOString(),
+          localSeul: true,
+        }).catch(() => {
           echecs.current += 1;
         }),
       );
@@ -99,7 +112,7 @@ export function RelancesGroupees({
         ecarter={false}
         note={
           lu.absentes > 0
-            ? `${lu.absentes} autre(s) contact(s) de la carte avai(en)t déjà été traité(s).`
+            ? `${lu.absentes} autre(s) contact(s) avai(en)t déjà été traité(s).`
             : null
         }
         onMasquer={reporter}

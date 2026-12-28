@@ -2,8 +2,8 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import type { CandidatCockpit } from '../../api.js';
 import { htmlEnTexte } from '../../aideRelance.js';
 import { Icon } from '../../icons.js';
+import { titreLigne, type Mails } from './lots.js';
 import { UNITES, duree, estCleSeance, heureLisible } from './outils.js';
-import type { Mails } from './temps.js';
 
 const MIN = 5;
 const MAX = 480;
@@ -68,50 +68,59 @@ const OUVRIR = {
   salesnav: 'Ouvrir le Radar',
   marketing: 'Ouvrir les publications',
 } as const;
-const OUVRIR_CAMPAGNE = 'Ouvrir la campagne';
+
+// Le jour où part un report : « à jeudi » dans une phrase, « jeudi » sur le bouton.
+export type Report = { quand: string; court: string };
+
+function Reporter({
+  report: { quand, court },
+  quoi,
+  onReporter,
+}: {
+  report: Report;
+  quoi: string;
+  onReporter: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="aj-reporter"
+      title={`Reporter ${quand}`}
+      aria-label={`Reporter ${quand} : ${quoi}`}
+      onClick={onReporter}
+    >
+      <Icon name="cal" />
+      <span>{court}</span>
+    </button>
+  );
+}
 
 export type ActionsCarte = {
   onCommencer: (c: CandidatCockpit) => void;
-  onConfier: (c: CandidatCockpit) => void;
   onFait: (c: CandidatCockpit) => void;
   onReporter: (c: CandidatCockpit) => void;
   onDuree: (c: CandidatCockpit, minutes: number) => void;
 };
 
-// Une chose à faire : d'où elle vient, ce que c'est, combien de temps, et les gestes possibles.
+// Une chose à faire : ce que c'est, d'où elle vient, combien de temps, et les gestes possibles.
 export function Carte({
   carte,
   espace,
-  reporterAu,
+  report,
   attente,
-  premiere = false,
   secondaire = false,
   ...actions
 }: {
   carte: CandidatCockpit;
   espace: string;
-  // Le jour où part un report, en toutes lettres (« à jeudi »).
-  reporterAu: string;
+  report: Report;
   // Une action est en route sur cette carte : « fait » garde la case cochée en attendant.
   attente: 'fait' | 'autre' | null;
-  // La carte proposée d'abord : la seule dont le bouton est plein.
-  premiere?: boolean;
-  // Ligne de « Plus tard » : mêmes gestes, moins de place.
+  // Ligne d'une liste dépliée : mêmes gestes, moins de poids.
   secondaire?: boolean;
 } & ActionsCarte) {
   const cle = carte.genre === 'seance' && estCleSeance(carte.sourceId) ? carte.sourceId : null;
-  const principal = carte.mission
-    ? { texte: 'Confier la mission', agir: actions.onConfier }
-    : {
-        texte: cle
-          ? OUVRIR[cle]
-          : carte.campagne
-            ? OUVRIR_CAMPAGNE
-            : carte.mail === 'prete'
-              ? 'Relire'
-              : 'Commencer',
-        agir: actions.onCommencer,
-      };
+  const texte = carte.mission ? 'Confier la mission' : cle ? OUVRIR[cle] : 'Commencer';
   return (
     <li className={`aj-carte${secondaire ? ' secondaire' : ''}`} aria-busy={attente !== null}>
       <input
@@ -121,10 +130,10 @@ export function Carte({
         onChange={() => actions.onFait(carte)}
       />
       <div className="aj-carte-texte">
-        <p className="aj-espace">{espace}</p>
         <p className="aj-titre">{carte.titre}</p>
         <Note texte={carte.note} />
         <div className="aj-meta">
+          <span className="aj-espace">{espace}</span>
           <Duree carte={carte} onChange={(m) => actions.onDuree(carte, m)} />
           {cle && carte.objectif !== undefined && (
             <span>
@@ -136,38 +145,22 @@ export function Carte({
               {carte.urgence === 'retard' ? 'en retard' : heureFixee(carte.echeance)}
             </span>
           )}
-          {carte.genre === 'tache' && (
-            <button
-              type="button"
-              className="aj-reporter"
-              aria-label={`Reporter ${reporterAu} : ${carte.titre}`}
-              onClick={() => actions.onReporter(carte)}
-            >
-              Reporter {reporterAu}
-            </button>
-          )}
         </div>
       </div>
+      {carte.genre === 'tache' && (
+        <Reporter report={report} quoi={carte.titre} onReporter={() => actions.onReporter(carte)} />
+      )}
       <button
         type="button"
-        className={`btn sm${premiere ? ' primary' : ''}`}
-        aria-label={`${principal.texte} : ${carte.titre}`}
-        onClick={() => principal.agir(carte)}
+        className="btn sm"
+        aria-label={`${texte} : ${carte.titre}`}
+        onClick={() => actions.onCommencer(carte)}
       >
-        {principal.texte}
+        {texte}
       </button>
     </li>
   );
 }
-
-export const titreMails = ({ mail, personnes, suite }: Mails) => {
-  const s = personnes > 1 ? 's' : '';
-  const n = `${personnes} ${suite ? `autre${s} ` : ''}`;
-  if (mail === 'campagne') return `Relire ${n}relance${s} de campagne`;
-  if (mail === 'prete') return `Relire ${n}relance${s} préparée${s}`;
-  if (mail === 'attendue') return `${n}relance${s} à préparer`;
-  return mail === 'relance' ? `Relancer ${n}contact${s}` : `Traiter ${n}mail${s}`;
-};
 
 // Les notes viennent du CRM (HTML) ou de l'OS (texte brut) : une adresse entre chevrons n'est pas une
 // balise, l'adresse d'un lien doit rester lisible, et le serveur a pu couper au milieu d'une balise.
@@ -195,7 +188,7 @@ export function Note({ texte }: { texte: string | undefined }) {
       {longue && (
         <button
           type="button"
-          className="aj-reporter"
+          className="aj-souligne"
           aria-expanded={entiere}
           onClick={() => setEntiere(!entiere)}
         >
@@ -207,28 +200,22 @@ export function Note({ texte }: { texte: string | undefined }) {
 }
 
 // Les mails d'un espace : on déroule les relances une par une, on reporte le tout, ou on ouvre le
-// détail pour en traiter un à part. Sans personne liée, il n'y a pas de séquence : le détail, avec la
-// note de chaque tâche, est le geste principal. Pas de case « fait » : elle en cocherait plusieurs d'un coup.
+// détail pour en traiter un à part. Sans personne liée, il n'y a pas de feuille à dérouler : le
+// détail, avec la note de chaque tâche, est le geste principal. Pas de case « fait » : elle en
+// cocherait plusieurs d'un coup.
 export function CarteMails({
   mails,
   espace,
-  reporterAu,
+  report,
   attente,
-  premiere,
-  secondaire,
-  preparation,
   onLancer,
   onReporter,
   children,
 }: {
   mails: Mails;
   espace: string;
-  reporterAu: string;
+  report: Report;
   attente: boolean;
-  premiere: boolean;
-  secondaire: boolean;
-  // Relances que Claude préparera : où il en est, et s'il peut commencer tout de suite.
-  preparation?: { etat: string; possible: boolean } | undefined;
   onLancer: () => void;
   onReporter: () => void;
   // Les cartes des mails, montrées à la demande.
@@ -236,61 +223,48 @@ export function CarteMails({
 }) {
   const [detail, setDetail] = useState(false);
   const liste = useId();
-  const titre = titreMails(mails);
-  // « Commencer » et « Ouvrir la campagne » mènent ailleurs ; sinon le détail est le geste principal.
-  const lancer =
-    mails.mail === 'relance'
-      ? 'Commencer'
-      : mails.mail === 'prete'
-        ? 'Relire'
-        : preparation?.possible
-          ? 'Préparer maintenant'
-          : mails.campagne
-            ? OUVRIR_CAMPAGNE
-            : undefined;
-  const bascule = {
-    'aria-expanded': detail,
-    'aria-controls': liste,
-    'aria-label': `${detail ? 'Masquer' : 'Voir'} ${lancer || preparation ? 'le détail' : 'les mails'} : ${titre}, ${espace}`,
-    onClick: () => setDetail(!detail),
-  };
+  const quoi = `${titreLigne(mails)}, ${espace}`;
+  const relances = mails.mail === 'relance';
+  const texte = `${detail ? 'Masquer' : 'Voir'} ${relances ? 'le détail' : 'les mails'}`;
+  const bascule = (classe: string) => (
+    <button
+      type="button"
+      className={classe}
+      aria-expanded={detail}
+      aria-controls={liste}
+      aria-label={`${texte} : ${quoi}`}
+      onClick={() => setDetail(!detail)}
+    >
+      {texte}
+    </button>
+  );
   return (
-    <li className={`aj-carte${secondaire ? ' secondaire' : ''}`} aria-busy={attente}>
+    <li className="aj-carte" aria-busy={attente}>
       <span className="aj-carte-icone" aria-hidden="true">
         <Icon name="mail" />
       </span>
       <div className="aj-carte-texte">
-        <p className="aj-espace">{espace}</p>
-        <p className="aj-titre">{titre}</p>
+        <p className="aj-titre">{titreLigne(mails)}</p>
         <div className="aj-meta">
-          <span className="aj-duree">{preparation?.etat ?? `environ ${duree(mails.minutes)}`}</span>
-          {(lancer || preparation) && (
-            <button type="button" className="aj-reporter" {...bascule}>
-              {detail ? 'Masquer le détail' : 'Voir le détail'}
-            </button>
-          )}
-          <button
-            type="button"
-            className="aj-reporter"
-            aria-label={`Reporter ${reporterAu} : ${titre}, ${espace}`}
-            onClick={onReporter}
-          >
-            Reporter {reporterAu}
-          </button>
+          <span className="aj-espace">{espace}</span>
+          <span className="aj-duree">environ {duree(mails.minutes)}</span>
+          {relances && bascule('aj-souligne')}
         </div>
       </div>
-      {(lancer || !preparation) && (
+      <Reporter report={report} quoi={quoi} onReporter={onReporter} />
+      {relances ? (
         <button
           type="button"
-          className={`btn sm${premiere ? ' primary' : ''}`}
-          {...(lancer
-            ? { 'aria-label': `${lancer} : ${titre}, ${espace}`, onClick: onLancer }
-            : bascule)}
+          className="btn sm"
+          aria-label={`Commencer : ${quoi}`}
+          onClick={onLancer}
         >
-          {lancer ?? (detail ? 'Masquer les mails' : 'Voir les mails')}
+          Commencer
         </button>
+      ) : (
+        bascule('btn sm')
       )}
-      <ul id={liste} className="aj-liste aj-detail" hidden={!detail}>
+      <ul id={liste} className="aj-detail" hidden={!detail}>
         {detail && children}
       </ul>
     </li>
