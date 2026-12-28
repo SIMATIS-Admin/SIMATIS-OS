@@ -69,7 +69,7 @@ describe('lancement d’un enrichissement', () => {
 
   it('lance une recherche unique pour les fiches sélectionnées', async () => {
     const onLance = ouvrir();
-    expect(screen.getByText(/Codex recherche sur le web public/)).toBeTruthy();
+    expect(screen.getByText(/L’IA recherche sur le web public/)).toBeTruthy();
     fireEvent.click(screen.getByText('Lancer sur 2 fiches'));
     await waitFor(() => expect(onLance).toHaveBeenCalledWith('tache-1'));
     expect(appels.find((a) => a.method === 'POST')?.body).toEqual({

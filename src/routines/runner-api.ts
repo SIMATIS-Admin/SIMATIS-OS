@@ -3,7 +3,7 @@ import type { fileCodex } from '../enrichissement/codex.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../db.js';
-import type { Options } from '../preferences/service.js';
+import { MOTEUR_RECHERCHE, type Options } from '../preferences/service.js';
 import { withInstance } from '../db/context.js';
 import { getInstanceBySlug, listInstances } from '../instances/service.js';
 import { createToken, resolveToken, revokeToken } from '../mcp/tokens.js';
@@ -126,14 +126,14 @@ export function registerRunnerApi(
   if (codex) {
     app.get('/api/runner/codex', async (request, reply) => {
       if (!(await auth(request, reply))) return reply;
-      return { travail: codex.prendre(), moteur: 'codex' };
+      return { travail: codex.prendre(), moteur: MOTEUR_RECHERCHE };
     });
     app.post('/api/runner/codex', async (request, reply) => {
       if (!(await auth(request, reply))) return reply;
       const corps = z
         .object({ id: z.string().uuid(), ok: z.boolean(), resultat: z.unknown() })
         .safeParse(request.body);
-      if (!corps.success) return reply.code(400).send({ error: 'Résultat Codex invalide' });
+      if (!corps.success) return reply.code(400).send({ error: 'Résultat de recherche invalide' });
       codex.finir(corps.data.id, corps.data.resultat, corps.data.ok);
       return { ok: true };
     });

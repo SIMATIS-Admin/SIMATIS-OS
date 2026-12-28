@@ -210,4 +210,23 @@ describe('interface de l’exécuteur', () => {
       expect(res.json()).toMatchObject({ blocage: { type: 'deconnecte' } });
     });
   });
+
+  it('confie les recherches à Claude, et les refuse tout de suite quand il est mis de côté', async () => {
+    const file = await app.inject({ method: 'GET', url: '/api/runner/codex', headers });
+    expect(file.json()).toEqual({ travail: null, moteur: 'claude' });
+    const engager = (claudeEngage: boolean) =>
+      app.inject({ method: 'PUT', url: '/api/preferences/options', payload: { claudeEngage } });
+    await engager(false);
+    try {
+      const refus = await app.inject({
+        method: 'POST',
+        url: '/api/i/mandat-a/base/recherche',
+        payload: { consignes: 'PME fictives', nombre: 1 },
+      });
+      expect(refus.statusCode).toBeGreaterThanOrEqual(400);
+      expect(refus.json<{ error: string }>().error).toContain('Claude n’est pas engagé');
+    } finally {
+      await engager(true);
+    }
+  });
 });

@@ -1,7 +1,7 @@
 import type { LimitesIA } from '../ia/limites.js';
 import { ErreurIA } from './client.js';
 
-// Sous ce quota restant (en %) sur la fenêtre de 5 heures, la recherche Codex n'est pas lancée : elle
+// Sous ce quota restant (en %) sur la fenêtre de 5 heures, la recherche n'est pas lancée : elle
 // échouerait en route et laisserait la journée marquée comme faite.
 export const SEUIL_QUOTA = 5;
 // Une mesure plus vieille que ça ne dit plus rien du quota d'aujourd'hui.
@@ -13,7 +13,7 @@ export type QuotaCodex = {
   fournisseur: 'claude' | 'chatgpt';
 };
 
-// Le quota ChatGPT (Codex) restant sur la fenêtre de 5 heures, d'après la mesure du compteur de la
+// Le quota restant du fournisseur sur la fenêtre de 5 heures, d'après la mesure du compteur de la
 // console. Rien quand la mesure est ancienne, absente, en erreur ou que la fenêtre est déjà renouvelée.
 export function quotaCodex(
   limites: LimitesIA | null,
@@ -47,8 +47,8 @@ const nomFournisseur = (q: QuotaCodex) => (q.fournisseur === 'claude' ? 'Claude'
 export const attenteQuota = (q: QuotaCodex) =>
   `Quota ${nomFournisseur(q)} presque épuisé (${q.restant} % restant). Nouvel essai à ${heureParis(apresRenouvellement(q))}.`;
 
-// Ce que l'on peut honnêtement dire d'un échec : le quota s'il est bas, sinon ce que Codex a fait
-// savoir (rien de sa sortie, qui peut contenir des données de fiche).
+// Ce que l'on peut honnêtement dire d'un échec : le quota s'il est bas, sinon ce que l'exécuteur a
+// fait savoir (rien de sa sortie, qui peut contenir des données de fiche).
 export function expliquerEchec(
   erreur: unknown,
   quota: QuotaCodex | null,
@@ -62,15 +62,15 @@ export function expliquerEchec(
   const message = erreur instanceof ErreurIA ? erreur.message : '';
   if (message.includes('n’a pas répondu'))
     return {
-      bilan: 'Le programme Codex du Mac n’a pas répondu en 10 minutes : vérifiez qu’il tourne.',
-      erreur: 'Le programme Codex du Mac n’a pas répondu.',
+      bilan: 'L’exécuteur du Mac n’a pas répondu en 10 minutes : vérifiez qu’il tourne.',
+      erreur: 'L’exécuteur du Mac n’a pas répondu.',
       quotaBas: false,
     };
   if (message.includes('a échoué sur le Mac'))
     return {
       bilan:
-        'Codex a échoué sur le Mac, sans en donner la cause. Un quota ChatGPT épuisé est la première chose à vérifier.',
-      erreur: 'La recherche Codex a échoué sur le Mac.',
+        'La recherche a échoué sur le Mac, sans en donner la cause. À vérifier d’abord : le quota Claude et la connexion de Claude sur le Mac.',
+      erreur: 'La recherche a échoué sur le Mac.',
       quotaBas: false,
     };
   return {
