@@ -1093,7 +1093,15 @@ export type SujetVue = {
   resume: string | null;
   contenu?: string | null;
   origine:
-    'messagerie' | 'agenda' | 'cerveau' | 'os' | 'site' | 'wispr' | 'partenaire' | 'linkedin';
+    | 'messagerie'
+    | 'agenda'
+    | 'cerveau'
+    | 'os'
+    | 'site'
+    | 'test-vma'
+    | 'wispr'
+    | 'partenaire'
+    | 'linkedin';
   // LinkedIn : l'aperçu du mail seul est connu, le texte complet reste à lire sur LinkedIn.
   messageALire: boolean;
   lien: string | null;
@@ -1102,7 +1110,28 @@ export type SujetVue = {
   statut: 'a_traiter' | 'tache' | 'traite' | 'sans_suite';
   tacheId: string | null;
   createdAt: string;
+  // Arrivée du message d'origine quand on la connaît, sinon du dépôt.
+  recuLe: string;
   traiteAt: string | null;
+  // `pilote`, ou ce qui a décidé sans lui.
+  traitePar: string | null;
+  issue: 'fait' | 'reponse' | 'livre_blanc' | 'compte_rendu' | null;
+  // Entrées rangées du même geste.
+  lot: string | null;
+  suivi: boolean;
+  jamaisOuverte: boolean;
+  // Mise en attente ; passée, l'entrée est de retour.
+  revientLe: string | null;
+  brouillon: string | null;
+  reponseCopieeLe: string | null;
+  // Conversation de messagerie d'où vient l'entrée.
+  fil: string | null;
+  tri: {
+    decision: DecisionTri;
+    raison: string;
+    echeance: string | null;
+    doublonDe: { id: string; titre: string } | null;
+  } | null;
   contact: { id: string; nom: string } | null;
   entreprise: { id: string; nom: string } | null;
   instance: { slug: string; nom: string; couleur: string | null };
