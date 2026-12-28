@@ -122,6 +122,30 @@ describe('Mails', () => {
       expect(screen.queryByRole('link', { name: 'Ouvrir les paramètres' })).toBeNull();
     });
 
+    it('pendant la première copie, ne dit pas qu’une vue est vide', async () => {
+      vi.mocked(fetchEtatBoite).mockResolvedValue(
+        boiteCopiee({ etat: 'copie', copies: 0, total: 90, releveLe: null }),
+      );
+      vi.mocked(fetchPageMails).mockResolvedValue(page([]));
+      const { rerender } = render(ecran());
+      expect(await screen.findByRole('heading', { name: 'Vos mails arrivent' })).toBeTruthy();
+      expect(screen.queryByText(/Tout est lu/)).toBeNull();
+      rerender(ecran({ q: 'devis' }));
+      expect(await screen.findByRole('heading', { name: 'Aucun mail trouvé' })).toBeTruthy();
+      expect(document.body.textContent).toContain('les mails plus anciens ne sont pas encore là');
+    });
+
+    it('en panne avant le premier mail, dit que l’OS réessaie', async () => {
+      vi.mocked(fetchEtatBoite).mockResolvedValue(
+        boiteCopiee({ etat: 'copie', copies: 0, releveLe: null, erreur: 'Gmail ne répond pas.' }),
+      );
+      vi.mocked(fetchPageMails).mockResolvedValue(page([]));
+      render(ecran());
+      expect(await screen.findByText('Gmail ne répond pas')).toBeTruthy();
+      expect(document.body.textContent).toContain('L’OS réessaie tout seul.');
+      expect(document.body.textContent).not.toContain('Vous lisez la copie');
+    });
+
     it('à reconnecter, reprend la raison et mène aux paramètres', async () => {
       vi.mocked(fetchEtatBoite).mockResolvedValue(
         boiteCopiee({ erreur: 'Google est connecté à un autre compte.', aReconnecter: true }),
@@ -226,8 +250,8 @@ describe('Mails', () => {
       vi.mocked(fetchColonneMails).mockResolvedValue(
         colonneMails({
           libelles: [
+            libelleMail('l2', 'À lire'),
             libelleMail('l1', 'Clients/Acme', { entreprise: { id: 'e', nom: 'Acme' } }),
-            libelleMail('l2', 'Projets'),
             libelleMail('l3', 'Important'),
           ],
         }),
@@ -252,9 +276,8 @@ describe('Mails', () => {
       expect(texte).toContain('(sans objet)');
       expect(texte).toContain('Extrait a');
       expect(texte).toContain('Archivé');
-      expect(texte).toContain('Acme');
-      expect(texte).toContain('Important');
-      expect(texte).toContain('+1');
+      // Le client d'abord ; sur un écran étroit, un seul libellé se voit et le compte change.
+      expect(texte).toContain('ArchivéAcmeÀ lire+1+2');
       expect(texte).toContain('Pièce jointe');
       expect(texte).toContain('Suivi');
     });

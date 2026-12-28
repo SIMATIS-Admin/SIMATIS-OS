@@ -101,6 +101,7 @@ export function Mails({ slug, boite, vue, q, conversation }: Props) {
         demande={demande}
         pages={pages}
         libelles={libelles}
+        enCopie={etat.etat === 'copie'}
         ouverte={conversation}
         bandeaux={<Bandeaux slug={slug} etat={etat} />}
         boutonColonne={boutonColonne}
@@ -220,8 +221,9 @@ function Bandeaux({ slug, etat }: { slug: string; etat: BoiteCopiee }) {
           titre={(etat.erreur ?? 'Aucune boîte n’est branchée sur cet espace').replace(/\.$/, '')}
           action={etat.aReconnecter && <Parametres slug={slug} />}
         >
-          Vous lisez la copie de l’OS
-          {etat.releveLe ? `, à jour ${quandLong(etat.releveLe).replace(/^(\d)/, 'le $1')}` : ''}.
+          {etat.copies === 0
+            ? 'L’OS réessaie tout seul.'
+            : `Vous lisez la copie de l’OS${etat.releveLe ? `, à jour ${quandLong(etat.releveLe).replace(/^(\d)/, 'le $1')}` : ''}.`}
         </Bandeau>
       )}
       {!panne && etat.etat === 'copie' && etat.copies < etat.total && (

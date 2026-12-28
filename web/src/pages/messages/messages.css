@@ -105,7 +105,7 @@
   padding: 0;
   overflow: hidden;
 }
-.main .messages-nombre.mails {
+.main .messages-nombre.calme {
   background: #d5e6ec;
   color: var(--navy);
 }
@@ -418,6 +418,9 @@
   font-size: 13px;
   white-space: nowrap;
 }
+.mails-note.etroit {
+  display: none;
+}
 .mails-etiquette {
   max-width: 160px;
   padding: 1px 7px;
@@ -496,8 +499,12 @@
   .main .mails-ligne a {
     grid-template-columns: 18px 150px minmax(0, 1fr) auto 72px;
   }
-  .mails-etiquette ~ .mails-etiquette {
+  .mails-ligne .mails-etiquette ~ .mails-etiquette,
+  .mails-note.large {
     display: none;
+  }
+  .mails-note.etroit {
+    display: inline;
   }
 }
 /* Les dossiers passent par-dessus la liste. */

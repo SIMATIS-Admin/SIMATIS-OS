@@ -31,7 +31,11 @@ function Ligne({
   libelles: LibelleMail[];
   archive: boolean;
 }) {
-  const vues = libelles.length > 2 ? [libelles[0]!, libelles.at(-1)!] : libelles;
+  // Le client compte plus que le reste.
+  const vues = [...libelles]
+    .sort((a, b) => Number(!a.entreprise) - Number(!b.entreprise))
+    .slice(0, 2);
+  const tous = libelles.map((x) => x.nom).join(', ');
   return (
     <li data-ligne={l.id} className={l.nonLu ? 'mails-ligne non-lu' : 'mails-ligne'}>
       <a href={adresseMail(slug, l.id)} data-mail={l.id}>
@@ -60,9 +64,14 @@ function Ligne({
           {vues.map((x) => (
             <Etiquette key={x.id} libelle={x} />
           ))}
-          {libelles.length > vues.length && (
-            <span className="mails-note" title={libelles.map((x) => x.nom).join(', ')}>
-              +{libelles.length - vues.length}
+          {libelles.length > 2 && (
+            <span className="mails-note large" title={tous}>
+              +{libelles.length - 2}
+            </span>
+          )}
+          {libelles.length > 1 && (
+            <span className="mails-note etroit" title={tous}>
+              +{libelles.length - 1}
             </span>
           )}
           {l.pieces && (
@@ -84,6 +93,8 @@ type Props = {
   demande: DemandeListe;
   pages: Pages;
   libelles: LibelleMail[];
+  // La première copie n'est pas finie : une vue vide ne prouve rien.
+  enCopie: boolean;
   // Conversation affichée à la place de la liste, qui garde alors ses pages et sa hauteur.
   ouverte?: string;
   bandeaux?: ReactNode;
@@ -99,6 +110,7 @@ export function Liste({
   demande,
   pages,
   libelles,
+  enCopie,
   ouverte,
   bandeaux,
   boutonColonne,
@@ -264,7 +276,7 @@ export function Liste({
               </button>
             </div>
           )}
-          {page && ordre.length === 0 && <Vide demande={demande} />}
+          {page && ordre.length === 0 && <Vide demande={demande} enCopie={enCopie} />}
           {page && page.aRepondre.length > 0 && (
             <>
               <h3>
@@ -306,19 +318,29 @@ export const Silhouettes = () => (
   </div>
 );
 
-function Vide({ demande: { vue, filtre, q } }: { demande: DemandeListe }) {
+function Vide({
+  demande: { vue, filtre, q },
+  enCopie,
+}: {
+  demande: DemandeListe;
+  enCopie: boolean;
+}) {
   const [titre, texte] = q
     ? [
         'Aucun mail trouvé',
-        `Rien ne correspond à « ${q} ». Essayez un nom, ou un seul mot de l’objet.`,
+        enCopie
+          ? 'La première copie continue : les mails plus anciens ne sont pas encore là.'
+          : `Rien ne correspond à « ${q} ». Essayez un nom, ou un seul mot de l’objet.`,
       ]
-    : filtre !== 'tous'
-      ? ['Rien ici', 'Aucune conversation ne correspond à ce filtre.']
-      : vue === 'boite'
-        ? ['Votre boîte est vide', 'Tout est lu et classé. Les nouveaux mails arriveront ici.']
-        : vue === 'brouillons'
-          ? ['Aucun brouillon', 'Un mail commencé dans Gmail se retrouve ici.']
-          : ['Rien ici', 'Aucune conversation dans cette vue pour l’instant.'];
+    : enCopie
+      ? ['Vos mails arrivent', 'La première copie est en cours. Cette vue se remplit toute seule.']
+      : filtre !== 'tous'
+        ? ['Rien ici', 'Aucune conversation ne correspond à ce filtre.']
+        : vue === 'boite'
+          ? ['Votre boîte est vide', 'Tout est lu et classé. Les nouveaux mails arriveront ici.']
+          : vue === 'brouillons'
+            ? ['Aucun brouillon', 'Un mail commencé dans Gmail se retrouve ici.']
+            : ['Rien ici', 'Aucune conversation dans cette vue pour l’instant.'];
   return (
     <div className="messages-vide">
       <h2>{titre}</h2>

@@ -84,7 +84,7 @@ export function Messages({ slug, onglet, aDecider, espaceMails, mails, inbox }: 
             {o.nombre > 0 && (
               <>
                 {' '}
-                <span className={`messages-nombre ${o.id}`}>
+                <span className={`messages-nombre${o.id === 'mails' ? ' calme' : ''}`}>
                   {nombre(o.nombre)} <span className="sr-only">{o.dit}</span>
                 </span>
               </>
