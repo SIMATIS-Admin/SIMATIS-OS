@@ -1,3 +1,5 @@
+import type { VueMails } from '../../messages.js';
+
 export type OngletMessages = 'mails' | 'inbox';
 
 const CLE = 'simatis.messages.onglet';
@@ -24,3 +26,18 @@ export function retenirOnglet(onglet: OngletMessages): void {
     // Fenêtre privée : le choix vaut pour cette visite seulement.
   }
 }
+
+// Un dossier, un libellé ou une recherche dans l'onglet Mails, et une conversation ouverte.
+export function adresseMails(slug: string, o: { vue?: string; q?: string } = {}): string {
+  const params = new URLSearchParams();
+  if (o.vue && o.vue !== 'boite') params.set('vue', o.vue);
+  if (o.q) params.set('q', o.q);
+  const suite = params.toString();
+  return adresseOnglet(slug, 'mails') + (suite && `?${suite}`);
+}
+export const adresseMail = (slug: string, id: string) => `#/${slug}/messages/mail/${id}`;
+
+const VUES = ['boite', 'suivis', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
+// Une adresse abîmée ouvre la boîte de réception plutôt qu'une erreur.
+export const lireVue = (v: string | null | undefined): VueMails =>
+  v && (VUES.includes(v) || /^l:[\w-]+$/.test(v)) ? (v as VueMails) : 'boite';

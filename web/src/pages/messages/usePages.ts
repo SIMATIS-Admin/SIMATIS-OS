@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fetchPageMails,
+  type FiltreMails,
+  type LigneMail,
+  type PageMails,
+  type VueMails,
+} from '../../messages.js';
+
+export type DemandeListe = { vue: VueMails; filtre: FiltreMails; q: string };
+type Lue = { cle: string; page: PageMails | null; pages: number; echec: boolean };
+export type Pages = {
+  page: PageMails | null;
+  echec: boolean;
+  echecSuite: boolean;
+  // Dans l'ordre affiché.
+  ordre: LigneMail[];
+  recharger: () => void;
+  suivante: () => void;
+};
+
+const reunir = (a: PageMails, b: PageMails): PageMails => {
+  const deja = new Set([...a.aRepondre, ...a.lignes].map((l) => l.id));
+  return {
+    aRepondre: a.aRepondre,
+    lignes: [...a.lignes, ...b.lignes.filter((l) => !deja.has(l.id))],
+    suite: b.suite,
+  };
+};
+
+// Pages chargées d'une liste. `tour` change : toutes sont relues, sans rien vider à l'écran.
+export function usePages(
+  slug: string,
+  { vue, filtre, q }: DemandeListe,
+  actif: boolean,
+  tour: number,
+): Pages {
+  const cle = JSON.stringify([slug, vue, filtre, q]);
+  const [lue, setLue] = useState<Lue>({ cle: '', page: null, pages: 0, echec: false });
+  const [echecSuite, setEchecSuite] = useState(false);
+  // Seule la dernière demande a le droit d'écrire : changer de dossier annule la précédente.
+  const jeton = useRef(0);
+  const enSuite = useRef(false);
+  const courante = lue.cle === cle ? lue : null;
+  const pages = useRef(1);
+  pages.current = Math.max(1, courante?.pages ?? 1);
+
+  const charger = useCallback(
+    async (combien: number) => {
+      const mien = ++jeton.current;
+      try {
+        let page = await fetchPageMails(slug, { vue, filtre, q });
+        let nb = 1;
+        while (page.suite && nb < combien) {
+          page = reunir(page, await fetchPageMails(slug, { vue, filtre, q, suite: page.suite }));
+          nb += 1;
+        }
+        if (mien === jeton.current) setLue({ cle, page, pages: nb, echec: false });
+      } catch {
+        if (mien === jeton.current)
+          setLue((l) => (l.cle === cle && l.page ? l : { cle, page: null, pages: 0, echec: true }));
+      }
+    },
+    [slug, vue, filtre, q, cle],
+  );
+
+  const tourLu = useRef(tour);
+  useEffect(() => {
+    if (!actif) return;
+    enSuite.current = false;
+    setEchecSuite(false);
+    tourLu.current = tour;
+    void charger(1);
+    // Le tour a son propre effet : il ne doit pas revenir à la première page.
+  }, [actif, charger]);
+  useEffect(() => {
+    if (!actif || tourLu.current === tour || enSuite.current) return;
+    tourLu.current = tour;
+    void charger(pages.current);
+  }, [actif, tour, charger]);
+
+  const suite = courante?.page?.suite;
+  const suivante = useCallback(() => {
+    if (!suite || enSuite.current) return;
+    enSuite.current = true;
+    setEchecSuite(false);
+    const mien = ++jeton.current;
+    fetchPageMails(slug, { vue, filtre, q, suite })
+      .then(
+        (page) => {
+          if (mien !== jeton.current) return;
+          setLue((l) => (l.page ? { ...l, page: reunir(l.page, page), pages: l.pages + 1 } : l));
+        },
+        () => mien === jeton.current && setEchecSuite(true),
+      )
+      .finally(() => {
+        enSuite.current = false;
+      });
+  }, [slug, vue, filtre, q, suite]);
+
+  const page = courante?.page ?? null;
+  return {
+    page,
+    echec: courante?.echec ?? false,
+    echecSuite,
+    ordre: page ? [...page.aRepondre, ...page.lignes] : [],
+    recharger: () => {
+      setLue({ cle: '', page: null, pages: 0, echec: false });
+      void charger(1);
+    },
+    suivante,
+  };
+}

@@ -22,7 +22,7 @@ import { EssentielContext, MODULE_ESSENTIEL } from './shell/essentiel.js';
 import { Console } from './shell/Console.js';
 import { EngagementIA } from './shell/EngagementIA.js';
 import type { KindFiche } from './api.js';
-import { adresseOnglet, dernierOnglet, estOnglet } from './pages/messages/onglets.js';
+import { adresseOnglet, dernierOnglet, estOnglet, lireVue } from './pages/messages/onglets.js';
 import { Marketing } from './pages/marketing/Marketing.js';
 import { Contacts } from './pages/Contacts.js';
 import { Entreprises } from './pages/Entreprises.js';
@@ -98,6 +98,8 @@ function readHash(): {
   id?: string;
   depuis?: string;
   ajout?: boolean;
+  vue?: string;
+  q?: string;
 } {
   const m = /^#\/([\w-]+)\/([\w-]+)(?:\/([\w-]+)\/([^/?#]+))?/.exec(location.hash);
   if (!m) return { slug: null, view: DEFAULT_VIEW };
@@ -121,7 +123,16 @@ function readHash(): {
   }
   const options = new URLSearchParams(location.hash.split('?')[1] ?? '');
   const depuis = options.get('depuis') ?? undefined;
-  return { slug: m[1] ?? null, view, kind: m[3], id, depuis, ajout: options.get('ajout') === '1' };
+  return {
+    slug: m[1] ?? null,
+    view,
+    kind: m[3],
+    id,
+    depuis,
+    ajout: options.get('ajout') === '1',
+    vue: options.get('vue') ?? undefined,
+    q: options.get('q') ?? undefined,
+  };
 }
 const KINDS_FICHE = ['affaire', 'contact', 'entreprise'];
 const TITRES_FICHE: Record<string, string> = {
@@ -224,7 +235,8 @@ export function App() {
   const current = instances.find((i) => i.slug === route.slug) ?? instances[0];
   if (!current) return null;
   const view = route.view;
-  const ongletMessages = estOnglet(route.id) ? route.id : 'inbox';
+  const conversation = view === 'messages' && route.kind === 'mail' ? route.id : undefined;
+  const ongletMessages = conversation ? 'mails' : estOnglet(route.id) ? route.id : 'inbox';
   const inboxOuverte = view === 'messages' && ongletMessages === 'inbox';
   const title =
     view === 'portefeuille'
@@ -263,6 +275,7 @@ export function App() {
             onglet={ongletMessages}
             aDecider={compteurs.messages ?? 0}
             espaceMails={instances.find((i) => i.type === 'propre')?.slug}
+            mails={{ vue: lireVue(route.vue), q: route.q ?? '', conversation }}
             inbox={{
               onChange: () => setRecharge((n) => n + 1),
               ajoutOuvert: ajoutInbox,

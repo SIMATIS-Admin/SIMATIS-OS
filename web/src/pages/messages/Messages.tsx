@@ -1,8 +1,12 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { Icon } from '../../icons.js';
 import { useLibelles } from '../../shell/essentiel.js';
+import type { VueMails } from '../../messages.js';
 import { Inbox } from '../Inbox.js';
+import { Mails } from './Mails.js';
 import { adresseOnglet, retenirOnglet, type OngletMessages } from './onglets.js';
+import { nombre } from './textes.js';
+import { estCopiee, useBoite } from './useBoite.js';
 import './messages.css';
 
 type Props = {
@@ -12,20 +16,34 @@ type Props = {
   aDecider: number;
   // Espace où se lisent les mails (Mon activité) : un mandat n'a pas de boîte à lui.
   espaceMails?: string;
+  // Dossier ou libellé, recherche et conversation que dit l'adresse.
+  mails: { vue: VueMails; q: string; conversation?: string };
   inbox: Omit<Parameters<typeof Inbox>[0], 'slug'>;
 };
 
 // Deux onglets de classeur sur la même feuille. L'adresse dit lequel est ouvert, pour que Retour et
 // les liens fonctionnent.
-export function Messages({ slug, onglet, aDecider, espaceMails, inbox }: Props) {
-  const { boite } = useLibelles();
+export function Messages({ slug, onglet, aDecider, espaceMails, mails, inbox }: Props) {
+  const libelles = useLibelles();
+  const boite = useBoite(slug, slug === espaceMails);
+  const nonLus = boite.colonne?.nonLus ?? 0;
   const boutons = useRef<Partial<Record<OngletMessages, HTMLButtonElement | null>>>({});
   useEffect(() => retenirOnglet(onglet), [onglet]);
 
-  const onglets: { id: OngletMessages; nom: string; icone: string; nombre: number }[] = [
-    { id: 'mails', nom: 'Mails', icone: 'mail', nombre: 0 },
-    { id: 'inbox', nom: boite, icone: 'inbox', nombre: aDecider },
-  ];
+  // Les mails remplissent l'écran et défilent chez eux ; l'Inbox défile avec la page.
+  const pleine = onglet === 'mails' && slug === espaceMails && estCopiee(boite.etat);
+
+  const onglets: { id: OngletMessages; nom: string; icone: string; nombre: number; dit: string }[] =
+    [
+      {
+        id: 'mails',
+        nom: 'Mails',
+        icone: 'mail',
+        nombre: nonLus,
+        dit: nonLus > 1 ? 'non lus' : 'non lu',
+      },
+      { id: 'inbox', nom: libelles.boite, icone: 'inbox', nombre: aDecider, dit: 'à décider' },
+    ];
   const ouvrir = (id: OngletMessages) => {
     location.hash = adresseOnglet(slug, id);
   };
@@ -44,7 +62,7 @@ export function Messages({ slug, onglet, aDecider, espaceMails, inbox }: Props) 
   };
 
   return (
-    <div className="messages">
+    <div className={`messages${pleine ? ' pleine' : ''}`}>
       <div className="messages-onglets" role="tablist" aria-label="Messages">
         {onglets.map((o) => (
           <button
@@ -64,10 +82,12 @@ export function Messages({ slug, onglet, aDecider, espaceMails, inbox }: Props) 
             <Icon name={o.icone} />
             {o.nom}
             {o.nombre > 0 && (
-              <span className="messages-nombre">
-                {o.nombre}
-                <span className="sr-only"> à décider</span>
-              </span>
+              <>
+                {' '}
+                <span className={`messages-nombre ${o.id}`}>
+                  {nombre(o.nombre)} <span className="sr-only">{o.dit}</span>
+                </span>
+              </>
             )}
           </button>
         ))}
@@ -81,10 +101,7 @@ export function Messages({ slug, onglet, aDecider, espaceMails, inbox }: Props) 
         {onglet === 'inbox' ? (
           <Inbox slug={slug} {...inbox} />
         ) : slug === espaceMails ? (
-          <div className="messages-vide">
-            <h2>Votre boîte n’est pas encore dans l’OS</h2>
-            <p>Vos mails s’afficheront ici dès que la copie de votre boîte sera en service.</p>
-          </div>
+          <Mails slug={slug} boite={boite} {...mails} />
         ) : (
           <div className="messages-vide">
             <h2>Vos mails sont dans Mon activité</h2>

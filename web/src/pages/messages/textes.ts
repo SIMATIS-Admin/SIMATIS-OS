@@ -1,0 +1,67 @@
+import type { Adresse, LigneMail } from '../../messages.js';
+
+const ESPACE = '\u00a0';
+export const heure = (d: Date) =>
+  `${d.getHours()}${ESPACE}h${d.getMinutes() ? ESPACE + String(d.getMinutes()).padStart(2, '0') : ''}`;
+const memeJour = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+const veille = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+
+export function quandCourt(iso: string, maintenant = new Date()): string {
+  const d = new Date(iso);
+  if (memeJour(d, maintenant)) return heure(d);
+  return d.getFullYear() === maintenant.getFullYear()
+    ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
+    : d.toLocaleDateString('fr-FR');
+}
+export function quandLong(iso: string, maintenant = new Date()): string {
+  const d = new Date(iso);
+  const jour = memeJour(d, maintenant)
+    ? 'aujourd’hui'
+    : memeJour(d, veille(maintenant))
+      ? 'hier'
+      : d.toLocaleDateString('fr-FR', {
+          day: 'numeric',
+          month: 'long',
+          ...(d.getFullYear() === maintenant.getFullYear() ? {} : { year: 'numeric' }),
+        });
+  return `${jour} à ${heure(d)}`;
+}
+
+export const nomDe = (a: Adresse) => a.nom?.trim() || a.adresse;
+// Le prénom seul quand le nom ressemble à celui d'une personne ; une société garde son nom entier.
+const court = (a: Adresse) => {
+  const nom = nomDe(a);
+  const mots = nom.split(/\s+/);
+  return mots.length === 2 || mots.length === 3 ? mots[0]! : nom;
+};
+
+export function interlocuteur(l: LigneMail): string {
+  const [premier] = l.interlocuteurs;
+  if (!premier) return l.dernierDeMoi ? 'Sans destinataire' : 'Expéditeur inconnu';
+  if (l.nbMessages === 1) return `${l.dernierDeMoi ? 'À : ' : ''}${nomDe(premier)}`;
+  if (!l.moi && l.interlocuteurs.length === 1) return nomDe(premier);
+  const noms = l.interlocuteurs.map(court);
+  if (!l.moi) return noms.join(', ');
+  return (l.dernierDeMoi ? ['Moi', ...noms] : [...noms, 'moi']).join(', ');
+}
+
+export const objetDe = (l: { objet: string | null }) => l.objet?.trim() || '(sans objet)';
+export const nombre = (n: number) => n.toLocaleString('fr-FR');
+export const pluriel = (n: number, un: string, des: string) => `${nombre(n)} ${n > 1 ? des : un}`;
+
+const GRIS = '#56677c';
+const composantes = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const contrasteSurBlanc = (rvb: number[]) => {
+  const [r = 0, v = 0, b = 0] = rvb.map((c) => {
+    const x = c / 255;
+    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  });
+  return 1.05 / (0.2126 * r + 0.7152 * v + 0.0722 * b + 0.05);
+};
+// Couleur du libellé dans Gmail, foncée jusqu'à se lire sur un fond clair de la même teinte.
+export function teinteLibelle(fond: string | null): string {
+  if (!fond || !/^#[\da-f]{6}$/i.test(fond)) return GRIS;
+  let rvb = composantes(fond);
+  while (contrasteSurBlanc(rvb) < 5.5) rvb = rvb.map((c) => Math.floor(c * 0.92));
+  return `#${rvb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}

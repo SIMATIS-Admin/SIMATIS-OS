@@ -1,0 +1,239 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { Icon } from '../../icons.js';
+import type { BoiteCopiee, FiltreMails, VueMails } from '../../messages.js';
+import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
+import { Lecture } from './Lecture.js';
+import { Liste, Silhouettes } from './Liste.js';
+import { adresseMails } from './onglets.js';
+import { nombre, quandLong } from './textes.js';
+import { estCopiee, type Boite } from './useBoite.js';
+import { usePages } from './usePages.js';
+
+type Props = { slug: string; boite: Boite; vue: VueMails; q: string; conversation?: string };
+
+const CLE_LECTURE_SEULE = 'simatis.mails.lecture-seule';
+function dejaVu(): boolean {
+  try {
+    return localStorage.getItem(CLE_LECTURE_SEULE) !== null;
+  } catch {
+    return true;
+  }
+}
+
+const Parametres = ({ slug }: { slug: string }) => (
+  <a className="btn" href={`#/${slug}/parametres`}>
+    Ouvrir les paramètres
+  </a>
+);
+
+export function Mails({ slug, boite, vue, q, conversation }: Props) {
+  const { etat, colonne } = boite;
+  // Une conversation ouverte garde derrière elle la liste d'où elle vient.
+  const [liste, setListe] = useState({ vue, q });
+  const [filtre, setFiltre] = useState<FiltreMails>('tous');
+  if (!conversation && (liste.vue !== vue || liste.q !== q)) {
+    setListe({ vue, q });
+    setFiltre('tous');
+  }
+  const [colonneOuverte, setColonneOuverte] = useState(false);
+  const boutonColonne = useRef<HTMLButtonElement>(null);
+  const demande = { ...liste, filtre };
+  const pages = usePages(slug, demande, estCopiee(etat), boite.tour);
+
+  if (!etat)
+    return boite.echec ? (
+      <div className="messages-vide">
+        <h2>Vos mails ne se chargent pas</h2>
+        <p>Le serveur de l’OS n’a pas répondu.</p>
+        <button type="button" className="btn" onClick={() => void boite.actualiser()}>
+          Réessayer
+        </button>
+      </div>
+    ) : (
+      <Silhouettes />
+    );
+  if (etat.etat === 'indisponible')
+    return etat.raison === 'connexion' ? (
+      <div className="messages-vide">
+        <h2>Aucune boîte n’est branchée sur cet espace</h2>
+        <p>Connectez votre compte Google pour lire vos mails ici.</p>
+        <Parametres slug={slug} />
+      </div>
+    ) : (
+      <div className="messages-vide">
+        <h2>Les mails de cet espace ne sont pas copiés ici</h2>
+      </div>
+    );
+  if (etat.etat === 'a_copier') return <ACopier adresse={etat.adresse} copier={boite.copier} />;
+
+  const libelles = colonne?.libelles ?? [];
+  const titre = liste.q
+    ? `Recherche : ${liste.q}`
+    : liste.vue.startsWith('l:')
+      ? dernierSegment(libelles.find((l) => `l:${l.id}` === liste.vue)?.nom ?? 'Libellé')
+      : (DOSSIERS.find((d) => d.vue === liste.vue)?.nom ?? '');
+  const fermer = () => {
+    if (!colonneOuverte) return;
+    setColonneOuverte(false);
+    boutonColonne.current?.focus();
+  };
+
+  return (
+    <div className="mails">
+      <Colonne
+        slug={slug}
+        vue={liste.q ? null : liste.vue}
+        colonne={colonne}
+        ouverte={colonneOuverte}
+        onFermer={fermer}
+      />
+      {colonneOuverte && (
+        <button
+          type="button"
+          className="mails-voile"
+          aria-label="Fermer les dossiers"
+          onClick={fermer}
+        />
+      )}
+      <Liste
+        slug={slug}
+        titre={titre}
+        demande={demande}
+        pages={pages}
+        libelles={libelles}
+        ouverte={conversation}
+        bandeaux={<Bandeaux slug={slug} etat={etat} />}
+        boutonColonne={boutonColonne}
+        colonneOuverte={colonneOuverte}
+        onColonne={() => setColonneOuverte(true)}
+        onFiltre={setFiltre}
+      />
+      {conversation && (
+        <Lecture
+          key={conversation}
+          slug={slug}
+          id={conversation}
+          ordre={pages.ordre}
+          libelles={libelles}
+          tour={boite.tour}
+          retour={adresseMails(slug, liste)}
+          onSuivante={pages.suivante}
+        />
+      )}
+    </div>
+  );
+}
+
+function ACopier({ adresse, copier }: { adresse: string | null; copier: Boite['copier'] }) {
+  const [enCours, setEnCours] = useState(false);
+  const [erreur, setErreur] = useState('');
+  const demander = async () => {
+    setEnCours(true);
+    setErreur('');
+    try {
+      await copier();
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'La copie n’a pas pu commencer.');
+      setEnCours(false);
+    }
+  };
+  return (
+    <div className="messages-vide">
+      <h2>Votre boîte n’est pas encore dans l’OS</h2>
+      <p>
+        L’OS en garde une copie, reliée à vos clients. Rien ne change dans Gmail.
+        {adresse && (
+          <>
+            <br />
+            Boîte branchée : {adresse}
+          </>
+        )}
+      </p>
+      <button
+        type="button"
+        className="btn primary"
+        disabled={enCours}
+        onClick={() => void demander()}
+      >
+        {enCours ? 'La copie commence…' : 'Copier ma boîte'}
+      </button>
+      {erreur && (
+        <p role="alert" className="mails-erreur">
+          {erreur}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const Bandeau = ({
+  genre = '',
+  icone = 'info',
+  titre,
+  children,
+  action,
+}: {
+  genre?: string;
+  icone?: string;
+  titre?: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) => (
+  <div className={`mails-bandeau ${genre}`}>
+    <Icon name={icone} />
+    <div>
+      {titre && <b>{titre}</b>}
+      <p>{children}</p>
+    </div>
+    {action}
+  </div>
+);
+
+function Bandeaux({ slug, etat }: { slug: string; etat: BoiteCopiee }) {
+  const [vu, setVu] = useState(dejaVu);
+  const compris = () => {
+    try {
+      localStorage.setItem(CLE_LECTURE_SEULE, 'vu');
+    } catch {
+      // Fenêtre privée : le rappel reviendra à la prochaine visite.
+    }
+    setVu(true);
+  };
+  const panne = etat.erreur !== null || etat.aReconnecter;
+  return (
+    <>
+      {!vu && (
+        <Bandeau
+          action={
+            <button type="button" className="btn sm" onClick={compris}>
+              Compris
+            </button>
+          }
+        >
+          Ici, vous lisez seulement : ouvrir un mail ne le marque pas comme lu dans Gmail.
+        </Bandeau>
+      )}
+      {panne && (
+        <Bandeau
+          genre="attention"
+          icone="alerte"
+          titre={(etat.erreur ?? 'Aucune boîte n’est branchée sur cet espace').replace(/\.$/, '')}
+          action={etat.aReconnecter && <Parametres slug={slug} />}
+        >
+          Vous lisez la copie de l’OS
+          {etat.releveLe ? `, à jour ${quandLong(etat.releveLe).replace(/^(\d)/, 'le $1')}` : ''}.
+        </Bandeau>
+      )}
+      {!panne && etat.etat === 'copie' && etat.copies < etat.total && (
+        <Bandeau
+          titre={`Première copie de votre boîte : ${nombre(etat.copies)} mail${etat.copies > 1 ? 's' : ''} sur ${nombre(etat.total)}`}
+          action={
+            <progress value={etat.copies} max={etat.total} aria-label="Avancement de la copie" />
+          }
+        >
+          Les plus récents arrivent d’abord. Vous pouvez déjà lire.
+        </Bandeau>
+      )}
+    </>
+  );
+}
