@@ -420,6 +420,19 @@ describe('Lecteur Gmail', () => {
     expect(lus).toEqual(['m1 : raw 1 é', 'm2 : raw 2 é']);
   });
 
+  it('un mail entier que Google refuse ne retient pas les autres ; tous refusés, c’est une panne', async () => {
+    const lire = async (cles: string[]) => {
+      const lus: string[] = [];
+      const g = fauxGoogle((c) =>
+        c.endsWith('/refuse') ? refus(500, 'Internal error') : { raw: b64('entier') },
+      );
+      await sourceGmail(ctx, g).lireOriginaux!(cles, (cle) => Promise.resolve(void lus.push(cle)));
+      return lus;
+    };
+    expect(await lire(['m1', 'refuse', 'm2'])).toEqual(['m1', 'm2']);
+    await expect(lire(['refuse'])).rejects.toBeInstanceOf(SourceIndisponible);
+  });
+
   it('ne fait que des lectures', async () => {
     const g = fauxGoogle((c) => {
       if (c === '/profile')

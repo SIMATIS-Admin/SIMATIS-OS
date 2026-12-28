@@ -75,7 +75,14 @@ const Bandeau = ({
 );
 
 // La copie vient de Gmail et la même adresse est maintenant branchée chez Infomaniak.
-function Passer({ basculer }: { basculer: Boite['basculer'] }) {
+function Passer({
+  basculer,
+  aGarder,
+}: {
+  basculer: Boite['basculer'];
+  // Ce que la copie de Gmail n'a pas encore : une fois passé, plus rien ne vient de là-bas.
+  aGarder: string | null;
+}) {
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState<{ texte: string; reception: boolean } | null>(null);
   const demander = async (quandMeme: boolean) => {
@@ -119,6 +126,13 @@ function Passer({ basculer }: { basculer: Boite['basculer'] }) {
       action={bouton('Passer sur Infomaniak', false)}
     >
       Vos mails, libellés et liens restent ici. Ce passage ne se défait pas.
+      {aGarder && (
+        <>
+          {' '}
+          {aGarder} Ce qui manque viendra d’Infomaniak, s’il l’a. Pour finir d’abord, rebranchez
+          Gmail dans les paramètres.
+        </>
+      )}
       {refus && (
         <span role="alert" className="mails-erreur">
           {' '}
@@ -164,13 +178,22 @@ function Passe({
   );
 }
 
+function aGarder({ etat, copies, total, sansOriginal }: BoiteCopiee): string | null {
+  if (etat === 'copie' && copies < total)
+    return `La copie de Gmail n’est pas finie\u00a0: ${pluriel(copies, 'mail', 'mails')} sur ${nombre(total)}.`;
+  if (!sansOriginal) return null;
+  return sansOriginal > 1
+    ? `${nombre(sansOriginal)} mails ne sont pas encore gardés en entier.`
+    : '1 mail n’est pas encore gardé en entier.';
+}
+
 // Au-dessus de la liste : ce que l'OS a à dire de la boîte, le plus important seulement.
 export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
   const rappel = useUneFois(CLE_CLASSER, 'vu');
   const { bascule } = etat;
   const panne = etat.erreur !== null || etat.aReconnecter;
   const { possible, raison, enAttente } = etat.classement;
-  if (bascule?.etat === 'possible') return <Passer basculer={basculer} />;
+  if (bascule?.etat === 'possible') return <Passer basculer={basculer} aGarder={aGarder(etat)} />;
   if (bascule?.etat === 'autre_adresse')
     return (
       <Bandeau
@@ -222,7 +245,7 @@ export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
           action={etat.aReconnecter && <Parametres slug={slug} />}
         >
           {bascule?.etat === 'en_cours' &&
-            'Vos mails sont en train de passer chez Infomaniak : L’OS reprendra tout seul. '}
+            'Vos mails sont en train de passer chez Infomaniak\u00a0: l’OS reprendra tout seul. '}
           {etat.copies === 0
             ? 'L’OS réessaie tout seul.'
             : `Vous lisez la copie de l’OS${etat.releveLe ? `, à jour ${quandLong(etat.releveLe).replace(/^(\d)/, 'le $1')}` : ''}.`}

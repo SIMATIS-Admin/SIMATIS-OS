@@ -326,17 +326,29 @@ export function sourceGmail(
       );
     },
     async lireOriginaux(cles, garder) {
+      let panne: SourceIndisponible | null = null;
+      let reponses = 0;
       for (const cle of cles) {
         const { raw } = await get<{ raw?: string }>(
           `/messages/${encodeURIComponent(cle)}?format=raw`,
-        ).catch((erreur: unknown) => {
-          // Parti, ou refusé par Google : les autres se gardent quand même.
-          if (erreur instanceof SourceIndisponible && [400, 404].includes(erreur.statut ?? 0))
+        ).then(
+          (r) => {
+            reponses += 1;
+            return r;
+          },
+          (erreur: unknown) => {
+            // Parti, ou refusé par Google : les autres se gardent quand même.
+            if (!(erreur instanceof SourceIndisponible)) throw erreur;
+            if (erreur.statut === 500) panne = erreur;
+            else if (erreur.statut === 400 || erreur.statut === 404) reponses += 1;
+            else throw erreur;
             return { raw: undefined };
-          throw erreur;
-        });
+          },
+        );
         if (raw) await garder(cle, Buffer.from(raw, 'base64url'));
       }
+      // Aucune réponse : c'est Google qui est en panne, pas les mails qui sont abîmés.
+      if (panne && reponses === 0) throw panne as SourceIndisponible;
     },
   };
 }
