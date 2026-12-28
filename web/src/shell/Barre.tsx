@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   createOpportunite,
   createTache,
@@ -10,6 +10,10 @@ import {
   type RechercheMandat,
 } from '../api.js';
 import { Icon } from '../icons.js';
+import { copieConnue } from '../pages/messages/copie.js';
+import { adresseMail, adresseMails } from '../pages/messages/onglets.js';
+import { interlocuteur, objetDe, quandCourt } from '../pages/messages/textes.js';
+import { useTouches } from '../pages/messages/useTouches.js';
 import { NouveauContact } from '../pages/Contacts.js';
 import { NouvelleEntreprise } from '../pages/Entreprises.js';
 import { NouvelleAffaire } from '../pages/Pipeline.js';
@@ -17,6 +21,7 @@ import { PastilleInstance } from '../pages/transfert/PastilleInstance.js';
 import { EditionTache } from '../pages/taches/Edition.js';
 import { Ambiance } from './Ambiance.js';
 import { useLibelles } from './essentiel.js';
+import { useMailsTrouves } from './useMailsTrouves.js';
 
 // Pipedrive top bar: one search over deals, people and organisations, and a « + » quick add.
 
@@ -61,7 +66,15 @@ const aplatir = (
   ],
 ];
 
-export function Barre({ slug }: { slug: string }) {
+type Props = {
+  slug: string;
+  // Espace où se lisent les mails (Mon activité).
+  mails?: boolean;
+  // L'écran Messages est ouvert : les mails passent devant les fiches.
+  enMessages?: boolean;
+};
+
+export function Barre({ slug, mails = false, enMessages = false }: Props) {
   const { essentiel } = useLibelles();
   const [q, setQ] = useState('');
   const [groupes, setGroupes] = useState<[string, Resultat[]][] | null>(null);
@@ -76,6 +89,13 @@ export function Barre({ slug }: { slug: string }) {
   const [nonLus, setNonLus] = useState<string[]>([]);
   const [panne, setPanne] = useState(false);
   const [relance, setRelance] = useState(0);
+  const champ = useRef<HTMLInputElement>(null);
+  const mot = q.trim();
+  const trouves = useMailsTrouves(slug, mot, mails);
+  useTouches(enMessages, (touche) => {
+    if (touche === '/') champ.current?.focus();
+    return touche === '/';
+  });
 
   useEffect(() => {
     let vivant = true;
@@ -139,9 +159,20 @@ export function Barre({ slug }: { slug: string }) {
     setGroupes(null);
     location.hash = `#/${instance}/fiche/${r.kind}/${r.id}`;
   };
-  const touche = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') setQ('');
+  const versMails = (adresse: string) => {
+    champ.current?.blur();
+    setQ('');
+    setGroupes(null);
+    location.hash = adresse;
+  };
+  const touche = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setQ('');
+      if (enMessages) e.currentTarget.blur();
+    }
     if (e.key === 'Enter') {
+      if (enMessages && mails && mot && copieConnue(slug) !== false)
+        return versMails(adresseMails(slug, { q: mot }));
       const premier = groupes?.flatMap(([, l]) => l)[0];
       if (premier) ouvrir(premier);
     }
@@ -161,17 +192,49 @@ export function Barre({ slug }: { slug: string }) {
       );
     else setAjout(a);
   };
-  const vides = groupes?.every(([, l]) => l.length === 0);
+  const vides = groupes?.every(([, l]) => l.length === 0) && !trouves?.lignes.length;
+  const lesMails = trouves && trouves.lignes.length > 0 && (
+    <div>
+      <h4>Mails</h4>
+      {trouves.lignes.map((l) => (
+        <button
+          key={l.id}
+          role="option"
+          aria-selected={false}
+          className="barre-resultat"
+          onClick={() => versMails(adresseMail(slug, l.id))}
+        >
+          <b>{objetDe(l)}</b>{' '}
+          <span className="small muted">
+            {interlocuteur(l)}, {quandCourt(l.dernierLe)}
+          </span>
+        </button>
+      ))}
+      <button
+        role="option"
+        aria-selected={false}
+        className="barre-resultat barre-tous"
+        onClick={() => versMails(adresseMails(slug, { q: trouves.mot }))}
+      >
+        Tous les mails qui parlent de « {trouves.mot} »
+      </button>
+    </div>
+  );
 
   return (
     <div className="barre">
       <div className="barre-recherche">
         <Icon name="search" />
         <input
+          ref={champ}
           className="input"
           type="search"
           aria-label="Recherche globale"
-          placeholder="Rechercher affaires, personnes, organisations…"
+          placeholder={
+            enMessages && mails
+              ? 'Rechercher un mail, une personne, une affaire…'
+              : 'Rechercher affaires, personnes, organisations…'
+          }
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={touche}
@@ -197,6 +260,7 @@ export function Barre({ slug }: { slug: string }) {
                 Mandats non lus : {nonLus.join(', ')}.
               </p>
             )}
+            {enMessages && lesMails}
             {groupes.map(([titre, liste]) =>
               liste.length ? (
                 <div key={titre}>
@@ -215,6 +279,7 @@ export function Barre({ slug }: { slug: string }) {
                 </div>
               ) : null,
             )}
+            {!enMessages && lesMails}
             {parMandat.map((m) => (
               <div key={m.instance.slug}>
                 <h4>{m.instance.nom}</h4>

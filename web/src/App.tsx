@@ -532,7 +532,12 @@ export function App() {
               </div>
               {!essentiel && <EngagementIA />}
               {view !== 'portefeuille' ? (
-                <Barre key={current.slug} slug={current.slug} />
+                <Barre
+                  key={current.slug}
+                  slug={current.slug}
+                  mails={current.type === 'propre'}
+                  enMessages={view === 'messages'}
+                />
               ) : (
                 !essentiel && <Ambiance />
               )}

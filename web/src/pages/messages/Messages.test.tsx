@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../Inbox.js', () => ({
@@ -14,10 +14,18 @@ vi.mock('../../messages.js', () => ({
   fetchEtatBoite: vi.fn(),
   fetchColonneMails: vi.fn(),
   copierBoite: vi.fn(),
+  actualiserBoite: vi.fn(),
+  effacerBoite: vi.fn(),
   fetchPageMails: vi.fn(),
 }));
 
-import { fetchColonneMails, fetchEtatBoite, fetchPageMails } from '../../messages.js';
+import {
+  actualiserBoite,
+  effacerBoite,
+  fetchColonneMails,
+  fetchEtatBoite,
+  fetchPageMails,
+} from '../../messages.js';
 import { EssentielContext } from '../../shell/essentiel.js';
 import { boiteCopiee, colonneMails } from './essais.js';
 import { Messages } from './Messages.js';
@@ -46,6 +54,8 @@ describe('Messages', () => {
     vi.mocked(fetchPageMails)
       .mockReset()
       .mockResolvedValue({ aRepondre: [], lignes: [], suite: null });
+    vi.mocked(actualiserBoite).mockReset().mockResolvedValue(boiteCopiee());
+    vi.mocked(effacerBoite).mockReset().mockResolvedValue({});
   });
   afterEach(cleanup);
 
@@ -118,5 +128,122 @@ describe('Messages', () => {
   it('version essentielle : l’Inbox s’appelle « À traiter »', () => {
     render(<EssentielContext.Provider value>{ecran()}</EssentielContext.Provider>);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Mails', 'À traiter']);
+  });
+
+  describe('fraîcheur', () => {
+    const a = (heures: number, minutes: number, jours = 0) => {
+      const d = new Date();
+      d.setDate(d.getDate() - jours);
+      d.setHours(heures, minutes, 0, 0);
+      return d.toISOString();
+    };
+    const copiee = (plus: Parameters<typeof boiteCopiee>[0] = {}) =>
+      vi.mocked(fetchEtatBoite).mockResolvedValue(boiteCopiee(plus));
+    const menu = (nom: RegExp) => screen.findByRole('button', { name: nom });
+
+    it('dit de quand date la copie', async () => {
+      copiee({ releveLe: a(0, 0) });
+      const { unmount } = render(ecran({ onglet: 'mails' }));
+      expect((await menu(/^À jour/)).textContent).toBe('À jour à 0\u00a0h');
+      unmount();
+      copiee({ releveLe: a(10, 18, 1) });
+      render(ecran({ onglet: 'mails' }));
+      expect((await menu(/^À jour/)).textContent).toBe('À jour hier à 10\u00a0h\u00a018');
+    });
+
+    it('ne se dit pas à jour pendant la première copie', async () => {
+      copiee({ etat: 'copie', copies: 60 });
+      render(ecran({ onglet: 'mails' }));
+      expect(await menu(/^Première copie en cours$/)).toBeTruthy();
+    });
+
+    it('dit combien de mails manquent, et que l’OS réessaie', async () => {
+      copiee({ nonCopies: 2 });
+      const { unmount } = render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^À jour/));
+      const liste = () => document.querySelector('.aj-plus-liste')?.textContent;
+      expect(liste()).toContain('2 mails non copiés, à lire dans Gmail. L’OS réessaie seul.');
+      unmount();
+      copiee({ nonCopies: 0 });
+      render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^À jour/));
+      expect(liste()).not.toContain('non copié');
+    });
+
+    it('ne se montre ni sur l’Inbox, ni sans copie', async () => {
+      copiee();
+      const { unmount } = render(ecran());
+      await waitFor(() => expect(fetchColonneMails).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: 'Actualiser les mails' })).toBeNull();
+      unmount();
+      vi.mocked(fetchEtatBoite).mockResolvedValue({ etat: 'a_copier', adresse: null });
+      render(ecran({ onglet: 'mails' }));
+      await screen.findByRole('button', { name: 'Copier ma boîte' });
+      expect(screen.queryByRole('button', { name: 'Actualiser les mails' })).toBeNull();
+    });
+
+    it('relève la boîte tout de suite, une fois à la fois', async () => {
+      copiee();
+      let finir: (e: ReturnType<typeof boiteCopiee>) => void = () => undefined;
+      vi.mocked(actualiserBoite).mockReturnValue(
+        new Promise((r) => {
+          finir = r;
+        }),
+      );
+      render(ecran({ onglet: 'mails' }));
+      const bouton = await menu(/^Actualiser les mails$/);
+      const avant = vi.mocked(fetchPageMails).mock.calls.length;
+      fireEvent.click(bouton);
+      fireEvent.click(bouton);
+      expect(actualiserBoite).toHaveBeenCalledExactlyOnceWith('demo');
+      expect(bouton.getAttribute('aria-busy')).toBe('true');
+      finir(boiteCopiee());
+      await waitFor(() => expect(bouton.getAttribute('aria-busy')).toBe('false'));
+      expect(vi.mocked(fetchPageMails).mock.calls.length).toBeGreaterThan(avant);
+      expect(screen.getByText('Vos mails sont à jour.')).toBeTruthy();
+    });
+
+    it('dit quand l’actualisation échoue', async () => {
+      copiee();
+      vi.mocked(actualiserBoite).mockRejectedValue(new Error('réseau'));
+      render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^Actualiser les mails$/));
+      expect((await screen.findByRole('alert')).textContent).toBe('Actualisation impossible');
+    });
+
+    it('efface la copie après confirmation, et repropose de copier', async () => {
+      copiee({ copies: 1234, total: 1234 });
+      render(ecran({ onglet: 'mails' }));
+      const bouton = await menu(/^À jour/);
+      fireEvent.click(bouton);
+      expect(bouton.getAttribute('aria-expanded')).toBe('true');
+      expect(document.querySelector('.aj-plus-liste')?.textContent).toMatch(
+        /1\s234 mails copiés depuis moi@exemple\.example/,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Arrêter et effacer la copie' }));
+      const fenetre = within(await screen.findByRole('dialog', { name: 'Effacer la copie ?' }));
+      expect(
+        fenetre.getByText('La copie sera effacée de l’OS. Vos mails restent dans Gmail.'),
+      ).toBeTruthy();
+      expect(effacerBoite).not.toHaveBeenCalled();
+      vi.mocked(fetchEtatBoite).mockResolvedValue({ etat: 'a_copier', adresse: null });
+      fireEvent.click(fenetre.getByRole('button', { name: 'Arrêter et effacer' }));
+      expect(await screen.findByRole('button', { name: 'Copier ma boîte' })).toBeTruthy();
+      expect(effacerBoite).toHaveBeenCalledExactlyOnceWith('demo');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('un effacement refusé se dit dans la fenêtre', async () => {
+      copiee();
+      vi.mocked(effacerBoite).mockRejectedValue(new Error('réseau'));
+      render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^À jour/));
+      fireEvent.click(screen.getByRole('button', { name: 'Arrêter et effacer la copie' }));
+      const fenetre = within(await screen.findByRole('dialog'));
+      fireEvent.click(fenetre.getByRole('button', { name: 'Arrêter et effacer' }));
+      expect((await fenetre.findByRole('alert')).textContent).toBe(
+        'La copie n’a pas été effacée. Réessayez dans un instant.',
+      );
+    });
   });
 });

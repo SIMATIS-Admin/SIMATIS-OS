@@ -12,6 +12,7 @@ import { Etiquette } from './Etiquette.js';
 import { adresseMail } from './onglets.js';
 import { interlocuteur, objetDe, pluriel, quandCourt } from './textes.js';
 import type { DemandeListe, Pages } from './usePages.js';
+import { useTouches } from './useTouches.js';
 
 const FILTRES: { filtre: FiltreMails; nom: string }[] = [
   { filtre: 'nonlus', nom: 'Non lus' },
@@ -192,6 +193,23 @@ export function Liste({
     cible?.focus({ preventScroll: true });
     cible?.scrollIntoView?.({ block: 'nearest' });
   }, [ouverte]);
+
+  useTouches(!cache, (touche) => {
+    const liens = [...(defile.current?.querySelectorAll<HTMLElement>('[data-mail]') ?? [])];
+    const ici = liens.indexOf(document.activeElement as HTMLElement);
+    if (touche === 'o') {
+      liens[ici]?.click();
+      return ici >= 0;
+    }
+    if (touche !== 'j' && touche !== 'k') return false;
+    // Sans ligne désignée, on part de la première visible.
+    const depart = Math.max(
+      0,
+      liens.findIndex((l) => l.dataset.mail === ancre.current?.id),
+    );
+    liens[ici < 0 ? depart : ici + (touche === 'j' ? 1 : -1)]?.focus();
+    return true;
+  });
 
   const lignes = (liste: LigneMail[]) => (
     <ul>

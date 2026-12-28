@@ -3,10 +3,12 @@ import { Icon } from '../../icons.js';
 import { useLibelles } from '../../shell/essentiel.js';
 import type { VueMails } from '../../messages.js';
 import { Inbox } from '../Inbox.js';
+import { estCopiee } from './copie.js';
+import { Fraicheur } from './Fraicheur.js';
 import { Mails } from './Mails.js';
 import { adresseOnglet, retenirOnglet, type OngletMessages } from './onglets.js';
 import { nombre } from './textes.js';
-import { estCopiee, useBoite } from './useBoite.js';
+import { useBoite } from './useBoite.js';
 import './messages.css';
 
 type Props = {
@@ -31,7 +33,8 @@ export function Messages({ slug, onglet, aDecider, espaceMails, mails, inbox }: 
   useEffect(() => retenirOnglet(onglet), [onglet]);
 
   // Les mails remplissent l'écran et défilent chez eux ; l'Inbox défile avec la page.
-  const pleine = onglet === 'mails' && slug === espaceMails && estCopiee(boite.etat);
+  const copiee =
+    onglet === 'mails' && slug === espaceMails && estCopiee(boite.etat) ? boite.etat : null;
 
   const onglets: { id: OngletMessages; nom: string; icone: string; nombre: number; dit: string }[] =
     [
@@ -62,35 +65,38 @@ export function Messages({ slug, onglet, aDecider, espaceMails, mails, inbox }: 
   };
 
   return (
-    <div className={`messages${pleine ? ' pleine' : ''}`}>
-      <div className="messages-onglets" role="tablist" aria-label="Messages">
-        {onglets.map((o) => (
-          <button
-            key={o.id}
-            ref={(b) => {
-              boutons.current[o.id] = b;
-            }}
-            type="button"
-            role="tab"
-            id={`messages-onglet-${o.id}`}
-            aria-selected={o.id === onglet}
-            aria-controls="messages-feuille"
-            tabIndex={o.id === onglet ? 0 : -1}
-            onClick={() => ouvrir(o.id)}
-            onKeyDown={(ev) => clavier(ev, o.id)}
-          >
-            <Icon name={o.icone} />
-            {o.nom}
-            {o.nombre > 0 && (
-              <>
-                {' '}
-                <span className={`messages-nombre${o.id === 'mails' ? ' calme' : ''}`}>
-                  {nombre(o.nombre)} <span className="sr-only">{o.dit}</span>
-                </span>
-              </>
-            )}
-          </button>
-        ))}
+    <div className={`messages${copiee ? ' pleine' : ''}`}>
+      <div className="messages-tete">
+        <div className="messages-onglets" role="tablist" aria-label="Messages">
+          {onglets.map((o) => (
+            <button
+              key={o.id}
+              ref={(b) => {
+                boutons.current[o.id] = b;
+              }}
+              type="button"
+              role="tab"
+              id={`messages-onglet-${o.id}`}
+              aria-selected={o.id === onglet}
+              aria-controls="messages-feuille"
+              tabIndex={o.id === onglet ? 0 : -1}
+              onClick={() => ouvrir(o.id)}
+              onKeyDown={(ev) => clavier(ev, o.id)}
+            >
+              <Icon name={o.icone} />
+              {o.nom}
+              {o.nombre > 0 && (
+                <>
+                  {' '}
+                  <span className={`messages-nombre${o.id === 'mails' ? ' calme' : ''}`}>
+                    {nombre(o.nombre)} <span className="sr-only">{o.dit}</span>
+                  </span>
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+        {copiee && <Fraicheur etat={copiee} boite={boite} />}
       </div>
       <div
         className="messages-feuille"

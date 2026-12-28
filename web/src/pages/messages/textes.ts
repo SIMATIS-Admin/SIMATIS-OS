@@ -4,7 +4,9 @@ const ESPACE = '\u00a0';
 export const heure = (d: Date) =>
   `${d.getHours()}${ESPACE}h${d.getMinutes() ? ESPACE + String(d.getMinutes()).padStart(2, '0') : ''}`;
 const memeJour = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-const veille = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+const decale = (d: Date, jours: number) =>
+  new Date(d.getFullYear(), d.getMonth(), d.getDate() + jours);
+export const enTete = (texte: string) => texte.charAt(0).toUpperCase() + texte.slice(1);
 
 export function quandCourt(iso: string, maintenant = new Date()): string {
   const d = new Date(iso);
@@ -17,13 +19,15 @@ export function quandLong(iso: string, maintenant = new Date()): string {
   const d = new Date(iso);
   const jour = memeJour(d, maintenant)
     ? 'aujourd’hui'
-    : memeJour(d, veille(maintenant))
+    : memeJour(d, decale(maintenant, -1))
       ? 'hier'
-      : d.toLocaleDateString('fr-FR', {
-          day: 'numeric',
-          month: 'long',
-          ...(d.getFullYear() === maintenant.getFullYear() ? {} : { year: 'numeric' }),
-        });
+      : memeJour(d, decale(maintenant, 1))
+        ? 'demain'
+        : d.toLocaleDateString('fr-FR', {
+            day: 'numeric',
+            month: 'long',
+            ...(d.getFullYear() === maintenant.getFullYear() ? {} : { year: 'numeric' }),
+          });
   return `${jour} à ${heure(d)}`;
 }
 
