@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import type { EtatPoste } from '../routines/schema.js';
+import { envClaude } from './arret.js';
 
 // La nuit, macOS se réveille quelques secondes tous les quarts d'heure, sans affichage : une routine
 // prise à ce moment-là se fige aussitôt. Sans réponse lisible (autre système), on suppose l'éveil.
@@ -29,6 +30,23 @@ export async function lireConnexion(lire: () => Promise<string>): Promise<Sessio
   } catch {
     return { connecte: true };
   }
+}
+
+// Le temps de confirmer dans le navigateur.
+const CONNEXION_MS = 5 * 60_000;
+let connexionOuverte: ChildProcess | null = null;
+
+// Claude ouvre sa page de connexion dans le navigateur du Mac et attend la confirmation. Sa sortie
+// contient l'adresse de connexion : elle ne va pas dans le journal.
+export function ouvrirConnexion(claude: string): void {
+  connexionOuverte?.kill();
+  const enfant = spawn(claude, ['auth', 'login', '--claudeai'], {
+    stdio: 'ignore',
+    timeout: CONNEXION_MS,
+    env: envClaude(),
+  });
+  connexionOuverte = enfant;
+  enfant.on('error', () => console.error('runner : la connexion de Claude ne s’ouvre pas.'));
 }
 
 export type Panne = Exclude<EtatPoste['claude'], 'ok'>;

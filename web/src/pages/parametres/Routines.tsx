@@ -8,7 +8,9 @@ import {
   type Sante,
   type SanteRoutine,
 } from '../../api.js';
+import { texteEchecs, texteEtat, useBilanRoutines } from '../../bilanRoutines.js';
 import { Icon } from '../../icons.js';
+import { Matin } from './Matin.js';
 
 const HEURES = ['6h00', '6h30', '7h00', '7h30', '8h00', '8h30', '9h00'];
 type Champ =
@@ -385,32 +387,55 @@ export function RoutinesParametres({
   const [list, setList] = useState<RoutineInfo[] | null>(null);
   const [sante, setSante] = useState<Sante | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { bilan, alerte, relire } = useBilanRoutines(slug);
   const load = useCallback(() => {
     fetchRoutines(slug).then(setList, (e: unknown) => setError(String(e)));
-    fetchSante(slug).then(setSante, (e: unknown) => setError(String(e)));
   }, [slug]);
   useEffect(load, [load]);
-  if (error) return <div className="empty">{error}</div>;
-  if (!list || !sante) return null;
+  // Ce qui manque aux routines change avec le Mac et Claude : relu en même temps que le bilan.
+  useEffect(() => {
+    fetchSante(slug).then(setSante, (e: unknown) => setError(String(e)));
+  }, [slug, bilan]);
+  const change = () => {
+    load();
+    relire();
+  };
+  // Une fois l'écran affiché, une relecture manquée ne l'efface pas.
+  if (!list || !sante) return error ? <div className="empty">{error}</div> : null;
   const pretes = sante.routines.filter((r) => r.feu === 'ok').length;
+  const poste = bilan?.poste;
+  const jamaisVu = poste ? poste.etat === 'jamais' : !sante.executeur.vuLe;
+  const echecs = bilan?.echecs.length ?? 0;
+  const pret =
+    poste?.etat === 'eveille' && poste.claude === 'ok' && pretes > 0 && !alerte && !echecs;
+  const ton = !bilan ? 'blue' : pret ? 'green' : 'amber';
+  const etatPoste = poste
+    ? texteEtat(poste)
+    : sante.executeur.actif
+      ? 'Le Mac répond.'
+      : texteEtat({ etat: jamaisVu ? 'jamais' : 'muet', claude: 'ok' });
   return (
     <>
-      <div
-        className={`alert ${sante.executeur.actif ? 'green' : 'amber'}`}
-        style={{ marginBottom: 18 }}
-      >
-        <Icon name={sante.executeur.actif ? 'check' : 'info'} />
+      <div className={`alert rt-bandeau ${ton}`} style={{ marginBottom: 18 }} role="status">
+        <Icon name={ton === 'green' ? 'check' : 'info'} />
         <div>
           <b>
             {pretes} routine{pretes > 1 ? 's' : ''} sur {sante.routines.length} prête
             {pretes > 1 ? 's' : ''}.
           </b>{' '}
-          {sante.executeur.actif
-            ? `L'exécuteur tourne sur ${sante.executeur.poste ?? 'ce poste'} : les routines partent à l'heure.`
-            : "L'exécuteur ne tourne pas sur l'ordinateur de l'OS : les routines sont demandées mais personne ne les lance."}
-          {!sante.executeur.actif && <AideExecuteur />}
+          <span>{alerte?.texte ?? etatPoste}</span>
+          {echecs > 0 && <span> {texteEchecs(echecs)}</span>}
+          {alerte?.agir && (
+            <div>
+              <button className="btn sm" onClick={alerte.agir}>
+                {alerte.action}
+              </button>
+            </div>
+          )}
+          {jamaisVu && <AideExecuteur />}
         </div>
       </div>
+      {bilan && <Matin bilan={bilan} />}
       <div className="grid g2">
         {list.map((r) => {
           const s = sante.routines.find((x) => x.cle === r.cle);
@@ -420,7 +445,7 @@ export function RoutinesParametres({
               slug={slug}
               r={r}
               sante={s}
-              onChange={load}
+              onChange={change}
               onConnexions={onConnexions}
             />
           ) : null;

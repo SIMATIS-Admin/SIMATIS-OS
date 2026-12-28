@@ -11,6 +11,7 @@ import './pages/endurance.css';
 import './organigramme.css';
 import './pages/marketing/marketing.css';
 import './pages/plan-action/plan-action.css';
+import './pages/parametres/routines.css';
 import './ambiances.css';
 
 const root = document.getElementById('root');

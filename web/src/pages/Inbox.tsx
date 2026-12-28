@@ -51,6 +51,8 @@ const PRIORITE_DEFAUT = 3;
 
 // Same rule as the Routines screen: an execution is open until the server says it ended.
 const OUVERTE = new Set(['demandee', 'en_cours']);
+// L'exécuteur relève les demandes toutes les 30 secondes.
+const ATTENTE_NORMALE_MS = 2 * 60_000;
 // The runner polls every 30 s: a request still untouched after this long means it is not running.
 const SANS_REPONSE_MS = 2 * 60_000;
 
@@ -691,14 +693,23 @@ function MiseAJour({
     );
   };
   const enCours = idOuverte !== null;
+  // Le Mac dort ou Claude est déconnecté : la demande peut attendre des heures.
+  const attend =
+    execution?.statut === 'demandee' &&
+    Date.now() - Date.parse(execution.createdAt) > ATTENTE_NORMALE_MS;
   const { deBoite } = useLibelles();
+  const nom = attend
+    ? 'En attente du Mac ou de Claude : la mise à jour partira toute seule.'
+    : enCours
+      ? 'Mise à jour en cours…'
+      : `Mettre à jour ${deBoite}`;
 
   return (
     <>
       <button
-        className={`btn carre ${enCours ? 'tourne' : ''}`}
-        aria-label={enCours ? 'Mise à jour en cours…' : `Mettre à jour ${deBoite}`}
-        title={enCours ? 'Mise à jour en cours…' : `Mettre à jour ${deBoite}`}
+        className={`btn carre ${enCours && !attend ? 'tourne' : ''}`}
+        aria-label={nom}
+        title={nom}
         disabled={!routine.actif || enCours}
         onClick={lancer}
       >

@@ -126,7 +126,7 @@ const execution = (statut: string) => ({
   demandePar: 'marc',
   debut: null,
   fin: null,
-  createdAt: '2026-10-16T06:30:00Z',
+  createdAt: new Date().toISOString(),
   etapes: [],
   rapport: null,
 });
@@ -529,6 +529,17 @@ describe('Inbox screen', () => {
     expect(screen.getByText('Routine en pause')).toBeTruthy();
     // A square icon button: the name is for screen readers, nothing is written in it.
     expect(screen.getByRole('button', { name: "Mettre à jour l'Inbox" }).textContent).toBe('');
+  });
+
+  it('demande qui attend le Mac : le bouton le dit au lieu de tourner toute la journée', async () => {
+    derniereRoutine = {
+      ...execution('demandee'),
+      createdAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+    };
+    render(<AvecEntete slug="simatis" />);
+    const bouton = await screen.findByRole('button', { name: /^En attente du Mac ou de Claude/ });
+    expect(bouton.hasAttribute('disabled')).toBe(true);
+    expect(bouton.classList.contains('tourne')).toBe(false);
   });
 
   it('keeps the button busy on an untouched request, and says nothing beside it', async () => {

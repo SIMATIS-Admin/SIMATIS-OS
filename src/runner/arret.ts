@@ -14,13 +14,17 @@ export async function claudeEstConnecte(lireStatut: () => Promise<string>): Prom
   }
 }
 
+// Sans USER, Claude ne retrouve pas sa session et se dit déconnecté à tort.
+export const envClaude = () => ({
+  ...process.env,
+  USER: process.env.USER ?? userInfo().username,
+});
+
 export function lireStatutClaude(claude: string): () => Promise<string> {
   return () =>
     new Promise((resolve) => {
       // `claude auth status` sort en erreur quand on est déconnecté, mais écrit quand même le JSON.
-      // Sans USER, il ne retrouve pas la session et se dit déconnecté à tort.
-      const env = { ...process.env, USER: process.env.USER ?? userInfo().username };
-      execFile(claude, ['auth', 'status'], { timeout: 10_000, env }, (_e, stdout) =>
+      execFile(claude, ['auth', 'status'], { timeout: 10_000, env: envClaude() }, (_e, stdout) =>
         resolve(String(stdout)),
       );
     });

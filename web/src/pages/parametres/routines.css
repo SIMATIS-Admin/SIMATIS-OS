@@ -1,0 +1,102 @@
+.rt-matin {
+  margin-bottom: 18px;
+}
+.main .rt-matin tbody th {
+  background: none;
+  color: var(--ink);
+  border-bottom-color: var(--line-2);
+  padding-block: 14px;
+  font-size: 14px;
+  vertical-align: top;
+}
+.rt-matin table {
+  table-layout: fixed;
+}
+.main .rt-matin tr > :first-child {
+  padding-left: 22px;
+}
+.main .rt-matin tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.rt-case {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.rt-case svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.rt-case.fait {
+  color: var(--ink);
+}
+.rt-case.fait svg {
+  color: var(--green);
+}
+.rt-case.connexion {
+  color: #6b4705;
+}
+.rt-case.echec {
+  color: var(--red);
+  font-weight: 600;
+}
+.rt-echecs {
+  margin: 0;
+  padding: 4px 22px;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font-size: 14px;
+}
+.rt-echecs li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+}
+.rt-echecs li + li {
+  border-top: 1px solid var(--line-2);
+}
+.rt-echecs span {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.main .rt-bandeau button {
+  margin-top: 8px;
+}
+
+/* Cinq colonnes ne tiennent pas sur un téléphone : chaque espace devient un bloc. */
+@media (max-width: 760px) {
+  .rt-matin thead {
+    display: none;
+  }
+  .rt-matin :is(table, tbody, tr, th, td) {
+    display: block;
+  }
+  .main .rt-matin table {
+    min-width: 0;
+  }
+  .rt-matin tr {
+    padding: 10px 0;
+  }
+  .rt-matin tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .main .rt-matin tbody :is(th, td) {
+    border-bottom: 0;
+    padding: 4px 16px;
+  }
+  .main .rt-matin tbody :is(th, td) {
+    padding-inline: 22px;
+  }
+  .rt-matin tbody td {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .rt-matin tbody td::before {
+    content: attr(data-colonne);
+    color: var(--ink-2);
+  }
+}
