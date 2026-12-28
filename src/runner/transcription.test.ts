@@ -8,6 +8,7 @@ import {
   outilsDepuisEnv,
   passerTranscriptions,
   transcrireMorceau,
+  transcrireMorceaux,
   type OutilsTranscription,
 } from './transcription.js';
 
@@ -80,6 +81,24 @@ describe('outilsDepuisEnv', () => {
       whisper: 'w',
       modele: 'm',
     });
+  });
+});
+
+describe('transcrireMorceaux', () => {
+  it('réunit plusieurs morceaux dans un seul son, en bornant chacun', async () => {
+    const { appels, lancer } = fauxLanceur();
+    const son = { mime: 'audio/mp4', audio: Buffer.from('son') };
+    expect(
+      await transcrireMorceaux([son, son, son], outils, lancer, { dureeMaxSecondes: 120 }),
+    ).toBe('Bonjour à tous.');
+    // Une seule conversion et une seule transcription : c'est là qu'est le gain de temps.
+    expect(appels).toHaveLength(2);
+    const args = appels[0]!.args;
+    expect(args.filter((a) => a === '-i')).toHaveLength(3);
+    expect(args.filter((a) => a === '-t')).toHaveLength(3);
+    expect(args.indexOf('-t')).toBeLessThan(args.indexOf('-i'));
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('concat=n=3:v=0:a=1');
+    expect(args).toEqual(expect.arrayContaining(['-ar', '16000', '-ac', '1']));
   });
 });
 

@@ -52,6 +52,8 @@ export const REFERENCES: {
   { table: 'marketing_reactions', colonne: 'contact_id', kind: 'contact' },
   { table: 'marketing_reactions', colonne: 'opportunite_id', kind: 'affaire' },
   { table: 'plan_acteurs', colonne: 'contact_id', kind: 'contact' },
+  { table: 'mail_conversations', colonne: 'contact_id', kind: 'contact' },
+  { table: 'mail_libelles', colonne: 'entreprise_id', kind: 'entreprise' },
   {
     table: 'devis',
     colonne: 'opportunite_id',

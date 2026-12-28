@@ -66,6 +66,14 @@ export async function ensureAppRole(
       await client.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ${view} FROM ${role}`);
       await client.query(`GRANT SELECT ON ${view} TO ${lecture}`);
     }
+
+    // Recherche dans les mails : droits du propriétaire, retirée à PUBLIC par la migration. Le rôle
+    // de lecture ne l'a pas : les outils MCP ne doivent pas pouvoir sonder le contenu des mails.
+    const { rows: recherche } = await client.query<{ exists: boolean }>(
+      "select to_regprocedure('mail_chercher(tsquery)') is not null as exists",
+    );
+    if (recherche[0]?.exists)
+      await client.query(`GRANT EXECUTE ON FUNCTION mail_chercher(tsquery) TO ${role}`);
   } finally {
     client.release();
   }

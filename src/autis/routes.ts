@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { ErreurAutis, type NoteAutis, type NotesAutis } from './store.js';
+import { empreinte, ErreurAutis, type NoteAutis, type NotesAutis } from './store.js';
 
 const contenu = z.object({
   titre: z.string().max(200),
@@ -14,18 +14,23 @@ const contenu = z.object({
 const idParams = z.object({ id: z.string().uuid() });
 const audioParams = idParams.extend({ rang: z.coerce.number().int().min(0).max(1_000_000) });
 const mimes = /^audio\/(mp4|webm|ogg|wav|x-wav|mpeg)(?:;.*)?$/i;
-const voir = (n: NoteAutis) => ({
-  ...n,
-  envoi: n.envoi
-    ? {
-        etat: n.envoi.etat,
-        revision: n.envoi.revision,
-        empreinte: n.envoi.empreinte,
-        chemin: n.envoi.chemin,
-        erreur: n.envoi.erreur,
-      }
-    : null,
-});
+// La version couvre tout ce que l'appareil reçoit : la révision seule ne bouge ni pendant une
+// transcription, ni au rangement, ni à l'archivage.
+const voir = (n: NoteAutis) => {
+  const vue = {
+    ...n,
+    envoi: n.envoi
+      ? {
+          etat: n.envoi.etat,
+          revision: n.envoi.revision,
+          empreinte: n.envoi.empreinte,
+          chemin: n.envoi.chemin,
+          erreur: n.envoi.erreur,
+        }
+      : null,
+  };
+  return { ...vue, version: empreinte(JSON.stringify(vue)).slice(0, 16) };
+};
 export function registerAutisRoutes(
   app: FastifyInstance,
   notes: NotesAutis,
@@ -109,6 +114,13 @@ export function registerAutisRoutes(
         return voir(await notes.deplacer(idParams.parse(r.params).id, c.dossierId));
       });
       a.get('/notes', async () => (await notes.liste()).map(voir));
+      a.get('/notes/versions', async () =>
+        (await notes.liste()).map((n) => ({ id: n.id, version: voir(n).version })),
+      );
+      a.post('/notes/lire', async (r) => {
+        const { ids } = z.object({ ids: z.array(z.string().uuid()).max(10_000) }).parse(r.body);
+        return (await notes.lirePlusieurs(ids)).map(voir);
+      });
       a.post<{ Params: { id: string } }>('/notes/:id/synthese', async (r) => {
         if (!etat().relecture)
           throw new ErreurAutis('Configurez la relecture IA avant de générer une synthèse.', 503);
