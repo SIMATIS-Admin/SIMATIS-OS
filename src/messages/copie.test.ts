@@ -6,9 +6,9 @@ import { fabrique } from '../../test/transfert.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
+import { enTexte } from '../mail/en-texte.js';
 import {
   chercher,
-  enTexte,
   normaliser,
   rangerEtats,
   rangerLibelles,
@@ -472,7 +472,9 @@ describe('Copie de la boîte mail', () => {
     it('laisse l’OS avoir raison tant que son classement n’est pas chez le fournisseur', async () => {
       await ranger([nu('a')]);
       await dans(siege, (tx) =>
-        tx.update(mailMessages).set({ emplacements: [], lu: true, aPousserAt: jour(3) }),
+        tx
+          .update(mailMessages)
+          .set({ emplacements: [], lu: true, aPousserAt: jour(3), aDeplacer: true }),
       );
       await ranger([nu('a', { extrait: 'relu', lu: false })]);
       const etat = {

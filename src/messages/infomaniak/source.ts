@@ -6,7 +6,7 @@ import type { SyncCtx } from '../../connexions/types.js';
 import type { Database } from '../../db.js';
 import { currentInstance } from '../../db/columns.js';
 import { withInstance } from '../../db/context.js';
-import { enTexte } from '../copie.js';
+import { enTexte } from '../../mail/en-texte.js';
 import { decoderEnTete, lireAdresses } from '../en-tetes.js';
 import {
   corpsDe,
@@ -424,9 +424,7 @@ export function sourceInfomaniak(
       };
     },
 
-    async pousser(avant) {
-      await pousser(avec, { boite: await maBoite(), dans, avant });
-    },
+    pousser: async (avant, sauf) => pousser(avec, { boite: await maBoite(), dans, avant, sauf }),
 
     async pieces(cleMessage, cles) {
       const trouves = await exemplaires(await maBoite(), [cleMessage]);

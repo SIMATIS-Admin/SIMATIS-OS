@@ -9,6 +9,7 @@ import {
 } from 'imapflow';
 import type { SyncCtx } from '../../connexions/types.js';
 import { logEvent } from '../../journal/service.js';
+import { enTexte } from '../../mail/en-texte.js';
 import { estAutomatique, type EnTetes } from '../envoi-automatique.js';
 import {
   mimeBrut,
@@ -150,10 +151,7 @@ async function texte(
   for await (const chunk of d.content) chunks.push(chunk as Buffer);
   const brut = Buffer.concat(chunks).toString('utf8');
   if (html || part.type !== 'text/html') return brut;
-  return brut
-    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (e) => ENTITES[e] ?? e);
+  return enTexte(brut).replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (e) => ENTITES[e] ?? e);
 }
 
 const extraitDe = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 200);

@@ -1,5 +1,5 @@
 import MailComposer from 'nodemailer/lib/mail-composer';
-import { htmlEnTexte } from '../connecteurs/google/google.js';
+import { htmlEnTexte } from '../mail/en-texte.js';
 import { sansDanger } from '../mail/sans-danger.js';
 import { signatureHtml } from '../prospection/signatures.js';
 import type { Adresse } from './types.js';

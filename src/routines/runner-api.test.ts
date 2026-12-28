@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { buildApp } from '../app.js';
 import { configureConnexion } from '../connexions/service.js';
 import type { Tx } from '../db.js';
@@ -9,6 +10,9 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
+import { demanderAClaude, demandesAClaude } from '../messages/claude.js';
+import { rangerMessages, recalculer } from '../messages/copie.js';
+import { boiteDe, creerBoite } from '../messages/passage.js';
 import type { santeRoutines } from './sante.js';
 import { executions, postes, type CleRoutine } from './schema.js';
 import { demanderExecution, demarrerExecution, getExecution, noterEtape } from './service.js';
@@ -94,6 +98,43 @@ describe('interface de l’exécuteur', () => {
       rapport: { cause: 'interrompue' },
     });
     expect((await lire(enMain)).statut).toBe('en_cours');
+  });
+
+  it('n’écrit pas au journal la réponse à un mail, même en cas de panne', async () => {
+    const siege = await createInstance(t.owner.db, {
+      slug: 'siege',
+      nom: 'Siège',
+      type: 'propre',
+    });
+    await creerBoite(t.app.db, siege, 'moi@exemple.example');
+    const [demande] = await withInstance(t.app.db, siege.id, async (tx) => {
+      const boite = (await boiteDe(tx))!;
+      const [id] = await rangerMessages(tx, boite, [messageFictif('m1')], new Date());
+      await recalculer(tx, boite, [id!]);
+      await demanderAClaude(tx, id!, 'Dis oui');
+      return demandesAClaude(tx, siege);
+    });
+    // Une base qui refuse d'écrire cite tout ce qu'elle devait écrire.
+    await t.owner.pool.query("alter table mail_redactions add constraint essai check (corps = '')");
+    const lignes: string[] = [];
+    const bavarde = buildApp({
+      pool: t.app.pool,
+      db: t.app.db,
+      version: 'test',
+      logger: { level: 'info', stream: { write: (l: string) => void lignes.push(l) } },
+    });
+    const { instance, conversation, demandeLe } = demande!;
+    const panne = await bavarde.inject({
+      method: 'POST',
+      url: '/api/runner/mails-reponses',
+      headers,
+      payload: { instance, conversation, demandeLe, reponse: 'Une offre CONFIDENTIELLE' },
+    });
+    await bavarde.close();
+    expect(panne.statusCode).toBe(500);
+    expect(panne.body).not.toContain('CONFIDENTIELLE');
+    expect(lignes.join('')).toContain('mail request failed');
+    expect(lignes.join('')).not.toContain('CONFIDENTIELLE');
   });
 
   it('un ancien exécuteur, qui n’annonce rien, ne ferme rien', async () => {

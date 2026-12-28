@@ -104,6 +104,18 @@ describe('Claude dans les mails : routes', () => {
     expect((await pilote('GET')).json()).toMatchObject({ claude: { mot: 'Voilà.' } });
   });
 
+  it('accepte un texte que la base refuserait tel quel', async () => {
+    await pilote('POST', '', { consigne: 'Dis oui' });
+    const [d] = await attente();
+    const { instance, demandeLe } = d!;
+    const rendu = { mot: 'Voi\u0000là', reponse: 'Bonjour\u0000 Paul' };
+    expect((await rendre({ instance, conversation, demandeLe, ...rendu })).json()).toEqual({
+      ok: true,
+    });
+    expect((await pilote('GET')).json()).toMatchObject({ claude: { mot: 'Voilà' } });
+    expect(await dans(listerRedactions)).toMatchObject([{ corps: '<p>Bonjour Paul</p>' }]);
+  });
+
   it('refuse une demande vide, une autre instance, un exécuteur inconnu', async () => {
     expect((await pilote('POST', '', { consigne: '  ' })).statusCode).toBe(400);
     expect((await pilote('POST', '', { consigne: 'Oui' }, 'autre')).statusCode).toBe(404);

@@ -401,8 +401,8 @@ describe('La boîte Infomaniak dans la copie', () => {
   });
 
   describe('Reporter les rangements', () => {
-    const reporter = (jusqua = new Date(H + 365 * 24 * 3_600_000)) =>
-      sourceInfomaniak({ instance: siege, secrets: secrets() }, t.app.db).pousser!(jusqua);
+    const reporter = (jusqua = new Date(H + 365 * 24 * 3_600_000), sauf: string[] = []) =>
+      sourceInfomaniak({ instance: siege, secrets: secrets() }, t.app.db).pousser!(jusqua, sauf);
     const geste = async (ids: string[], g: Geste) => {
       const tous = await mails();
       const conversations = [...new Set(ids.map((id) => tous[id]!.conversationId))];
@@ -486,6 +486,33 @@ describe('La boîte Infomaniak dans la copie', () => {
       expect(await vue()).toEqual({ a: '' });
     });
 
+    it('recrée un dossier d’archives renommé depuis le téléphone, sans attendre', async () => {
+      await passe();
+      await imap.deposer('INBOX', brut('a'), jour(1));
+      await imap.avec(async (client) => {
+        const la = (await client.list()).map((d) => d.path);
+        for (const d of ['Archive', 'Archives'])
+          if (la.includes(d)) await client.mailboxRename(d, `${d}-ancien`);
+      });
+      await passe();
+      await geste(['a'], { geste: 'archiver' });
+      await reporter();
+      expect(await serveur()).toEqual({ Archives: ['a'] });
+      expect(await enAttente()).toEqual([]);
+    });
+
+    it('lire un mail n’annule pas ce qu’en a fait le téléphone', async () => {
+      await imap.deposer('INBOX', brut('a'), jour(1));
+      await passe();
+      await geste(['a'], { geste: 'lu' });
+      await deplacer('a', 'INBOX', 'Trash');
+      await passe();
+      expect(await vue()).toEqual({ a: 'corbeille lu' });
+      await reporter();
+      expect(await serveur()).toEqual({ Trash: ['a lu'] });
+      expect(await enAttente()).toEqual([]);
+    });
+
     it('garde pour plus tard ce qui n’a pas pu être reporté', async () => {
       await imap.deposer('INBOX', brut('a'), jour(1));
       await imap.deposer('INBOX', brut('b'), jour(2));
@@ -499,9 +526,12 @@ describe('La boîte Infomaniak dans la copie', () => {
       expect(await enAttente()).toEqual(['a', 'b']);
       // Déplacé entre-temps depuis le téléphone : l'OS le retrouve d'abord, puis son geste l'emporte.
       await deplacer('a', 'INBOX', 'Perso');
-      await reporter();
+      const [retenu] = await reporter();
+      expect(retenu).toBe((await mails()).a!.id);
       expect(await enAttente()).toEqual(['a']);
       expect(await serveur()).toEqual({ Archive: ['b'], Perso: ['a'] });
+      // Prié de le laisser de côté, le report n'y revient pas.
+      expect(await reporter(undefined, [retenu!])).toEqual([]);
       await passe();
       await reporter();
       expect(await enAttente()).toEqual([]);

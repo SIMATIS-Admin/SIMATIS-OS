@@ -446,7 +446,7 @@ export async function demanderEnvoi(
   if (le && le <= maintenant) return { refus: 'Choisissez une date à venir.' };
   const aConfirmer = malgre ? [] : await doutes(tx, r);
   if (aConfirmer.length > 0) return { aConfirmer };
-  // Le pilote a relu : ce que Claude en disait ne sert plus.
+  // Le pilote a relu et décidé : le texte est le sien, et ce que Claude en disait ne sert plus.
   if (r.conversationId) await fermerClaude(tx, r.conversationId);
   const boite = await boiteDe(tx);
   return tantQueModifiable(
@@ -456,6 +456,7 @@ export async function demanderEnvoi(
       etat: 'a_envoyer',
       envoyerAt: le ?? new Date(maintenant.getTime() + DELAI_ENVOI),
       messageId: r.messageId ?? `<${randomUUID()}@${boite?.adresse.split('@')[1] ?? 'simatis-os'}>`,
+      claudeAt: null,
       tentatives: 0,
       erreur: null,
     },

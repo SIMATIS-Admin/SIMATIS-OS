@@ -1,12 +1,10 @@
-import { and, eq, isNotNull, lte, sql } from 'drizzle-orm';
 import type { Database, Tx } from '../db.js';
-import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { canWriteReal } from '../propositions/service.js';
 import { boiteDe, entreDeuxPassages, technique } from './passage.js';
-import { libellesAReporter } from './infomaniak/pousser.js';
+import { libellesAReporter, mailsAReporter } from './infomaniak/pousser.js';
 import { mailLibelles, mailMessages, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
@@ -27,20 +25,8 @@ export type ReportDeps = {
   realWrites: boolean;
 };
 
-async function aReporter(tx: Tx, boite: Boite, avant: Date): Promise<number> {
-  const [compte] = await tx
-    .select({ n: sql<number>`count(*)::int` })
-    .from(mailMessages)
-    .where(
-      and(
-        eq(mailMessages.instanceId, currentInstance),
-        eq(mailMessages.boiteId, boite.id),
-        isNotNull(mailMessages.aPousserAt),
-        lte(mailMessages.aPousserAt, avant),
-      ),
-    );
-  return compte?.n ?? 0;
-}
+const aReporter = (tx: Tx, boite: Boite, avant: Date, sauf?: string[]): Promise<number> =>
+  tx.$count(mailMessages, mailsAReporter(boite, avant, sauf));
 
 // Ce que l'écran dit des rangements : permis ou non, et ceux qu'Infomaniak n'a pas encore reçus.
 export async function classementDe(
@@ -58,7 +44,16 @@ export async function classementDe(
   };
 }
 
-const pannes = new Map<string, { echecs: number; reprise: number }>();
+type Essais = Map<string, { echecs: number; reprise: number }>;
+// Par boîte, quand le fournisseur ne répond pas ; par mail, quand il en refuse un.
+const pannes: Essais = new Map();
+const refus: Essais = new Map();
+
+function espacer(essais: Essais, cle: string, maintenant: Date): void {
+  const echecs = essais.get(cle)?.echecs ?? 0;
+  const attente = ATTENTES[Math.min(echecs, ATTENTES.length - 1)]!;
+  essais.set(cle, { echecs: echecs + 1, reprise: maintenant.getTime() + attente * MINUTE });
+}
 
 // Reporte chez le fournisseur ce que le pilote a classé dans l'OS. Sous double verrou : fermé, rien
 // n'est écrit et les rangements attendent.
@@ -69,13 +64,14 @@ export async function tournerReports(
   maintenant = new Date(),
 ): Promise<void> {
   const avant = new Date(maintenant.getTime() - DELAI);
+  const sauf = [...refus].flatMap(([id, r]) => (r.reprise > maintenant.getTime() ? [id] : []));
   for (const instance of await listInstances(db)) {
     if (instance.type !== 'propre' || !canWriteReal(instance, deps.realWrites)) continue;
     const boite = await withInstance(db, instance.id, async (tx) => {
       const b = await boiteDe(tx);
       if (!b || b.fournisseur === 'gmail') return null;
       const aFaire =
-        (await aReporter(tx, b, avant)) +
+        (await aReporter(tx, b, avant, sauf)) +
         (await tx.$count(mailLibelles, libellesAReporter(b, avant)));
       return aFaire > 0 ? b : null;
     });
@@ -85,16 +81,16 @@ export async function tournerReports(
     try {
       await entreDeuxPassages(boite.id, async () => {
         const source = await deps.ouvrir(instance);
-        if (source.fournisseur === boite.fournisseur) await source.pousser?.(avant);
+        if (source.fournisseur !== boite.fournisseur) return;
+        const refuses = (await source.pousser?.(avant, sauf)) ?? [];
         pannes.delete(boite.id);
+        // Les autres essais arrivés à terme ont abouti, ou n'ont plus lieu d'être.
+        for (const id of refus.keys())
+          if (!sauf.includes(id) && !refuses.includes(id)) refus.delete(id);
+        for (const id of refuses) espacer(refus, id, maintenant);
       });
     } catch (erreur) {
-      const echecs = panne?.echecs ?? 0;
-      const attente = ATTENTES[Math.min(echecs, ATTENTES.length - 1)]!;
-      pannes.set(boite.id, {
-        echecs: echecs + 1,
-        reprise: maintenant.getTime() + attente * MINUTE,
-      });
+      espacer(pannes, boite.id, maintenant);
       if (!(erreur instanceof SourceIndisponible)) onError(technique(erreur), instance.slug);
     }
   }
