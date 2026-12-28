@@ -221,6 +221,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
 
   return {
     signatures,
+    setSignatures,
     // Sans ce qui vient d'être jeté ni ce qui part à l'instant.
     ecrits: lus.filter(
       (r) =>

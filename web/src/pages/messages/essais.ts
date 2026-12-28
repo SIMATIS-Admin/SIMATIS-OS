@@ -121,6 +121,7 @@ export const signatureMail = (
 const rien = () => undefined;
 export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
   signatures: [],
+  setSignatures: rien,
   ecrits: [],
   jetes: [],
   fenetre: null,

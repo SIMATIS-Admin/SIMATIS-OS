@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../icons.js';
+import { Modal } from '../Overlay.js';
 import { Annonce } from './Annonce.js';
 import type { BoiteCopiee, FiltreMails, VueMails } from '../../messages.js';
 import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
@@ -10,6 +11,7 @@ import { nombre, quandLong } from './textes.js';
 import { estCopiee } from './copie.js';
 import { Fenetre } from './redaction/Fenetre.js';
 import { useEnvois } from './redaction/useEnvois.js';
+import { Signatures } from './Signatures.js';
 import type { Boite } from './useBoite.js';
 import { usePages } from './usePages.js';
 import { useTouches } from './useTouches.js';
@@ -54,6 +56,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const copiee = estCopiee(etat);
   const pages = usePages(slug, demande, copiee, boite.tour);
   const envois = useEnvois(slug, boite, copiee);
+  const [signatures, setSignatures] = useState(false);
   useTouches(copiee, (touche) => {
     if (touche !== 'c' && touche !== 'z') return false;
     if (touche === 'c') void envois.nouveau();
@@ -108,6 +111,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         ouverte={colonneOuverte}
         onFermer={fermer}
         onEcrire={() => void envois.nouveau()}
+        onSignatures={() => setSignatures(true)}
       />
       {colonneOuverte && (
         <button
@@ -163,6 +167,17 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           r={envois.fenetre}
           envois={envois}
         />
+      )}
+      {signatures && (
+        <Modal title="Signatures" large onClose={() => setSignatures(false)}>
+          <Signatures slug={slug} onChange={envois.setSignatures} />
+          <div className="signatures-fin">
+            <button type="button" className="btn primary" onClick={() => setSignatures(false)}>
+              Terminé
+            </button>
+            Vos changements sont gardés au fur et à mesure.
+          </div>
+        </Modal>
       )}
       <Annonce fait={envois.fait} onAnnuler={envois.revenir} onFini={envois.fini} />
     </div>

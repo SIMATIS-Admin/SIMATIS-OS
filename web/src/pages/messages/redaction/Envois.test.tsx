@@ -22,7 +22,7 @@ vi.mock('../../../api.js', async (reel) => ({
 }));
 vi.mock('../Lecture.js', () => ({ Lecture: ({ id }: { id: string }) => <p>Lecture de {id}</p> }));
 
-import { ApiError } from '../../../api.js';
+import { ApiError, fetchSignatures } from '../../../api.js';
 import {
   annulerEnvoi,
   creerRedaction,
@@ -36,7 +36,7 @@ import {
   supprimerRedaction,
   type RedactionMail,
 } from '../../../messages.js';
-import { boiteCopiee, colonneMails, ligneMail, redactionMail } from '../essais.js';
+import { boiteCopiee, colonneMails, ligneMail, redactionMail, signatureMail } from '../essais.js';
 import { Mails } from '../Mails.js';
 import { useBoite } from '../useBoite.js';
 
@@ -252,6 +252,17 @@ describe('Écrire depuis les Mails', () => {
     expect(fenetre()!.className).toContain('normale');
     expect(texte.isConnected).toBe(true);
     expect(texte.textContent).toBe('À peine écrit');
+  });
+
+  it('ouvre les signatures depuis la colonne', async () => {
+    vi.mocked(fetchSignatures).mockResolvedValue([signatureMail('s1', 'Siège')]);
+    await ouvrir();
+    fireEvent.click(bouton('Signatures'));
+    await passer(0);
+    const boite = within(screen.getByRole('dialog', { name: 'Signatures' }));
+    expect(boite.getByLabelText<HTMLInputElement>('Nom').value).toBe('Siège');
+    fireEvent.click(boite.getByRole('button', { name: 'Terminé' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('dit que le nouveau mail ne s’ouvre pas', async () => {

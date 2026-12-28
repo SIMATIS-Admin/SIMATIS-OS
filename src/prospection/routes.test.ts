@@ -154,10 +154,14 @@ describe('Routes de la prospection', () => {
       },
     ]);
 
+    const liste = await app.inject({ method: 'GET', url: `${base}/signatures` });
+    expect(liste.json()).toEqual((await vue()).signatures);
+
     const img = await app.inject({ method: 'GET', url: `${base}/signatures/${id}/image` });
     expect(img.statusCode).toBe(200);
     expect(img.headers['content-type']).toBe('image/png');
-    expect(img.headers['cache-control']).toContain('private');
+    // Une image remplacée doit se voir tout de suite dans le mail suivant.
+    expect(img.headers['cache-control']).toBe('private, no-cache');
     expect(img.rawPayload.equals(png)).toBe(true);
 
     const renomme = await app.inject({

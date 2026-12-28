@@ -495,7 +495,7 @@ export function registerProspectionRoutes(app: FastifyInstance, deps: Prospectio
       if (!img) return reply.code(404).send({ error: 'Signature introuvable.' });
       return reply
         .header('Content-Type', img.typeMime)
-        .header('Cache-Control', 'private, max-age=300')
+        .header('Cache-Control', 'private, no-cache')
         .header('X-Content-Type-Options', 'nosniff')
         .send(img.octets);
     },

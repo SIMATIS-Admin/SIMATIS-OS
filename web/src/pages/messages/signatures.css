@@ -1,0 +1,140 @@
+.signatures {
+  container-type: inline-size;
+}
+.signatures-corps {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 24px;
+}
+.signatures-corps:not(:has(.signatures-reglages)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.signatures-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.signatures-liste > .btn {
+  justify-content: center;
+}
+.signatures-corps:not(:has(.signatures-reglages)) .btn {
+  align-self: flex-start;
+}
+.signatures-liste p {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.signatures-liste > button:not(.btn) {
+  display: block;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font: 400 14px/1.4 var(--f-body);
+  text-align: left;
+  cursor: pointer;
+}
+.signatures-liste > button:not(.btn):hover {
+  background: var(--surface-hover);
+}
+.signatures-liste > button[aria-current='true'] {
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+.signatures-liste img {
+  display: block;
+  max-width: 100%;
+  height: 46px;
+  margin-bottom: 6px;
+  object-fit: contain;
+  object-position: left;
+}
+.signatures-liste :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.signatures-liste b {
+  font-weight: 600;
+}
+.signatures-liste small {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.signatures-deux {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+}
+.signatures .field small {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.signatures .field input[type='range'] {
+  width: 100%;
+  height: 28px;
+  accent-color: var(--teal);
+}
+/* Le blanc du mail, quel que soit le thème de l'OS. */
+.signatures-apercu {
+  margin-bottom: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: #1c1c1c;
+}
+.signatures-apercu p {
+  margin: 0 0 10px;
+  font:
+    400 14px/1.5 Arial,
+    Helvetica,
+    sans-serif;
+}
+.signatures-apercu img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.signatures-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.signatures-choix {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-2);
+}
+.signatures-erreur {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--amber-bg);
+  color: var(--ink);
+  font-size: 14px;
+}
+.signatures-fin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+@container (max-width: 600px) {
+  .signatures-corps,
+  .signatures-deux {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .signatures .input {
+    font-size: 16px;
+  }
+}

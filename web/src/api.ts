@@ -3720,20 +3720,26 @@ export const modifierSignatureProspection = (
     inst(slug, `prospection/signatures/${encodeURIComponent(id)}`),
     champs,
   );
-export const remplacerImageSignature = (slug: string, id: string, image: ImageSignature) =>
-  sendJson<{ ok: true }>(
+// Une image remplacée garde son adresse : sans numéro, le navigateur remontrerait l'ancienne.
+const versionsSignatures = new Map<string, number>();
+export const remplacerImageSignature = async (slug: string, id: string, image: ImageSignature) => {
+  await sendJson<{ ok: true }>(
     'PUT',
     inst(slug, `prospection/signatures/${encodeURIComponent(id)}/image`),
     image,
   );
+  versionsSignatures.set(id, (versionsSignatures.get(id) ?? 0) + 1);
+};
 export const supprimerSignatureProspection = (slug: string, id: string) =>
   sendJson<{ ok: true }>(
     'DELETE',
     inst(slug, `prospection/signatures/${encodeURIComponent(id)}`),
     {},
   );
-export const urlImageSignature = (slug: string, id: string) =>
-  inst(slug, `prospection/signatures/${encodeURIComponent(id)}/image`);
+export const urlImageSignature = (slug: string, id: string) => {
+  const version = versionsSignatures.get(id);
+  return `${inst(slug, `prospection/signatures/${encodeURIComponent(id)}/image`)}${version ? `?v=${version}` : ''}`;
+};
 export const fetchTachesRelance = (slug: string) =>
   getJson<TacheRelance[]>(inst(slug, 'prospection/taches-relance'));
 export const creerCampagneRelance = (

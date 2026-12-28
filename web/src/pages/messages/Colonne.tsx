@@ -25,9 +25,10 @@ type Props = {
   ouverte: boolean;
   onFermer: () => void;
   onEcrire: () => void;
+  onSignatures: () => void;
 };
 
-export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire }: Props) {
+export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire, onSignatures }: Props) {
   const [tout, setTout] = useState(false);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -124,6 +125,16 @@ export function Colonne({ slug, vue, colonne, ouverte, onFermer, onEcrire }: Pro
         <button type="button" aria-expanded={deplie} onClick={() => setTout(!deplie)}>
           <Icon name="down" />
           <span className="mails-nom">{deplie ? 'Moins de dossiers' : 'Plus de dossiers'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onFermer();
+            onSignatures();
+          }}
+        >
+          <Icon name="signature" />
+          <span className="mails-nom">Signatures</span>
         </button>
       </div>
     </nav>
