@@ -141,7 +141,13 @@ export type ReponsePreparee = {
 
 // Compte rendu rédigé par la routine d'après la transcription ou le résumé de la réunion. Il remplit
 // le champ de l'entrée « compte rendu » : le pilote le relit, le corrige, puis l'enregistre.
-export type CompteRenduPrepare = { texte: string; prepareeLe: string; dossier?: DossierRdv };
+export type CompteRenduPrepare = {
+  texte: string;
+  prepareeLe: string;
+  dossier?: DossierRdv;
+  // Marc a écrit ou corrigé ce texte : il n'est pas à relire.
+  deMarc?: boolean;
+};
 
 // Ce que l'OS a repéré, sans IA, autour d'une visio enregistrée : le rendez-vous de l'agenda et les
 // personnes de la fiche CRM. Calculé une fois, à la préparation ; Marc le corrige avant d'acquitter.

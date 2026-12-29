@@ -44,6 +44,7 @@ import { reunionsWispr, sujets } from '../inbox/schema.js';
 import { classerEvenement } from './classement-rdv.js';
 import { plusProche, PROCHE_MS } from './reunion-rdv.js';
 import { creneauxDefinisRdv } from '../inbox/rdv-clos.js';
+import { enRedaction } from '../visio/enregistrement.js';
 
 const FUSEAU = 'Europe/Paris';
 
@@ -718,6 +719,10 @@ export async function getRendezVous(
               version: versionDe(r.compteRendu),
             }
           : null,
+        // Un texte de Marc ne sera pas remplacé : il n'y a rien à attendre.
+        enRedaction:
+          (!r.compteRendu || r.compteRenduOrigine === 'claude') && (await enRedaction(tx, r.id)),
+        notes: r.notes,
         transcript: r.transcript ? { texte: r.transcript, at: r.transcriptAt } : null,
       };
     });
@@ -892,7 +897,7 @@ export async function poserCompteRendu(
       target: [activites.instanceId, activites.source, activites.sourceId],
       set: { ...activite, updatedAt: maintenant },
     });
-  await suivreCompteRendu(tx, cr.eventId, cr.texte);
+  await suivreCompteRendu(tx, cr.eventId, cr.texte, cr.origine === 'pilote');
   await tx
     .update(propositions)
     .set({
@@ -1074,7 +1079,8 @@ export async function enregistrerCompteRendu(
       await tx
         .update(sujets)
         .set({
-          compteRenduPrepare: sql`jsonb_set(${sujets.compteRenduPrepare}, '{texte}', to_jsonb(${cr.texte}::text))`,
+          compteRenduPrepare: sql`${sujets.compteRenduPrepare}
+            || jsonb_build_object('texte', ${cr.texte}::text, 'deMarc', true)`,
           updatedAt: new Date(),
         })
         .where(eq(sujets.id, entreeId));

@@ -430,6 +430,59 @@ describe('Le compte rendu d’une visio se range tout seul', () => {
     await tx((x) => x.delete(enregistrementsVisio).where(eq(enregistrementsVisio.id, v.session)));
   });
 
+  it('la fiche montre les notes de Marc, et dit qu’un compte rendu arrive', async () => {
+    const v = await visio({ notes: 'Mes notes fictives.' });
+    const lue = async () =>
+      (await appel('GET', `rendez-vous/${encodeURIComponent(v.eventId)}`)).json<{
+        notes: string | null;
+        enRedaction: boolean;
+      }>();
+    expect(await lue()).toMatchObject({ notes: 'Mes notes fictives.', enRedaction: true });
+    await rendre(v.session, 'Compte rendu fictif.');
+    expect(await lue()).toMatchObject({ enRedaction: false });
+    // Trop court, vide, ou abandonné depuis longtemps : rien n'arrivera.
+    for (const session of [
+      { secondes: 20 },
+      { transcript: '' },
+      { statut: 'erreur' as const },
+      { finAt: new Date(Date.now() - 5 * 3_600_000) },
+    ]) {
+      const autre = await visio({}, session);
+      expect(
+        (await appel('GET', `rendez-vous/${encodeURIComponent(autre.eventId)}`)).json(),
+      ).toMatchObject({ notes: null, enRedaction: false });
+    }
+    const arrete = await visio({}, { statut: 'en_cours', commande: 'arreter', transcript: null });
+    expect(
+      (await appel('GET', `rendez-vous/${encodeURIComponent(arrete.eventId)}`)).json(),
+    ).toMatchObject({ enRedaction: true });
+  });
+
+  it('l’Inbox sait de qui est le compte rendu, et complète celui que Marc corrige', async () => {
+    const v = await visio();
+    await rendre(v.session, 'Première partie.', { relance: RELANCE });
+    const [entree] = await entrees(v.session, v.eventId);
+    expect(entree?.compteRenduPrepare).toMatchObject({ deMarc: false });
+    await tx((x) =>
+      x.update(sujets).set({ brouillon: 'Première, corrigée.' }).where(eq(sujets.id, entree!.id)),
+    );
+    await rendre(await enregistrer(v.id), 'Seconde partie.');
+    const [apres] = await entrees(v.session, v.eventId);
+    expect(apres?.brouillon).toMatch(
+      /^Première, corrigée\.\n\n— Enregistrement .*—\nSeconde partie\.$/,
+    );
+    await ecrire(v.eventId, 'Écrit par Marc.');
+    expect((await entrees(v.session, v.eventId))[0]?.compteRenduPrepare).toMatchObject({
+      texte: 'Écrit par Marc.',
+      deMarc: true,
+    });
+    const sien = await visio({ compteRendu: 'Écrit par Marc avant.' });
+    await rendre(sien.session, 'Texte de Claude.', { relance: RELANCE });
+    expect((await entrees(sien.session, sien.eventId))[0]?.compteRenduPrepare).toMatchObject({
+      deMarc: true,
+    });
+  });
+
   describe('Deux enregistrements du même rendez-vous', () => {
     const SUITE = '\n\n— Enregistrement du 06/01/2027 à 11h40 —\nSeconde partie.';
     const deux = async (suite?: object) => {

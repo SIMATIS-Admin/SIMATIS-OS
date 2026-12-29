@@ -250,6 +250,31 @@ export async function finaliserCloses(tx: Tx, relire = false): Promise<string[]>
 // Autis lancé puis arrêté aussitôt : il n'y a pas de quoi écrire un compte rendu. Un ancien Autis ne
 // dit pas combien de temps il a enregistré : l'heure de fin en tient lieu.
 export const DUREE_MIN_S = 60;
+// Au-delà, le compte rendu qu'on attendait ne viendra sans doute plus.
+const REDACTION_MAX_MS = 3 * 3_600_000;
+// Claude écrit, ou va écrire, le compte rendu d'un enregistrement de ce rendez-vous.
+export async function enRedaction(tx: Tx, rendezVousId: string): Promise<boolean> {
+  const attendus = await tx
+    .select()
+    .from(enregistrementsVisio)
+    .where(
+      and(
+        eq(enregistrementsVisio.instanceId, currentInstance),
+        eq(enregistrementsVisio.rendezVousId, rendezVousId),
+        isNull(enregistrementsVisio.resume),
+        gte(
+          sql`coalesce(${enregistrementsVisio.finAt}, ${enregistrementsVisio.dernierMorceauAt})`,
+          new Date(Date.now() - REDACTION_MAX_MS).toISOString(),
+        ),
+      ),
+    );
+  return attendus.some((s) =>
+    s.statut === 'transcrit'
+      ? Boolean(s.transcript?.trim()) && !tropCourt(s)
+      : s.statut === 'clos' || (s.statut === 'en_cours' && s.commande === 'arreter'),
+  );
+}
+
 type Duree = { secondes: number | null; debutAt: Date; finAt: Date | null };
 const mesurees = (s: Duree) =>
   s.secondes ?? (s.finAt ? (s.finAt.getTime() - s.debutAt.getTime()) / 1000 : null);

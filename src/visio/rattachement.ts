@@ -70,9 +70,7 @@ async function reprendreA(
 }
 
 const annoncee = (lignes: LigneSuite[]): SuiteAnnoncee =>
-  Object.fromEntries(
-    lignes.map(({ genre, coche: certain, ...l }) => [genre, { ...l, certain }]),
-  ) as SuiteAnnoncee;
+  Object.fromEntries(lignes.map(({ genre, coche: certain, ...l }) => [genre, { ...l, certain }]));
 
 // L'entrée qui attendait Marc parlait du premier rendez-vous. Celle de l'agenda redevient une simple
 // demande de compte rendu.

@@ -107,8 +107,9 @@ export async function poserResume(
     dossier.range = true;
   }
   const texte = range?.texte ?? resume;
+  const deMarc = range?.deMarc ?? false;
   // Le rendez-vous a déjà son entrée « compte rendu » (agenda) : le résumé s'y range, sans doublon.
-  if (await proposerResumeAuSujet(tx, s.rendezVousId, texte, dossier)) return true;
+  if (await proposerResumeAuSujet(tx, s.rendezVousId, texte, dossier, deMarc)) return true;
   const { id: sujetId } = await deposerSujet(tx, {
     type: 'compte_rendu',
     titre: `${range ? 'Suite' : 'Résumé'} de la visio : ${r?.titre ?? 'rendez-vous'}`.slice(0, 300),
@@ -123,7 +124,7 @@ export async function poserResume(
   await tx
     .update(sujets)
     .set({
-      compteRenduPrepare: { texte, prepareeLe: new Date().toISOString(), dossier },
+      compteRenduPrepare: { texte, prepareeLe: new Date().toISOString(), dossier, deMarc },
       updatedAt: new Date(),
     })
     .where(and(eq(sujets.id, sujetId), sql`${sujets.compteRenduPrepare} is null`));

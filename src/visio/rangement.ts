@@ -79,7 +79,14 @@ export async function suitUnAutre(
   return autre !== undefined;
 }
 
-export type Range = { rdvId: string; eventId: string; titre: string; texte: string };
+export type Range = {
+  rdvId: string;
+  eventId: string;
+  titre: string;
+  texte: string;
+  // Marc a écrit ce texte : celui de Claude n'a pas été rangé.
+  deMarc: boolean;
+};
 
 // Le résumé de Claude devient le compte rendu du rendez-vous, sans attendre Marc. Un texte de Marc
 // n'est jamais touché ; un second enregistrement s'ajoute dessous. Null quand c'est à Marc de
@@ -105,9 +112,14 @@ export async function rangerResume(
   if (!lu || lu.r.source === SOURCE_RDV_LIBRE) return null;
   const { s, r } = lu;
   const avant = net(r.compteRendu);
-  const range = { rdvId: r.id, eventId: r.eventId, titre: r.titre || 'Rendez-vous' };
+  const range = {
+    rdvId: r.id,
+    eventId: r.eventId,
+    titre: r.titre || 'Rendez-vous',
+    deMarc: false,
+  };
   if (avant && r.compteRenduOrigine !== 'claude' && !(await suitUnAutre(tx, s)))
-    return { ...range, texte: avant };
+    return { ...range, texte: avant, deMarc: true };
   if (await dejaCommence(tx, r.eventId, r.notes)) return null;
   // Déjà rangé tel quel, ou retouché depuis par Marc.
   if (avant && s.texteRange && (s.texteRange === resume || !avant.includes(s.texteRange)))
