@@ -238,7 +238,7 @@ describe('Fiche à côté du mail', () => {
   });
 
   it('une tâche refusée se dit dans la fenêtre, qui garde la saisie', async () => {
-    vi.mocked(createTache).mockRejectedValue(new ApiError('Le serveur ne répond pas.', 502, null));
+    vi.mocked(createTache).mockRejectedValue(new ApiError('Le serveur ne répond pas.', 502, {}));
     render(ecran());
     fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une tâche' }));
     const saisie = within(await screen.findByRole('dialog', { name: 'Nouvelle activité' }));
