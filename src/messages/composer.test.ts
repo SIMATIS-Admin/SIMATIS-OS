@@ -57,6 +57,21 @@ describe('Texte d’un mail', () => {
 });
 
 describe('Composition d’un mail', () => {
+  it('une invitation se lit comme telle dans toutes les messageries, et reste jointe', async () => {
+    const texte = await brut({
+      pieces: [
+        {
+          nom: 'invitation.ics',
+          type: 'text/calendar; charset=utf-8; method=CANCEL',
+          contenu: Buffer.from('BEGIN:VCALENDAR\r\nMETHOD:CANCEL\r\nEND:VCALENDAR\r\n'),
+        },
+      ],
+    });
+    const [avant, apres] = texte.split(/Content-Type: text\/calendar[^\r]*method=CANCEL/i);
+    expect(avant).toContain('multipart/alternative');
+    expect(apres).toContain('filename=invitation.ics');
+  });
+
   it('porte ses en-têtes, une version texte et une version HTML', async () => {
     const m = await brut({
       enReponseA: '<un@acme.example>',

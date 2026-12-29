@@ -322,6 +322,17 @@ describe('Gestes sur l’agenda', () => {
     expect(await fiche()).toMatchObject({ statut: 'rdv' });
   });
 
+  it('un rendez-vous de l’OS que l’agenda a déjà, sans que la copie le sache : pas de doublon', async () => {
+    const r = await creer({ invites: [LEA] });
+    const { eventId } = r.ligne;
+    const objets = [...f.fichiers.values()];
+    f.contenu.set('/cal/marc/', { objets, presents: null, retires: [], repere: 'r2' });
+    await t.owner.db.delete(agendaEvenements);
+    const d = await deplacer(eventId, a(6));
+    expect(f.fichiers.size).toBe(1);
+    expect(await lignes()).toMatchObject([{ id: d.id, eventId, debut: dans(6) }]);
+  });
+
   describe('prévenir', () => {
     it('proposé pour un nouvel horaire, un nouvel invité ou une annulation, sinon jamais', async () => {
       const { id, prevenir } = await creer({ invites: [LEA] });

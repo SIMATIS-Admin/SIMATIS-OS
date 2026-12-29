@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import { connexions } from '../connexions/schema.js';
 import { ajouterLien, verifierCible, type CibleRdv } from '../conversion/liens-rdv.js';
 import { contactsParEmails } from '../crm/emails.js';
 import { contacts, opportunites, rendezVous } from '../crm/schema.js';
-import type { Executor, Tx } from '../db.js';
+import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -23,24 +22,16 @@ import {
   supprimerRedaction,
   type RedactionVue,
 } from '../messages/redaction.js';
-import { mailBoites } from '../messages/schema.js';
 import { canWriteReal } from '../propositions/service.js';
-import { agendaAJour, connexionAgenda, ouvrirSelon, type AccesAgenda } from './acces.js';
+import { agendaAJour } from './acces.js';
 import { periodeDe, ranger, suivreRdvOs } from './copie.js';
-import { ecrivainIcs, type Depot } from './ecriture.js';
 import { pendantEcriture } from './ecritures.js';
+import { agendaPrincipal, mesAdresses, ouvrirEcrivain, type EcrireDeps } from './ecrivain.js';
 import { mailDe, type Changement, type Horaire } from './prevenir.js';
-import {
-  agendaEvenements,
-  agendaObjets,
-  agendas,
-  type Agenda,
-  type LigneEvenement,
-} from './schema.js';
+import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 import {
   GesteImpossible,
   ModifieAilleurs,
-  type AgendaOuvert,
   type EcrivainAgenda,
   type Fait,
   type LectureAgenda,
@@ -77,16 +68,10 @@ type Geste = {
   mail?: string;
   enCours?: boolean;
 };
-export type GestesDeps = AccesAgenda & {
-  db: Executor;
-  realWrites: boolean;
-  lots?: Lots<Geste>;
-};
+export type GestesDeps = EcrireDeps & { lots?: Lots<Geste> };
 export type Gestes = ReturnType<typeof creerGestes>;
 
 const TROP_TARD = 'Il est trop tard pour annuler ce changement ici.';
-const COUPEES =
-  'Les écritures réelles sont coupées dans les paramètres de cet espace : cet agenda ne se modifie pas depuis l’OS.';
 const DANS_L_OS = 'dans-l-os';
 
 type Visible = Pick<LigneEvenement, 'titre' | 'debut' | 'fin' | 'journee' | 'lieu' | 'description'>;
@@ -120,25 +105,6 @@ async function agendaDe(tx: Tx, id: string): Promise<Agenda | undefined> {
   return a;
 }
 
-async function agendaPrincipal(tx: Tx): Promise<Agenda | undefined> {
-  const c = await connexionAgenda(tx);
-  if (!c) return undefined;
-  const miens = await tx
-    .select()
-    .from(agendas)
-    .where(
-      and(
-        eq(agendas.instanceId, currentInstance),
-        eq(agendas.fournisseur, c.fournisseur === 'infomaniak-agenda' ? 'infomaniak' : 'google'),
-        eq(agendas.sorte, 'moi'),
-        eq(agendas.droits, 'modification'),
-        isNull(agendas.supprimeLe),
-      ),
-    )
-    .orderBy(asc(agendas.nom));
-  return miens.find((a) => a.principal) ?? miens[0];
-}
-
 // Pour les rendez-vous qu'aucun fournisseur ne peut recevoir.
 async function agendaDansLOs(tx: Tx): Promise<Agenda> {
   const [a] = await tx
@@ -167,22 +133,6 @@ async function ficheDe(tx: Tx, eventId: string | null): Promise<Fiche | null> {
     .from(rendezVous)
     .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, eventId)));
   return r ?? null;
-}
-
-async function mesAdresses(tx: Tx): Promise<string[]> {
-  const boites = await tx
-    .select({ adresse: mailBoites.adresse, alias: mailBoites.alias })
-    .from(mailBoites)
-    .where(eq(mailBoites.instanceId, currentInstance));
-  const [c] = await tx
-    .select({ reglages: connexions.reglages })
-    .from(connexions)
-    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
-  const duCompte = c?.reglages.adresses;
-  return [
-    ...boites.flatMap((b) => [b.adresse, ...b.alias]),
-    ...(Array.isArray(duCompte) ? (duCompte as string[]) : []),
-  ].map((a) => a.toLowerCase());
 }
 
 async function connus(tx: Tx, invites: Personne[]): Promise<Map<string, Contact & { id: string }>> {
@@ -242,29 +192,6 @@ async function liensDuClient(tx: Tx, choisis: Liens, contactIds: string[]) {
   return liens;
 }
 
-// Les fichiers d'un agenda de l'OS sont ceux de la copie : elle les écrit en rangeant le geste.
-function depotDansLOs(db: Executor, instance: Instance, agenda: Agenda): Depot {
-  const lire: Depot['lire'] = (cle) =>
-    withInstance(db, instance.id, async (tx) => {
-      const [o] = await tx
-        .select({ cle: agendaObjets.cle, version: agendaObjets.version, ics: agendaObjets.ics })
-        .from(agendaObjets)
-        .where(and(eq(agendaObjets.agendaId, agenda.id), eq(agendaObjets.cle, cle)));
-      return o ?? null;
-    });
-  const verifier = async (cle: string, version: string | null) => {
-    if (((await lire(cle))?.version ?? null) !== version) throw new ModifieAilleurs();
-  };
-  return {
-    lire,
-    async poser(cle, ics, version) {
-      await verifier(cle, version);
-      return { cle, ics, version: randomUUID() };
-    },
-    retirer: verifier,
-  };
-}
-
 const horaireChange = (a: Horaire, b: Horaire) =>
   a.debut.getTime() !== b.debut.getTime() ||
   a.fin.getTime() !== b.fin.getTime() ||
@@ -273,19 +200,6 @@ const horaireChange = (a: Horaire, b: Horaire) =>
 export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acces }: GestesDeps) {
   const dans = <T>(i: Instance, fn: (tx: Tx) => Promise<T>) => withInstance(db, i.id, fn);
 
-  async function ouvrir(
-    instance: Instance,
-    agenda: Agenda,
-  ): Promise<EcrivainAgenda & Partial<Pick<AgendaOuvert, 'lire'>>> {
-    if (agenda.droits !== 'modification')
-      throw new GesteImpossible('Cet agenda ne se modifie pas : il est en lecture seule.');
-    if (agenda.fournisseur === 'os') return ecrivainIcs(depotDansLOs(db, instance, agenda));
-    if (!canWriteReal(instance, realWrites)) throw new GesteImpossible(COUPEES);
-    const c = await dans(instance, connexionAgenda);
-    if (!c) throw new GesteImpossible('Aucun agenda n’est branché. Voyez Paramètres > Connexions.');
-    return (acces.ouvrir ?? ouvrirSelon(acces))(instance, c);
-  }
-
   // Chez le fournisseur d'abord, puis dans la copie. S'il refuse, rien ne change dans l'OS.
   async function ecrire<T>(
     instance: Instance,
@@ -293,7 +207,7 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
     chezLui: (e: EcrivainAgenda) => Promise<LectureAgenda | 'relire'>,
     ensuite: (tx: Tx) => Promise<T>,
   ): Promise<T> {
-    const ouvert = await ouvrir(instance, agenda);
+    const ouvert = await ouvrirEcrivain({ db, realWrites, ...acces }, instance, agenda);
     try {
       return await pendantEcriture(agenda.id, async () => {
         const lecture = await chezLui(ouvert);
@@ -475,21 +389,25 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
     if (!vu || empreinte(vu.e) !== version) throw new ModifieAilleurs();
     return vu;
   }
-  // Un rendez-vous de l'OS qui n'est dans aucun agenda.
+  // Un rendez-vous de l'OS que la copie ne connaît pas. L'agenda l'a peut-être déjà : il est relu
+  // d'abord, pour ne pas l'y mettre deux fois.
   async function regardeFiche(instance: Instance, eventId: string, version: string) {
-    const fiche = await dans(instance, async (tx) => {
-      const copies = await tx.$count(
-        agendaEvenements,
-        and(
-          eq(agendaEvenements.instanceId, currentInstance),
-          eq(agendaEvenements.idOs, eventId),
-          isNull(agendaEvenements.supprimeLe),
-        ),
-      );
-      return copies > 0 ? null : ficheDe(tx, eventId);
-    });
+    const fiche = await dans(instance, (tx) => ficheDe(tx, eventId));
     if (!fiche || empreinte(visibleDe(fiche)) !== version) throw new ModifieAilleurs();
-    return fiche;
+    await relire(instance);
+    const [copie] = await dans(instance, (tx) =>
+      tx
+        .select()
+        .from(agendaEvenements)
+        .where(
+          and(
+            eq(agendaEvenements.instanceId, currentInstance),
+            eq(agendaEvenements.idOs, eventId),
+            isNull(agendaEvenements.supprimeLe),
+          ),
+        ),
+    );
+    return { fiche, copie };
   }
   const porteeDe = (e: LigneEvenement, portee: Vu['portee']) =>
     portee === 'tout' || !e.occurrence ? ('tout' as const) : { occurrence: e.occurrence };
@@ -533,7 +451,9 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
           }
         : voulue;
       if (id.startsWith('os:')) {
-        const fiche = await regardeFiche(instance, id, version);
+        const { fiche, copie } = await regardeFiche(instance, id, version);
+        if (copie)
+          return this.modifier(instance, copie.id, { version: empreinte(copie), portee, saisie });
         const { debut, fin, titre, lieu, lienVisio } = visibleDe(fiche);
         return creerDans(
           instance,
@@ -592,7 +512,8 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
 
     async supprimer(instance: Instance, id: string, { version, portee }: Vu): Promise<Resultat> {
       if (id.startsWith('os:')) {
-        const fiche = await regardeFiche(instance, id, version);
+        const { fiche, copie } = await regardeFiche(instance, id, version);
+        if (copie) return this.supprimer(instance, copie.id, { version: empreinte(copie), portee });
         return dans(instance, async (tx) => {
           await tx
             .update(rendezVous)
