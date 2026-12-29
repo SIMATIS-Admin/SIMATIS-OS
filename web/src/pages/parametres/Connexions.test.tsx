@@ -234,7 +234,8 @@ describe('Paramètres > Connexions', () => {
     avecGoogle = true;
     render(<Connexions slug="helioval" />);
     expect(await screen.findByText(/sans signature/)).toBeTruthy();
-    expect(screen.getByText(/Aucun envoi direct/)).toBeTruthy();
+    expect(screen.getByText(/L’OS envoie un mail à votre clic/)).toBeTruthy();
+    expect(screen.queryByText(/Aucun envoi direct/)).toBeNull();
     fireEvent.change(screen.getByDisplayValue('12 mois'), { target: { value: '24' } });
     await waitFor(() =>
       expect(calls.some((c) => c.url.endsWith('/connexions/messagerie'))).toBe(true),
@@ -308,7 +309,7 @@ describe('Paramètres > Connexions', () => {
       method: 'POST',
       body: { email: 'marc@pilote.example', motDePasse: 'bon-fictif' },
     });
-    expect(screen.getByText(/vous envoyez depuis votre messagerie Infomaniak/)).toBeTruthy();
+    expect(screen.getByText(/ajoutez la vôtre avant d'envoyer/)).toBeTruthy();
     expect(screen.getByText(/l'agenda se branche à part/)).toBeTruthy();
     expect(screen.getByText('Connecter le compte Google')).toBeTruthy();
 
