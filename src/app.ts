@@ -36,6 +36,7 @@ import { registerGestionRoutes } from './gestion/routes.js';
 import { registerProspectionRoutes } from './prospection/routes.js';
 import { registerSalesnavRoutes } from './salesnav/routes.js';
 import { registerInboxRoutes } from './inbox/routes.js';
+import { registerAgendaRoutes } from './agenda/routes.js';
 import { taireErreurs } from './messages/erreurs.js';
 import { registerGestesRoutes } from './messages/gestes.routes.js';
 import { registerClaudeMailRoutes } from './messages/claude.routes.js';
@@ -72,6 +73,8 @@ export type AppDeps = {
   mailsDir?: string | null;
   googleFetch?: FetchLike;
   imapServeur?: Pick<CompteImap, 'host' | 'port' | 'secure'>;
+  // Un autre serveur d'agendas que celui d'Infomaniak (essais).
+  agendaServeur?: string;
   // Test de VMA : site et jeton des invitations ; null ou absent = non configuré.
   vma?: { url: string; token: string } | null;
   // Plan d'action, mode dégradé : site qui reçoit les pages des plans ; null ou absent = non configuré.
@@ -119,6 +122,7 @@ export function buildApp({
   mailsDir = null,
   googleFetch,
   imapServeur,
+  agendaServeur,
   vma = null,
   sitePlan = null,
   relais = null,
@@ -138,6 +142,7 @@ export function buildApp({
   registerLimitesIARoutes(app, limitesIAFile);
   const reconnexion = demandeReconnexion();
   registerApi(app, { db, secretsDir, realWrites, googleFetch, imapServeur, reconnexion });
+  registerAgendaRoutes(app, { db, secretsDir, agendaServeur });
   registerBaseVivanteRoutes(app, { db, secretsDir, realWrites, googleFetch });
   if (transfertDb) registerTransfertRoutes(app, { db, transfertDb });
   registerVmaRoutes(app, { db, connexionDeps: { secretsDir, realWrites }, vma });

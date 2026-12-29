@@ -2849,6 +2849,7 @@ export function registerApi(
     gmail: 'GOOGLE_REFRESH_TOKEN',
     'google-agenda': 'GOOGLE_REFRESH_TOKEN',
     infomaniak: 'IMAP_PASSWORD',
+    'infomaniak-agenda': 'INFOMANIAK_AGENDA_MDP',
   };
   app.get<SlugParams>(
     '/api/i/:slug/connexions',
