@@ -36,7 +36,8 @@ import { MenuPlus } from './MenuPlus.js';
 import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
 import { estCleSeance, heureLisible, jourEnLettres, simulee, verifier } from './outils.js';
 import { phrase, type Geste } from './phrase.js';
-import { Semaine } from './Semaine.js';
+import { Message } from './Message.js';
+import { adresseSemaine } from './Semaine.js';
 import { useJour } from './useJour.js';
 
 // Une information de second rang, ouverte depuis « Plus ». Son contenu ne se charge qu'à l'ouverture.
@@ -107,8 +108,6 @@ export function Aujourdhui({
   );
   const [ajout, setAjout] = useState('');
   const [fenetre, setFenetre] = useState<string | null>(null);
-  // Fenêtre de la semaine : le lundi à valider, ou '' pour la semaine suivante.
-  const [semaine, setSemaine] = useState<string | null>(null);
   const [mission, setMission] = useState<CandidatCockpit | null>(null);
   const { bilan, alerte: routinesBloquees } = useBilanRoutines(slug);
 
@@ -290,7 +289,7 @@ export function Aujourdhui({
           {
             texte: `Semaine du ${jourEnLettres(lundi, { day: 'numeric', month: 'long' })} à valider`,
             action: 'Valider la semaine',
-            agir: () => setSemaine(lundi),
+            lien: adresseSemaine(slug, lundi),
           },
         ]
       : []),
@@ -428,7 +427,7 @@ export function Aujourdhui({
     return c ? [{ titre: c.titre, agir: () => setFenetre(id) }] : [];
   };
   const menu = [
-    { titre: 'Planifier la semaine', agir: () => setSemaine('') },
+    { titre: 'Ma semaine', agir: () => (location.hash = adresseSemaine(slug)) },
     { titre: 'Trier les tâches anciennes', agir: () => ouvrirTri(slug) },
     ...['relances', 'commercial', 'activite', 'temps', 'prospection', 'missions'].flatMap(entree),
     ...['enregistrements', 'mandat'].flatMap(entree),
@@ -549,9 +548,9 @@ export function Aujourdhui({
                 <h3 id="aj-a-faire" ref={titreAFaire} tabIndex={-1}>
                   À faire vous-même
                 </h3>
-                <button type="button" className="aj-lien" onClick={() => setSemaine('')}>
-                  Planifier la semaine
-                </button>
+                <a className="aj-lien" href={adresseSemaine(slug)}>
+                  Ma semaine
+                </a>
               </header>
               <div className="aj-panneau">
                 {priorites.length > 0 && <ul>{priorites.map((l) => ligne(l))}</ul>}
@@ -607,41 +606,20 @@ export function Aujourdhui({
         </div>
       )}
 
-      {/* Toujours présente, pour que le lecteur d'écran annonce le texte qui y arrive. */}
-      <div
-        className={`aj-message${message ? ' visible' : ''}`}
-        onMouseEnter={() => setMessageTenu(true)}
-        onMouseLeave={() => setMessageTenu(false)}
-        onFocus={() => setMessageTenu(true)}
-        onBlur={() => setMessageTenu(false)}
-      >
-        <span role="status">{message?.texte}</span>
-        {message?.annuler && (
-          <button
-            type="button"
-            onClick={() => {
-              const { annuler } = message;
-              setMessageTenu(false);
-              if (annuler) void agir('annuler', annuler);
-            }}
-          >
-            Annuler
-          </button>
-        )}
-      </div>
+      <Message
+        message={message}
+        onTenir={setMessageTenu}
+        onAnnuler={() => {
+          const annuler = message?.annuler;
+          setMessageTenu(false);
+          if (annuler) void agir('annuler', annuler);
+        }}
+      />
 
       {ouverte && (
         <Fenetre titre={ouverte.titre} large={ouverte.large ?? false} onFermer={fermerFenetre}>
           {ouverte.contenu}
         </Fenetre>
-      )}
-      {semaine !== null && (
-        <Semaine
-          slug={slug}
-          {...(semaine ? { lundi: semaine } : {})}
-          onValide={() => void relire().catch(() => undefined)}
-          onFermer={() => setSemaine(null)}
-        />
       )}
       {mission && (
         <ConfierMission

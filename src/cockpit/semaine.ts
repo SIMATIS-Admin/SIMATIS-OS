@@ -75,6 +75,8 @@ export type PropositionSemaine = {
   lundi: string;
   jours: (JourPlanifiable & { prevuMinutes: number })[];
   taches: TacheProposee[];
+  // Tâches ordinaires mises de côté depuis cette semaine : elles n'ont plus de date.
+  deCote?: { slug: string; id: string }[];
   genereAt: string;
 };
 
@@ -83,6 +85,9 @@ export function lundiProchain(jour: string): string {
   const w = new Date(`${jour}T12:00:00Z`).getUTCDay(); // 0 = dimanche
   return decaler(jour, (8 - w) % 7 || 7);
 }
+
+// Le lundi de la semaine où tombe `jour`, dimanche compris.
+export const lundiDe = (jour: string) => decaler(lundiProchain(jour), -7);
 
 export const joursOuvres = (lundi: string): string[] =>
   [0, 1, 2, 3, 4].map((n) => decaler(lundi, n));
@@ -93,15 +98,15 @@ export function prioriteDe(texte: string | null | undefined): number | null {
   return n === undefined ? null : Number(n);
 }
 
-// Minutes que les tâches des plans peuvent prendre ce jour : les heures de travail moins les
-// rendez-vous (chevauchements comptés une fois, ce qui dépasse les heures ignoré), puis la part
-// réservée aux plans.
-export function capaciteDuJour(
+// Minutes de travail libres ce jour : les heures de travail, à partir de maintenant le jour même,
+// moins les rendez-vous (chevauchements comptés une fois, ce qui dépasse les heures ignoré).
+export function libreDuJour(
   jour: string,
   heures: { debut: string; fin: string },
   rendezVous: { debut: Date; fin: Date }[],
+  maintenant: Date,
 ): number {
-  const debut = zoned(jour, heures.debut, FUSEAU).getTime();
+  const debut = Math.max(zoned(jour, heures.debut, FUSEAU).getTime(), maintenant.getTime());
   const fin = zoned(jour, heures.fin, FUSEAU).getTime();
   const bornes = rendezVous
     .map((r) => ({ d: Math.max(r.debut.getTime(), debut), f: Math.min(r.fin.getTime(), fin) }))
@@ -117,9 +122,13 @@ export function capaciteDuJour(
     }
   }
   if (courant) occupe += courant.f - courant.d;
-  const libre = Math.max(0, (fin - debut - occupe) / MINUTE);
-  return Math.floor(libre * PART_PLANS);
+  return Math.floor(Math.max(0, (fin - debut - occupe) / MINUTE));
 }
+
+// Ce que les actions des plans peuvent encore prendre : leur part du temps libre, moins ce que le
+// jour porte déjà.
+export const placePourLesPlans = (libre: number, dejaPris: number) =>
+  Math.max(0, Math.floor(libre * PART_PLANS) - dejaPris);
 
 // Retards d'abord, puis la priorité du chantier (sans priorité en dernier), puis l'échéance la plus
 // proche (sans échéance en dernier). Le tri est stable : à égalité, l'ordre d'arrivée est gardé.
@@ -224,4 +233,39 @@ export function proposerSemaine(e: {
     taches,
     genereAt: e.maintenant.toISOString(),
   };
+}
+
+// Le jour de chaque tâche ordinaire. Elle reste à sa date si elle y tient ; sinon elle glisse au
+// jour suivant qui a de la place, à défaut au plus proche avant. Une heure fixée ne bouge
+// pas. Rien n'est perdu : faute de place partout, la tâche garde sa date et son jour déborde.
+export function placerTaches({
+  jours,
+  taches,
+}: {
+  // `ouvert` : ni un congé, ni un jour passé.
+  jours: { jour: string; ouvert: boolean; libre: number }[];
+  taches: { id: string; jour: string; echeance: Date; minutes: number; fixe: boolean }[];
+}): Map<string, string> {
+  const ouverts = jours.filter((j) => j.ouvert);
+  const reste = new Map(ouverts.map((j) => [j.jour, j.libre]));
+  const places = new Map<string, string>();
+  const ordre = [...taches].sort(
+    (a, b) =>
+      Number(b.fixe) - Number(a.fixe) ||
+      a.echeance.getTime() - b.echeance.getTime() ||
+      (a.id < b.id ? -1 : 1),
+  );
+  for (const { id, jour, minutes, fixe } of ordre) {
+    const apres = ouverts.filter((j) => j.jour >= jour);
+    const avant = ouverts.filter((j) => j.jour < jour).reverse();
+    const cible = fixe
+      ? jour
+      : ([...apres, ...avant].find((j) => (reste.get(j.jour) ?? 0) >= minutes)?.jour ??
+        apres[0]?.jour ??
+        avant[0]?.jour ??
+        jour);
+    places.set(id, cible);
+    reste.set(cible, (reste.get(cible) ?? 0) - minutes);
+  }
+  return places;
 }

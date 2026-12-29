@@ -5138,7 +5138,7 @@ export type TriCockpit = {
   }[];
   aRegarder: TacheATrier[];
 };
-type DateDAvant = TacheVisee & { echeance: string; choisie: boolean };
+export type DateDAvant = TacheVisee & { echeance: string | null; choisie: boolean };
 const cockpitTri = (slug: string, path = '') => inst(slug, `cockpit/anciennes${path}`);
 export const fetchTri = (slug: string) => getJson<TriCockpit>(cockpitTri(slug));
 export const deciderTri = (
@@ -5151,52 +5151,73 @@ export const annulerTri = (slug: string, taches: DateDAvant[]) =>
 // --- Fin du bloc Cockpit : programme du jour ---
 
 // --- Cockpit : semaine à planifier (routes de src/cockpit/routes.ts) ---
-// Miroir de PropositionSemaine (src/cockpit/semaine.ts) et SemaineDuCockpit (semaine-service.ts).
-export type TacheSemaine = {
-  id: string;
-  // null : un point de pilotage ou une mission à confier, qui n'est liée à aucune action du plan.
-  actionId: string | null;
-  genre?: 'pilotage' | 'mission';
-  mandat: string;
-  mandatNom: string;
-  ref: string;
-  titre: string;
-  minutes: number;
-  // null : la tâche ne tient pas dans la semaine (surcharge).
-  jour: string | null;
-  retard: boolean;
-  // Fin prévue de l'action dans le plan (absente des propositions enregistrées avant le report).
-  fin?: string | null;
-  tacheId?: string;
-};
+// Miroir de SemaineDuCockpit (src/cockpit/semaine-service.ts).
 export type JourSemaine = {
   jour: string;
+  // Un mandat où le pilote est présent, sinon Mon activité.
   espace: string;
   espaceNom: string;
-  capaciteMinutes: number;
-  prevuMinutes: number;
+  off: boolean;
+  passe: boolean;
+  libreMinutes: number;
+  rdv: { titre: string; debut: string; lien: string }[];
+  mails: { n: number; minutes: number };
+};
+export type TacheSemaine = {
+  id: string;
+  espace: string;
+  nom: string;
+  titre: string;
+  minutes: number;
+  // null : pas cette semaine.
+  jour: string | null;
+  // Sa date actuelle, quand elle s'affiche un autre jour.
+  prevue?: string;
+  // Heure fixée par le pilote.
+  heure?: string;
+  retard: boolean;
+  fiche?: string;
+  // Action d'un plan, tant que sa tâche n'existe pas. `actionId` null : un point de pilotage ou une
+  // mission à confier, donc rien à reporter auprès du client.
+  plan?: {
+    actionId: string | null;
+    genre?: 'pilotage' | 'mission';
+    ref: string;
+    fin: string | null;
+  };
 };
 export type SemaineCockpit = {
   lundi: string;
   statut: 'proposee' | 'validee';
-  proposition: { lundi: string; jours: JourSemaine[]; taches: TacheSemaine[]; genereAt: string };
   agenda: 'ok' | 'non_configure' | 'erreur';
   valideeLe: string | null;
+  jours: JourSemaine[];
+  taches: TacheSemaine[];
 };
 const cockpitSemaine = (slug: string, path = '') => inst(slug, `cockpit/semaine${path}`);
-// Sans `lundi`, la semaine qui suit celle d'aujourd'hui.
+// Sans `lundi`, la semaine du prochain jour travaillé.
 export const fetchSemaineCockpit = (slug: string, lundi?: string) =>
   getJson<SemaineCockpit>(
     `${cockpitSemaine(slug)}${lundi ? `?lundi=${encodeURIComponent(lundi)}` : ''}`,
   );
-export const recalculerSemaine = (slug: string, lundi: string) =>
-  sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/recalculer'), { lundi });
-// `taches` : le jour final de chaque tâche (null = laissée de côté) et sa durée si elle a changé.
+// `taches` : le jour final de chacune (null = pas cette semaine) et sa durée si elle a changé.
 export const validerSemaine = (
   slug: string,
   lundi: string,
   taches: { id: string; jour: string | null; minutes?: number }[],
 ) => sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/valider'), { lundi, taches });
+// Dans une semaine validée, chaque changement s'écrit tout de suite ; `avant` sert à l'annuler.
+export const changerSemaine = (
+  slug: string,
+  changement: { lundi: string; id: string; jour?: string | null; minutes?: number },
+) =>
+  sendJson<{ semaine: SemaineCockpit; avant: DateDAvant[] }>(
+    'POST',
+    cockpitSemaine(slug, '/changer'),
+    changement,
+  );
+export const annulerSemaine = (slug: string, lundi: string, taches: DateDAvant[]) =>
+  sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/annuler'), { lundi, taches });
 // --- Fin du bloc Cockpit : semaine à planifier ---
 
 // --- Cockpit : réglages de l'objectif (routes de src/cockpit/routes.ts) ---

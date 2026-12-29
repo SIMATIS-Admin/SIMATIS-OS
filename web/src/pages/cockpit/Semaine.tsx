@@ -1,417 +1,446 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  annulerSemaine,
+  changerSemaine,
   fetchSemaineCockpit,
-  recalculerSemaine,
   validerSemaine,
   type JourSemaine,
   type SemaineCockpit,
   type TacheSemaine,
 } from '../../api.js';
-import { Icon } from '../../icons.js';
-import { Fenetre } from '../Fenetre.js';
+import { jourParis } from '../taches/creneaux.js';
+import { EnTete } from './EnTete.js';
+import { nomCourt } from './journee.js';
+import { Message } from './Message.js';
+import { MessageACopier } from './MessageACopier.js';
+import {
+  arrondir,
+  duree,
+  heureLisible,
+  insecable,
+  jourEnLettres,
+  pluriel,
+  raisonDe,
+} from './outils.js';
 
-const duree = (minutes: number) => {
-  if (minutes < 60) return `${minutes} min`;
-  const reste = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
-};
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-// Les jours sont des dates sans heure : on les lit à midi UTC pour que le fuseau du navigateur ne
-// les décale jamais.
-const formater = (jour: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(`${jour}T12:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', ...options });
-const jourLong = (jour: string) =>
-  formater(jour, { weekday: 'long', day: 'numeric', month: 'long' });
-
-function titreSemaine(jours: JourSemaine[]) {
-  const [premier, dernier] = [jours[0], jours[jours.length - 1]];
-  if (!premier || !dernier) return 'Semaine';
-  const debut = formater(premier.jour, {
-    day: 'numeric',
-    ...(premier.jour.slice(5, 7) === dernier.jour.slice(5, 7) ? {} : { month: 'long' }),
-  });
-  return `Semaine du ${debut} au ${formater(dernier.jour, { day: 'numeric', month: 'long' })}`;
-}
+// Sans lundi, la semaine du prochain jour travaillé.
+export const adresseSemaine = (slug: string, lundi = 'prochaine') =>
+  `#/${slug}/cockpit/semaine/${lundi}`;
 
 const decaler = (jour: string, n: number) => {
   const d = new Date(`${jour}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
+const s = (n: number) => (n > 1 ? 's' : '');
+const jourCourt = (jour: string) => jourEnLettres(jour, { weekday: 'long', day: 'numeric' });
+const majuscule = (texte: string) => texte.charAt(0).toUpperCase() + texte.slice(1);
+const jourMois = (jour: string) => jourEnLettres(jour, { day: 'numeric', month: 'long' });
 
-// Le message qui propose au client de décaler une action de son plan. L'OS ne l'envoie jamais :
-// Marc le relit, l'ajuste et l'envoie lui-même.
-function messageDeReport(t: TacheSemaine, lundi: string) {
+// « 4 au 8 janvier », « 28 décembre au 1er janvier ».
+const etendue = (lundi: string) => {
   const vendredi = decaler(lundi, 4);
   const memeMois = lundi.slice(5, 7) === vendredi.slice(5, 7);
-  const cette = `${formater(lundi, memeMois ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} au ${formater(vendredi, { day: 'numeric', month: 'long' })}`;
-  const prevue = t.fin
-    ? ` Elle était prévue pour le ${formater(t.fin, { day: 'numeric', month: 'long' })} : je`
-    : ' Je';
-  return [
+  return `${memeMois ? jourEnLettres(lundi, { day: 'numeric' }) : jourMois(lundi)} au ${jourMois(vendredi)}`;
+};
+
+const nomDuRdv = (titre: string) => {
+  const { nom, motif } = nomCourt(titre);
+  return [nom, motif].filter(Boolean).join(', ');
+};
+
+// Le message qui propose au client de décaler une action de son plan.
+const messageDeReport = (titre: string, plan: NonNullable<TacheSemaine['plan']>, lundi: string) =>
+  [
     'Bonjour,',
     '',
-    `Je ne pourrai pas mener l’action « ${t.titre} » (réf. ${t.ref}) la semaine du ${cette}.${prevue} vous propose de la décaler à la semaine du ${formater(decaler(lundi, 7), { day: 'numeric', month: 'long' })}. Dites-moi si cela vous convient.`,
+    `Je ne pourrai pas mener l’action « ${titre} » (réf. ${plan.ref}) la semaine du ${etendue(lundi)}.${
+      plan.fin ? ` Elle était prévue pour le ${jourMois(plan.fin)} : je` : ' Je'
+    } vous propose de la décaler à la semaine du ${jourMois(decaler(lundi, 7))}. Dites-moi si cela vous convient.`,
     '',
     'Bien cordialement',
   ].join('\n');
-}
 
-function ReportClient({ tache, lundi }: { tache: TacheSemaine; lundi: string }) {
-  const [texte, setTexte] = useState(() => messageDeReport(tache, lundi));
-  const [copie, setCopie] = useState(false);
-  return (
-    <details className="sem-report">
-      <summary>Préparer un message de report au client</summary>
-      <textarea
-        aria-label={`Message de report : ${tache.titre}`}
-        value={texte}
-        rows={7}
-        onChange={(e) => setTexte(e.target.value)}
-      />
-      <div className="sem-report-pied">
-        <span className="muted">L’OS n’envoie rien : copiez ce message dans votre messagerie.</span>
-        <button
-          type="button"
-          className="btn sm"
-          onClick={() =>
-            void navigator.clipboard.writeText(texte).then(
-              () => setCopie(true),
-              () => setCopie(false),
-            )
-          }
-        >
-          {copie ? 'Copié' : 'Copier'}
-        </button>
-      </div>
-    </details>
-  );
-}
+// Les durées proposées ; une durée hors de la liste reste sélectionnable.
+const DUREES = [5, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
+const dureesAvec = (minutes: number) => [...new Set([...DUREES, minutes])].sort((a, b) => a - b);
 
-// Les durées proposées au choix ; une durée hors liste (celle de la proposition) reste sélectionnable.
-const DUREES = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
-
-const LIBELLE_NON_PLACE = 'Laisser de côté';
-
-// Le choix de chaque tâche : son jour dans la semaine, ou null (laissée de côté). Il part de la
-// proposition et c'est lui qui est envoyé à la validation.
-type Choix = Record<string, string | null>;
-const choixInitial = (s: SemaineCockpit): Choix =>
-  Object.fromEntries(s.proposition.taches.map((t) => [t.id, t.jour]));
-
-function LigneTache({
-  tache,
-  jours,
-  valeur,
-  minutes,
-  lecture,
-  plusieursMandats,
-  onChange,
+function Carte({
+  t,
+  chezMoi,
+  lundi,
+  ouverts,
+  occupe,
+  onJour,
   onDuree,
 }: {
-  tache: TacheSemaine;
-  jours: JourSemaine[];
-  valeur: string | null;
-  minutes: number;
-  lecture: boolean;
-  plusieursMandats: boolean;
-  onChange: (jour: string | null) => void;
+  t: TacheSemaine & { jour: string };
+  chezMoi: boolean;
+  lundi: string;
+  ouverts: JourSemaine[];
+  occupe: boolean;
+  onJour: (jour: string | null) => void;
   onDuree: (minutes: number) => void;
 }) {
+  const jours = ouverts.map((j) => j.jour);
+  const detail = [
+    chezMoi ? null : t.nom,
+    t.heure ? `à ${heureLisible(t.heure)}` : null,
+    t.retard ? 'en retard' : null,
+    t.prevue && t.prevue !== t.jour
+      ? t.prevue >= lundi
+        ? `prévue ${jourEnLettres(t.prevue, { weekday: 'long' })}`
+        : `prévue le ${jourMois(t.prevue)}`
+      : null,
+  ].filter(Boolean);
   return (
-    <li className="sem-tache">
-      <span className="sem-tache-texte">
-        <span className="sem-tache-titre">
-          <span className="muted">{tache.ref}</span> {tache.titre}
-        </span>
-        <span className="muted sem-tache-meta">
-          {[plusieursMandats ? tache.mandatNom : null, lecture ? duree(minutes) : null]
-            .filter(Boolean)
-            .join(' · ')}
-          {tache.retard && (
-            <span className="sem-retard">{plusieursMandats || lecture ? ' · ' : ''}en retard</span>
-          )}
-        </span>
-      </span>
-      {lecture ? (
-        <span className="muted">{tache.tacheId ? 'Tâche créée' : 'Laissée de côté'}</span>
+    <li data-tache={t.id}>
+      {t.fiche ? (
+        <a className="aj-titre" href={t.fiche}>
+          {t.titre}
+        </a>
       ) : (
-        <span className="sem-tache-controles">
-          <select
-            aria-label={`Durée de la tâche : ${tache.titre}`}
-            value={minutes}
-            onChange={(e) => onDuree(Number(e.target.value))}
-          >
-            {(DUREES.includes(minutes) ? DUREES : [...DUREES, minutes].sort((x, y) => x - y)).map(
-              (d) => (
-                <option key={d} value={d}>
-                  {duree(d)}
-                </option>
-              ),
-            )}
-          </select>
-          <select
-            aria-label={`Jour de la tâche : ${tache.titre}`}
-            value={valeur ?? ''}
-            onChange={(e) => onChange(e.target.value || null)}
-          >
-            {jours.map((j) => (
-              <option key={j.jour} value={j.jour}>
-                {formater(j.jour, { weekday: 'long', day: 'numeric' })}
-              </option>
-            ))}
-            <option value="">{LIBELLE_NON_PLACE}</option>
-          </select>
-        </span>
+        <span className="aj-titre">{t.titre}</span>
       )}
+      {detail.length > 0 && <p>{insecable(detail.join(', '))}</p>}
+      <div className="aj-reglages">
+        <select
+          aria-label={`Durée : ${t.titre}`}
+          value={t.minutes}
+          disabled={occupe}
+          onChange={(e) => onDuree(Number(e.target.value))}
+        >
+          {dureesAvec(t.minutes).map((m) => (
+            <option key={m} value={m}>
+              {duree(m)}
+            </option>
+          ))}
+        </select>
+        <select
+          data-jour
+          aria-label={`Jour : ${t.titre}`}
+          value={t.jour}
+          disabled={occupe}
+          onChange={(e) => onJour(e.target.value || null)}
+        >
+          {(jours.includes(t.jour) ? jours : [...jours, t.jour].sort()).map((j) => (
+            <option key={j} value={j}>
+              {jourCourt(j)}
+            </option>
+          ))}
+          <option value="">Pas cette semaine</option>
+        </select>
+      </div>
     </li>
   );
 }
 
-// Valider la semaine suivante : l'OS propose les tâches des plans d'action et leurs jours, le pilote
-// déplace ce qu'il veut, puis valide. Rien n'existe avant la validation.
-export function Semaine({
-  slug,
-  lundi,
-  onValide,
-  onFermer,
-}: {
-  slug: string;
-  // Sans lundi, la semaine qui suit celle d'aujourd'hui.
-  lundi?: string;
-  onValide?: () => void;
-  onFermer: () => void;
-}) {
+const charge = ({ off, passe, libreMinutes: libre }: JourSemaine, prevu: number) => {
+  if (off && prevu === 0) return 'Congé';
+  if (passe && prevu === 0) return 'Passé';
+  const libres = `${duree(libre)} libre${pluriel(libre)}`;
+  if (prevu === 0) return libres;
+  const trop = prevu > libre ? ', c’est trop' : '';
+  return `${off ? 'Congé, ' : ''}${duree(prevu)} prévue${pluriel(prevu)} sur ${libres}${trop}`;
+};
+
+// La semaine en cinq colonnes. Avant la validation, déplacer ne change que l'écran ; ensuite, chaque
+// déplacement s'écrit et s'annule.
+export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
   const [semaine, setSemaine] = useState<SemaineCockpit | null>(null);
-  const [choix, setChoix] = useState<Choix>({});
-  // Les durées changées par le pilote ; les autres gardent celle de la proposition.
+  const [choix, setChoix] = useState<Record<string, string | null>>({});
   const [durees, setDurees] = useState<Record<string, number>>({});
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [message, setMessage] = useState<{
+    texte: string;
+    annuler?: () => Promise<SemaineCockpit>;
+  } | null>(null);
+  const page = useRef<HTMLElement>(null);
+  const repere = useRef<HTMLHeadingElement>(null);
 
-  const afficher = useCallback((s: SemaineCockpit) => {
-    setSemaine(s);
-    setChoix(choixInitial(s));
+  const recevoir = useCallback((lue: SemaineCockpit) => {
+    setSemaine(lue);
+    setChoix({});
     setDurees({});
   }, []);
-
-  useEffect(() => {
+  const charger = useCallback(() => {
     let actif = true;
+    setErreur(null);
     fetchSemaineCockpit(slug, lundi).then(
-      (s) => actif && afficher(s),
-      (e: unknown) => actif && setErreur(message(e)),
+      (lue) => actif && recevoir(lue),
+      (e: unknown) => actif && setErreur(raisonDe(e)),
     );
     return () => {
       actif = false;
     };
-  }, [slug, lundi, afficher]);
+  }, [slug, lundi, recevoir]);
+  useEffect(charger, [charger]);
 
-  const taches = semaine?.proposition.taches;
-  const jours = semaine?.proposition.jours;
-  const lecture = semaine?.statut === 'validee';
-  const plusieursMandats = new Set(taches?.map((t) => t.mandat)).size > 1;
+  // La carte a changé de colonne : le clavier la suit.
+  const suivre = (id: string) =>
+    setTimeout(() => {
+      const cartes = page.current?.querySelectorAll<HTMLElement>('[data-tache]') ?? [];
+      const carte = [...cartes].find((c) => c.dataset.tache === id);
+      carte?.querySelector<HTMLElement>('[data-jour]')?.focus();
+    }, 0);
 
-  // Ce que la semaine contient d'après les choix en cours, jour par jour.
-  const parJour = useMemo(() => {
-    const m = new Map<string, TacheSemaine[]>();
-    for (const t of taches ?? []) {
-      const j = choix[t.id] ?? null;
-      if (j) m.set(j, [...(m.get(j) ?? []), t]);
-    }
-    return m;
-  }, [taches, choix]);
-  const minutesDe = (t: TacheSemaine) => durees[t.id] ?? t.minutes;
-
-  const enveloppe = (contenu: ReactNode, pied?: ReactNode) => (
-    <Fenetre
-      titre="Planifier la semaine"
-      sousTitre={jours ? titreSemaine(jours) : undefined}
-      large
-      onFermer={onFermer}
-      pied={pied}
-    >
-      {contenu}
-    </Fenetre>
-  );
-  if (erreur && !semaine)
-    return enveloppe(
-      <p className="sem-erreur" role="alert">
-        {erreur}
-      </p>,
+  if (!semaine)
+    return (
+      <section className="aj" aria-label="Ma semaine">
+        {erreur ? (
+          <p className="alert amber" role="alert">
+            {erreur}{' '}
+            <button type="button" className="btn sm" onClick={charger}>
+              Réessayer
+            </button>
+          </p>
+        ) : (
+          <p className="aj-vide" role="status">
+            Chargement de votre semaine
+          </p>
+        )}
+        <p>
+          <a className="aj-lien" href={`#/${slug}/cockpit`}>
+            Revenir au Cockpit
+          </a>
+        </p>
+      </section>
     );
-  if (!semaine || !taches || !jours) return enveloppe(<p className="muted">Chargement en cours</p>);
 
-  const deCote = taches.filter((t) => (choix[t.id] ?? null) === null);
-  const aCreer = taches.length - deCote.length;
-  const agir = async (action: () => Promise<SemaineCockpit>, apres?: () => void) => {
+  const { jours } = semaine;
+  const validee = semaine.statut === 'validee';
+  const taches = semaine.taches.map((t) => ({
+    ...t,
+    jour: choix[t.id] === undefined ? t.jour : (choix[t.id] ?? null),
+    minutes: durees[t.id] ?? t.minutes,
+  }));
+  const placees = taches.flatMap((t) => (t.jour === null ? [] : [{ ...t, jour: t.jour }]));
+  const deCote = taches.filter((t) => t.jour === null);
+  const ouverts = jours.filter((j) => !j.off && !j.passe);
+  const dernier = ouverts.at(-1)?.jour;
+  const precedente = decaler(semaine.lundi, -7);
+  // Finie, une semaine n'a plus rien à dire.
+  const enArriere = decaler(precedente, 6) >= jourParis(new Date().toISOString());
+
+  const changer = async (t: TacheSemaine, c: { jour?: string | null; minutes?: number }) => {
+    setMessage(null);
+    if (!validee) {
+      const { jour, minutes } = c;
+      if (jour !== undefined) setChoix((avant) => ({ ...avant, [t.id]: jour }));
+      if (minutes !== undefined) setDurees((avant) => ({ ...avant, [t.id]: minutes }));
+      if (jour !== undefined) suivre(t.id);
+      return;
+    }
     setOccupe(true);
     setErreur(null);
     try {
-      afficher(await action());
-      apres?.();
+      const r = await changerSemaine(slug, { lundi: semaine.lundi, id: t.id, ...c });
+      recevoir(r.semaine);
+      if (c.jour !== undefined)
+        setMessage({
+          texte: `${t.titre} : ${c.jour === null ? 'pas cette semaine' : jourCourt(c.jour)}.`,
+          ...(r.avant.length > 0
+            ? { annuler: () => annulerSemaine(slug, semaine.lundi, r.avant) }
+            : {}),
+        });
+      suivre(t.id);
     } catch (e) {
-      setErreur(message(e));
-    } finally {
-      setOccupe(false);
+      setErreur(raisonDe(e));
+      // La tâche a pu être cochée ailleurs : l'écran se remet à jour.
+      fetchSemaineCockpit(slug, semaine.lundi).then(recevoir, () => undefined);
     }
+    setOccupe(false);
+  };
+  const annuler = async () => {
+    const retour = message?.annuler;
+    if (!retour) return;
+    setMessage(null);
+    setOccupe(true);
+    setErreur(null);
+    try {
+      recevoir(await retour());
+    } catch (e) {
+      setErreur(raisonDe(e));
+    }
+    setOccupe(false);
+    repere.current?.focus({ preventScroll: true });
+  };
+  const valider = async () => {
+    setOccupe(true);
+    setErreur(null);
+    try {
+      recevoir(
+        await validerSemaine(
+          slug,
+          semaine.lundi,
+          taches.map(({ id, jour }) => {
+            const minutes = durees[id];
+            return { id, jour, ...(minutes === undefined ? {} : { minutes }) };
+          }),
+        ),
+      );
+      repere.current?.focus();
+    } catch (e) {
+      setErreur(raisonDe(e));
+    }
+    setOccupe(false);
   };
 
-  return enveloppe(
-    <div className="sem">
-      {semaine.agenda === 'erreur' && (
-        <p className="sem-avis" role="status">
-          L’agenda n’a pas pu être lu : les rendez-vous ne sont pas pris en compte et cette
-          proposition n’est pas enregistrée.
+  const n = placees.length;
+  return (
+    <section className="aj" aria-label="Ma semaine" ref={page}>
+      <EnTete
+        jour={`Du ${etendue(semaine.lundi)}`}
+        titre={
+          validee
+            ? 'Votre semaine est fixée'
+            : semaine.taches.length === 0
+              ? 'Rien à placer cette semaine'
+              : 'Votre semaine, en une minute'
+        }
+        sous={
+          validee
+            ? 'Chaque matin, le Cockpit reprend les tâches du jour. Vous pouvez encore en déplacer.'
+            : semaine.taches.length === 0
+              ? 'Ni tâche ni action de vos plans pour l’instant. Vous pouvez la valider ainsi, ou y revenir plus tard.'
+              : `L’OS a placé ${n} tâche${s(n)} autour de vos rendez-vous. Déplacez ce qui ne va pas, puis validez.`
+        }
+        repere={repere}
+      >
+        {!validee && (
+          <button
+            type="button"
+            className="btn go aj-grand"
+            disabled={occupe}
+            onClick={() => void valider()}
+          >
+            Valider la semaine
+          </button>
+        )}
+        <a className="btn" href={`#/${slug}/cockpit`}>
+          Revenir au Cockpit
+        </a>
+      </EnTete>
+      {erreur && (
+        <p className="alert amber" role="alert">
+          {erreur}
         </p>
       )}
-      {semaine.agenda === 'non_configure' && !lecture && (
-        <p className="sem-avis" role="status">
-          Agenda non connecté : les jours chez un mandat et les rendez-vous ne sont pas connus.
+      {semaine.agenda !== 'ok' && (
+        <p className="alert amber" role="status">
+          {semaine.agenda === 'erreur'
+            ? 'L’agenda n’a pas pu être lu : vos rendez-vous et vos congés manquent.'
+            : 'L’agenda n’est pas encore connecté : vos rendez-vous et vos congés manquent.'}
         </p>
       )}
-      {lecture && (
-        <p className="sem-valide" role="status">
-          <Icon name="check" /> Semaine validée
-          {semaine.valideeLe && (
-            <> le {formater(semaine.valideeLe.slice(0, 10), { day: 'numeric', month: 'long' })}</>
-          )}{' '}
-          : les tâches sont dans le programme de chaque jour.
-        </p>
-      )}
-      {taches.length === 0 && (
-        <p className="muted">
-          Aucune action de plan à placer cette semaine : toutes sont faites, déjà portées par une
-          tâche, ou pas encore commencées.
-        </p>
-      )}
-      <ol className="sem-jours">
+
+      <ol className="aj-jours" aria-busy={occupe}>
         {jours.map((j) => {
-          const dujour = parJour.get(j.jour) ?? [];
-          const prevu = dujour.reduce((s, t) => s + minutesDe(t), 0);
-          const trop = prevu > j.capaciteMinutes;
-          const part =
-            j.capaciteMinutes > 0
-              ? Math.min(100, (prevu / j.capaciteMinutes) * 100)
-              : prevu > 0
-                ? 100
-                : 0;
+          const duJour = placees.filter((t) => t.jour === j.jour);
+          const prevu = duJour.reduce((total, t) => total + t.minutes, j.mails.minutes);
+          const nom = majuscule(jourCourt(j.jour));
           return (
-            <li key={j.jour} className="sem-jour">
-              <header className="sem-jour-tete">
-                <h3>{jourLong(j.jour)}</h3>
-                <span className="muted">{j.espaceNom}</span>
-                <span className={`sem-charge${trop ? ' trop' : ''}`}>
-                  {duree(prevu)} sur {duree(j.capaciteMinutes)}
-                  {trop && ' · trop chargé'}
-                </span>
-              </header>
-              <div
-                className="sem-barre"
-                role="img"
-                aria-label={`${jourLong(j.jour)} : ${duree(prevu)} sur ${duree(j.capaciteMinutes)} disponibles`}
-              >
-                <span className={trop ? 'trop' : ''} style={{ width: `${part}%` }} />
+            <li key={j.jour} className={j.off || j.passe ? 'ferme' : undefined} aria-label={nom}>
+              <div>
+                <h3>{nom}</h3>
+                <p className={prevu > j.libreMinutes ? 'trop' : undefined}>
+                  {insecable(charge(j, prevu))}
+                </p>
+                {j.espace !== slug && <p>Chez {j.espaceNom}</p>}
               </div>
-              {dujour.length > 0 ? (
-                <ul className="sem-taches">
-                  {dujour.map((t) => (
-                    <LigneTache
+              {j.rdv.length > 0 && (
+                <ul className="aj-jour-rdv">
+                  {j.rdv.map((r) => (
+                    <li key={`${r.debut}${r.lien}`}>
+                      <a href={r.lien}>
+                        {insecable(heureLisible(r.debut))} {nomDuRdv(r.titre)}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(duJour.length > 0 || j.mails.n > 0) && (
+                <ul className="aj-jour-taches">
+                  {j.mails.n > 0 && (
+                    <li className="mails">
+                      {j.mails.n} mail{s(j.mails.n)}, environ{' '}
+                      {insecable(duree(arrondir(j.mails.minutes)))}
+                    </li>
+                  )}
+                  {duJour.map((t) => (
+                    <Carte
                       key={t.id}
-                      tache={t}
-                      jours={jours}
-                      valeur={choix[t.id] ?? null}
-                      minutes={minutesDe(t)}
-                      lecture={!!lecture}
-                      plusieursMandats={plusieursMandats}
-                      onChange={(v) => setChoix((c) => ({ ...c, [t.id]: v }))}
-                      onDuree={(m) => setDurees((d) => ({ ...d, [t.id]: m }))}
+                      t={t}
+                      chezMoi={t.espace === slug}
+                      lundi={semaine.lundi}
+                      ouverts={ouverts}
+                      occupe={occupe}
+                      onJour={(jour) => void changer(t, { jour })}
+                      onDuree={(minutes) => void changer(t, { minutes })}
                     />
                   ))}
                 </ul>
-              ) : (
-                <p className="muted sem-vide">Rien de prévu pour les plans ce jour-là.</p>
               )}
             </li>
           );
         })}
       </ol>
+
       {deCote.length > 0 && (
-        <section className="sem-hors" aria-label="Hors de la semaine">
-          <h3>{lecture ? 'Laissées de côté' : 'Hors de la semaine'}</h3>
-          {!lecture && (
-            <p className="muted">
-              {deCote.length === 1 ? 'Cette tâche ne tient' : 'Ces tâches ne tiennent'} pas dans la
-              semaine. Choisissez un jour pour l’ajouter, sinon elle ne sera pas créée.
-            </p>
-          )}
-          <ul className="sem-taches">
+        <section className="aj-bloc" aria-labelledby="aj-cote">
+          <header>
+            <h3 id="aj-cote">Pas cette semaine</h3>
+          </header>
+          <p className="aj-cote-note">
+            Rien n’est supprimé. Une tâche reste dans Tâches, sous « Sans échéance » ; une action
+            reste dans son plan.
+          </p>
+          <ul className="aj-panneau">
             {deCote.map((t) => (
-              <Fragment key={t.id}>
-                <LigneTache
-                  tache={t}
-                  jours={jours}
-                  valeur={null}
-                  minutes={minutesDe(t)}
-                  lecture={!!lecture}
-                  plusieursMandats={plusieursMandats}
-                  onChange={(v) => setChoix((c) => ({ ...c, [t.id]: v }))}
-                  onDuree={(m) => setDurees((d) => ({ ...d, [t.id]: m }))}
-                />
-                {/* Un point de pilotage ou une mission n'est pas une action du plan : rien à reporter. */}
-                {t.actionId && (
-                  <li className="sem-tache-report">
-                    <ReportClient tache={t} lundi={semaine.lundi} />
-                  </li>
+              <li key={t.id} className="aj-tri" data-tache={t.id}>
+                <div>
+                  <span className="aj-titre">{t.titre}</span>
+                  <p>{[t.espace === slug ? 'Mon activité' : t.nom, duree(t.minutes)].join(', ')}</p>
+                </div>
+                {dernier && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    data-jour
+                    disabled={occupe}
+                    aria-label={`Remettre à ${jourEnLettres(dernier, { weekday: 'long' })} : ${t.titre}`}
+                    onClick={() => void changer(t, { jour: dernier })}
+                  >
+                    Remettre à {jourEnLettres(dernier, { weekday: 'long' })}
+                  </button>
                 )}
-              </Fragment>
+                {t.plan?.actionId && (
+                  <details className="aj-report">
+                    <summary>Préparer un message de report au client</summary>
+                    <MessageACopier
+                      nom={`Message de report : ${t.titre}`}
+                      depart={messageDeReport(t.titre, t.plan, semaine.lundi)}
+                    />
+                  </details>
+                )}
+              </li>
             ))}
           </ul>
         </section>
       )}
-      {erreur && (
-        <p className="sem-erreur" role="alert">
-          {erreur}
-        </p>
-      )}
-    </div>,
-    <>
-      {lecture ? (
-        <button className="btn" onClick={onFermer}>
-          Fermer
-        </button>
-      ) : (
-        <>
-          <button
-            className="btn"
-            disabled={occupe}
-            onClick={() => void agir(() => recalculerSemaine(slug, semaine.lundi))}
-          >
-            Recalculer
-          </button>
-          <button
-            className="btn primary"
-            disabled={occupe}
-            onClick={() =>
-              void agir(
-                () =>
-                  validerSemaine(
-                    slug,
-                    semaine.lundi,
-                    taches.map((t) => ({
-                      id: t.id,
-                      jour: choix[t.id] ?? null,
-                      ...(durees[t.id] ? { minutes: durees[t.id] } : {}),
-                    })),
-                  ),
-                onValide,
-              )
-            }
-          >
-            Valider la semaine ({aCreer} {aCreer > 1 ? 'tâches' : 'tâche'})
-          </button>
-        </>
-      )}
-    </>,
+
+      <nav className="aj-autres-semaines" aria-label="Autres semaines">
+        {enArriere && (
+          <a className="aj-lien" href={adresseSemaine(slug, precedente)}>
+            Semaine précédente
+          </a>
+        )}
+        <a className="aj-lien" href={adresseSemaine(slug, decaler(semaine.lundi, 7))}>
+          Semaine suivante
+        </a>
+      </nav>
+      <Message message={message} onAnnuler={() => void annuler()} />
+    </section>
   );
 }

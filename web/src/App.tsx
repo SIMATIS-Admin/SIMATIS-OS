@@ -279,6 +279,7 @@ export function App() {
             propre={current.type === 'propre'}
             enchainer={enchainer}
             trier={current.type === 'propre' && route.kind === 'trier'}
+            semaine={current.type === 'propre' && route.kind === 'semaine' ? route.id : undefined}
           />
         );
       case 'messages':

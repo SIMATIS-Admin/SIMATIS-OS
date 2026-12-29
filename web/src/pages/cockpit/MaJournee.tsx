@@ -1,11 +1,10 @@
 import type { JourCockpit } from '../../api.js';
 import { frise, type BlocJour } from './journee.js';
-import { duree, heureLisible } from './outils.js';
+import { duree, heureLisible, pluriel } from './outils.js';
 import { MINUTE } from './temps.js';
 
 const longueur = (b: { debut: string; fin: string }) =>
   duree(Math.round((Date.parse(b.fin) - Date.parse(b.debut)) / MINUTE));
-const pluriel = (minutes: number) => ((minutes < 60 ? minutes : minutes / 60) >= 2 ? 's' : '');
 
 function Bloc({ b, maintenant }: { b: BlocJour; maintenant: number }) {
   if (b.genre === 'maintenant')

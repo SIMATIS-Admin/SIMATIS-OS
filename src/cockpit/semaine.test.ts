@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  capaciteDuJour,
+  libreDuJour,
   joursOuvres,
+  lundiDe,
   lundiProchain,
+  placerTaches,
   prioriteDe,
   proposerSemaine,
   type ActionAPlanifier,
@@ -53,6 +55,12 @@ describe('jours de la semaine', () => {
     expect(lundiProchain('2026-12-09')).toBe('2026-12-14'); // mercredi
   });
 
+  it('donne le lundi de la semaine d’un jour ; un week-end appartient à la semaine qui finit', () => {
+    expect(lundiDe('2026-12-14')).toBe('2026-12-14'); // lundi
+    expect(lundiDe('2026-12-18')).toBe('2026-12-14'); // vendredi
+    expect(lundiDe('2026-12-20')).toBe('2026-12-14'); // dimanche
+  });
+
   it('liste les cinq jours ouvrés à partir du lundi', () => {
     expect(joursOuvres('2026-12-14')).toEqual([
       '2026-12-14',
@@ -72,15 +80,14 @@ describe('jours de la semaine', () => {
   });
 });
 
-describe('capacité d’un jour', () => {
+describe('temps libre d’un jour', () => {
   const heures = { debut: '09:00', fin: '18:00' }; // 540 min
 
-  it('retire les rendez-vous et ne garde qu’une part pour les tâches des plans', () => {
+  it('retire les rendez-vous des heures de travail', () => {
     const rdv = [
       { debut: new Date('2026-12-14T08:00:00Z'), fin: new Date('2026-12-14T09:00:00Z') },
     ];
-    // 540 - 60 = 480 min libres, dont 60 % aux plans.
-    expect(capaciteDuJour('2026-12-14', heures, rdv)).toBe(288);
+    expect(libreDuJour('2026-12-14', heures, rdv, MAINTENANT)).toBe(480);
   });
 
   it('ne compte pas plus d’une fois un chevauchement, ni ce qui dépasse les heures de travail', () => {
@@ -89,15 +96,24 @@ describe('capacité d’un jour', () => {
       { debut: new Date('2026-12-14T08:30:00Z'), fin: new Date('2026-12-14T10:00:00Z') },
       { debut: new Date('2026-12-14T19:00:00Z'), fin: new Date('2026-12-14T22:00:00Z') },
     ];
-    // Occupé de 9 h à 11 h (heure de Paris) = 120 min ; 540 - 120 = 420 ; 60 % = 252.
-    expect(capaciteDuJour('2026-12-14', heures, rdv)).toBe(252);
+    // Occupé de 9 h à 11 h (heure de Paris) = 120 min ; 540 - 120 = 420.
+    expect(libreDuJour('2026-12-14', heures, rdv, MAINTENANT)).toBe(420);
   });
 
   it('vaut zéro quand la journée est prise', () => {
     const rdv = [
       { debut: new Date('2026-12-14T07:00:00Z'), fin: new Date('2026-12-14T18:00:00Z') },
     ];
-    expect(capaciteDuJour('2026-12-14', heures, rdv)).toBe(0);
+    expect(libreDuJour('2026-12-14', heures, rdv, MAINTENANT)).toBe(0);
+  });
+
+  it('le jour même, part de maintenant', () => {
+    const rdv = [
+      { debut: new Date('2026-12-14T08:00:00Z'), fin: new Date('2026-12-14T09:00:00Z') },
+    ];
+    // Il est 15 h à Paris : le rendez-vous du matin est passé, il reste trois heures.
+    expect(libreDuJour('2026-12-14', heures, rdv, new Date('2026-12-14T14:00:00Z'))).toBe(180);
+    expect(libreDuJour('2026-12-14', heures, rdv, new Date('2026-12-14T20:00:00Z'))).toBe(0);
   });
 });
 
@@ -250,5 +266,72 @@ describe('pilotage d’une équipe client', () => {
   it('prend un jour de Mon activité quand le mandat n’a aucun jour de présence', () => {
     const [t] = avec([pilotage({ mandat: 'autre', mandatNom: 'Autre' })]).taches;
     expect(t?.jour).toBe('2026-12-16');
+  });
+});
+
+describe('place des tâches ordinaires dans la semaine', () => {
+  // Du lundi 14 au vendredi 18 décembre 2026. Par défaut, chaque jour a deux heures.
+  const semaine = (modif: Record<string, { ouvert?: boolean; libre?: number }> = {}) =>
+    joursOuvres('2026-12-14').map((jour) => ({ jour, ouvert: true, libre: 120, ...modif[jour] }));
+  const tache = (id: string, jour: string, minutes = 60, fixe = false) => ({
+    id,
+    jour,
+    echeance: new Date(`${jour}T11:00:00Z`),
+    minutes,
+    fixe,
+  });
+  const placer = (taches: ReturnType<typeof tache>[], jours = semaine()) =>
+    Object.fromEntries(placerTaches({ jours, taches }));
+
+  it('une tâche reste à sa date si elle y tient, sinon elle glisse au premier jour qui a de la place', () => {
+    const jours = semaine({ '2026-12-16': { libre: 30 } });
+    const l = [tache('a', '2026-12-15'), tache('b', '2026-12-15'), tache('c', '2026-12-15')];
+    expect(placer(l, jours)).toEqual({ a: '2026-12-15', b: '2026-12-15', c: '2026-12-17' });
+  });
+
+  it('plus de place après : elle avance ; plus de place nulle part : elle garde sa date', () => {
+    const jours = semaine({
+      '2026-12-14': { libre: 0 },
+      '2026-12-15': { libre: 60 },
+      '2026-12-16': { libre: 0 },
+      '2026-12-17': { libre: 0 },
+      '2026-12-18': { libre: 0 },
+    });
+    expect(placer([tache('a', '2026-12-17'), tache('b', '2026-12-18')], jours)).toEqual({
+      a: '2026-12-15',
+      b: '2026-12-18',
+    });
+  });
+
+  it('une heure fixée ne bouge pas, et prend sa place avant les autres', () => {
+    const l = [tache('a', '2026-12-15', 90), tache('z', '2026-12-15', 120, true)];
+    expect(placer(l)).toEqual({ z: '2026-12-15', a: '2026-12-16' });
+  });
+
+  it('un jour fermé ne reçoit rien ; ce qui y était part au premier jour ouvert, même trop chargé', () => {
+    const jours = semaine({ '2026-12-14': { ouvert: false }, '2026-12-15': { ouvert: false } });
+    expect(placer([tache('a', '2026-12-14')], jours)).toEqual({ a: '2026-12-16' });
+    expect(placer([tache('longue', '2026-12-14', 400)], jours)).toEqual({ longue: '2026-12-16' });
+    const vendredi = semaine({ '2026-12-18': { ouvert: false } });
+    expect(placer([tache('a', '2026-12-18')], vendredi)).toEqual({ a: '2026-12-17' });
+    expect(placer([tache('longue', '2026-12-18', 400)], vendredi)).toEqual({
+      longue: '2026-12-17',
+    });
+  });
+
+  it('une semaine entièrement fermée laisse les tâches à leur date', () => {
+    const fermee = semaine().map((j) => ({ ...j, ouvert: false }));
+    expect(placer([tache('a', '2026-12-15')], fermee)).toEqual({ a: '2026-12-15' });
+  });
+
+  it('à date égale, la plus ancienne garde sa place ; l’ordre d’entrée ne change rien', () => {
+    const ancienne = {
+      ...tache('z', '2026-12-14', 90),
+      echeance: new Date('2026-12-01T11:00:00Z'),
+    };
+    const l = [tache('a', '2026-12-14', 90), ancienne, tache('b', '2026-12-14', 30)];
+    const attendu = { z: '2026-12-14', a: '2026-12-15', b: '2026-12-14' };
+    expect(placer(l)).toEqual(attendu);
+    expect(placer([...l].reverse())).toEqual(attendu);
   });
 });

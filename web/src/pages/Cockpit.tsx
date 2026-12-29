@@ -8,6 +8,7 @@ import { Anciennes } from './cockpit/Anciennes.js';
 import { Aujourdhui } from './cockpit/Aujourdhui.js';
 import { Enchainer } from './cockpit/Enchainer.js';
 import { Onglets, type Onglet } from './cockpit/Onglets.js';
+import { Semaine } from './cockpit/Semaine.js';
 import { EtatCommercial } from './EtatCommercial.js';
 import { PanneauProspection } from './Prospection.js';
 import { adresseOnglet } from './messages/onglets.js';
@@ -22,6 +23,8 @@ type Props = {
   enchainer?: string | undefined;
   // La page qui trie les tâches anciennes (Mon activité).
   trier?: boolean;
+  // La semaine (Mon activité) : un lundi, ou « prochaine ».
+  semaine?: string | undefined;
 };
 
 const dateDuJour = () =>
@@ -34,7 +37,7 @@ const dateDuJour = () =>
 
 // Le poste de pilotage. Mon activité : ce qu'il y a à faire maintenant. Un mandat : son brief, son
 // état commercial et des onglets, avec le nombre d'entrées de son Inbox.
-export function Cockpit({ slug, propre = false, enchainer, trier = false }: Props) {
+export function Cockpit({ slug, propre = false, enchainer, trier = false, semaine }: Props) {
   const { essentiel, boite, dansBoite } = useLibelles();
   const [aTraiter, setATraiter] = useState<number | null>(null);
   // Blocs de l'agenda que l'OS n'a pas su classer (Mon activité : le cockpit d'un mandat a sa tuile).
@@ -62,6 +65,15 @@ export function Cockpit({ slug, propre = false, enchainer, trier = false }: Prop
     return <Enchainer key={enchainer} slug={slug} lot={enchainer} dansBoite={dansBoite} />;
 
   if (trier) return <Anciennes slug={slug} />;
+
+  if (semaine)
+    return (
+      <Semaine
+        key={semaine}
+        slug={slug}
+        {...(/^\d{4}-\d{2}-\d{2}$/.test(semaine) ? { lundi: semaine } : {})}
+      />
+    );
 
   const ouvrirInbox = () => {
     location.hash = adresseOnglet(slug, 'inbox');

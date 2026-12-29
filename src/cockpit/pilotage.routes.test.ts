@@ -166,25 +166,25 @@ describe('Semaine du cockpit : pilotage de l’équipe client', () => {
   it('propose un point de pilotage et une mission par indicateur qui recule, pas de tâche longue pour le client', async () => {
     const { status, body } = await api('GET', 'semaine');
     expect(status).toBe(200);
-    const taches = body.proposition.taches;
+    const taches = body.taches;
     expect(taches.map((x) => x.id).sort()).toEqual(
       [ids['Mienne']!, 'pilotage:pil-mandat', `mission:pil-mandat:${ids['Rendez-vous']!}`].sort(),
     );
-    const point = taches.find((x) => x.genre === 'pilotage');
+    const point = taches.find((x) => x.plan?.genre === 'pilotage');
     // Trois actions tenues par l'équipe : le rituel compte ; la faite et celle du client seul n'y sont pas.
     expect(point?.titre).toBe(
       "Point de pilotage : 3 actions tenues par l'équipe (dont 1 en retard)",
     );
-    expect(point?.actionId).toBeNull();
+    expect(point?.plan?.actionId).toBeNull();
     expect(point?.minutes).toBe(20);
-    const mission = taches.find((x) => x.genre === 'mission');
+    const mission = taches.find((x) => x.plan?.genre === 'mission');
     expect(mission?.titre).toBe('Confier une mission : « Rendez-vous » recule');
     expect(mission?.minutes).toBe(15);
     expect(taches.every((x) => x.jour !== null)).toBe(true);
   });
 
   it('valide : crée des tâches internes sans action liée ; l’action du client ne bouge pas', async () => {
-    const choix = (await api('GET', 'semaine')).body.proposition.taches.map((x) => ({
+    const choix = (await api('GET', 'semaine')).body.taches.map((x) => ({
       id: x.id,
       jour: x.jour,
     }));

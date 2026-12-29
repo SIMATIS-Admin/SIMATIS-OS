@@ -13,6 +13,10 @@ export const duree = (minutes: number) => {
   return `${Math.floor(minutes / 60)} h${reste ? ` ${String(reste).padStart(2, '0')}` : ''}`;
 };
 
+// « 45 min prévues », « 1 h 30 prévue », « 2 h prévues ».
+export const pluriel = (minutes: number) =>
+  (minutes < 60 ? minutes : minutes / 60) >= 2 ? 's' : '';
+
 // Un temps estimé ou restant n'est pas connu à la minute : au-delà de vingt, il se dit par cinq,
 // vers le bas pour ne pas promettre trop.
 export const arrondir = (minutes: number) => (minutes < 20 ? minutes : Math.floor(minutes / 5) * 5);
