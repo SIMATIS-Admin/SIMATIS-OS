@@ -94,6 +94,10 @@ describe('Le mail écrit par Marc', () => {
   });
 
   it('sans visio : ni bouton ni adresse ; journées entières', () => {
+    // Une heure ne se coupe pas en fin de ligne.
+    expect(corpsDuPilote('À 9 h, ou 14 h 30. 3 heures.', mardi)).toContain(
+      '<p>À 9\u00a0h, ou 14\u00a0h\u00a030. 3 heures.</p>',
+    );
     expect(corpsDuPilote('Bonjour,', mardi)).toBe(
       '<p>Bonjour,</p><p>Mardi 5 janvier, 10 h à 11 h</p>',
     );

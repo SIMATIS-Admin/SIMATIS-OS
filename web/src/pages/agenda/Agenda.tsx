@@ -17,7 +17,6 @@ import { Icon } from '../../icons.js';
 import { Annonce } from '../messages/Annonce.js';
 import { Choix, Menu } from '../messages/Menu.js';
 import { useTouches } from '../messages/useTouches.js';
-import { NouvelleVisio } from '../NouvelleVisio.js';
 import { jourParis, memeHeure } from '../taches/creneaux.js';
 import { useMasques } from '../taches/masques.js';
 import { useActivites } from '../taches/useActivites.js';
@@ -29,9 +28,10 @@ import { Fiche } from './Fiche.js';
 import { Formulaire } from './Formulaire.js';
 import { DUREE_TACHE, Grille } from './Grille.js';
 import { occupations, premierLibre, unAgendaCache, type Creneau } from './libre.js';
+import { Invitation } from './Invitation.js';
 import { Mois } from './Mois.js';
 import { Prevenir } from './Prevenir.js';
-import type { Saisie } from './saisie.js';
+import type { Depart, Saisie } from './saisie.js';
 import { TachesAPlacer, type GroupeTaches } from './TachesAPlacer.js';
 import {
   avancer,
@@ -203,21 +203,13 @@ export function Agenda({ slug }: { slug: string }) {
   /* ---------- Créer, modifier ---------- */
   const [ouvert, setOuvert] = useState<{ id: string; depuis: HTMLElement } | null>(null);
   const { edition, ...saisies } = useEdition(slug, gestes);
-  const [visio, setVisio] = useState(false);
   const [ajout, setAjout] = useState(false);
   const vuOuvert = ouvert && evenements.find((e) => e.id === ouvert.id);
 
-  const nouveau = (
-    genre: Saisie['genre'] = 'rdv',
-    depart: { jour: string; de: number; duree?: number; agendaId?: string | undefined } = libre(
-      60,
-    ) ?? {
-      jour,
-      de: 9 * 60,
-    },
-  ) => {
+  const nouveau = (genre: Saisie['genre'] = 'rdv', depart: Partial<Depart> = {}) => {
     setOuvert(null);
-    saisies.nouveau(genre, depart);
+    const heure = depart.jour === undefined ? libre(60) : null;
+    saisies.nouveau(genre, { jour, de: 9 * 60, ...heure, ...depart });
   };
   const supprimer = async (e: EvenementVu, portee: Portee) => {
     setOuvert(null);
@@ -335,7 +327,7 @@ export function Agenda({ slug }: { slug: string }) {
     changerVue('jour');
   };
   const pas = (n: number) => aller(avancer(vue, jour, n));
-  useTouches(edition === null && !visio && !ajout, (touche) => {
+  useTouches(edition === null && !ajout, (touche) => {
     const t = touche.length === 1 ? touche.toLowerCase() : touche;
     if (t === 't') aller(aujourdhui);
     else if (VUE_TOUCHE[t]) changerVue(VUE_TOUCHE[t]);
@@ -379,10 +371,10 @@ export function Agenda({ slug }: { slug: string }) {
         };
         return (
           <>
-            <Choix icone="users" onClick={puis(() => nouveau())}>
+            <Choix icone="users" onClick={puis(() => nouveau('rdv', { nature: 'rdv' }))}>
               Rendez-vous
             </Choix>
-            <Choix icone="camera" onClick={puis(() => setVisio(true))}>
+            <Choix icone="camera" onClick={puis(() => nouveau('rdv', { nature: 'visio' }))}>
               Visio
             </Choix>
             <Choix
@@ -414,6 +406,20 @@ export function Agenda({ slug }: { slug: string }) {
       setOuvert(ouvert?.id === e.id ? null : { id: e.id, depuis }),
     onTache: activites.ouvrir,
     onJour: voirJour,
+  };
+
+  const formulaire = edition && {
+    slug,
+    depart: edition.saisie,
+    reprise: edition.reprise,
+    agendas,
+    jours: lu ? lus : [],
+    lue: { evenements, taches: lu?.taches ? placees : null },
+    visible,
+    maintenant,
+    onVider: saisies.vider,
+    onFermer: saisies.fermer,
+    onEnregistrer: saisies.enregistrer,
   };
 
   return (
@@ -574,33 +580,17 @@ export function Agenda({ slug }: { slug: string }) {
           onTrie={() => void relire(true)}
         />
       )}
-      {edition && (
-        <Formulaire
-          key={edition.id}
-          slug={slug}
-          depart={edition.saisie}
-          base={edition.base}
-          reprise={edition.reprise}
-          modifie={edition.modifie}
-          agendas={agendas}
-          jours={lu ? lus : []}
-          lue={{ evenements, taches: lu?.taches ? placees : null }}
-          visible={visible}
-          maintenant={maintenant}
-          onVider={saisies.vider}
-          onFermer={saisies.fermer}
-          onEnregistrer={saisies.enregistrer}
-        />
-      )}
-      {visio && (
-        <NouvelleVisio
-          slug={slug}
-          onFermer={() => {
-            setVisio(false);
-            void relire(true);
-          }}
-        />
-      )}
+      {formulaire &&
+        (edition.saisie.courrier ? (
+          <Invitation {...formulaire} key={edition.id} etroit={etroit} />
+        ) : (
+          <Formulaire
+            {...formulaire}
+            key={edition.id}
+            base={edition.base}
+            modifie={edition.modifie}
+          />
+        ))}
       {ajout && (
         <AjoutAgenda
           feries={agendas.some((a) => a.genre === 'feries')}

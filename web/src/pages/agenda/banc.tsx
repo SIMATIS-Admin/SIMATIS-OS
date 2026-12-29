@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import type { EvenementVu, FicheEvenement, QuestionAgenda } from '../../agenda.js';
-import type { AgendaOs } from '../../api.js';
+import type { AgendaOs, SignatureProspection } from '../../api.js';
 import { Agenda } from './Agenda.js';
 import { BOREAL, ficheDe, MARC, periode, PIERRE, semaineTaches } from './essais.js';
 
@@ -15,12 +15,18 @@ const NEUF = {
   taches: semaineTaches(),
   fiche: {} as Partial<FicheEvenement>,
   questions: [] as QuestionAgenda[],
+  signatures: [] as SignatureProspection[],
   repondre: (() => undefined) as (a: Appel) => Reponse | undefined,
   // Vrai : la réponse n'arrive jamais. Une promesse : elle attend.
   couper: (() => false) as (a: Appel) => boolean | Promise<unknown>,
   etroit: false,
 };
 export const banc = { ...NEUF };
+export const CLAIRE = {
+  adresse: 'claire@boreal.example',
+  nom: 'Claire Dumont',
+  entreprise: 'Boréal Fictive',
+};
 // La question qu'un geste a remplacée : l'annuler la fait revenir.
 let remplacees = new Map<string, QuestionAgenda[]>();
 
@@ -73,6 +79,25 @@ function parDefaut(a: Appel, url: string): Reponse {
   if (a.chemin.startsWith('agenda?'))
     return { corps: { ...periode(banc.evenements, banc.agendas), questions: banc.questions } };
   if (a.chemin.startsWith('taches?')) return { corps: banc.taches };
+  if (a.chemin === 'agenda/invites') {
+    const demandees = a.corps.adresses as string[];
+    const connue = demandees.includes(CLAIRE.adresse);
+    return {
+      corps: {
+        hote: 'Simatis',
+        gens: demandees.map((adresse) =>
+          adresse === CLAIRE.adresse
+            ? { ...CLAIRE, prenom: 'Claire' }
+            : { adresse, nom: null, prenom: null, entreprise: null },
+        ),
+        themes: connue ? ['Liste des clients', 'Date de la réunion'] : [],
+      },
+    };
+  }
+  if (a.chemin.startsWith('mails/personnes?')) return { corps: [CLAIRE] };
+  if (a.chemin === 'prospection/signatures') return { corps: banc.signatures };
+  if (a.chemin.endsWith('/prevenir'))
+    return { corps: { id: 'mail-1', envoyerLe: new Date(Date.now() + 10_000).toISOString() } };
   if (url === '/api/preferences') return { corps: { favoris: [], options: {} } };
   const id = /^agenda\/evenements\/([\w-]+)$/.exec(a.chemin)?.[1];
   if (id && a.methode === 'GET') {
@@ -83,7 +108,9 @@ function parDefaut(a: Appel, url: string): Reponse {
     return { corps: { id: id ?? 'neuf', jeton: 'j1', prevenir: [] } };
   return { corps: {} };
 }
-export const envoyes = (methode: string) => banc.appels.filter((a) => a.methode === methode);
+// Une lecture n'est pas un envoi, même en POST.
+export const envoyes = (methode: string) =>
+  banc.appels.filter((a) => a.methode === methode && a.chemin !== 'agenda/invites');
 export const periodes = () =>
   banc.appels.filter((a) => a.chemin.startsWith('agenda?')).map((a) => a.chemin.slice(7));
 

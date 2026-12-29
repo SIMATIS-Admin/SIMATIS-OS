@@ -20,18 +20,23 @@ export function Prevenir({
   onSans: () => void;
   onAnnuler: () => void;
 }) {
+  const { ratee } = question;
   return (
     <div className="mails-annonce agenda-prevenir" role="group" aria-label="Prévenir les invités">
       <div role="status">
         <p>{question.texte}</p>
-        <p>Prévenir {liste(question.qui)} par mail ?</p>
+        {ratee ? (
+          <p>Le rendez-vous est enregistré, mais l’invitation n’est pas partie. {ratee.pourquoi}</p>
+        ) : (
+          <p>Prévenir {liste(question.qui)} par mail ?</p>
+        )}
       </div>
       <div className="mails-annonce-a">
         <button type="button" disabled={occupee} onClick={onPrevenir}>
-          Prévenir
+          {ratee ? 'Réessayer' : 'Prévenir'}
         </button>
         <button type="button" disabled={occupee} onClick={onSans}>
-          Ne pas prévenir
+          {ratee ? 'Ne pas envoyer' : 'Ne pas prévenir'}
         </button>
         <button type="button" disabled={occupee} onClick={onAnnuler}>
           Annuler

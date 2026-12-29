@@ -2,7 +2,7 @@ import type { FicheEvenement, Repetition, SaisieEvenement } from '../../agenda.j
 import type { AgendaOs } from '../../api.js';
 import { plusJours } from '../taches/commun.js';
 import { jourParis } from '../taches/creneaux.js';
-import { nouveauCourrier, RAPPEL, titreAuto, type Courrier, type Nature } from './invitation.js';
+import { nouveauCourrier, RAPPEL, titreAuto, type Courrier, type Nature } from './courrier.js';
 import { instantDe, minutesDe } from './temps.js';
 
 // Ce que le formulaire tient, à l'horloge de Paris.

@@ -7,6 +7,8 @@ export type Fait = {
   // Ce qui a été refusé, et pourquoi. L'annonce reste alors jusqu'à ce qu'on la ferme.
   refus?: string;
   annuler?: () => Promise<Fait | void>;
+  // Le nom du bouton, quand ce n'est pas « Annuler ».
+  mot?: string;
   // Décompte affiché après le texte, et jamais lu à voix haute.
   compte?: string;
   // Reste affiché tant que ce qu'il annonce dure.
@@ -53,8 +55,8 @@ export function Annonce({
       {fait && (
         <div className="mails-annonce-a">
           {fait.annuler && (
-            <button type="button" onClick={onAnnuler} title="Annuler (Z)">
-              Annuler
+            <button type="button" onClick={onAnnuler} title={`${fait.mot ?? 'Annuler'} (Z)`}>
+              {fait.mot ?? 'Annuler'}
             </button>
           )}
           {!fait.tenir && (

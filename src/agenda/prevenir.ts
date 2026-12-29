@@ -84,6 +84,9 @@ function periode(h: Horaire): string {
 export function corpsDuPilote(texte: string, h: Horaire): string {
   const paragraphes = texte
     .trim()
+    .replace(/(\d) h(?: (\d\d))?(?!\p{L}|\d)/gu, (_, heure, minutes) =>
+      minutes ? `${heure}\u00a0h\u00a0${minutes}` : `${heure}\u00a0h`,
+    )
     .split(/\n\s*\n/)
     .map((p) => `<p>${echapper(p.trim()).replace(/\n/g, '<br>')}</p>`);
   const date = periode(h).replace(/^./, (l) => l.toUpperCase());

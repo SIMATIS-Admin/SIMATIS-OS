@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ApiError, urlImageSignature, type SignatureProspection } from '../../../api.js';
+import { ApiError, type SignatureProspection } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import {
   creerRedaction,
@@ -17,6 +17,7 @@ import { estAilleurs } from './gardien.js';
 import { Pieces, usePieces } from './Pieces.js';
 import { estVide } from './nettoyer.js';
 import { moments } from './plusTard.js';
+import { Signature } from './Signature.js';
 import { useRedaction } from './useRedaction.js';
 
 type Props = {
@@ -150,7 +151,6 @@ function Ecriture({
     }
   };
 
-  const signature = signatures.find((s) => s.id === r.signature);
   const arrete = etat === 'ferme' || etat === 'ailleurs';
   const lien = (nom: string, faire: () => void): ReactNode => (
     <button type="button" className="mails-lien" onClick={faire}>
@@ -270,49 +270,12 @@ function Ecriture({
 
         <Pieces pieces={r.pieces} {...pieces} />
 
-        <div className="mails-signature">
-          {signature && (
-            <img
-              src={urlImageSignature(slug, signature.id)}
-              alt={signature.alt || `Signature ${signature.nom}`}
-              width={signature.largeur}
-            />
-          )}
-          {signatures.length > 0 && (
-            <Menu
-              nom="Changer de signature"
-              icone="signature"
-              mot={signature ? 'Changer' : 'Sans signature'}
-              classe="mails-lien"
-            >
-              {(fermer) => (
-                <>
-                  {signatures.map((s) => (
-                    <Choix
-                      key={s.id}
-                      coche={s.id === r.signature}
-                      onClick={() => {
-                        retoucher({ signature: s.id });
-                        fermer();
-                      }}
-                    >
-                      {s.nom}
-                    </Choix>
-                  ))}
-                  <Choix
-                    coche={r.signature === null}
-                    onClick={() => {
-                      retoucher({ signature: null });
-                      fermer();
-                    }}
-                  >
-                    Sans signature
-                  </Choix>
-                </>
-              )}
-            </Menu>
-          )}
-        </div>
+        <Signature
+          slug={slug}
+          signatures={signatures}
+          choisie={r.signature}
+          onChoisir={(id) => retoucher({ signature: id })}
+        />
 
         {r.citation && (
           <div className="mails-citation">

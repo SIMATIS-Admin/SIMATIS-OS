@@ -4,6 +4,7 @@ import {
   prevenirInvites,
   sansPrevenirInvites,
   type EvenementVu,
+  type MailInvitation,
   type QuestionAgenda,
   type ResultatGeste,
 } from '../../agenda.js';
@@ -13,7 +14,14 @@ import type { Fait } from '../messages/Annonce.js';
 import { quandDe } from './evenements.js';
 import { raison } from './useRelu.js';
 
-export type Question = { jeton: string; texte: string; qui: string[] };
+export type Question = {
+  jeton: string;
+  texte: string;
+  qui: string[];
+  // L'invitation que Marc a relue n'a pas pu partir : la même attend un nouvel essai.
+  ratee?: Ratee | undefined;
+};
+type Ratee = { mail: MailInvitation; pourquoi: string };
 // Ce que l'écran montre avant que le serveur ait répondu. `null` : retiré.
 export type Provisoire = Pick<EvenementVu, 'debut' | 'fin' | 'journee'> | null;
 // `perdue` : l'OS a peut-être fait ce qu'on lui demandait, sans que sa réponse arrive.
@@ -52,6 +60,7 @@ export function useGestes(
   >([]);
   const [reglees, setReglees] = useState<ReadonlySet<string>>(new Set());
   const [occupees, setOccupees] = useState<ReadonlySet<string>>(new Set());
+  const [ratees, setRatees] = useState<ReadonlyMap<string, Ratee>>(new Map());
   // Ce que chaque geste de cet écran annonçait.
   const textes = useRef(new Map<string, string>());
   const lues = useRef(recues);
@@ -79,8 +88,13 @@ export function useGestes(
     const autres = (recues ?? []).filter((q) => !siennes.some(({ sur }) => sur && sur === q.id));
     return [...autres, ...siennes.map(({ q }) => q)]
       .filter((q) => !reglees.has(q.jeton))
-      .map((q) => ({ jeton: q.jeton, qui: q.qui, texte: enTexte(q, textes.current.get(q.jeton)) }));
-  }, [recues, posees, reglees]);
+      .map((q) => ({
+        jeton: q.jeton,
+        qui: q.qui,
+        texte: enTexte(q, textes.current.get(q.jeton)),
+        ratee: ratees.get(q.jeton),
+      }));
+  }, [recues, posees, reglees, ratees]);
 
   // Annuler retire le mail : son absence ne voudra pas dire qu'il est parti.
   const annules = useRef(new Set<string>());
@@ -202,20 +216,60 @@ export function useGestes(
       setOccupees((o) => sans(o, q.jeton));
     }
   };
-  const prevenir = async (q: Question) => {
-    const mail = await repondre(q, () => prevenirInvites(slug, q.jeton));
-    if (!mail) return;
-    const a = q.qui.length === 1 ? q.qui[0] : `${q.qui.length} personnes`;
+  const suivreLeMail = async (
+    { jeton, qui }: Pick<Question, 'jeton' | 'qui'>,
+    mail: { id: string; envoyerLe: string },
+    { avant = '', reprendre }: { avant?: string; reprendre?: () => void } = {},
+  ) => {
+    const a = qui.length === 1 ? qui[0] : `${qui.length} personnes`;
     const depart: Fait = {
-      texte: `Mail à ${a}, il part dans 10 secondes.`,
-      annuler: () => defaire(q.jeton),
+      texte: `${avant}Mail à ${a}, il part dans 10 secondes.`,
+      annuler: async () => {
+        const fait = await defaire(jeton);
+        if (!fait.refus) reprendre?.();
+        return fait;
+      },
     };
     setFait(depart);
     const issue = await issueDuMail(mail.id, Date.parse(mail.envoyerLe));
-    if (annules.current.has(q.jeton)) return;
+    if (annules.current.has(jeton)) return;
     if (issue?.refus) setFait({ texte: '', refus: `Votre mail à ${a} n’est ${issue.refus}` });
     // Ce qui a été annoncé depuis garde sa place, et son bouton Annuler.
     else if (issue) setFait((f) => (!f || f === depart ? { texte: `Mail envoyé à ${a}.` } : f));
+  };
+  const prevenir = async (q: Question) => {
+    const mail = await repondre(q, () => prevenirInvites(slug, q.jeton, q.ratee?.mail));
+    if (mail) await suivreLeMail(q, mail);
+  };
+
+  // Crée le rendez-vous et répond aussitôt à la question « Prévenir ? » : le mail relu, ou rien.
+  const inviter = async (
+    creer: () => Promise<ResultatGeste>,
+    texte: string,
+    mail: MailInvitation | null,
+    // Annulée avant de partir, l'invitation revient à l'écran.
+    reprendre: () => void,
+  ): Promise<Refus | null> => {
+    let parti: { r: ResultatGeste; mail: { id: string; envoyerLe: string } } | undefined;
+    const refus = await geste(async () => {
+      const r = await creer();
+      if (!r.prevenir?.length) return r;
+      try {
+        if (mail) parti = { r, mail: await prevenirInvites(slug, r.jeton, mail) };
+        else await sansPrevenirInvites(slug, r.jeton);
+        return { ...r, prevenir: null };
+      } catch (e) {
+        // Le rendez-vous est là : la question reste posée, avec ce mail.
+        if (mail) setRatees((m) => new Map(m).set(r.jeton, { mail, pourquoi: raison(e) }));
+        return r;
+      }
+    }, texte);
+    if (parti) {
+      const { jeton, prevenir: qui, dansLOs } = parti.r;
+      const avant = `${texte} ${dansLOs ? `${HORS_AGENDA} ` : ''}`;
+      void suivreLeMail({ jeton, qui: qui! }, parti.mail, { avant, reprendre });
+    }
+    return refus;
   };
 
   return {
@@ -225,6 +279,7 @@ export function useGestes(
     questions,
     occupees,
     geste,
+    inviter,
     prevenir,
     sansPrevenir: (q: Question) => repondre(q, () => sansPrevenirInvites(slug, q.jeton)),
     annulerQuestion: async (q: Question) => {

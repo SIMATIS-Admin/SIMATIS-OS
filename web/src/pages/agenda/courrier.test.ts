@@ -7,7 +7,7 @@ import {
   texteDuMail,
   titreAuto,
   type Connus,
-} from './invitation.js';
+} from './courrier.js';
 import { estCommencee, nouvelleSaisie, versEvenement } from './saisie.js';
 
 const CLAIRE = { adresse: 'claire@boreal.example', nom: 'Claire Dumont' };

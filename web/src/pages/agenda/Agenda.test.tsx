@@ -134,7 +134,7 @@ it('tracer un créneau ouvre le formulaire à cette heure, et l’enregistre', a
   expect(champ('Heure').value).toBe('14:00');
   expect(champ('Durée').value).toBe('90');
   expect(screen.getByText(/Vous êtes libre jeudi 7 janvier/)).toBeTruthy();
-  fireEvent.change(champ('Titre'), { target: { value: 'Point fictif' } });
+  fireEvent.change(champ('Nom dans l’agenda'), { target: { value: 'Point fictif' } });
   cliquer('Enregistrer');
   await waitFor(() => expect(envoyes('POST')).toHaveLength(1));
   const { id, ...corps } = envoyes('POST')[0]!.corps;
@@ -166,13 +166,13 @@ it('le formulaire dit ce qui gêne et propose une heure libre', async () => {
 it('une saisie fermée revient à la création suivante, à la nouvelle heure', async () => {
   await ouvrir();
   fireEvent.click(colonne('2027-01-07'), { clientY: 840 });
-  fireEvent.change(champ('Titre'), { target: { value: 'À finir' } });
-  cliquer('Fermer', within(document.querySelector<HTMLElement>('form footer')!));
+  fireEvent.change(champ('Nom dans l’agenda'), { target: { value: 'À finir' } });
+  cliquer('Fermer', within(screen.getByRole('dialog')));
   fireEvent.click(colonne('2027-01-08'), { clientY: 600 });
-  expect(champ('Titre').value).toBe('À finir');
+  expect(champ('Nom dans l’agenda').value).toBe('À finir');
   expect(champ('Jour').value).toBe('2027-01-08');
   cliquer('Repartir de zéro');
-  expect(champ('Titre').value).toBe('');
+  expect(champ('Nom dans l’agenda').value).toBe('');
   expect(champ('Heure').value).toBe('10:00');
 });
 

@@ -1760,6 +1760,11 @@
   font-weight: 500;
   text-decoration: none;
 }
+.mails-signature .mails-lien svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
 .main .mails-signature .mails-lien:hover {
   color: var(--teal);
   text-decoration: underline;

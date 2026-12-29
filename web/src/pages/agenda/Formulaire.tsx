@@ -1,26 +1,19 @@
 import { useState, type FormEvent } from 'react';
-import type { Portee, Rythme } from '../../agenda.js';
+import type { Portee } from '../../agenda.js';
 import type { AgendaOs, TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { Destinataires } from '../messages/redaction/Destinataires.js';
 import { valable } from '../messages/redaction/adresses.js';
 import { Modal } from '../Overlay.js';
+import {
+  ChampAgenda,
+  ChampDescription,
+  ChampRappel,
+  ChampsQuand,
+  ChampsRepetition,
+} from './Champs.js';
 import { Disponibilite, type Journee } from './Disponibilite.js';
-import { rappelDit } from './Fiche.js';
 import { agendasPossibles, estCommencee, retouches, type Saisie } from './saisie.js';
-import { dureeDite, horloge } from './temps.js';
-
-const DUREES = [15, 30, 45, 60, 90, 120, 180, 240];
-const LA_VEILLE = 1440;
-const RAPPELS = [0, 10, 30, 60, 120, LA_VEILLE];
-const RYTHMES: [Rythme, string][] = [
-  ['semaine', 'Chaque semaine'],
-  ['quinzaine', 'Tous les quinze jours'],
-  ['mois', 'Chaque mois'],
-];
-
-const avec = (liste: number[], valeur: number | null) =>
-  valeur === null || liste.includes(valeur) ? liste : [...liste, valeur].sort((x, y) => x - y);
 
 type Props = {
   slug: string;
@@ -71,12 +64,6 @@ export function Formulaire(p: Props) {
     setEnCours(false);
     setErreur(refus);
   };
-  const cocherJournee = (journee: boolean) => {
-    // Une journée commence à minuit : trente minutes avant, c'est la veille à 23 h 30.
-    const jours = s.rappelMin !== null && s.rappelMin > 0 && s.rappelMin % LA_VEILLE === 0;
-    const rappelMin = journee ? (jours ? s.rappelMin : null) : (s.rappelMin ?? base.rappelMin);
-    poser({ journee, rappelMin });
-  };
   const change = modifie ? Object.keys(retouches(base, s)).length > 0 : estCommencee(s);
   const nom = creneau ? 'créneau réservé' : 'rendez-vous';
 
@@ -119,68 +106,7 @@ export function Formulaire(p: Props) {
             />
           </div>
         )}
-        <div className="agenda-quand">
-          <label className="field">
-            <span>{s.journee ? 'Du' : 'Jour'}</span>
-            <input
-              className="input"
-              type="date"
-              required
-              value={s.jour}
-              onChange={(e) => poser({ jour: e.target.value })}
-            />
-          </label>
-          {s.journee ? (
-            <label className="field">
-              <span>Au</span>
-              <input
-                className="input"
-                type="date"
-                min={s.jour}
-                value={s.jourFin < s.jour ? s.jour : s.jourFin}
-                onChange={(e) => poser({ jourFin: e.target.value })}
-              />
-            </label>
-          ) : (
-            <>
-              <label className="field">
-                <span>Heure</span>
-                <input
-                  className="input"
-                  type="time"
-                  step={900}
-                  value={horloge(s.de)}
-                  onChange={(e) => {
-                    const [h, m] = e.target.value.split(':').map(Number);
-                    if (h !== undefined && m !== undefined) poser({ de: h * 60 + m });
-                  }}
-                />
-              </label>
-              <label className="field">
-                <span>Durée</span>
-                <select
-                  className="input"
-                  value={s.duree}
-                  onChange={(e) => poser({ duree: Number(e.target.value) })}
-                >
-                  {avec(DUREES, s.duree).map((m) => (
-                    <option key={m} value={m}>
-                      {dureeDite(m)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={s.journee}
-              onChange={(e) => cocherJournee(e.target.checked)}
-            />
-            <span>Toute la journée</span>
-          </label>
-        </div>
+        <ChampsQuand s={s} poser={poser} rappel={base.rappelMin} />
         {!s.journee && (
           <Disponibilite
             slug={slug}
@@ -207,77 +133,15 @@ export function Formulaire(p: Props) {
               />
             </label>
           )}
-          {!modifie && possibles.length > 1 && (
-            <label className="field">
-              <span>Agenda</span>
-              <select
-                className="input"
-                value={choisi?.id ?? ''}
-                onChange={(e) => poser({ agendaId: e.target.value })}
-              >
-                {possibles.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nom}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {!modifie && (
+            <ChampAgenda
+              possibles={possibles}
+              choisi={choisi}
+              onChoisir={(agendaId) => poser({ agendaId })}
+            />
           )}
-          <label className="field">
-            <span>Répétition</span>
-            <select
-              className="input"
-              value={s.repetition?.rythme ?? ''}
-              onChange={(e) =>
-                poser({
-                  repetition: e.target.value
-                    ? {
-                        rythme: e.target.value as Rythme,
-                        jusquau: s.repetition?.jusquau ?? null,
-                      }
-                    : null,
-                })
-              }
-            >
-              <option value="">Ne se répète pas</option>
-              {RYTHMES.map(([r, n]) => (
-                <option key={r} value={r}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          {s.repetition && (
-            <label className="field">
-              <span>Jusqu’au (facultatif)</span>
-              <input
-                className="input"
-                type="date"
-                min={s.jour}
-                value={s.repetition.jusquau ?? ''}
-                onChange={(e) =>
-                  poser({ repetition: { ...s.repetition!, jusquau: e.target.value || null } })
-                }
-              />
-            </label>
-          )}
-          <label className="field">
-            <span>Rappel</span>
-            <select
-              className="input"
-              value={s.rappelMin ?? ''}
-              onChange={(e) =>
-                poser({ rappelMin: e.target.value === '' ? null : Number(e.target.value) })
-              }
-            >
-              <option value="">Aucun</option>
-              {avec(s.journee ? [LA_VEILLE] : RAPPELS, s.rappelMin).map((m) => (
-                <option key={m} value={m}>
-                  {m === 0 ? 'À l’heure dite' : `${rappelDit(m)} avant`}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ChampsRepetition s={s} poser={poser} />
+          <ChampRappel s={s} poser={poser} />
         </div>
         {!creneau && (
           <label className="field">
@@ -291,17 +155,7 @@ export function Formulaire(p: Props) {
             />
           </label>
         )}
-        <label className="field">
-          <span>Description</span>
-          <textarea
-            className="input"
-            rows={3}
-            maxLength={8000}
-            value={s.description}
-            onChange={(e) => poser({ description: e.target.value })}
-          />
-          {s.invites.length > 0 && <small>Les invités peuvent la lire.</small>}
-        </label>
+        <ChampDescription s={s} poser={poser} />
         {modifie?.serie && (
           <fieldset className="agenda-portee">
             <legend>Changer</legend>
