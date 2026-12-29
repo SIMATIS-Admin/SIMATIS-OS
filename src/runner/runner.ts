@@ -33,10 +33,11 @@ import { consignesProposition, type Proposition } from '../diagnostic/propositio
 import { DEBUT_MESSAGE_PROPOSITION } from '../diagnostic/capitalisation.js';
 import { DEBUT_MESSAGE_RESTITUTION } from '../diagnostic/restitution.js';
 import { construireCarte } from '../cerveau/carte.js';
-import { executer, type Operation, type Partage } from '../cerveau/file.js';
+import { executer, fichiersTouches, type Operation, type Partage } from '../cerveau/file.js';
 import { cartePartage } from '../cerveau/partage.js';
 import { configPartage, connecterPartage } from '../cerveau/partage-mcp.js';
 import { consigneCerveau } from './cerveau.js';
+import { EnvoiCerveau } from './envoi-cerveau.js';
 import { tourConso } from './conso/releve.js';
 import { argumentsCodex } from './codex-mcp.js';
 import type { MoteurIA } from '../preferences/service.js';
@@ -86,6 +87,11 @@ export type RunnerOptions = {
   connecte?: () => Promise<boolean>;
   // Second brain folder of this workstation (SECOND_CERVEAU_DIR); never in the repository.
   cerveau?: string;
+  // Envoi sur GitHub de ce que l'OS écrit dans ce dossier (SECOND_CERVEAU_ENVOI) ; sans lui, rien ne part.
+  envoi?: Pick<
+    EnvoiCerveau,
+    'commencer' | 'terminer' | 'ajouter' | 'aEnvoyer' | 'passer' | 'echec'
+  >;
   methodesCampagne?: () => Promise<string>;
   // Espace partagé AlpesIA × Simatis : le serveur MCP « partage » de Claude Code, relancé par le runner.
   partage?: () => Promise<Partage | null>;
@@ -603,11 +609,12 @@ export async function declarer(
   await api('/api/runner/lancements', l).catch(() => undefined);
 }
 
-// Claude reçoit un identifiant de session connu d'avance : le relevé du Mac le retrouvera.
+// Claude reçoit un identifiant de session connu d'avance : le relevé du Mac le retrouvera, et l'envoi
+// du second cerveau saura quelles notes cette session a écrites.
 async function lancerClaudeDeclare(
   api: ClientOs,
   lancer: NonNullable<RunnerOptions['lancer']>,
-  claude: string,
+  { claude, envoi }: RunnerOptions,
   args: string[],
   sujet: string,
   cwd?: string,
@@ -616,7 +623,12 @@ async function lancerClaudeDeclare(
 ): Promise<number> {
   const sessionId = randomUUID();
   await declarer(api, { moteur: 'claude', sessionId, sujet });
-  return lancer(claude, [...args, '--session-id', sessionId], cwd, env, options);
+  envoi?.commencer(sessionId, sujet);
+  try {
+    return await lancer(claude, [...args, '--session-id', sessionId], cwd, env, options);
+  } finally {
+    envoi?.terminer(sessionId);
+  }
 }
 
 // Dépose la carte du second cerveau (titres et liens, jamais le contenu) pour la rubrique de l'OS.
@@ -664,6 +676,13 @@ export async function tourCerveau(opts: RunnerOptions): Promise<number> {
       ok: false as const,
       erreur: err instanceof Error ? err.message : String(err),
     }));
+    // Avant de répondre : l'OS peut ne pas recevoir la réponse, la note est déjà écrite.
+    const touches = fichiersTouches(operation, resultat);
+    if (touches.length)
+      opts.envoi?.ajouter(
+        touches,
+        operation.type === 'ajouter' ? "idée ajoutée dans l'OS" : "note modifiée dans l'OS",
+      );
     await api(`/api/runner/cerveau/operations/${id}`, resultat);
     // Ouvrir un fichier ne change rien : relire toute la carte partagée retarderait la demande suivante.
     if (resultat.ok && operation.type !== 'lire' && operation.type !== 'telecharger') {
@@ -672,6 +691,12 @@ export async function tourCerveau(opts: RunnerOptions): Promise<number> {
     }
   }
   return demandes.length;
+}
+
+// Envoi à part : l'éditeur n'attend pas GitHub, et une longue série de routines ne le retarde pas.
+export async function tourEnvoi(opts: RunnerOptions, maintenant = new Date()): Promise<void> {
+  if (!opts.envoi?.aEnvoyer(maintenant) || !(await (opts.eveille ?? macEveille)())) return;
+  await opts.envoi.passer(maintenant);
 }
 
 const lireSession = (opts: RunnerOptions) =>
@@ -706,10 +731,12 @@ async function signaler(api: ClientOs, opts: RunnerOptions, suivi: SuiviPoste): 
     // L'échec est déjà connu : il ne doit pas priver l'OS du signe de vie.
     await rendre(api, suivi, id).catch(() => undefined);
   if (suivi.aRelire(new Date())) suivi.session(await lireSession(opts), new Date());
+  const etat = suivi.etat();
+  const notes = opts.envoi?.echec;
   const { reconnecter } = await api<{ reconnecter?: boolean }>('/api/runner/presence', {
     ...poste,
     enMain: [...suivi.enMain, ...suivi.aRendre.keys()],
-    etat: suivi.etat(),
+    etat: etat && notes ? { ...etat, notes } : etat,
   });
   if (reconnecter) (opts.reconnecter ?? (() => ouvrirConnexion(opts.claude)))();
   return poste;
@@ -856,16 +883,7 @@ async function executerDemande(
       code = await lancer(opts.codex ?? CODEX_PAR_DEFAUT, l.args, l.cwd, l.env, options);
     } else {
       const { args, cwd } = await argumentsClaude(d, config, opts.cerveau);
-      code = await lancerClaudeDeclare(
-        api,
-        lancer,
-        opts.claude,
-        args,
-        sujet,
-        cwd,
-        undefined,
-        options,
-      );
+      code = await lancerClaudeDeclare(api, lancer, opts, args, sujet, cwd, undefined, options);
     }
     const panne = moteur === 'claude' && code !== 0 ? causeArret(sortie) : null;
     if (code === CODE_DELAI)
@@ -1074,7 +1092,7 @@ export async function tourEchanges(opts: RunnerOptions): Promise<number> {
       if (l) await declarer(api, { moteur: 'codex', cwd: l.cwd ?? process.cwd(), sujet });
       const code = l
         ? await lancer(opts.codex ?? CODEX_PAR_DEFAUT, l.args, l.cwd, l.env)
-        : await lancerClaudeDeclare(api, lancer, opts.claude, args, sujet);
+        : await lancerClaudeDeclare(api, lancer, opts, args, sujet);
       if (code !== 0)
         erreur = await messageArret(
           NOM_MOTEUR[moteur],
@@ -1189,7 +1207,7 @@ export async function tourCampagnes(opts: RunnerOptions): Promise<number> {
         : await lancerClaudeDeclare(
             api,
             lancer,
-            opts.claude,
+            opts,
             [
               '-p',
               consigne,
@@ -2584,7 +2602,7 @@ export async function tourDiagnostic(opts: RunnerOptions): Promise<number> {
       const code = await lancerClaudeDeclare(
         api,
         lancer,
-        opts.claude,
+        opts,
         args,
         `Diagnostic · ${a.demande} · ${a.nom}`,
         cwd,
@@ -2731,14 +2749,18 @@ function main() {
       const p = connecterPartage(c);
       return { appeler: p.appeler, auteur: p.auteur };
     }));
-  const opts = {
+  const cerveau = process.env.SECOND_CERVEAU_DIR;
+  const opts: RunnerOptions & { codex: string } = {
     partage,
     suivi: suivrePoste(),
     base: process.env.SIMATIS_URL ?? 'http://127.0.0.1:4300',
     token,
     claude: process.env.CLAUDE_BIN ?? 'claude',
     codex: process.env.CODEX_BIN ?? CODEX_PAR_DEFAUT,
-    ...(process.env.SECOND_CERVEAU_DIR ? { cerveau: process.env.SECOND_CERVEAU_DIR } : {}),
+    ...(cerveau ? { cerveau } : {}),
+    ...(cerveau && process.env.SECOND_CERVEAU_ENVOI === 'on'
+      ? { envoi: new EnvoiCerveau(cerveau) }
+      : {}),
   };
   const every = Number(process.env.RUNNER_INTERVAL_MS ?? 30_000);
   let occupe = false;
@@ -2946,6 +2968,17 @@ function main() {
       });
   };
   setInterval(passeCerveau, 1_500);
+
+  let occupeEnvoi = false;
+  setInterval(() => {
+    if (occupeEnvoi) return;
+    occupeEnvoi = true;
+    tourEnvoi(opts)
+      .catch((err: unknown) => console.error('runner :', err instanceof Error ? err.message : err))
+      .finally(() => {
+        occupeEnvoi = false;
+      });
+  }, 10_000);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

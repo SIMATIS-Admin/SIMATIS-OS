@@ -117,7 +117,7 @@ const existe = (absolu: string) =>
 
 // Une idée tombe dans « Idées en vrac », en brouillon : l'Inbox la repère ensuite pour en faire
 // quelque chose de concret. `concerne: os` la signale comme idée pour le développement de l'OS.
-const DOSSIER_IDEES = 'brain/idees-en-vrac';
+export const DOSSIER_IDEES = 'brain/idees-en-vrac';
 
 export async function ajouterIdee(
   dossier: string,

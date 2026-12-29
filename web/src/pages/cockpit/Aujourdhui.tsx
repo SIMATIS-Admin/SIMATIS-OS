@@ -16,7 +16,7 @@ import {
   type CandidatCockpit,
   type JourCockpit,
 } from '../../api.js';
-import { texteEchecs, useBilanRoutines } from '../../bilanRoutines.js';
+import { texteEchecs, texteNotes, useBilanRoutines } from '../../bilanRoutines.js';
 import { enPartance, useDeparts } from '../../departs.js';
 import { Icon } from '../../icons.js';
 import { Fenetre } from '../Fenetre.js';
@@ -245,6 +245,7 @@ export function Aujourdhui({
   const echecs = bilan?.echecs ?? [];
   const [echec] = echecs;
   const deconnecte = bilan?.blocage?.type === 'deconnecte';
+  const notes = bilan && texteNotes(bilan);
 
   const alertes: Alerte[] = [
     ...(erreur
@@ -278,6 +279,7 @@ export function Aujourdhui({
           },
         ]
       : []),
+    ...(notes ? [{ texte: notes }] : []),
     ...(d?.missions ?? [])
       .filter((m) => m.etat === 'input-required')
       .map((m) => ({
