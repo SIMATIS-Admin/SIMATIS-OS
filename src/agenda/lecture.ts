@@ -4,6 +4,7 @@ import { connexions } from '../connexions/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { jourDe } from '../pilotage/realisees.js';
+import { seSupprime } from './choix.js';
 import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 
 // Une journée entière est une date : minuit en heure universelle, comme partout dans l'OS.
@@ -126,6 +127,12 @@ export type AgendaVue = Pick<
   nom: string;
   // Le nom chez le fournisseur, quand Marc en a choisi un autre.
   nomOrigine: string | null;
+  // Relié par un lien : le site d'où il vient. Le lien lui-même est un secret, il ne ressort pas.
+  site: string | null;
+  // Relié, mais la personne n'a pas encore donné l'accès.
+  attente: boolean;
+  // Il se retire d'ici ; les autres se masquent.
+  supprimable: boolean;
 };
 const ORDRE: Agenda['sorte'][] = ['moi', 'relie', 'os'];
 
@@ -141,13 +148,17 @@ export async function listerAgendas(tx: Tx): Promise<AgendaVue[]> {
       sorte: a.sorte,
       nom: a.nomChoisi ?? a.nom,
       nomOrigine: a.nomChoisi ? a.nom : null,
-      couleur: a.couleurChoisie ?? a.couleur,
+      // L'agenda principal garde la couleur de l'OS tant que Marc n'en choisit pas une.
+      couleur: a.couleurChoisie ?? (a.principal ? null : a.couleur),
       droits: a.droits,
       principal: a.principal,
       affiche: a.affiche,
       suivi: a.suivi,
       genre: a.genre,
       erreur: a.erreur,
+      site: a.lien ? new URL(a.lien).hostname : null,
+      attente: a.sorte === 'relie' && a.releveLe === null && a.erreur !== null,
+      supprimable: seSupprime(a),
     }))
     .sort(
       (a, b) =>

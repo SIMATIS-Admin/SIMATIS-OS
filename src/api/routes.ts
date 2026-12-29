@@ -279,7 +279,6 @@ import {
   decrireRdvEnMasse,
   enregistrerCompteRendu,
   getRendezVous,
-  LienRdvInvalide,
   lierRdv,
   lierRendezVous,
   listerRendezVous,
@@ -287,6 +286,7 @@ import {
   RdvIndisponible,
   rdvOsSchema,
 } from '../conversion/rdv.js';
+import { LienRdvInvalide } from '../conversion/liens-rdv.js';
 import { funnelSchema, simulerFunnel } from '../pilotage/funnel.js';
 import { funnelOf, getTableau } from '../pilotage/tableau.js';
 import {

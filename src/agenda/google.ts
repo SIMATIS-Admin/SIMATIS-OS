@@ -7,13 +7,26 @@ import {
   googleApi,
   type GoogleOptions,
 } from '../connecteurs/google/google.js';
-import { GoogleError } from '../connecteurs/google/oauth.js';
+import { CALENDAR_EVENTS_SCOPE, GoogleError, scopeAccorde } from '../connecteurs/google/oauth.js';
 import type { SyncCtx } from '../connexions/types.js';
 import { PARIS } from './fuseau.js';
-import { visioDans } from './ical.js';
-import type { AgendaLu, Droits, EvenementLu, Periode, Reponse, SourceAgenda } from './types.js';
+import { dejaParti, verifierInchange } from './ecriture.js';
+import { ecrireIcs, invitation, modifierIcs, pourGoogle, visioDans } from './ical.js';
+import {
+  GesteImpossible,
+  ModifieAilleurs,
+  type AgendaLu,
+  type AgendaOuvert,
+  type Droits,
+  type EvenementLu,
+  type Fait,
+  type LectureAgenda,
+  type Periode,
+  type Reponse,
+  type SaisieEvenement,
+} from './types.js';
 
-type Moment = { dateTime?: string; date?: string };
+type Moment = { dateTime?: string; date?: string; timeZone?: string };
 type EvenementGoogle = {
   id?: string;
   iCalUID?: string;
@@ -25,6 +38,8 @@ type EvenementGoogle = {
   htmlLink?: string;
   colorId?: string;
   recurringEventId?: string;
+  recurrence?: string[];
+  sequence?: number;
   originalStartTime?: Moment;
   transparency?: string;
   hangoutLink?: string;
@@ -38,7 +53,7 @@ type EvenementGoogle = {
     resource?: boolean;
     responseStatus?: string;
   }[];
-  reminders?: { overrides?: { method?: string; minutes?: number }[] };
+  reminders?: { useDefault?: boolean; overrides?: { method?: string; minutes?: number }[] };
   start?: Moment;
   end?: Moment;
 };
@@ -107,6 +122,128 @@ function lireEvenement(e: EvenementGoogle): EvenementLu[] {
   ];
 }
 
+const LIGNE_VISIO = /\n*^Visio : https?:\/\/\S+$/m;
+const avecVisio = (description: string | null, lien: string | null): string | null => {
+  const sans = (description ?? '').replace(LIGNE_VISIO, '');
+  return (lien ? `${sans ? `${sans}\n` : ''}Visio : ${lien}` : sans) || null;
+};
+// Une date ou une heure : l'autre est à effacer.
+const entier = (m: Moment) =>
+  m.date ? { date: m.date, dateTime: null, timeZone: null } : { ...m, date: null };
+
+// L'événement de Google, dans le format des invitations et des autres agendas.
+function enIcs(e: EvenementGoogle, lu: EvenementLu, maintenant = new Date()): string {
+  return ecrireIcs(
+    lu.uid,
+    {
+      titre: lu.titre,
+      description: lu.description,
+      lieu: lu.lieu,
+      debut: e.start?.date ?? lu.debut.toISOString(),
+      fin: e.end?.date ?? lu.fin.toISOString(),
+      journee: lu.journee,
+      repetition: null,
+      invites: lu.invites,
+      rappelMin: lu.rappelMin,
+      occupe: lu.occupe,
+      lienVisio: lu.lienVisio,
+    },
+    {
+      organisateur: null,
+      idOs: lu.idOs,
+      maintenant,
+      depuis: {
+        fuseau: e.start?.timeZone ?? null,
+        regles: e.recurrence ?? [],
+        occurrence: lu.occurrence,
+        numero: e.sequence ?? 0,
+      },
+    },
+  );
+}
+
+type Corps = Record<string, unknown>;
+// Seulement ce qui change : le reste de l'événement n'est pas touché.
+function changements(
+  e: EvenementGoogle,
+  lu: EvenementLu,
+  s: Partial<SaisieEvenement>,
+  depuis: string | undefined,
+): Corps {
+  const corps: Corps = {};
+  if (s.titre !== undefined && s.titre !== lu.titre) corps.summary = s.titre;
+  if (s.lieu !== undefined && s.lieu !== lu.lieu) corps.location = s.lieu;
+  if (s.occupe !== undefined && s.occupe !== lu.occupe)
+    corps.transparency = s.occupe ? 'opaque' : 'transparent';
+  const visio = s.lienVisio !== undefined && s.lienVisio !== lu.lienVisio;
+  const texte = s.description === undefined ? lu.description : s.description;
+  const description = visio ? avecVisio(texte, s.lienVisio ?? null) : texte;
+  if (description !== lu.description) corps.description = description;
+  if (visio && (e.conferenceData ?? e.hangoutLink)) corps.conferenceData = null;
+  if (s.rappelMin !== undefined && s.rappelMin !== lu.rappelMin)
+    corps.reminders = {
+      useDefault: false,
+      overrides: [
+        ...(e.reminders?.overrides ?? []).filter((r) => r.method !== 'popup'),
+        ...(s.rappelMin === null ? [] : [{ method: 'popup', minutes: s.rappelMin }]),
+      ],
+    };
+  if (s.invites) {
+    const voulus = new Map(s.invites.map((i) => [i.adresse.trim().toLowerCase(), i.nom]));
+    const avant = e.attendees ?? [];
+    // Ceux qui restent gardent leur réponse ; les salles et Marc ne se retirent pas d'ici.
+    const restent = avant.filter(
+      (a) => a.self || a.resource || voulus.has(a.email?.toLowerCase() ?? ''),
+    );
+    const connus = new Set(restent.map((a) => a.email?.toLowerCase()));
+    const neufs = [...voulus].filter(([adresse]) => !connus.has(adresse)).map(invite);
+    if (neufs.length > 0 || restent.length < avant.length) corps.attendees = [...restent, ...neufs];
+  }
+  const { debut, fin, journee, repetition } = s;
+  if ((debut !== undefined && fin !== undefined) || repetition !== undefined) {
+    const ics = enIcs(e, lu);
+    const [avant, apres] = [
+      pourGoogle(ics),
+      pourGoogle(modifierIcs(ics, 'tout', { debut, fin, journee, repetition }, new Date(), depuis)),
+    ];
+    const change = (cle: keyof typeof avant) =>
+      JSON.stringify(avant[cle]) !== JSON.stringify(apres[cle]);
+    if (change('start') || change('end'))
+      Object.assign(corps, { start: entier(apres.start), end: entier(apres.end) });
+    if (change('recurrence')) corps.recurrence = apres.recurrence;
+  }
+  return corps;
+}
+const invite = ([email, nom]: [string, string | null]) => ({
+  email,
+  ...(nom ? { displayName: nom } : {}),
+});
+// Les valeurs d'avant, pour les seuls champs écrits.
+const inverse = (e: EvenementGoogle, corps: Corps): Corps =>
+  Object.fromEntries(
+    Object.keys(corps).map((cle) => {
+      const valeur = e[cle as keyof EvenementGoogle];
+      return [cle, cle === 'start' || cle === 'end' ? entier(valeur as Moment) : (valeur ?? null)];
+    }),
+  );
+
+// Ces champs disent-ils encore la même chose ? La réponse d'un invité ne compte pas.
+const memes = (a: EvenementGoogle, b: EvenementGoogle, champs: string[]): boolean => {
+  const dit = (e: EvenementGoogle, cle: string) => {
+    if (cle === 'attendees') return (e.attendees ?? []).map((p) => p.email?.toLowerCase()).sort();
+    const valeur = e[cle as keyof EvenementGoogle];
+    if (cle !== 'start' && cle !== 'end') return valeur ?? null;
+    const m = valeur as Moment | undefined;
+    return m?.dateTime ? new Date(m.dateTime).getTime() : (m?.date ?? null);
+  };
+  return champs.every((c) => JSON.stringify(dit(a, c)) === JSON.stringify(dit(b, c)));
+};
+
+const estSerie = (e: EvenementGoogle) => (e.recurrence?.length ?? 0) > 0;
+const rendu = (e: EvenementGoogle): LectureAgenda | 'relire' =>
+  estSerie(e) ? 'relire' : { evenements: lireEvenement(e), partiel: true };
+const parti = (cle: string): LectureAgenda => ({ evenements: [], partiel: true, retires: [cle] });
+
 type AgendaGoogle = {
   id?: string;
   summary?: string;
@@ -134,7 +271,7 @@ export function sourceGoogle(
   ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
   // `enPlus` : agendas lus par leur identifiant, sans être dans la liste du compte.
   { enPlus = [], ...options }: GoogleOptions & { enPlus?: string[] } = {},
-): SourceAgenda {
+): AgendaOuvert & { regle(agenda: string, cle: string): Promise<string | null> } {
   const api = googleApi(ctx, options);
   async function toutes<T>(chemin: string, params: Record<string, string>): Promise<T[]> {
     const items: T[] = [];
@@ -150,8 +287,196 @@ export function sourceGoogle(
     } while (suite);
     return items;
   }
+
+  const verifierDroit = () => {
+    if (!scopeAccorde(ctx.secrets.GOOGLE_SCOPE, CALENDAR_EVENTS_SCOPE))
+      throw new GesteImpossible(
+        'L’OS n’a pas le droit d’écrire dans Google Agenda : reconnectez le compte dans Paramètres > Connexions.',
+      );
+  };
+  // Personne n'est jamais prévenu par Google : Marc décide, et l'OS écrit lui-même.
+  const adresseDe = (agenda: string, cle = '', corps: Corps = {}) =>
+    `${CALENDAR}/calendars/${encodeURIComponent(agenda)}/events${cle && `/${encodeURIComponent(cle)}`}?${new URLSearchParams(
+      {
+        sendUpdates: 'none',
+        ...('conferenceData' in corps ? { conferenceDataVersion: '1' } : {}),
+      },
+    ).toString()}`;
+  async function lireUn(agenda: string, cle: string): Promise<EvenementGoogle> {
+    try {
+      const e = await api.request<EvenementGoogle>(
+        'GET',
+        `${CALENDAR}/calendars/${encodeURIComponent(agenda)}/events/${encodeURIComponent(cle)}`,
+      );
+      if (e.status !== 'cancelled') return e;
+    } catch (erreur) {
+      if (!(erreur instanceof GoogleError && [404, 410].includes(erreur.status))) throw erreur;
+    }
+    throw new ModifieAilleurs();
+  }
+  async function ecrire(
+    methode: 'POST' | 'PATCH' | 'DELETE',
+    url: string,
+    { corps, version }: { corps?: Corps; version?: string | undefined } = {},
+  ): Promise<Response> {
+    try {
+      return await api.raw(
+        methode,
+        url,
+        { 'content-type': 'application/json', ...(version ? { 'if-match': version } : {}) },
+        corps && JSON.stringify(corps),
+      );
+    } catch (erreur) {
+      if (!(erreur instanceof GoogleError)) throw erreur;
+      if (version && [404, 410, 412].includes(erreur.status)) throw new ModifieAilleurs();
+      if (erreur.status === 403 && !/limit|quota/i.test(erreur.message))
+        throw new GesteImpossible(
+          'Google n’autorise pas ce changement : seul l’organisateur peut le faire.',
+        );
+      throw erreur;
+    }
+  }
+  const changer = async (agenda: string, e: EvenementGoogle, corps: Corps, version?: string) =>
+    (await (
+      await ecrire('PATCH', adresseDe(agenda, e.id, corps), { corps, version })
+    ).json()) as EvenementGoogle;
+  // Calculée à la demande : elle ne doit pas faire passer pour raté un changement déjà écrit.
+  const inviter =
+    (e: EvenementGoogle): Fait['invitation'] =>
+    (methode, organisateur, invites) =>
+      invitation(enIcs(e, lireEvenement(e)[0]!), {
+        methode,
+        organisateur,
+        invites,
+        maintenant: new Date(),
+      });
+  // Annule malgré une version plus récente, si l'événement est redevenu ce que le geste en avait
+  // fait : un geste suivant a été annulé avant lui.
+  async function revenir<T>(
+    agenda: string,
+    laisse: EvenementGoogle,
+    champs: string[],
+    ecriture: (version: string | undefined) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await ecriture(laisse.etag);
+    } catch (erreur) {
+      if (!(erreur instanceof ModifieAilleurs)) throw erreur;
+      const actuel = await lireUn(agenda, laisse.id!);
+      if (!memes(actuel, laisse, champs)) throw erreur;
+      return ecriture(actuel.etag);
+    }
+  }
+  // L'événement que Marc regarde, s'il n'a pas bougé, et celui à écrire : lui, ou toute sa série.
+  async function viser(
+    agenda: string,
+    vu: Parameters<AgendaOuvert['modifier']>[1],
+    tout: boolean,
+    saisie: Partial<SaisieEvenement>,
+  ) {
+    const e = await lireUn(agenda, vu.cle);
+    verifierInchange(vu, lireEvenement(e)[0], saisie);
+    return tout && e.recurringEventId ? lireUn(agenda, e.recurringEventId) : e;
+  }
+
   return {
     fournisseur: 'google',
+    async creer(agenda, saisie, { id, idOs }) {
+      verifierDroit();
+      // Google n'accepte pas les tirets.
+      const cle = id.replaceAll('-', '');
+      const { start, end, recurrence } = pourGoogle(
+        ecrireIcs(id, saisie, { organisateur: null, idOs, maintenant: new Date() }),
+      );
+      const corps = {
+        id: cle,
+        summary: saisie.titre,
+        description: avecVisio(saisie.description, saisie.lienVisio),
+        location: saisie.lieu,
+        start,
+        end,
+        ...(recurrence.length > 0 ? { recurrence } : {}),
+        attendees: saisie.invites.map((i) => invite([i.adresse.trim().toLowerCase(), i.nom])),
+        reminders: {
+          useDefault: false,
+          overrides:
+            saisie.rappelMin === null ? [] : [{ method: 'popup', minutes: saisie.rappelMin }],
+        },
+        transparency: saisie.occupe ? 'opaque' : 'transparent',
+        ...(idOs ? { extendedProperties: { private: { [CLE_RDV_OS]: idOs } } } : {}),
+      };
+      const e = await ecrire('POST', adresseDe(agenda), { corps }).then(
+        (r) => r.json() as Promise<EvenementGoogle>,
+        async (erreur: unknown) => {
+          if (!(erreur instanceof GoogleError && erreur.status === 409)) throw erreur;
+          // Envoyé deux fois : la seconde saisie corrige peut-être la première.
+          const deja = await lireUn(agenda, cle);
+          const corrige = changements(deja, lireEvenement(deja)[0]!, saisie, undefined);
+          return Object.keys(corrige).length > 0 ? changer(agenda, deja, corrige, deja.etag) : deja;
+        },
+      );
+      return {
+        uid: lireEvenement(e)[0]!.uid,
+        lecture: rendu(e),
+        invitation: inviter(e),
+        async defaire() {
+          const champs = ['summary', 'description', 'location', 'start', 'end', 'attendees'];
+          await revenir(agenda, { ...e, id: cle }, [...champs, 'recurrence'], (version) =>
+            ecrire('DELETE', adresseDe(agenda, cle), { version }),
+          );
+          return estSerie(e) ? 'relire' : parti(cle);
+        },
+      };
+    },
+    async modifier(agenda, vu, portee, saisie) {
+      verifierDroit();
+      const e = await viser(agenda, vu, portee === 'tout', saisie);
+      const corps = changements(
+        e,
+        lireEvenement(e)[0]!,
+        saisie,
+        estSerie(e) && vu.occurrence ? vu.occurrence : undefined,
+      );
+      const apres = Object.keys(corps).length > 0 ? await changer(agenda, e, corps, e.etag) : e;
+      return {
+        uid: vu.uid,
+        // Une série devenue un seul rendez-vous est à relire aussi.
+        lecture: estSerie(e) ? 'relire' : rendu(apres),
+        invitation: inviter(apres),
+        async defaire() {
+          if (apres === e) return rendu(e);
+          const remis = await revenir(agenda, apres, Object.keys(corps), (version) =>
+            changer(agenda, e, inverse(e, corps), version),
+          );
+          return estSerie(apres) ? 'relire' : rendu(remis);
+        },
+      };
+    },
+    async supprimer(agenda, vu, portee) {
+      verifierDroit();
+      let e: EvenementGoogle;
+      try {
+        e = await lireUn(agenda, vu.cle);
+      } catch (erreur) {
+        if (erreur instanceof ModifieAilleurs) return dejaParti(vu.uid, parti(vu.cle));
+        throw erreur;
+      }
+      verifierInchange(vu, lireEvenement(e)[0]);
+      if (portee === 'tout' && e.recurringEventId) e = await lireUn(agenda, e.recurringEventId);
+      await ecrire('DELETE', adresseDe(agenda, e.id), { version: e.etag });
+      return {
+        uid: vu.uid,
+        lecture: estSerie(e) ? 'relire' : parti(vu.cle),
+        invitation: inviter(e),
+        defaire: async () => rendu(await changer(agenda, e, { status: 'confirmed' })),
+      };
+    },
+    // La répétition n'est écrite que sur la série, pas sur ses dates.
+    async regle(agenda, cle) {
+      const e = await lireUn(agenda, cle);
+      const serie = e.recurringEventId ? await lireUn(agenda, e.recurringEventId) : e;
+      return serie.recurrence?.find((r) => r.startsWith('RRULE:'))?.slice(6) ?? null;
+    },
     adresses: async () => [await compteAgenda(ctx, options)],
     async agendas() {
       const lus = (

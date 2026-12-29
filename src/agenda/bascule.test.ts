@@ -155,7 +155,8 @@ describe('Passer de Google à Infomaniak', () => {
     );
     await passer(k, plusTard(5));
     expect((await vus()).map((a) => [a.nom, a.suivi, a.affiche, a.couleur])).toEqual([
-      ['Mon agenda', true, true, '#1f3a68'],
+      // Le principal garde la couleur de l'OS, pas celle du fournisseur.
+      ['Mon agenda', true, true, null],
       ['À moi', false, false, '#c0392b'],
       ['Copie Google', true, true, '#1f3a68'],
     ]);

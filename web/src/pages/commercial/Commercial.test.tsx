@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Contact, FicheDetail, SemaineTaches } from '../../api.js';
+import type { Contact, FicheDetail } from '../../api.js';
 import { Entreprises } from '../Entreprises.js';
 import { Contacts } from '../Contacts.js';
 import { Fiche } from '../Fiche.js';
 import { ApercuCommercial } from './Apercu.js';
-import { JourneeCommerciale } from './Journee.js';
 import { OutilsConnexes } from './OutilsConnexes.js';
 
 const contact: FicheDetail = {
@@ -264,59 +263,6 @@ describe('Parcours commerciaux', () => {
     expect(screen.getByRole('button', { name: 'Lier un test VMA' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Lier un diagnostic' })).toBeTruthy();
   });
-});
-
-it('le planning du jour respecte les événements couvrant plusieurs jours et ouvre le bon rendez-vous', () => {
-  const onRdv = vi.fn();
-  const data: SemaineTaches = {
-    taches: [],
-    enRetard: [],
-    sansEcheance: [],
-    instances: [],
-    ecrit: true,
-    hubspot: false,
-    rdvEtat: 'ok',
-    rdv: [
-      {
-        id: 'bloc:1',
-        titre: 'Événement fictif',
-        debut: '2026-11-04T00:00:00+01:00',
-        fin: '2026-11-07T00:00:00+01:00',
-        journee: true,
-        lieu: null,
-        agenda: 'Démonstration',
-        couleur: null,
-      },
-      {
-        id: 'point:1',
-        titre: 'Point fictif',
-        debut: '2026-11-05T10:00:00+01:00',
-        fin: '2026-11-05T11:00:00+01:00',
-        journee: false,
-        lieu: null,
-        agenda: 'Démonstration',
-        couleur: null,
-      },
-      {
-        id: 'autre',
-        titre: 'Autre jour fictif',
-        debut: '2026-11-06T10:00:00+01:00',
-        fin: '2026-11-06T11:00:00+01:00',
-        journee: false,
-        lieu: null,
-        agenda: 'Démonstration',
-        couleur: null,
-      },
-    ],
-  };
-  const { unmount } = render(
-    <JourneeCommerciale jour="2026-11-05" data={data} onRdv={onRdv} onTache={() => undefined} />,
-  );
-  expect(screen.getByText('Événement fictif')).toBeTruthy();
-  expect(screen.queryByText('Autre jour fictif')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Point fictif/ }));
-  expect(onRdv).toHaveBeenCalledWith('point:1');
-  unmount();
 });
 
 describe('aperçu d’une invitation reçue', () => {

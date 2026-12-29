@@ -1,10 +1,12 @@
 import ICAL from 'ical.js';
-import { auMur, fuseauDe, paris, PARIS, type Fuseau } from './fuseau.js';
+import { auMur, deNom, fuseauDe, paris, PARIS, type Fuseau } from './fuseau.js';
 import {
   GesteImpossible,
   IcsIllisible,
   type EvenementLu,
   type Invite,
+  type Methode,
+  type Personne,
   type Portee,
   type Repetition,
   type Reponse,
@@ -91,6 +93,14 @@ function lireFichier(ics: string): ICAL.Component[] {
   if (agendas.some((c) => c.name !== 'vcalendar')) throw new IcsIllisible();
   return agendas;
 }
+
+// Le nom que l'agenda se donne. Lève si le fichier est illisible.
+export const nomDuFichier = (ics: string): string | null =>
+  lireFichier(ics)
+    .map((c) => texteDe(c, 'x-wr-calname') ?? texteDe(c, 'name'))
+    .find((n) => n?.trim())
+    ?.trim()
+    .slice(0, 100) ?? null;
 
 type Duree = { jours: number } | { ms: number };
 function dureeDe(e: ICAL.Component, debut: Moment): Duree {
@@ -414,15 +424,15 @@ const poserDates = (e: ICAL.Component, debut: Moment, fin: Moment) => {
 const maintenantUtc = (d: Date) => ICAL.Time.fromJSDate(d, true);
 
 // Ce que Marc a saisi : des dates pour une journée entière, sinon des instants, écrits à Paris.
-function lireSaisie(s: Pick<SaisieEvenement, 'debut' | 'fin' | 'journee'>): {
-  debut: Moment;
-  fin: Moment;
-} {
+function lireSaisie(
+  s: Pick<SaisieEvenement, 'debut' | 'fin' | 'journee'>,
+  fuseau: Fuseau = paris,
+): { debut: Moment; fin: Moment } {
   const lire = (texte: string): Moment => {
     if (s.journee) return { mur: jour(texte), fuseau: paris };
     const d = new Date(texte);
     if (Number.isNaN(d.getTime())) throw new GesteImpossible('Cette date n’existe pas.');
-    return { mur: paris.mur(d), fuseau: paris };
+    return { mur: fuseau.mur(d), fuseau };
   };
   const [debut, fin] = [lire(s.debut), lire(s.fin)];
   const ecart = instant(fin).getTime() - instant(debut).getTime();
@@ -506,12 +516,7 @@ function poserInvites(
     if (voulus.has(adresse)) voulus.delete(adresse);
     else e.removeProperty(p);
   }
-  if (organisateur && !o && voulus.size > 0) {
-    const p = new ICAL.Property('organizer', e);
-    if (organisateur.nom) p.setParameter('cn', organisateur.nom);
-    p.setValue(`mailto:${organisateur.adresse}`);
-    e.addProperty(p);
-  }
+  if (organisateur && voulus.size > 0) poserOrganisateur(e, organisateur);
   for (const [adresse, nom] of voulus) {
     const p = new ICAL.Property('attendee', e);
     if (nom) p.setParameter('cn', nom);
@@ -523,6 +528,31 @@ function poserInvites(
     p.setValue(`mailto:${adresse}`);
     e.addProperty(p);
   }
+}
+
+function poserOrganisateur(e: ICAL.Component, { adresse, nom }: Personne) {
+  if (e.hasProperty('organizer')) return;
+  const p = new ICAL.Property('organizer', e);
+  if (nom) p.setParameter('cn', nom);
+  p.setValue(`mailto:${adresse}`);
+  e.addProperty(p);
+}
+
+const correspondants = (e: ICAL.Component) => [
+  ...e.getAllProperties('organizer'),
+  ...e.getAllProperties('attendee'),
+];
+// Un serveur d'agenda écrit lui-même aux invités, sauf à ceux dont on lui dit que l'OS s'occupe.
+export function sansCourrier(ics: string): string {
+  const [agenda] = lireFichier(ics);
+  let change = false;
+  for (const e of agenda!.getAllSubcomponents('vevent'))
+    for (const p of correspondants(e))
+      if (p.getFirstParameter('schedule-agent') !== 'CLIENT') {
+        p.setParameter('schedule-agent', 'CLIENT');
+        change = true;
+      }
+  return change ? `${agenda!.toString()}\r\n` : ics;
 }
 
 function poserRappel(e: ICAL.Component, minutes: number | null) {
@@ -573,6 +603,12 @@ function marquer(e: ICAL.Component, maintenant: Date) {
     e.updatePropertyWithValue(nom, maintenantUtc(maintenant));
 }
 
+const prevueLe = (occurrence: string) => ({
+  debut: occurrence,
+  fin: occurrence.length > 10 ? occurrence : jourDe(plusJours(jour(occurrence), 1)),
+  journee: occurrence.length === 10,
+});
+
 export function ecrireIcs(
   uid: string,
   s: SaisieEvenement,
@@ -580,10 +616,13 @@ export function ecrireIcs(
     organisateur,
     idOs,
     maintenant,
+    depuis,
   }: {
-    organisateur: { adresse: string; nom: string | null } | null;
+    organisateur: Personne | null;
     idOs: string | null;
     maintenant: Date;
+    // Un événement qui existe déjà chez Google, à récrire dans ce format.
+    depuis?: { fuseau: string | null; regles: string[]; occurrence: string; numero: number };
   },
 ): string {
   const agenda = new ICAL.Component('vcalendar');
@@ -594,9 +633,15 @@ export function ecrireIcs(
   e.addPropertyWithValue('uid', uid);
   e.addPropertyWithValue('dtstamp', maintenantUtc(maintenant));
   e.addPropertyWithValue('created', maintenantUtc(maintenant));
-  const { debut, fin } = lireSaisie(s);
+  const { debut, fin } = lireSaisie(s, deNom(depuis?.fuseau ?? PARIS) ?? paris);
   poserDates(e, debut, fin);
   if (s.repetition) poserRegle(e, ecrireRegle(s.repetition, debut));
+  if (depuis) {
+    for (const regle of depuis.regles) e.addProperty(ICAL.Property.fromString(regle));
+    if (depuis.occurrence)
+      poserDate(e, 'recurrence-id', lireSaisie({ ...s, ...prevueLe(depuis.occurrence) }).debut);
+    e.addPropertyWithValue('sequence', depuis.numero);
+  }
   const { invites, ...champs } = s;
   poserInvites(e, invites, organisateur);
   poserChamps(e, champs);
@@ -728,6 +773,17 @@ function decalerSerie(
 const finAuMur = (debut: Moment, duree: Duree): ICAL.Time =>
   'jours' in duree ? plusJours(debut.mur, duree.jours) : debut.fuseau.mur(finDe(debut, duree));
 
+// Une date de la série, écrite à part.
+function detacher(maitre: ICAL.Component, debut: Moment, occurrence: string): ICAL.Component {
+  const prevue = prevueDans(maitre, debut, occurrence);
+  const duree = dureeDe(maitre, debut);
+  const e = new ICAL.Component(structuredClone(maitre.toJSON()) as unknown[]);
+  for (const nom of ['rrule', 'rdate', 'exdate', 'exrule']) e.removeAllProperties(nom);
+  poserDate(e, 'recurrence-id', prevue);
+  poserDates(e, prevue, { ...prevue, mur: finAuMur(prevue, duree) });
+  return e;
+}
+
 // Change un événement sans toucher à ce que l'OS n'en connaît pas. `depuis` : pour toute une série,
 // l'occurrence à laquelle se rapportent les dates données.
 export function modifierIcs(
@@ -741,12 +797,7 @@ export function modifierIcs(
   if (portee !== 'tout') {
     let e = exceptionDe(portee.occurrence);
     if (!e) {
-      const prevue = prevueDans(maitre, debut, portee.occurrence);
-      const duree = dureeDe(maitre, debut);
-      e = new ICAL.Component(structuredClone(maitre.toJSON()) as unknown[]);
-      for (const nom of ['rrule', 'rdate', 'exdate', 'exrule']) e.removeAllProperties(nom);
-      poserDate(e, 'recurrence-id', prevue);
-      poserDates(e, prevue, { ...prevue, mur: finAuMur(prevue, duree) });
+      e = detacher(maitre, debut, portee.occurrence);
       agenda.addSubcomponent(e);
     }
     changerDates(e, s);
@@ -790,4 +841,64 @@ export function retirerOccurrence(ics: string, occurrence: string, maintenant: D
   ajouterDate(maitre, 'exdate', prevue);
   marquer(maitre, maintenant);
   return finir(agenda);
+}
+
+// Ce que reçoit un invité : l'événement (ou une seule de ses dates), sans ce qui ne regarde que Marc.
+export function invitation(
+  ics: string,
+  {
+    methode,
+    occurrence,
+    organisateur,
+    invites,
+    maintenant,
+  }: {
+    methode: Methode;
+    occurrence?: string | undefined;
+    organisateur: Personne;
+    invites: Personne[];
+    maintenant: Date;
+  },
+): string {
+  const { agenda, maitre, debut, exceptionDe } = ouvrir(ics);
+  if (occurrence) {
+    const seule = exceptionDe(occurrence) ?? detacher(maitre, debut, occurrence);
+    agenda.removeAllSubcomponents('vevent');
+    agenda.addSubcomponent(seule);
+  }
+  for (const e of agenda.getAllSubcomponents('vevent')) {
+    e.removeAllSubcomponents('valarm');
+    e.removeAllProperties('x-simatis-os');
+    poserInvites(e, invites, organisateur);
+    // Google n'en écrit pas ; sans lui, la messagerie de l'invité ne lit pas l'invitation.
+    poserOrganisateur(e, organisateur);
+    for (const p of correspondants(e)) p.removeParameter('schedule-agent');
+    if (methode === 'CANCEL') {
+      e.updatePropertyWithValue('status', 'CANCELLED');
+      marquer(e, maintenant);
+    }
+  }
+  agenda.updatePropertyWithValue('method', methode);
+  return finir(agenda);
+}
+
+type MomentGoogle = { dateTime: string; timeZone: string } | { date: string };
+// Les dates et la répétition, telles que Google les demande.
+export function pourGoogle(ics: string): {
+  start: MomentGoogle;
+  end: MomentGoogle;
+  recurrence: string[];
+} {
+  const { maitre, debut } = ouvrir(ics);
+  const ecrire = ({ mur, fuseau }: Moment): MomentGoogle =>
+    mur.isDate
+      ? { date: jourDe(mur) }
+      : { dateTime: flottant(mur).toString(), timeZone: fuseau.tzid ?? 'UTC' };
+  return {
+    start: ecrire(debut),
+    end: ecrire({ ...debut, mur: finAuMur(debut, dureeDe(maitre, debut)) }),
+    recurrence: ['rrule', 'rdate', 'exdate'].flatMap((nom) =>
+      maitre.getAllProperties(nom).map((p) => p.toICALString()),
+    ),
+  };
 }

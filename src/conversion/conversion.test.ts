@@ -923,7 +923,8 @@ describe('Rendez-vous and Devis', () => {
         realWrites: true,
         fetch: google.fetch,
       });
-      expect(cree.google).toBe('indisponible');
+      // Pas encore de mot de passe : le rendez-vous reste dans l'OS.
+      expect(cree.google).toBe('erreur');
       expect(google.posts).toHaveLength(0);
       await brancher('google-agenda');
     });

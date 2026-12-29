@@ -235,7 +235,7 @@ describe('Routes des rédactions', () => {
     expect(panne.body).not.toContain('CONFIDENTIELLE');
     expect(panne.json<{ error: string }>().error).toContain('Réessayez');
     expect(lignes.join('')).not.toContain('CONFIDENTIELLE');
-    expect(lignes.join('')).toContain('mail request failed');
+    expect(lignes.join('')).toContain('request failed');
     // Une demande mal faite garde son code.
     expect((await joindre(r.id, Buffer.alloc(MAX_PIECES + 2048))).statusCode).toBe(413);
   });

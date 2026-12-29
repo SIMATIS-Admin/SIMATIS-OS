@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const FOCUSABLE = [
   'a[href]',
@@ -21,14 +21,15 @@ export function useDialogFocus<T extends HTMLElement>(onClose: () => void) {
   const ref = useRef<T>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  // Lu avant que la fenêtre s'affiche : un champ `autoFocus` prend le clavier dès qu'elle est là.
+  const [previous] = useState(() => document.activeElement as HTMLElement | null);
 
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
     const root = ref.current;
     if (!root) return;
 
     const focusables = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    (focusables()[0] ?? root).focus();
+    if (!root.contains(document.activeElement)) (focusables()[0] ?? root).focus();
     pile.push(root);
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -62,7 +63,7 @@ export function useDialogFocus<T extends HTMLElement>(onClose: () => void) {
       pile.splice(pile.indexOf(root), 1);
       previous?.focus?.();
     };
-  }, []);
+  }, [previous]);
 
   return ref;
 }

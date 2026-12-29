@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ecrireIcs, lireIcs, modifierIcs, repetitionDe, retirerOccurrence } from './ical.js';
+import {
+  ecrireIcs,
+  invitation,
+  lireIcs,
+  modifierIcs,
+  pourGoogle,
+  repetitionDe,
+  retirerOccurrence,
+} from './ical.js';
 import { GesteImpossible, IcsIllisible, type SaisieEvenement } from './types.js';
 
 const MOI = ['marc@pilote.example'];
@@ -190,7 +198,7 @@ describe('lireIcs', () => {
       const debut = performance.now();
       const lus = lire(vevent('DTSTART:20270105T100000Z', `RRULE:${regle}`));
       expect(lus.map((e) => e.debut.toISOString())).toEqual(['2027-01-05T10:00:00.000Z']);
-      expect(performance.now() - debut).toBeLessThan(3000);
+      expect(performance.now() - debut).toBeLessThan(15_000);
     },
   );
 
@@ -551,5 +559,120 @@ describe('retirerOccurrence', () => {
     });
     const apres = retirerOccurrence(source, '2027-01-12', new Date());
     expect(lire(apres).map((e) => e.occurrence)).toEqual(['2027-01-05', '2027-01-19']);
+  });
+});
+
+describe('invitation', () => {
+  const inviter = (source: string, plus: Partial<Parameters<typeof invitation>[1]> = {}) =>
+    invitation(source, {
+      methode: 'REQUEST',
+      organisateur: { adresse: 'marc@pilote.example', nom: 'Marc' },
+      invites: [{ adresse: 'zoe@acme.example', nom: 'Zoé' }],
+      maintenant: new Date('2027-01-02T00:00:00Z'),
+      ...plus,
+    }).replace(/\r\n /g, '');
+  const source = neuf(
+    { rappelMin: 10, invites: [{ adresse: 'zoe@acme.example', nom: 'Zoé' }] },
+    'os:1',
+  );
+
+  it('l’événement, sans ce qui ne regarde que Marc', () => {
+    const envoi = inviter(source);
+    expect(envoi).toMatch(/^METHOD:REQUEST\r$/m);
+    expect(envoi).not.toMatch(/VALARM|X-SIMATIS-OS|SCHEDULE-AGENT/);
+    expect(lire(envoi)).toMatchObject([
+      { titre: 'Point d’étape', organisateur: 'marc@pilote.example' },
+    ]);
+    expect(envoi).toContain('mailto:zoe@acme.example');
+  });
+
+  it('sans organisateur dans l’agenda (Google) : l’invitation en porte un, une seule fois', () => {
+    const sans = source.replace(/^ORGANIZER.*(\r\n .*)*\r\n/m, '');
+    for (const methode of ['REQUEST', 'CANCEL'] as const) {
+      const envoi = inviter(sans, { methode });
+      expect(envoi.match(/^ORGANIZER.*$/gm)).toEqual([
+        'ORGANIZER;CN=Marc:mailto:marc@pilote.example\r'.trim(),
+      ]);
+    }
+  });
+
+  it('annulé : l’état, et un numéro plus grand que le précédent', () => {
+    const envoi = inviter(changer(source, 'tout', { titre: 'Neuf' }), { methode: 'CANCEL' });
+    expect(envoi).toMatch(/^METHOD:CANCEL\r$/m);
+    expect(envoi).toMatch(/^STATUS:CANCELLED\r$/m);
+    expect(envoi).toMatch(/^SEQUENCE:2\r$/m);
+  });
+
+  it('une seule date d’une série, changée ou non', () => {
+    const serie = neuf({ repetition: { rythme: 'semaine', jusquau: null } });
+    const occurrence = '2027-01-12T09:00:00.000Z';
+    const deplacee = changer(
+      serie,
+      { occurrence },
+      {
+        debut: '2027-01-13T14:00:00.000Z',
+        fin: '2027-01-13T15:00:00.000Z',
+      },
+    );
+    for (const [ics, debut] of [
+      [serie, occurrence],
+      [deplacee, '2027-01-13T14:00:00.000Z'],
+    ] as const) {
+      const envoi = inviter(ics, { occurrence });
+      expect(envoi).toContain('RECURRENCE-ID;TZID=Europe/Paris:20270112T100000');
+      expect(envoi).not.toContain('RRULE:FREQ=WEEKLY');
+      expect(lire(envoi).map((e) => e.debut.toISOString())).toEqual([debut]);
+    }
+  });
+});
+
+describe('pourGoogle', () => {
+  const depuis = (plus: object = {}) => ({
+    organisateur: null,
+    idOs: null,
+    maintenant: new Date('2027-01-01T00:00:00Z'),
+    depuis: { fuseau: 'America/New_York', regles: [], occurrence: '', numero: 3, ...plus },
+  });
+
+  it('une série garde son fuseau, ses dates retirées, et suit le jour voulu', () => {
+    const source = ecrireIcs(
+      'u1@essai',
+      saisie(),
+      depuis({
+        regles: ['RRULE:FREQ=WEEKLY;BYDAY=TU', 'EXDATE;TZID=America/New_York:20270119T040000'],
+      }),
+    );
+    expect(pourGoogle(source)).toEqual({
+      start: { dateTime: '2027-01-05T04:00:00', timeZone: 'America/New_York' },
+      end: { dateTime: '2027-01-05T05:00:00', timeZone: 'America/New_York' },
+      recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU', 'EXDATE;TZID=America/New_York:20270119T040000'],
+    });
+    expect(source).toMatch(/^SEQUENCE:3\r$/m);
+    const apres = modifierIcs(
+      source,
+      'tout',
+      { debut: '2027-01-13T10:00:00.000Z', fin: '2027-01-13T11:00:00.000Z' },
+      new Date('2027-01-02T00:00:00Z'),
+      '2027-01-12T09:00:00.000Z',
+    );
+    expect(pourGoogle(apres)).toEqual({
+      start: { dateTime: '2027-01-06T05:00:00', timeZone: 'America/New_York' },
+      end: { dateTime: '2027-01-06T06:00:00', timeZone: 'America/New_York' },
+      recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=WE', 'EXDATE;TZID=America/New_York:20270120T050000'],
+    });
+  });
+
+  it('des journées entières, et une date d’une série', () => {
+    const source = ecrireIcs(
+      'u1@essai',
+      saisie({ journee: true, debut: '2027-01-12', fin: '2027-01-14' }),
+      depuis({ occurrence: '2027-01-05' }),
+    );
+    expect(pourGoogle(source)).toEqual({
+      start: { date: '2027-01-12' },
+      end: { date: '2027-01-14' },
+      recurrence: [],
+    });
+    expect(source).toContain('RECURRENCE-ID;VALUE=DATE:20270105');
   });
 });

@@ -90,7 +90,7 @@ const duFichier = (tzid: string, zone: ICAL.Timezone): Fuseau => ({
 });
 
 const parNom = new Map<string, Fuseau>();
-function deNom(nom: string): Fuseau | null {
+export function deNom(nom: string): Fuseau | null {
   const connu = parNom.get(nom);
   if (connu) return connu;
   const format = formatDe(nom);

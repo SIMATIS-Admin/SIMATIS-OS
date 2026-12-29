@@ -1,6 +1,15 @@
 import { APPLE, CALDAV, clientDav, DAV, DavError, enfants, hrefDe, texte } from './dav.js';
 import type { ClientDav, CompteDav, FetchDav, ReponseDav } from './dav.js';
-import type { AgendaLu, Droits, ObjetLu, SourceAgenda } from './types.js';
+import { ecrivainIcs, type Depot } from './ecriture.js';
+import { sansCourrier } from './ical.js';
+import {
+  GesteImpossible,
+  ModifieAilleurs,
+  type AgendaLu,
+  type AgendaOuvert,
+  type Droits,
+  type ObjetLu,
+} from './types.js';
 
 export const SERVEUR_INFOMANIAK = 'https://sync.infomaniak.com';
 const PAR_LECTURE = 50;
@@ -83,7 +92,7 @@ const accepteEvenements = (r: ReponseDav) => {
   return !sortes || enfants(sortes).some((c) => c.getAttribute('name') === 'VEVENT');
 };
 
-export function sourceCaldav(compte: CompteDav, appeler?: FetchDav): SourceAgenda {
+export function sourceCaldav(compte: CompteDav, appeler?: FetchDav): AgendaOuvert {
   const dav = clientDav(compte, appeler);
   let trouve: ReturnType<typeof decouvrir> | undefined;
   const ici = () => (trouve ??= decouvrir(dav));
@@ -152,7 +161,64 @@ export function sourceCaldav(compte: CompteDav, appeler?: FetchDav): SourceAgend
     return { objets, absents };
   }
 
+  const perdu = (erreur: unknown) =>
+    erreur instanceof DavError && [404, 410].includes(erreur.statut);
+  async function ecrire(...demande: Parameters<typeof dav.demander>) {
+    try {
+      return await dav.demander(...demande);
+    } catch (erreur) {
+      if (!(erreur instanceof DavError)) throw erreur;
+      if (erreur.statut === 412) throw new ModifieAilleurs();
+      if (erreur.statut === 403 && [null, 'need-privileges'].includes(erreur.condition))
+        throw new GesteImpossible('Cet agenda ne se modifie pas : il est en lecture seule.');
+      throw erreur;
+    }
+  }
+  const siInchange = (version: string): Record<string, string> =>
+    version ? { 'if-match': version } : {};
+  const depot: Depot = {
+    async lire(cle) {
+      try {
+        // Par la même demande que la copie : la version a la même forme.
+        const { objets } = await lireObjets(cle.slice(0, cle.lastIndexOf('/') + 1), [cle]);
+        return objets[0] ?? null;
+      } catch (erreur) {
+        if (perdu(erreur)) return null;
+        throw erreur;
+      }
+    },
+    async poser(cle, voulu, version) {
+      const ics = sansCourrier(voulu);
+      const { entetes } = await ecrire('PUT', cle, {
+        corps: ics,
+        entetes: {
+          'content-type': 'text/calendar; charset=utf-8',
+          'schedule-reply': 'F',
+          ...(version === null ? { 'if-none-match': '*' } : siInchange(version)),
+        },
+      });
+      const etag = entetes.get('etag');
+      if (etag) return { cle, version: etag, ics };
+      // Sans version rendue, le serveur a pu retoucher le fichier.
+      const relu = await depot.lire(cle);
+      if (!relu) throw new ModifieAilleurs();
+      return relu;
+    },
+    async retirer(cle, version) {
+      // Supprimer un rendez-vous pris au téléphone enverrait une annulation à ses invités.
+      const o = await depot.lire(cle);
+      const muet = o && o.version === version && sansCourrier(o.ics) !== o.ics;
+      const v = muet ? (await depot.poser(cle, o.ics, version)).version : version;
+      await ecrire('DELETE', cle, {
+        entetes: { ...siInchange(v), 'schedule-reply': 'F' },
+      }).catch((erreur: unknown) => {
+        if (!perdu(erreur)) throw erreur;
+      });
+    },
+  };
+
   return {
+    ...ecrivainIcs(depot),
     fournisseur: 'infomaniak',
     async adresses() {
       const { adresses } = await ici();

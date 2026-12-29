@@ -328,7 +328,14 @@ export function App() {
           />
         );
       case 'agenda':
-        return <Agenda key={current.slug} slug={current.slug} />;
+        // « ouvrir/taches » : toutes les tâches, en tableau.
+        return (
+          <Agenda
+            key={current.slug}
+            slug={current.slug}
+            ouvrir={route.kind === 'ouvrir' ? route.id : undefined}
+          />
+        );
       case 'rendez-vous':
         // « ouvrir » + identifiant : la ligne du rendez-vous s'ouvre directement.
         return (

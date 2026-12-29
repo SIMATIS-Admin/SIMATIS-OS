@@ -142,7 +142,14 @@ export function buildApp({
   registerLimitesIARoutes(app, limitesIAFile);
   const reconnexion = demandeReconnexion();
   registerApi(app, { db, secretsDir, realWrites, googleFetch, imapServeur, reconnexion });
-  registerAgendaRoutes(app, { db, secretsDir, agendaServeur, fetch: googleFetch });
+  registerAgendaRoutes(app, {
+    db,
+    secretsDir,
+    agendaServeur,
+    realWrites,
+    prenom: cockpitPrenom,
+    fetch: googleFetch,
+  });
   registerBaseVivanteRoutes(app, { db, secretsDir, realWrites, googleFetch });
   if (transfertDb) registerTransfertRoutes(app, { db, transfertDb });
   registerVmaRoutes(app, { db, connexionDeps: { secretsDir, realWrites }, vma });

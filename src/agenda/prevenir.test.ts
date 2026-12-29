@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { mailDe, type Horaire } from './prevenir.js';
+
+const horaire = (debut: string, fin: string, plus: Partial<Horaire> = {}): Horaire => ({
+  debut: new Date(debut),
+  fin: new Date(fin),
+  journee: false,
+  lieu: null,
+  lienVisio: null,
+  ...plus,
+});
+const mardi = horaire('2027-01-05T09:00:00Z', '2027-01-05T10:00:00Z');
+const jeudi = horaire('2027-01-07T13:30:00Z', '2027-01-07T14:30:00Z');
+const texte = (html: string) => html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+
+describe('Le mail qui prévient d’un changement', () => {
+  it('déplacé : l’ancien et le nouvel horaire, rien d’autre', () => {
+    const m = mailDe({ avant: mardi, apres: jeudi, serie: false }, 'Bonjour Léa,');
+    expect(m.objet).toBe('Rendez-vous déplacé au jeudi 7 janvier à 14 h 30');
+    expect(texte(m.corps)).toBe(
+      '|Bonjour Léa,|Notre rendez-vous du mardi 5 janvier à 10 h est déplacé au jeudi 7 janvier à 14 h 30.|Bien à vous,|',
+    );
+  });
+
+  it('même jour, durée seule, journée entière, série', () => {
+    const phrase = (avant: Horaire, apres: Horaire, serie = false) =>
+      texte(mailDe({ avant, apres, serie }, 'Bonjour,').corps).split('|')[2];
+    expect(phrase(mardi, { ...mardi, debut: new Date('2027-01-05T08:00:00Z') })).toBe(
+      'Notre rendez-vous du mardi 5 janvier à 10 h est avancé à 9 h le même jour.',
+    );
+    expect(phrase(mardi, horaire('2027-01-05T14:00:00Z', '2027-01-05T15:00:00Z'))).toBe(
+      'Notre rendez-vous du mardi 5 janvier à 10 h est repoussé à 15 h le même jour.',
+    );
+    expect(phrase(mardi, { ...mardi, fin: new Date('2027-01-05T10:30:00Z') })).toBe(
+      'Notre rendez-vous du mardi 5 janvier à 10 h se terminera à 11 h 30.',
+    );
+    expect(phrase(mardi, { ...mardi, fin: new Date('2027-01-06T14:00:00Z') })).toBe(
+      'Notre rendez-vous du mardi 5 janvier à 10 h se terminera le mercredi 6 janvier à 15 h.',
+    );
+    const salon = horaire('2027-01-04T23:00:00Z', '2027-01-05T23:00:00Z', { journee: true });
+    expect(phrase(salon, { ...salon, fin: new Date('2027-01-07T23:00:00Z') })).toBe(
+      'Notre rendez-vous du mardi 5 janvier durera jusqu’au jeudi 7 janvier.',
+    );
+    expect(
+      phrase(mardi, horaire('2027-01-06T23:00:00Z', '2027-01-07T23:00:00Z', { journee: true })),
+    ).toBe('Notre rendez-vous du mardi 5 janvier à 10 h est déplacé au jeudi 7 janvier.');
+    expect(phrase(mardi, jeudi, true)).toBe(
+      'Notre rendez-vous régulier du mardi 5 janvier à 10 h est déplacé au jeudi 7 janvier à 14 h 30, et les suivants avec lui.',
+    );
+  });
+
+  it('annulé, et nouveau avec son lieu ou sa visio', () => {
+    expect(mailDe({ avant: mardi, apres: null, serie: false }, 'Bonjour,')).toMatchObject({
+      objet: 'Rendez-vous du mardi 5 janvier à 10 h annulé',
+      corps: expect.stringContaining(
+        'Notre rendez-vous du mardi 5 janvier à 10 h est annulé.',
+      ) as string,
+    });
+    const visio = { ...mardi, lieu: '3 rue <Fictive>', lienVisio: 'https://kmeet.example/x' };
+    const m = mailDe({ avant: null, apres: visio, serie: false }, 'Bonjour,');
+    expect(m.objet).toBe('Rendez-vous du mardi 5 janvier à 10 h');
+    expect(m.corps).toContain('Je vous confirme notre rendez-vous du mardi 5 janvier à 10 h.');
+    expect(m.corps).toContain('Lieu : 3 rue &lt;Fictive&gt;');
+    expect(m.corps).toContain('<a href="https://kmeet.example/x">https://kmeet.example/x</a>');
+  });
+
+  it('le 1er, et une autre année : écrits comme on les dit', () => {
+    const premier = horaire('2028-02-01T08:05:00Z', '2028-02-01T09:00:00Z');
+    expect(mailDe({ avant: null, apres: premier, serie: false }, 'Bonjour,').objet).toBe(
+      'Rendez-vous du mardi 1er février à 9 h 05',
+    );
+  });
+});

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agendaAJour, type AccesAgenda } from '../agenda/acces.js';
+import { poserRdv } from '../agenda/ecrivain.js';
 import { agendasEnPanne, lireEvenement, lireEvenements } from '../agenda/lecture.js';
+import { raisonDe } from '../agenda/panne.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import {
   creerEvenement,
@@ -35,6 +37,7 @@ import { decaler, DUREE_MAX_RDV_MS, estCreneau, jourDe } from '../pilotage/reali
 import '../pilotage/types-propositions.js';
 import { canWriteReal, decide, propose, PropositionRefusee } from '../propositions/service.js';
 import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
+import { ajouterLien, liensDe, verifierCible, type CibleRdv } from './liens-rdv.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { reunionsWispr, sujets } from '../inbox/schema.js';
 import { classerEvenement } from './classement-rdv.js';
@@ -156,7 +159,8 @@ export const rdvOsSchema = z
 
 // 'indisponible': Google or its agenda access is not connected (the meeting stays in the OS only).
 // 'simulation': real writes are off. 'erreur': Google refused, the meeting is kept in the OS.
-export type CopieAgenda = 'ok' | 'simulation' | 'indisponible' | 'erreur';
+// 'sans_invitation': written to an agenda that creates no video link and warns nobody.
+export type CopieAgenda = 'ok' | 'sans_invitation' | 'simulation' | 'indisponible' | 'erreur';
 
 // A meeting created in the OS keeps an `os:` id, so no agenda read can mistake it for a Google
 // one. When Google is connected with the agenda scope, a copy goes to the main agenda (tagged
@@ -165,7 +169,7 @@ export async function creerRendezVousOs(
   db: Executor,
   instance: Instance,
   saisie: z.infer<typeof rdvOsSchema>,
-  deps?: ConnexionDeps & GoogleOptions,
+  deps?: ConnexionDeps & GoogleOptions & Pick<AccesAgenda, 'ouvrir'>,
 ): Promise<{ id: string; google: CopieAgenda }> {
   const { id, google } = await withInstance(db, instance.id, (tx) =>
     creerRendezVousDansTx(tx, instance, saisie, deps),
@@ -179,7 +183,7 @@ export async function creerRendezVousDansTx(
   tx: Tx,
   instance: Instance,
   saisie: z.infer<typeof rdvOsSchema>,
-  deps?: ConnexionDeps & GoogleOptions,
+  deps?: ConnexionDeps & GoogleOptions & Pick<AccesAgenda, 'ouvrir'>,
 ): Promise<{ id: string; ligneId: string; google: CopieAgenda; lienVisio: string | null }> {
   const debut = new Date(saisie.debut);
   const fin = new Date(debut.getTime() + saisie.dureeMinutes * 60_000);
@@ -192,8 +196,6 @@ export async function creerRendezVousDansTx(
     .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
   const branche =
     !!deps &&
-    // L'agenda de Marc est ailleurs : une copie chez Google ne serait vue par personne.
-    connexion?.fournisseur !== 'infomaniak-agenda' &&
     !!secrets.GOOGLE_REFRESH_TOKEN &&
     scopeAccorde(secrets.GOOGLE_SCOPE, CALENDAR_EVENTS_SCOPE);
   const [ligne] = await tx
@@ -222,6 +224,34 @@ export async function creerRendezVousDansTx(
     google,
     lienVisio,
   });
+  if (deps && connexion?.fournisseur === 'infomaniak-agenda') {
+    if (!canWriteReal(instance, deps.realWrites)) return resultat('simulation');
+    try {
+      await poserRdv(tx, instance, deps, {
+        idOs: eventId,
+        saisie: {
+          titre: saisie.titre,
+          description: null,
+          lieu: saisie.lieu || null,
+          debut: debut.toISOString(),
+          fin: fin.toISOString(),
+          journee: false,
+          repetition: null,
+          invites: invites.map((adresse) => ({ adresse, nom: null })),
+          rappelMin: null,
+          occupe: true,
+          lienVisio: null,
+        },
+      });
+      return resultat('sans_invitation');
+    } catch (error) {
+      await logEvent(tx, {
+        acteur: 'os',
+        action: `Rendez-vous non copié dans l’agenda : ${raisonDe(error)}`,
+      });
+      return resultat('erreur');
+    }
+  }
   if (!branche || !deps) return resultat('indisponible');
   const ctx: SyncCtx = {
     instance,
@@ -262,7 +292,6 @@ export async function creerRendezVousDansTx(
 }
 
 export type StatutRdv = 'a_trier' | 'rdv' | 'ignore';
-type Ref = { id: string; nom: string };
 
 // Keeps a copy of the calendar blocks (title and times) so each one can be sorted, linked and
 // opened later. The pilot's decision (statut) and links are never touched by the refresh.
@@ -324,49 +353,6 @@ async function memoriser(tx: Tx, liste: Evenement[], emailsConnus: ReadonlySet<s
       .where(and(eq(rendezVous.instanceId, currentInstance), inArray(rendezVous.id, ids)));
   }
   return lignes;
-}
-
-// What a meeting is linked to by hand, by meeting id.
-async function liensDe(tx: Tx, rdvIds: string[]) {
-  const vide = {
-    contacts: new Map<string, Ref[]>(),
-    entreprises: new Map<string, Ref[]>(),
-    affaires: new Map<string, Ref[]>(),
-  };
-  if (rdvIds.length === 0) return vide;
-  const ranger = (m: Map<string, Ref[]>, rdv: string, ref: Ref) =>
-    m.set(rdv, [...(m.get(rdv) ?? []), ref]);
-  for (const l of await tx
-    .select({ rdv: rdvContacts.rendezVousId, id: contacts.id, nom: contacts.nom })
-    .from(rdvContacts)
-    .innerJoin(contacts, eq(contacts.id, rdvContacts.contactId))
-    .where(
-      and(eq(rdvContacts.instanceId, currentInstance), inArray(rdvContacts.rendezVousId, rdvIds)),
-    )
-    .orderBy(rdvContacts.createdAt))
-    ranger(vide.contacts, l.rdv, { id: l.id, nom: l.nom });
-  for (const l of await tx
-    .select({ rdv: rdvEntreprises.rendezVousId, id: entreprises.id, nom: entreprises.nom })
-    .from(rdvEntreprises)
-    .innerJoin(entreprises, eq(entreprises.id, rdvEntreprises.entrepriseId))
-    .where(
-      and(
-        eq(rdvEntreprises.instanceId, currentInstance),
-        inArray(rdvEntreprises.rendezVousId, rdvIds),
-      ),
-    )
-    .orderBy(rdvEntreprises.createdAt))
-    ranger(vide.entreprises, l.rdv, { id: l.id, nom: l.nom });
-  for (const l of await tx
-    .select({ rdv: rdvAffaires.rendezVousId, id: opportunites.id, nom: opportunites.titre })
-    .from(rdvAffaires)
-    .innerJoin(opportunites, eq(opportunites.id, rdvAffaires.opportuniteId))
-    .where(
-      and(eq(rdvAffaires.instanceId, currentInstance), inArray(rdvAffaires.rendezVousId, rdvIds)),
-    )
-    .orderBy(rdvAffaires.createdAt))
-    ranger(vide.affaires, l.rdv, { id: l.id, nom: l.nom });
-  return vide;
 }
 
 // Réunions Wispr Flow encore à traiter dans l'Inbox qui tombent à l'heure d'un rendez-vous passé
@@ -554,17 +540,8 @@ export async function compterATrier(db: Executor, instance: Instance, maintenant
   return r?.n ?? 0;
 }
 
-export class LienRdvInvalide extends Error {}
-
-const cibles = {
-  contact: { table: contacts, nom: 'Contact' },
-  entreprise: { table: entreprises, nom: 'Entreprise' },
-  affaire: { table: opportunites, nom: 'Affaire' },
-} as const;
-export type CibleRdv = keyof typeof cibles;
-
 // The meeting's row, created on the spot when the calendar block was never listed (a link from the
-// Agenda, a compte rendu): its title and times come when it is opened or listed.
+// Agenda, a compte rendu): its title and times come from the OS's copy of the agenda.
 async function assurerRdv(tx: Tx, eventId: string) {
   // An `os:` id only exists once created: an invented one must not make a ghost meeting.
   if (eventId.startsWith('os:')) {
@@ -575,9 +552,17 @@ async function assurerRdv(tx: Tx, eventId: string) {
     if (!existe) throw new RdvIndisponible('Rendez-vous introuvable');
     return existe.id;
   }
+  const e = await lireEvenement(tx, eventId);
+  const connu = e && {
+    titre: e.titre,
+    debut: e.debut,
+    fin: e.fin,
+    lieu: e.lieu,
+    participants: e.participants,
+  };
   const [row] = await tx
     .insert(rendezVous)
-    .values({ instanceId: currentInstance, eventId })
+    .values({ instanceId: currentInstance, eventId, ...connu })
     .onConflictDoUpdate({
       target: [rendezVous.instanceId, rendezVous.eventId],
       set: { updatedAt: new Date() },
@@ -585,34 +570,6 @@ async function assurerRdv(tx: Tx, eventId: string) {
     .returning({ id: rendezVous.id });
   if (!row) throw new RdvIndisponible('Rendez-vous introuvable');
   return row.id;
-}
-
-async function verifierCible(tx: Tx, kind: CibleRdv, id: string) {
-  const { table, nom } = cibles[kind];
-  const [found] = await tx
-    .select({ id: table.id })
-    .from(table)
-    .where(and(eq(table.instanceId, currentInstance), eq(table.id, id)));
-  if (!found) throw new LienRdvInvalide(`${nom} introuvable dans cette instance`);
-}
-
-async function ajouterLien(tx: Tx, rdvId: string, kind: CibleRdv, id: string) {
-  const base = { instanceId: currentInstance, rendezVousId: rdvId };
-  if (kind === 'contact')
-    await tx
-      .insert(rdvContacts)
-      .values({ ...base, contactId: id })
-      .onConflictDoNothing();
-  else if (kind === 'entreprise')
-    await tx
-      .insert(rdvEntreprises)
-      .values({ ...base, entrepriseId: id })
-      .onConflictDoNothing();
-  else
-    await tx
-      .insert(rdvAffaires)
-      .values({ ...base, opportuniteId: id })
-      .onConflictDoNothing();
 }
 
 // Replaces the contact and company a meeting is linked to; both null removes the links (the

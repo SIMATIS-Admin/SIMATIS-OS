@@ -53,6 +53,7 @@ export function composer(m: AComposer): Promise<Buffer> {
     : '';
   const corps = sansDanger(m.corps);
   const citation = sansDanger(m.citation);
+  const invitation = m.pieces.find((p) => p.type.startsWith('text/calendar'));
   const texte = [texteDuMail(corps), texteDuMail(citation)].filter(Boolean).join('\n\n');
   return new MailComposer({
     ...(m.de ? { from: gens([m.de])[0]! } : {}),
@@ -65,6 +66,16 @@ export function composer(m: AComposer): Promise<Buffer> {
     ...(m.references.length > 0 ? { references: m.references } : {}),
     text: texte,
     html: `<div style="${POLICE}">${corps}</div>${signature}${citation}`,
+    // En version du mail, et non seulement en pièce : la messagerie propose alors de répondre.
+    ...(invitation
+      ? {
+          icalEvent: {
+            method: /method=(\w+)/i.exec(invitation.type)?.[1] ?? 'REQUEST',
+            filename: uneLigne(invitation.nom),
+            content: invitation.contenu,
+          },
+        }
+      : {}),
     attachments: [
       ...(m.signature
         ? [
@@ -83,11 +94,13 @@ export function composer(m: AComposer): Promise<Buffer> {
         contentDisposition: 'inline' as const,
         content: i.contenu,
       })),
-      ...m.pieces.map((p) => ({
-        filename: uneLigne(p.nom),
-        contentType: uneLigne(p.type),
-        content: p.contenu,
-      })),
+      ...m.pieces
+        .filter((p) => p !== invitation)
+        .map((p) => ({
+          filename: uneLigne(p.nom),
+          contentType: uneLigne(p.type),
+          content: p.contenu,
+        })),
     ],
   })
     .compile()

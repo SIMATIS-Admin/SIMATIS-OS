@@ -1,29 +1,12 @@
-import { useCallback, useEffect, useState, type DragEvent } from 'react';
-import {
-  createTache,
-  fetchOptions,
-  fetchTaches,
-  saveOptions,
-  updateTache,
-  type SemaineTaches,
-  type TacheSaisie,
-  type TacheVue,
-} from '../api.js';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchTaches, type SemaineTaches, type TacheSaisie, type TacheVue } from '../api.js';
 import { Icon } from '../icons.js';
 import { ACTIVITES, ORDRE_ACTIVITES, lundiDe, plusJours } from './taches/commun.js';
-import { lundiDu, periode, type CleePeriode } from './taches/periodes.js';
-import { EditionTache, Ensuite, type Enregistrement } from './taches/Edition.js';
+import { periode, type CleePeriode } from './taches/periodes.js';
 import { Tableau } from './listes/Tableau.js';
-import { jourParis, memeHeure, titreJour, titreSemaine } from './taches/creneaux.js';
-import { Grille } from './taches/Grille.js';
-import { MIME_TACHE } from './taches/agenda.js';
-import { Panneau } from './taches/Panneau.js';
-import { EnteteCommercial } from './commercial/commun.js';
-import { JourneeCommerciale } from './commercial/Journee.js';
-import { ApercuCommercial } from './commercial/Apercu.js';
-import { Programme } from './taches/Programme.js';
+import { useMasques } from './taches/masques.js';
+import { useActivites } from './taches/useActivites.js';
 
-type Mode = 'jour' | 'semaine' | 'liste' | 'tableau';
 type FiltreStatut = 'a_faire' | 'faites';
 type FiltreOrigine = 'tout' | TacheVue['origine'];
 
@@ -39,16 +22,6 @@ const echeanceLisible = (e: string | null) =>
       })
     : 'Sans échéance';
 
-export const estSimulation = (r: unknown): r is { simulation: true; message: string } =>
-  typeof r === 'object' && r !== null && 'simulation' in r;
-
-const MODES: [Mode, string][] = [
-  ['jour', 'Jour'],
-  ['semaine', 'Semaine'],
-  ['liste', 'Liste'],
-  ['tableau', 'Tableau'],
-];
-
 const PERIODES: [CleePeriode | 'plage', string][] = [
   ['retard', 'En retard'],
   ['aujourdhui', "Aujourd'hui"],
@@ -58,36 +31,23 @@ const PERIODES: [CleePeriode | 'plage', string][] = [
   ['plage', 'Plage'],
 ];
 
-const CLE_MASQUES = 'agenda.instances-masquees';
-// Hidden rather than chosen: an instance added later shows up until it is unticked.
-const estMasquee = (t: TacheVue, masques: string[]) =>
-  !!t.instance && masques.includes(t.instance.slug);
-const masquesMemorises = (): string[] => {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(CLE_MASQUES) ?? '[]');
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-};
-
 // Pipedrive list: type toggles and a period of its own, independent of the week shown.
 function Liste({
   slug,
   version,
   hubspot,
-  masques,
+  visible,
   onOpen,
   onFait,
   onModifier,
 }: {
   slug: string;
   version: number;
-  masques: string[];
+  visible: (t: TacheVue) => boolean;
   hubspot: boolean;
   onOpen: (t: TacheVue) => void;
   onFait: (t: TacheVue) => void;
-  onModifier: (t: TacheVue, patch: TacheSaisie) => Promise<void>;
+  onModifier: (t: TacheVue, patch: TacheSaisie) => Promise<unknown>;
 }) {
   const [types, setTypes] = useState<Set<TacheVue['type']>>(new Set(ORDRE_ACTIVITES));
   const [cle, setCle] = useState<CleePeriode | 'plage'>('semaine');
@@ -129,7 +89,7 @@ function Liste({
     .filter((t) => (statut === 'faites' ? t.fait : !t.fait))
     .filter((t) => types.has(t.type))
     .filter((t) => origine === 'tout' || t.origine === origine)
-    .filter((t) => !estMasquee(t, masques))
+    .filter(visible)
     .sort(
       (a, b) =>
         (a.echeance ? Date.parse(a.echeance) : Infinity) -
@@ -216,7 +176,7 @@ function Liste({
             lignes={shown}
             titre={(t) => t.titre}
             onOuvrir={onOpen}
-            onModifier={(t, champ, v) => onModifier(t, { [champ]: v })}
+            onModifier={async (t, champ, v) => void (await onModifier(t, { [champ]: v }))}
             colonnes={[
               {
                 cle: 'sujet',
@@ -298,193 +258,49 @@ function Liste({
   );
 }
 
-export function Taches({ slug, commercial = false }: { slug: string; commercial?: boolean }) {
-  const [mode, setMode] = useState<Mode>(commercial ? 'jour' : 'semaine');
-  const [apercuRdv, setApercuRdv] = useState<string | null>(null);
-  const [lundi, setLundi] = useState(() => lundiDe(new Date()));
-  const [jour, setJour] = useState(() => jourParis(new Date().toISOString()));
-  // The Day view moves one day at a time, the others one week; the week follows the day.
-  const avancer = (n: number) => {
-    if (mode === 'jour') {
-      const j = plusJours(jour, n);
-      setJour(j);
-      setLundi(lundiDu(j));
-    } else setLundi((l) => plusJours(l, 7 * n));
-  };
-  const [brut, setData] = useState<SemaineTaches | null>(null);
-  // Mon activité lists its mandates' tasks too; the unticked instances stay hidden, remembered.
-  const [masques, setMasques] = useState(masquesMemorises);
-  const basculerInstance = (slug: string) =>
-    setMasques((cur) => {
-      const next = cur.includes(slug) ? cur.filter((x) => x !== slug) : [...cur, slug];
-      try {
-        localStorage.setItem(CLE_MASQUES, JSON.stringify(next));
-      } catch {
-        // Private mode: the choice then lasts until the page is closed.
-      }
-      return next;
-    });
+// Toutes les tâches, en tableau. Celles qui ont leur heure se voient aussi dans l'Agenda.
+export function Taches({ slug }: { slug: string }) {
+  const [data, setData] = useState<SemaineTaches | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [edition, setEdition] = useState<TacheVue | 'nouvelle' | null>(null);
-  const [ensuite, setEnsuite] = useState<TacheVue | null>(null);
-  const [proposer, setProposer] = useState(true);
-
   const [version, setVersion] = useState(0);
-  const load = useCallback(() => {
+  const { masques, visible, basculer } = useMasques();
+  const relire = useCallback(async () => {
     setVersion((v) => v + 1);
-    fetchTaches(slug, lundi, plusJours(lundi, 6)).then(setData, (e: unknown) =>
-      setMessage(e instanceof Error ? e.message : String(e)),
-    );
-  }, [slug, lundi]);
-  useEffect(load, [load]);
-  useEffect(() => {
-    fetchOptions().then(
-      (o) => setProposer(o.ensuite),
-      () => undefined,
-    );
-  }, []);
-
-  // Pipedrive: once an activity is really done, offer the next one (not on a closed deal).
-  const proposerSuite = (t: TacheVue, r: unknown) => {
-    if (proposer && !estSimulation(r) && !t.opportunite?.clos) setEnsuite(t);
-  };
-  const creer = async ({ hubspot, ...saisie }: Enregistrement) => {
-    apres(await createTache(slug, { ...saisie, hubspot }));
-  };
-
-  const apres = (r: unknown) => {
-    setMessage(estSimulation(r) ? r.message : null);
-    load();
-  };
-  // A task is always changed through the slug of its own instance.
-  const slugDe = (t: TacheVue) => t.instance?.slug ?? slug;
-  const modifier = (t: TacheVue, patch: TacheSaisie) =>
-    updateTache(slugDe(t), t.id, patch).then(apres, (e: unknown) =>
-      setMessage(e instanceof Error ? e.message : String(e)),
-    );
-  // Several moves, then one reload: the message keeps the first simulation or error.
-  const deplacerTout = async (moves: [TacheVue, string][]) => {
-    let note: string | null = null;
-    for (const [t, echeance] of moves) {
-      try {
-        const r = await updateTache(slugDe(t), t.id, { echeance });
-        if (estSimulation(r)) note ??= r.message;
-      } catch (e) {
-        note ??= e instanceof Error ? e.message : String(e);
-      }
+    const lundi = lundiDe(new Date());
+    try {
+      setData(await fetchTaches(slug, lundi, plusJours(lundi, 6)));
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
     }
-    setMessage(note);
-    load();
-  };
-
-  const deMandat = (t: TacheVue) => !estMasquee(t, masques);
-  const data = brut && {
-    ...brut,
-    taches: brut.taches.filter(deMandat),
-    enRetard: brut.enRetard.filter(deMandat),
-    sansEcheance: brut.sansEcheance.filter(deMandat),
-  };
-  const toutes = data ? [...data.enRetard, ...data.taches, ...data.sansEcheance] : [];
-  const accepte = (e: DragEvent) => {
-    if (e.dataTransfer.types.includes(MIME_TACHE)) e.preventDefault();
-  };
-  const decaler = (jours: number) => (e: DragEvent) => {
-    e.preventDefault();
-    const t = toutes.find((x) => x.id === e.dataTransfer.getData(MIME_TACHE));
-    if (!t) return;
-    const jour = t.echeance ? jourParis(t.echeance) : lundi;
-    void modifier(t, { echeance: memeHeure(t.echeance, plusJours(jour, jours)) });
-  };
-
-  const cocher = (t: TacheVue) =>
-    void updateTache(slugDe(t), t.id, { fait: !t.fait }).then(
-      (r) => {
-        apres(r);
-        if (!t.fait) proposerSuite(t, r);
-      },
-      (e: unknown) => setMessage(e instanceof Error ? e.message : String(e)),
-    );
-  const aujourdhui = jourParis(new Date().toISOString());
-  const voirJour = (j: string) => {
-    setJour(j);
-    setLundi(lundiDu(j));
-    setMode('jour');
-  };
-
-  useEffect(() => {
-    if (mode === 'tableau' || edition) return;
-    const touche = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select')) return;
-      if (e.key === 'ArrowLeft') avancer(-1);
-      if (e.key === 'ArrowRight') avancer(1);
-    };
-    window.addEventListener('keydown', touche);
-    return () => window.removeEventListener('keydown', touche);
+  }, [slug]);
+  useEffect(() => void relire(), [relire]);
+  const activites = useActivites(slug, {
+    hubspot: data?.hubspot ?? false,
+    relire,
+    dire: setMessage,
   });
 
-  const nav = mode !== 'tableau' && (
-    <div className="sem-barre">
-      <button
-        className="btn sem-nav"
-        aria-label={mode === 'jour' ? 'Jour précédent' : 'Semaine précédente'}
-        onClick={() => avancer(-1)}
-        onDragOver={accepte}
-        onDrop={decaler(-7)}
-      >
-        ‹
-      </button>
-      <button
-        className="btn sem-nav"
-        aria-label={mode === 'jour' ? 'Jour suivant' : 'Semaine suivante'}
-        onClick={() => avancer(1)}
-        onDragOver={accepte}
-        onDrop={decaler(7)}
-      >
-        ›
-      </button>
-      {mode === 'jour'
-        ? jour !== aujourdhui && (
-            <button
-              className="btn"
-              onClick={() => {
-                setJour(aujourdhui);
-                setLundi(lundiDe(new Date()));
-              }}
-            >
-              Aujourd'hui
-            </button>
-          )
-        : lundi !== lundiDe(new Date()) && (
-            <button className="btn" onClick={() => setLundi(lundiDe(new Date()))}>
-              Cette semaine
-            </button>
-          )}
-      <h2>{mode === 'jour' ? titreJour(jour) : titreSemaine(lundi)}</h2>
-    </div>
-  );
-
   return (
-    <section className={commercial ? `commercial-page com-agenda com-agenda-${mode}` : undefined}>
-      {commercial && (
-        <EnteteCommercial description="Vos rendez-vous d’un côté, vos actions de l’autre." />
-      )}
+    <section>
       <div className="ag-barre">
-        {nav || <span />}
+        <a className="btn" href={`#/${slug}/agenda`}>
+          <Icon name="left" /> Agenda
+        </a>
         <div className="ag-barre-d">
-          {brut && brut.instances.length > 1 && (
+          {data && data.instances.length > 1 && (
             <details className="ag-instances">
               <summary className="input">
                 {masques.length === 0
                   ? 'Toutes'
-                  : `${brut.instances.filter((i) => !masques.includes(i.slug)).length} sur ${brut.instances.length}`}
+                  : `${data.instances.filter((i) => !masques.includes(i.slug)).length} sur ${data.instances.length}`}
               </summary>
               <div className="ag-instances-liste" role="group" aria-label="Instances affichées">
-                {brut.instances.map((i) => (
+                {data.instances.map((i) => (
                   <label key={i.slug}>
                     <input
                       type="checkbox"
                       checked={!masques.includes(i.slug)}
-                      onChange={() => basculerInstance(i.slug)}
+                      onChange={() => basculer(i.slug)}
                     />
                     {i.nom}
                   </label>
@@ -492,19 +308,7 @@ export function Taches({ slug, commercial = false }: { slug: string; commercial?
               </div>
             </details>
           )}
-          <div className="seg" role="group" aria-label="Affichage de l'agenda">
-            {MODES.map(([m, l]) => (
-              <button
-                key={m}
-                className={mode === m ? 'on' : ''}
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-              >
-                {l}
-              </button>
-            ))}
-          </div>
-          <button className="btn primary" onClick={() => setEdition('nouvelle')}>
+          <button className="btn primary" onClick={() => activites.nouvelle()}>
             Nouvelle tâche
           </button>
         </div>
@@ -514,115 +318,18 @@ export function Taches({ slug, commercial = false }: { slug: string; commercial?
           <div>{message}</div>
         </div>
       )}
-      {data && data.rdvEtat !== 'ok' && mode !== 'tableau' && (
-        <p className="small muted">
-          {data.rdvEtat === 'non_configure'
-            ? 'Agenda non branché : connectez-le dans Paramètres > Connexions.'
-            : 'L’agenda n’a pas pu être relu : des rendez-vous peuvent manquer.'}
-        </p>
-      )}
-      {data &&
-        (mode === 'tableau' ? (
-          <Liste
-            slug={slug}
-            version={version}
-            masques={masques}
-            hubspot={data.hubspot}
-            onOpen={setEdition}
-            onModifier={modifier}
-            onFait={cocher}
-          />
-        ) : mode === 'liste' ? (
-          <Programme
-            lundi={lundi}
-            data={data}
-            slug={slug}
-            aujourdhui={aujourdhui}
-            onOpen={setEdition}
-            onFait={cocher}
-            onRdvDefini={load}
-          />
-        ) : (
-          <div className="ag">
-            {commercial && mode === 'jour' ? (
-              <JourneeCommerciale
-                jour={jour}
-                data={data}
-                onRdv={setApercuRdv}
-                onTache={setEdition}
-              />
-            ) : (
-              <Grille
-                jours={
-                  mode === 'jour'
-                    ? [jour]
-                    : Array.from({ length: 7 }, (_, k) => plusJours(lundi, k))
-                }
-                data={data}
-                slug={slug}
-                aujourdhui={aujourdhui}
-                maintenant={new Date()}
-                onOpen={setEdition}
-                onPatch={(t, patch) => void modifier(t, patch)}
-                onJour={mode === 'semaine' ? voirJour : undefined}
-                onRdv={commercial ? setApercuRdv : undefined}
-                onRdvDefini={load}
-              />
-            )}
-            <Panneau
-              jours={
-                mode === 'jour' ? [jour] : Array.from({ length: 7 }, (_, k) => plusJours(lundi, k))
-              }
-              data={data}
-              aujourdhui={aujourdhui}
-              onOpen={setEdition}
-              onFait={cocher}
-              onMove={(t, echeance) => void modifier(t, { echeance })}
-              onMoveAll={(moves) => void deplacerTout(moves)}
-            />
-          </div>
-        ))}
-      {apercuRdv && (
-        <ApercuCommercial
-          key={apercuRdv}
+      {data && (
+        <Liste
           slug={slug}
-          reference={{ kind: 'rdv', id: apercuRdv }}
-          onFermer={() => setApercuRdv(null)}
-        />
-      )}
-      {edition && data && (
-        <EditionTache
-          tache={edition === 'nouvelle' ? null : edition}
+          version={version}
+          visible={visible}
           hubspot={data.hubspot}
-          slug={edition === 'nouvelle' ? slug : slugDe(edition)}
-          onClose={() => setEdition(null)}
-          onSave={async ({ hubspot, ...saisie }) => {
-            if (edition === 'nouvelle') {
-              await creer({ ...saisie, hubspot });
-              setEdition(null);
-              return;
-            }
-            const r = await updateTache(slugDe(edition), edition.id, saisie);
-            setEdition(null);
-            apres(r);
-            if (saisie.fait && !edition.fait) proposerSuite(edition, r);
-          }}
+          onOpen={activites.ouvrir}
+          onModifier={activites.modifier}
+          onFait={(t) => void activites.cocher(t)}
         />
       )}
-      {ensuite && data && (
-        <Ensuite
-          apres={ensuite}
-          hubspot={data.hubspot}
-          onPlanifier={creer}
-          onFermer={(plusJamais) => {
-            setEnsuite(null);
-            if (plusJamais) {
-              setProposer(false);
-              void saveOptions({ ensuite: false });
-            }
-          }}
-        />
-      )}
+      {activites.fenetres}
     </section>
   );
 }

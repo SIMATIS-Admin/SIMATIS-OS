@@ -15,9 +15,10 @@ import { DavError } from './dav.js';
 import { rendezVous } from '../crm/schema.js';
 import { PARIS } from './fuseau.js';
 import { sourceGoogle } from './google.js';
+import { releverLocaux, type Telecharger } from './lien.js';
 import { PanneAgenda, raisonDe } from './panne.js';
 import { agendaEvenements, agendas } from './schema.js';
-import type { SourceAgenda } from './types.js';
+import type { AgendaOuvert } from './types.js';
 
 export const AGENDAS = ['google-agenda', 'infomaniak-agenda'];
 
@@ -29,12 +30,19 @@ const REESSAYER = MINUTE;
 const TROP_VIEILLE = 24 * 60 * MINUTE;
 const PATIENCE = 8_000;
 
-export type OuvrirAgenda = (instance: Instance, connexion: Connexion) => Promise<SourceAgenda>;
+export type OuvrirAgenda = (instance: Instance, connexion: Connexion) => Promise<AgendaOuvert>;
 export type AccesAgenda = {
   secretsDir: string;
   fetch?: FetchLike | undefined;
   ouvrir?: OuvrirAgenda;
+  telecharger?: Telecharger | undefined;
 };
+export const accesDe = ({ secretsDir, fetch, ouvrir, telecharger }: AccesAgenda): AccesAgenda => ({
+  secretsDir,
+  fetch,
+  telecharger,
+  ...(ouvrir ? { ouvrir } : {}),
+});
 // `erreur` à côté de « ok » : le dernier relevé a échoué, mais la copie est assez récente pour servir.
 export type EtatAgenda =
   | { etat: 'non_configure' }
@@ -44,7 +52,7 @@ export type EtatAgenda =
 const calendriersDe = (c: Pick<Connexion, 'reglages'>): string[] =>
   Array.isArray(c.reglages.calendriers) ? (c.reglages.calendriers as string[]) : ['primary'];
 
-const ouvrirSelon =
+export const ouvrirSelon =
   ({ secretsDir, fetch }: AccesAgenda): OuvrirAgenda =>
   async (instance, c) => {
     const secrets = await loadInstanceSecrets(secretsDir, instance.slug);
@@ -65,7 +73,7 @@ const ouvrirSelon =
     });
   };
 
-async function connexionAgenda(tx: Tx): Promise<Connexion | null> {
+export async function connexionAgenda(tx: Tx): Promise<Connexion | null> {
   const [c] = await tx
     .select()
     .from(connexions)
@@ -246,7 +254,9 @@ export async function heuresPrises(
           tx
             .select({ un: sql`1` })
             .from(e)
-            .where(and(eq(e.instanceId, currentInstance), eq(e.idOs, r.eventId))),
+            .where(
+              and(eq(e.instanceId, currentInstance), eq(e.idOs, r.eventId), isNull(e.supprimeLe)),
+            ),
         ),
       ),
     );
@@ -262,6 +272,11 @@ export async function tournerAgendas(
   maintenant = new Date(),
 ): Promise<void> {
   for (const instance of await listInstances(db)) {
+    try {
+      await releverLocaux(db, instance, { telecharger: deps.telecharger, maintenant });
+    } catch (erreur) {
+      signaler(erreur, instance.slug);
+    }
     try {
       const c = await withInstance(db, instance.id, connexionAgenda);
       if (c && age(c.derniereSynchro, maintenant) > RYTHME - MINUTE / 2)
