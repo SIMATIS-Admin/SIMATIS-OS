@@ -252,18 +252,13 @@ function personnes(e: ICAL.Component, moi: string[]) {
   });
   const o = e.getFirstProperty('organizer');
   const organisateur = o ? adresseDe(o) : null;
-  // Bien des agendas ne comptent pas l'organisateur parmi les invités.
-  if (
-    o &&
-    organisateur &&
-    participants.length > 0 &&
-    !participants.some((p) => p.adresse === organisateur)
-  )
-    participants.unshift({
-      adresse: organisateur,
-      nom: nomDe(o, organisateur),
-      reponse: 'oui' as const,
-    });
+  // Bien des agendas ne comptent pas l'organisateur parmi les invités, ou l'y mettent sans son nom.
+  if (o && organisateur && participants.length > 0) {
+    const nom = nomDe(o, organisateur);
+    const lui = participants.find((p) => p.adresse === organisateur);
+    if (lui) lui.nom ??= nom;
+    else participants.unshift({ adresse: organisateur, nom, reponse: 'oui' });
+  }
   const estMoi = (p: Invite) => moi.includes(p.adresse);
   return {
     organisateur,

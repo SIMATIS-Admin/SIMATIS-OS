@@ -101,6 +101,12 @@ describe('lireInvitation : une invitation', () => {
       },
     });
   });
+  it('l’organisateur, compté parmi les invités sans son nom, le garde', () => {
+    const lui = 'ATTENDEE;CN=claire@boreal.example;PARTSTAT=ACCEPTED:mailto:claire@boreal.example';
+    expect(lire(fichier('REQUEST', ...champs, lui))?.evenement?.invites).toEqual([
+      { adresse: 'claire@boreal.example', nom: 'Claire Dumont', reponse: 'oui' },
+    ]);
+  });
   it('d’une série : la première date et sa règle', () => {
     expect(lire(fichier('REQUEST', ...champs, 'RRULE:FREQ=WEEKLY'))?.evenement).toMatchObject({
       debut: new Date('2027-01-07T08:00:00Z'),
