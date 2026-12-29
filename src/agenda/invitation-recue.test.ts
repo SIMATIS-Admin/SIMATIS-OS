@@ -233,6 +233,25 @@ describe('Répondre à une invitation reçue', () => {
     expect(jours(repondreIcs(deplacee(2), null, MOI, 'oui'))).toEqual([['2027-01-15', 'oui']]);
   });
 
+  it('un fichier qui en apporte un autre, ou se dit déjà relié à une fiche : rien de tout ça', () => {
+    const autre = [
+      'BEGIN:VEVENT',
+      'UID:u-2',
+      'DTSTART:20270108T080000Z',
+      'SUMMARY:Glissé là',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const recu = recue('X-SIMATIS-OS:os:9').replace('END:VCALENDAR', autre);
+    expect(dansLAgenda(repondreIcs(recu, null, MOI, 'oui'))).toMatchObject([
+      { uid: 'u-1', idOs: null },
+    ]);
+    const deja = repondreIcs(recue(), null, MOI, 'oui');
+    expect(dansLAgenda(repondreIcs(recu, deja, MOI, 'non'))).toMatchObject([
+      { uid: 'u-1', idOs: null, maReponse: 'non' },
+    ]);
+  });
+
   it('à l’organisateur : ma réponse seule, que sa messagerie sait lire', () => {
     const le = new Date('2027-01-04T10:15:00Z');
     const ics = reponseIcs(recue('SEQUENCE:4', 'DESCRIPTION:Privé'), MOI, 'peut_etre', le);

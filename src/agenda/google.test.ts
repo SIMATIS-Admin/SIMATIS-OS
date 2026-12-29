@@ -412,6 +412,23 @@ describe('Écrire dans Google Agenda', () => {
       });
     });
 
+    it('une date retirée de ma série : sa voisine ne bouge pas', async () => {
+      const autre = recue('14').replace('SEQUENCE:2', 'RECURRENCE-ID:20270119T090000Z');
+      const { source, appels } = ecrivain(instance());
+      await expect(
+        source.repondre('a', { ...o, cle: 'serie_20270112T090000Z', ics: autre }),
+      ).rejects.toThrow('Cette date n’est plus dans votre agenda.');
+      expect(appels.map((a) => a.methode)).toEqual(['GET']);
+      // Une date reçue seule n'a pas de série : la sienne se reconnaît à son heure.
+      const seule = evenement({ id: 'g1', etag: '"1"' });
+      const bouge = ecrivain(seule, { ...seule, etag: '"2"' });
+      const suite = recue('14').replace('SEQUENCE:2', 'RECURRENCE-ID:20270112T090000Z');
+      await bouge.source.repondre('a', { ...o, cle: 'g1', ics: suite });
+      expect(bouge.appels[1]!.corps).toMatchObject({
+        start: { dateTime: '2027-01-12T14:00:00', timeZone: 'UTC' },
+      });
+    });
+
     it('l’invitation à toute une série répond pour toutes ses dates', async () => {
       const { source, appels } = ecrivain(instance(), maitre(), maitre());
       const serie = recue().replace('SEQUENCE:2', 'RRULE:FREQ=WEEKLY;BYDAY=TU');

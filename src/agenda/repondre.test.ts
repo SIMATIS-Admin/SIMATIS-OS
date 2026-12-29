@@ -57,11 +57,11 @@ describe('Répondre à une invitation reçue par mail', () => {
   const acces = () => ({ secretsDir: '/inexistant', ouvrir: () => Promise.resolve(f.source) });
   const gestes = (realWrites = true) => creerGestes({ db: t.app.db, realWrites, ...acces() });
   // Un mail reçu et son invitation, telle que le passage des mails la range.
-  async function recevoir(ics: string, le = new Date()): Promise<string> {
+  async function recevoir(ics: string, le = new Date(), adresse = CLAIRE): Promise<string> {
     const cle = `m${(numero += 1)}`;
     return tx(async (x) => {
       const boite = (await boiteDe(x))!;
-      const m = messageFictif(cle, { de: { nom: 'Claire', adresse: CLAIRE }, recuLe: le });
+      const m = messageFictif(cle, { de: { nom: 'Claire', adresse }, recuLe: le });
       await recalculer(x, boite, await rangerMessages(x, boite, [m], le));
       const [lu] = await x.select().from(mailMessages).where(eq(mailMessages.cle, cle));
       const i = lireInvitation(ics, [])!;
@@ -146,6 +146,7 @@ describe('Répondre à une invitation reçue par mail', () => {
       lieu: '3 rue Fictive',
       lienVisio: null,
       organisateur: { nom: 'Claire Fictive', adresse: CLAIRE },
+      envoyePar: null,
       maReponse: null,
       agenda: null,
       conflit: 'Point banque',
@@ -274,6 +275,15 @@ describe('Répondre à une invitation reçue par mail', () => {
     });
     await expect(g.repondre(siege, vrai, 'oui')).rejects.toThrow(/annulé/);
     await expect(g.repondre(siege, faux, 'oui')).rejects.toThrow();
+  });
+
+  it('envoyée par quelqu’un d’autre que l’organisateur : c’est dit', async () => {
+    const id = await recevoir(fichier('REQUEST'), new Date(), 'secretariat@boreal.example');
+    expect(await vue(id)).toMatchObject({
+      etat: 'ouverte',
+      organisateur: { adresse: CLAIRE },
+      envoyePar: { nom: 'Claire', adresse: 'secretariat@boreal.example' },
+    });
   });
 
   it('passée, la mienne, ou sans rien d’utile', async () => {

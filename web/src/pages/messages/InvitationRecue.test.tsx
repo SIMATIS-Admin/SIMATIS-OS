@@ -31,6 +31,7 @@ const invitation = (plus: Partial<InvitationMail> = {}): InvitationMail => ({
   lieu: '3 rue Fictive',
   lienVisio: 'https://visio.example/abc',
   organisateur: { adresse: 'claire@boreal.example', nom: 'Claire Fictive' },
+  envoyePar: null,
   maReponse: null,
   agenda: null,
   conflit: null,
@@ -63,6 +64,15 @@ describe('L’invitation d’un mail', () => {
   afterEach(() => {
     vi.useRealTimers();
     cleanup();
+  });
+
+  it('envoyée par un autre au nom de l’organisateur : c’est dit', async () => {
+    donner(invitation({ envoyePar: { adresse: 'secretariat@boreal.example', nom: 'Léa' } }));
+    ouvrir();
+    await bouton('Oui');
+    expect(texte()).toContain(
+      'Envoyé par Léa (secretariat@boreal.example), au nom de Claire Fictive.',
+    );
   });
 
   it('dit qui invite, quand, où, et si Marc est libre', async () => {

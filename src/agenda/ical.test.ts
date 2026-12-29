@@ -662,6 +662,34 @@ describe('pourGoogle', () => {
     });
   });
 
+  it('un fuseau nommé par Outlook, que Google refuse : la même heure, à Paris', () => {
+    const outlook = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VTIMEZONE',
+      'TZID:Bureau de Londres',
+      'BEGIN:STANDARD',
+      'DTSTART:16010101T000000',
+      'TZOFFSETFROM:+0000',
+      'TZOFFSETTO:+0000',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      'UID:u1',
+      'DTSTART;TZID=Bureau de Londres:20270107T090000',
+      'DTEND;TZID=Bureau de Londres:20270107T100000',
+      'RRULE:FREQ=WEEKLY;COUNT=3',
+      'EXDATE;TZID=Bureau de Londres:20270114T090000',
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n');
+    expect(pourGoogle(outlook)).toEqual({
+      start: { dateTime: '2027-01-07T10:00:00', timeZone: 'Europe/Paris' },
+      end: { dateTime: '2027-01-07T11:00:00', timeZone: 'Europe/Paris' },
+      recurrence: ['RRULE:FREQ=WEEKLY;COUNT=3', 'EXDATE:20270114T090000Z'],
+    });
+  });
+
   it('des journées entières, et une date d’une série', () => {
     const source = ecrireIcs(
       'u1@essai',

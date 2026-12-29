@@ -176,6 +176,8 @@ export type InvitationMail = {
   lieu: string | null;
   lienVisio: string | null;
   organisateur: { adresse: string; nom: string | null } | null;
+  // L'expéditeur du mail, si ce n'est pas l'organisateur.
+  envoyePar: { adresse: string; nom: string | null } | null;
   maReponse: MaReponse | null;
   agenda:
     ({ id: string; change: 'horaire' | 'lieu' | null; debut: string; fin: string } & Vu) | null;

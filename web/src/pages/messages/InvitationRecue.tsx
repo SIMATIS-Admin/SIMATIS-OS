@@ -161,6 +161,15 @@ export function InvitationRecue({ slug, messageId }: { slug: string; messageId: 
         <p className="mails-invitation-qui">
           {annulee ? `${qui} a annulé ce rendez-vous` : `${qui} vous invite`}
         </p>
+        {vue.envoyePar && organisateur && (
+          <p className="mails-invitation-note">
+            Envoyé par{' '}
+            {vue.envoyePar.nom
+              ? `${vue.envoyePar.nom} (${vue.envoyePar.adresse})`
+              : vue.envoyePar.adresse}
+            , au nom de {qui}.
+          </p>
+        )}
         <p className="mails-invitation-titre">{vue.titre || 'Rendez-vous sans titre'}</p>
         <p>{vue.serie ? `Plusieurs dates, à partir du ${quand(vue)}` : quand(vue)}</p>
         {(vue.lieu || vue.lienVisio) && (
