@@ -348,7 +348,8 @@ describe('Gestes sur l’agenda', () => {
         { realWrites, ...acces() },
       );
     const r = await nouveau();
-    expect(r.google).toBe('ok');
+    // Personne n'a été prévenu, et aucun lien n'existe : l'écran ne doit pas dire l'inverse.
+    expect(r.google).toBe('sans_invitation');
     expect(await lignes()).toMatchObject([
       { eventId: r.id, agenda: 'Marc', titre: 'Point visio', invites: [{ adresse: LEA.adresse }] },
     ]);

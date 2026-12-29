@@ -1583,7 +1583,7 @@ export type VisioCreee = {
   id: string;
   titre: string;
   lienVisio: string | null;
-  google: 'ok' | 'simulation' | 'indisponible' | 'erreur';
+  google: 'ok' | 'sans_invitation' | 'simulation' | 'indisponible' | 'erreur';
 };
 export const fetchHoteVisio = () => getJson<{ hote: string }>('/api/visio/hote');
 export const creerVisio = (

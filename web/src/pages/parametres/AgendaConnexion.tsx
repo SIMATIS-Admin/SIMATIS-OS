@@ -288,8 +288,13 @@ export function AgendaConnexion({
       setIdentifiant('');
     });
   const passage = lus?.passage;
-  // Pendant un changement, ceux de l'ancien fournisseur ne se choisissent plus.
-  const agendas = (lus?.agendas ?? []).filter((a) => !passage || a.fournisseur === passage.vers);
+  const agendas = (lus?.agendas ?? []).filter((a) =>
+    passage
+      ? // Pendant un changement, ceux de l'ancien fournisseur ne se choisissent plus.
+        a.fournisseur === passage.vers
+      : // Une salle, les jours fériés et un agenda par lien ne sont pas le temps du pilote.
+        a.genre === 'simple' && a.fournisseur !== 'lien',
+  );
   const relu = lus && 'releveLe' in lus ? lus.releveLe : c.derniereSynchro;
   const { de, n: absents, premiers } = lus?.manquants ?? { de: 'google', n: 0, premiers: [] };
   const confirmer = () =>

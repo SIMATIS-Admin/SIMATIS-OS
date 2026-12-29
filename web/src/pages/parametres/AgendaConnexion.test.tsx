@@ -92,6 +92,20 @@ describe('Paramètres > Connexions > Agenda', () => {
     expect(screen.getByLabelText<HTMLInputElement>(/Marc/).checked).toBe(true);
   });
 
+  it('une salle, les jours fériés et un agenda par lien ne se comptent pas : pas de case', async () => {
+    liste = [
+      agenda('marc', { suivi: true }),
+      agenda('perso', { fournisseur: 'os', sorte: 'os', nom: 'Agenda à part' }),
+      agenda('salle', { fournisseur: 'os', sorte: 'os', genre: 'salle', nom: 'Salle fictive' }),
+      agenda('feries', { fournisseur: 'os', sorte: 'os', genre: 'feries', nom: 'Jours fériés' }),
+      agenda('lien', { fournisseur: 'lien', sorte: 'relie', nom: 'Agenda par lien' }),
+    ];
+    montrer();
+    await screen.findByRole('checkbox', { name: /Agenda marc/ });
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.getByRole('checkbox', { name: /Agenda à part/ })).toBeTruthy();
+  });
+
   it('un agenda pas relu dit pourquoi, à côté de son nom', async () => {
     liste.push(
       agenda('ancien', { nom: 'Ancien', suivi: true, erreur: 'Google ne répond pas (503).' }),

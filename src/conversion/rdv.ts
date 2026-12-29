@@ -159,7 +159,8 @@ export const rdvOsSchema = z
 
 // 'indisponible': Google or its agenda access is not connected (the meeting stays in the OS only).
 // 'simulation': real writes are off. 'erreur': Google refused, the meeting is kept in the OS.
-export type CopieAgenda = 'ok' | 'simulation' | 'indisponible' | 'erreur';
+// 'sans_invitation': written to an agenda that creates no video link and warns nobody.
+export type CopieAgenda = 'ok' | 'sans_invitation' | 'simulation' | 'indisponible' | 'erreur';
 
 // A meeting created in the OS keeps an `os:` id, so no agenda read can mistake it for a Google
 // one. When Google is connected with the agenda scope, a copy goes to the main agenda (tagged
@@ -242,7 +243,7 @@ export async function creerRendezVousDansTx(
           lienVisio: null,
         },
       });
-      return resultat('ok');
+      return resultat('sans_invitation');
     } catch (error) {
       await logEvent(tx, {
         acteur: 'os',

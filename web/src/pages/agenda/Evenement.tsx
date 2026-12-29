@@ -7,7 +7,7 @@ import type { Place } from './disposer.js';
 import { annonceDe, detailDe, nomDe, teinteDe, type Part } from './evenements.js';
 import { heureDite, jourDit } from './temps.js';
 
-const RUBAN = 20;
+const RUBAN = 26;
 export const teinter = (c: string) => ({ ['--c' as string]: c }) as CSSProperties;
 export const poser = ({ de, a, colonne, colonnes, rubans }: Place): CSSProperties => {
   const libre = `(100% - ${rubans * RUBAN}px)`;

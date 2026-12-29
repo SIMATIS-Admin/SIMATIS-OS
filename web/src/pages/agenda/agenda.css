@@ -436,6 +436,7 @@
   flex: none;
   overflow: hidden;
   font-weight: 600;
+  hyphens: auto;
   overflow-wrap: break-word;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -533,7 +534,7 @@
 .main .agenda-ruban {
   position: absolute;
   z-index: 3;
-  width: 18px;
+  width: 24px;
   padding: 3px 0 0;
   overflow: hidden;
   border: 0;
@@ -1096,7 +1097,9 @@
   user-select: none;
 }
 .agenda-taches li > div {
+  display: grid;
   flex: 1;
+  justify-items: start;
   min-width: 0;
 }
 .agenda-taches small {
@@ -1194,11 +1197,11 @@
   .main .agenda-barre :is(.agenda-vers-colonne, .agenda-plus) {
     display: inline-grid;
   }
-  .main .agenda-plus {
+  .main .agenda-barre .agenda-plus {
     background: var(--navy);
     color: #fff;
   }
-  .main .agenda-plus:hover:not(:disabled) {
+  .main .agenda-barre .agenda-plus:hover:not(:disabled) {
     background: color-mix(in srgb, var(--navy) 88%, #fff);
     color: #fff;
   }
@@ -1227,15 +1230,28 @@
     flex-wrap: wrap;
     padding: 6px 10px;
   }
+  /* Deux lignes : la date et ses flèches, puis ce qui agit. */
+  .agenda-barre > :is(.agenda-vers-colonne, h2, .agenda-pas) {
+    order: -2;
+  }
   .main .agenda-barre h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .agenda-barre > .mails-pousse {
     order: -1;
     flex: 1 0 100%;
-    margin: 0;
-    padding: 4px;
+  }
+  .main .agenda-barre .agenda-plus {
+    margin-left: auto;
   }
   .main .agenda-barre :is(.btn, .mails-bouton) {
     min-width: 42px;
     min-height: 42px;
+  }
+  .main .agenda-barre .btn {
+    padding-inline: 11px;
   }
   .agenda-taches {
     width: 100%;

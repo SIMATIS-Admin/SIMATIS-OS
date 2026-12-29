@@ -5,7 +5,7 @@ import { NouvelleVisio } from './NouvelleVisio.js';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
-let google: 'ok' | 'simulation' | 'erreur' = 'simulation';
+let google: 'ok' | 'sans_invitation' | 'simulation' | 'erreur' = 'simulation';
 
 function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   const method = init?.method ?? 'GET';
@@ -76,6 +76,14 @@ describe('NouvelleVisio', () => {
     const fenetre = await remplir();
     fireEvent.click(within(fenetre).getByRole('button', { name: 'Créer la visio' }));
     expect(await screen.findByText(/Visio non créée dans Google/)).toBeTruthy();
+  });
+
+  it('ne dit pas l’invitation partie quand l’agenda ne crée pas de lien', async () => {
+    google = 'sans_invitation';
+    const fenetre = await remplir();
+    fireEvent.click(within(fenetre).getByRole('button', { name: 'Créer la visio' }));
+    expect(await screen.findByText(/sans lien de visio.*Personne n’a été prévenu/)).toBeTruthy();
+    expect(screen.queryByText(/invitation est partie/)).toBeNull();
   });
 
   it('affiche le lien Meet quand la visio est créée', async () => {

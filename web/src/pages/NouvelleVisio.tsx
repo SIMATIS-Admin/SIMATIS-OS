@@ -15,14 +15,16 @@ const MOTIFS = ['Restitution', 'Point d’étape'];
 const messageGoogle = (r: VisioCreee) =>
   r.google === 'ok'
     ? 'Visio créée : l’invitation est partie dans l’agenda des invités.'
-    : r.google === 'simulation'
-      ? 'Simulation : aucune invitation envoyée, aucun lien créé. Le rendez-vous existe dans l’OS.'
-      : r.google === 'indisponible'
-        ? 'Google Agenda n’est pas branché : le rendez-vous existe dans l’OS, sans lien.'
-        : 'Visio non créée dans Google : le rendez-vous existe dans l’OS, sans lien ni invitation.';
+    : r.google === 'sans_invitation'
+      ? 'Rendez-vous ajouté à votre agenda, sans lien de visio. Personne n’a été prévenu.'
+      : r.google === 'simulation'
+        ? 'Simulation : aucune invitation envoyée, aucun lien créé. Le rendez-vous existe dans l’OS.'
+        : r.google === 'indisponible'
+          ? 'Google Agenda n’est pas branché : le rendez-vous existe dans l’OS, sans lien.'
+          : 'Visio non créée dans Google : le rendez-vous existe dans l’OS, sans lien ni invitation.';
 
 // Rendez-vous en visio : l'entreprise et le motif donnent le titre (V - Client x Hôte - Motif),
-// Google Agenda crée le lien Meet et prévient les invités.
+// Google Agenda crée le lien Meet et prévient les invités. L'agenda Infomaniak ne fait ni l'un ni l'autre.
 export function NouvelleVisio({ slug, onFermer }: { slug: string; onFermer: () => void }) {
   const [recherche, setRecherche] = useState('');
   const [trouvees, setTrouvees] = useState<Entreprise[]>([]);
@@ -114,7 +116,7 @@ export function NouvelleVisio({ slug, onFermer }: { slug: string; onFermer: () =
   return (
     <Fenetre
       titre="Nouvelle visio"
-      sousTitre="Google Agenda crée le lien Meet et prévient les invités, une fois l’écriture réelle activée."
+      sousTitre="Avec Google Agenda, l’OS crée le lien Meet et prévient les invités, une fois l’écriture réelle activée."
       onFermer={onFermer}
       pied={
         <>

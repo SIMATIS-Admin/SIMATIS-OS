@@ -424,7 +424,7 @@ it('un téléphone montre la journée, et le mois avec la liste du jour choisi',
   etroit = true;
   await ouvrir();
   expect(document.querySelectorAll('[data-jour]')).toHaveLength(1);
-  cliquer('Affichage');
+  cliquer('Affichage : Jour');
   expect(screen.queryByRole('menuitemradio', { name: /Semaine/ })).toBeNull();
   touche('Escape');
   cleanup();

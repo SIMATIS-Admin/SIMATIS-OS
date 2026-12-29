@@ -33,6 +33,17 @@ type Props = {
 export function Barre(p: Props) {
   const [avant, apres] = PAS[p.vue];
   const vues = p.etroit ? VUES.filter((v) => v.vue !== 'semaine') : VUES;
+  // Au téléphone il passe sous les flèches : le clavier suit l'ordre de l'écran.
+  const versAujourdhui = (
+    <button
+      type="button"
+      className="btn agenda-ajd"
+      title="Aujourd’hui (T)"
+      onClick={p.onAujourdhui}
+    >
+      Aujourd’hui
+    </button>
+  );
   return (
     <div className="mails-outils agenda-barre">
       <button
@@ -46,14 +57,7 @@ export function Barre(p: Props) {
       >
         <Icon name="cal" />
       </button>
-      <button
-        type="button"
-        className="btn agenda-ajd"
-        title="Aujourd’hui (T)"
-        onClick={p.onAujourdhui}
-      >
-        Aujourd’hui
-      </button>
+      {!p.etroit && versAujourdhui}
       <span className="agenda-pas">
         <button
           type="button"
@@ -74,10 +78,11 @@ export function Barre(p: Props) {
           <Icon name="right" />
         </button>
       </span>
+      {p.etroit && versAujourdhui}
       <h2 aria-live="polite">{titrePeriode(p.vue, p.jour, p.aujourdhui)}</h2>
       <span className="mails-pousse" />
       <Menu
-        nom="Affichage"
+        nom={`Affichage : ${VUES.find((v) => v.vue === p.vue)!.nom}`}
         droite
         classe="btn agenda-vue"
         contenu={
