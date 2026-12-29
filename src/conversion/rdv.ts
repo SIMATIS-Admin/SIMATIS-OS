@@ -3,9 +3,8 @@ import { and, eq, gte, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-o
 import { z } from 'zod';
 import { agendaAJour, type AccesAgenda } from '../agenda/acces.js';
 import { poserRdv } from '../agenda/ecrivain.js';
-import { agendasEnPanne, lireEvenements } from '../agenda/lecture.js';
+import { agendasEnPanne, lireEvenement, lireEvenements } from '../agenda/lecture.js';
 import { raisonDe } from '../agenda/panne.js';
-import { agendaEvenements } from '../agenda/schema.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import {
   creerEvenement,
@@ -34,7 +33,7 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
-import { decaler, estCreneau, jourDe } from '../pilotage/realisees.js';
+import { decaler, DUREE_MAX_RDV_MS, estCreneau, jourDe } from '../pilotage/realisees.js';
 import '../pilotage/types-propositions.js';
 import { canWriteReal, decide, propose, PropositionRefusee } from '../propositions/service.js';
 import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
@@ -527,6 +526,14 @@ export async function compterATrier(db: Executor, instance: Instance, maintenant
           eq(rendezVous.statut, 'a_trier'),
           gte(rendezVous.debut, new Date(maintenant.getTime() - 7 * 864e5)),
           lte(rendezVous.debut, new Date(maintenant.getTime() + 15 * 864e5)),
+          // Un créneau de l'agenda n'est pas dans la liste : le compter ferait un chiffre sans suite.
+          or(
+            like(rendezVous.eventId, 'os:%'),
+            lte(
+              sql`${rendezVous.fin} - ${rendezVous.debut}`,
+              sql`${DUREE_MAX_RDV_MS / 1000} * interval '1 second'`,
+            ),
+          ),
         ),
       ),
   );
@@ -545,21 +552,17 @@ async function assurerRdv(tx: Tx, eventId: string) {
     if (!existe) throw new RdvIndisponible('Rendez-vous introuvable');
     return existe.id;
   }
-  const e = agendaEvenements;
-  const [bloc] = await tx
-    .select({ titre: e.titre, debut: e.debut, fin: e.fin, lieu: e.lieu, invites: e.invites })
-    .from(e)
-    .where(and(eq(e.instanceId, currentInstance), eq(e.eventId, eventId), isNull(e.supprimeLe)))
-    .limit(1);
-  const { invites = [], ...copie } = bloc ?? {};
+  const e = await lireEvenement(tx, eventId);
+  const connu = e && {
+    titre: e.titre,
+    debut: e.debut,
+    fin: e.fin,
+    lieu: e.lieu,
+    participants: e.participants,
+  };
   const [row] = await tx
     .insert(rendezVous)
-    .values({
-      instanceId: currentInstance,
-      eventId,
-      ...copie,
-      participants: invites.map((i) => i.adresse),
-    })
+    .values({ instanceId: currentInstance, eventId, ...connu })
     .onConflictDoUpdate({
       target: [rendezVous.instanceId, rendezVous.eventId],
       set: { updatedAt: new Date() },
@@ -764,12 +767,22 @@ export async function getRendezVous(
         transcript: r.transcript ? { texte: r.transcript, at: r.transcriptAt } : null,
       };
     });
+  // The list stops at two weeks and skips the slots, so it cannot be relied on to record the
+  // meeting nor to keep it up to date: this one is read in the OS's copy of the agenda.
+  const relire = () =>
+    withInstance(db, instance.id, async (tx) => {
+      const e = await lireEvenement(tx, eventId);
+      if (e)
+        await memoriser(tx, [e], new Set((await contactsParEmails(tx, e.participants)).keys()));
+    });
+  // An `os:` meeting is the OS's own: no agenda read can find it.
+  const deLOs = eventId.startsWith('os:');
+  if (!deLOs) await relire();
   const trouve = await lire();
   if (trouve) return trouve;
-  // An `os:` meeting is never listed under another id: no agenda read can find it.
-  if (eventId.startsWith('os:')) throw new RdvIndisponible('Rendez-vous introuvable');
-  // Never listed: one read of the agenda records it.
-  await listerRendezVous(db, instance, deps);
+  if (deLOs) throw new RdvIndisponible('Rendez-vous introuvable');
+  await agendaAJour(db, instance, deps);
+  await relire();
   const apres = await lire();
   if (!apres) throw new RdvIndisponible('Rendez-vous introuvable');
   return apres;

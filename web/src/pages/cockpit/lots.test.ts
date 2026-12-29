@@ -260,5 +260,8 @@ describe('lotsFinis', () => {
     expect(lotsFinis(cle('13'), [])).toEqual([]);
     lotsFinis(cle('13'), [lot('campagne:a', 'campagne'), lot('campagne:b', 'campagne')]);
     expect(lotsFinis(cle('13'), [])).toEqual(['2 campagnes relues']);
+    // Passer par le Cockpit d'un client n'efface pas ce qui est fini ici.
+    lotsFinis('mandat-a:2027-01-13', [lot('relances', 'relances')]);
+    expect(lotsFinis(cle('13'), [])).toEqual(['2 campagnes relues']);
   });
 });

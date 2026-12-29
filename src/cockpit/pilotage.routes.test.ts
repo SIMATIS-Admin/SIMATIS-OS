@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -55,6 +55,7 @@ describe('Semaine du cockpit : pilotage de l’équipe client', () => {
   let mandat: Instance;
   const db = () => t.app.db;
   const ids: Record<string, string> = {};
+  let horloge = VENDREDI;
 
   const api = async (method: 'GET' | 'POST', url: string, payload?: unknown) => {
     const r = await app.inject({
@@ -152,7 +153,7 @@ describe('Semaine du cockpit : pilotage de l’équipe client', () => {
       db: t.app.db,
       connexionDeps: { secretsDir, realWrites: false },
       googleFetch: () => Promise.resolve(new Response('{}')),
-      maintenant: () => VENDREDI,
+      maintenant: () => horloge,
     });
     await app.ready();
   });
@@ -166,25 +167,25 @@ describe('Semaine du cockpit : pilotage de l’équipe client', () => {
   it('propose un point de pilotage et une mission par indicateur qui recule, pas de tâche longue pour le client', async () => {
     const { status, body } = await api('GET', 'semaine');
     expect(status).toBe(200);
-    const taches = body.proposition.taches;
+    const taches = body.taches;
     expect(taches.map((x) => x.id).sort()).toEqual(
       [ids['Mienne']!, 'pilotage:pil-mandat', `mission:pil-mandat:${ids['Rendez-vous']!}`].sort(),
     );
-    const point = taches.find((x) => x.genre === 'pilotage');
+    const point = taches.find((x) => x.plan?.genre === 'pilotage');
     // Trois actions tenues par l'équipe : le rituel compte ; la faite et celle du client seul n'y sont pas.
     expect(point?.titre).toBe(
       "Point de pilotage : 3 actions tenues par l'équipe (dont 1 en retard)",
     );
-    expect(point?.actionId).toBeNull();
+    expect(point?.plan?.actionId).toBeNull();
     expect(point?.minutes).toBe(20);
-    const mission = taches.find((x) => x.genre === 'mission');
+    const mission = taches.find((x) => x.plan?.genre === 'mission');
     expect(mission?.titre).toBe('Confier une mission : « Rendez-vous » recule');
     expect(mission?.minutes).toBe(15);
     expect(taches.every((x) => x.jour !== null)).toBe(true);
   });
 
   it('valide : crée des tâches internes sans action liée ; l’action du client ne bouge pas', async () => {
-    const choix = (await api('GET', 'semaine')).body.proposition.taches.map((x) => ({
+    const choix = (await api('GET', 'semaine')).body.taches.map((x) => ({
       id: x.id,
       jour: x.jour,
     }));
@@ -210,5 +211,56 @@ describe('Semaine du cockpit : pilotage de l’équipe client', () => {
       tx.select().from(planActions).where(eq(planActions.id, ids['Tenue par le client']!)),
     );
     expect(client?.statut).toBe('a_venir');
+  });
+
+  describe('la semaine suivante, un point et une mission encore ouverts', () => {
+    const SUIVANTE = '2027-01-25';
+    const pilotage = async () => {
+      const { body } = await api('GET', `semaine?lundi=${SUIVANTE}`);
+      return body.taches.flatMap((x) => (x.plan?.genre ? [x.plan.genre] : [])).sort();
+    };
+    const ouvertes = () =>
+      withInstance(t.owner.db, mandat.id, (tx) =>
+        tx.select().from(taches).where(isNull(taches.planActionId)),
+      );
+    const dater = (echeance: Date | null) =>
+      withInstance(t.owner.db, mandat.id, (tx) =>
+        tx.update(taches).set({ echeance }).where(isNull(taches.planActionId)),
+      );
+
+    it('le vendredi, le point de la semaine peut encore se tenir : celui d’après se propose', async () => {
+      horloge = new Date('2027-01-22T08:00:00Z');
+      await dater(new Date('2027-01-22T11:00:00Z'));
+      expect(await pilotage()).toEqual(['pilotage']);
+    });
+
+    it('en retard ou déjà dans la semaine, ils ne se proposent pas une seconde fois', async () => {
+      for (const jour of ['2027-01-20', '2027-01-26']) {
+        await dater(new Date(`${jour}T11:00:00Z`));
+        expect(await pilotage()).toEqual([]);
+      }
+    });
+
+    it('mis de côté, ils se reproposent, et la même tâche reçoit son nouveau jour', async () => {
+      await dater(null);
+      expect(await pilotage()).toEqual(['mission', 'pilotage']);
+      const avant = (await ouvertes()).map((x) => x.id).sort();
+      const { status } = await api('POST', 'semaine/valider', {
+        lundi: SUIVANTE,
+        taches: [
+          { id: 'pilotage:pil-mandat', jour: '2027-01-26', minutes: 45 },
+          { id: `mission:pil-mandat:${ids['Rendez-vous']!}`, jour: '2027-01-27' },
+        ],
+      });
+      expect(status).toBe(200);
+      const apres = await ouvertes();
+      expect(apres.map((x) => x.id).sort()).toEqual(avant);
+      expect(
+        apres.map((x) => [x.echeance?.toISOString(), x.dureeMinutes, x.missionIndicateurId]).sort(),
+      ).toEqual([
+        ['2027-01-26T11:00:00.000Z', 45, null],
+        ['2027-01-27T11:00:00.000Z', 15, ids['Rendez-vous']],
+      ]);
+    });
   });
 });

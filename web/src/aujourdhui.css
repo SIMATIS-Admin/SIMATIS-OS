@@ -1,4 +1,4 @@
-/* Cockpit de Mon activité : une phrase et un bouton, puis ce qui est prêt et ce qui reste à faire. */
+/* Le Cockpit : une phrase et un bouton, puis ce qui est prêt et ce qui reste à faire. */
 .aj {
   /* La couleur d'accent seule passe juste sous le contraste exigé sur le fond de page. */
   --aj-accent: color-mix(in srgb, var(--teal) 85%, var(--ink));
@@ -424,8 +424,8 @@
 .aj ul.aj-detail[hidden] {
   display: none;
 }
-/* La ligne du groupe porte déjà le nom de l'espace. */
-.aj-detail .aj-espace {
+/* La ligne du groupe, ou l'écran entier, porte déjà le nom de l'espace. */
+:is(.aj-detail, .aj-client) .aj-espace {
   display: none;
 }
 .aj-detail .aj-carte {
@@ -640,6 +640,73 @@
   background: var(--teal);
 }
 
+/* Le Cockpit d'un client : son plan, ses chiffres, ses dates */
+.aj-action {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  gap: 4px 16px;
+  align-items: center;
+  padding: 13px 18px;
+}
+.main .aj-action .btn {
+  justify-self: end;
+}
+.aj-action.tard .aj-ico {
+  background: var(--red-bg);
+  color: var(--red);
+}
+.aj-action.tard .aj-num {
+  color: var(--red);
+}
+.aj-chiffres,
+.aj ul.aj-dates {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  font-size: 14px;
+}
+.aj-chiffres > div,
+.aj-dates > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.aj-chiffres dd {
+  margin: 0;
+}
+:is(.aj-chiffres, .aj-dates) .aj-num {
+  color: var(--ink);
+  font-weight: 600;
+}
+.aj ul.aj-dates {
+  gap: 0;
+}
+.aj-dates > li {
+  align-items: baseline;
+  padding: 12px 0;
+  color: var(--ink);
+}
+.aj-dates > li + li {
+  border-top: 1px solid var(--line);
+}
+.main .aj-dates a {
+  display: inline-block;
+  margin-block: -5px;
+  padding-block: 5px;
+  color: inherit;
+  text-decoration: none;
+}
+.main .aj-dates a:hover {
+  text-decoration: underline;
+}
+.aj-dates small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
 /* Trier les tâches anciennes */
 .aj.aj-etroit {
   max-width: 860px;
@@ -726,6 +793,160 @@
   gap: 8px;
 }
 
+/* Ma semaine : cinq colonnes, puis une ligne par jour quand la place manque. */
+.aj-jours {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.aj-jours[aria-busy='true'] {
+  opacity: 0.6;
+}
+.aj-jours > li {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 220px;
+  padding: 14px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--white);
+}
+.aj-jours > li > div {
+  padding-inline: 4px;
+}
+.aj-jours > li.ferme {
+  border-style: dashed;
+  border-color: #b9c7d6;
+  background: none;
+}
+.main .aj-jours h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.main .aj-jours p {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+.main .aj-jours p.trop {
+  color: var(--red);
+  font-weight: 600;
+}
+.aj-jour-rdv {
+  display: grid;
+  gap: 2px;
+  margin-inline: 4px;
+  font-size: 13px;
+}
+.main .aj-jour-rdv a {
+  display: block;
+  padding: 3px 0 3px 10px;
+  border-left: 2px solid var(--navy);
+  color: var(--ink-2);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.main .aj-jour-rdv a:hover,
+.main .aj-jour-taches a.aj-titre:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.aj-jour-taches {
+  display: grid;
+  gap: 8px;
+}
+.aj-jour-taches > li {
+  min-width: 0;
+  padding: 10px 10px 6px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.aj-jour-taches > li.mails {
+  padding-block: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.main .aj-jour-taches .aj-titre {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+/* Assez haut pour le doigt, sans écarter les lignes. */
+.main .aj-jour-taches a.aj-titre {
+  display: inline-block;
+  margin-block: -4px;
+  padding-block: 4px;
+}
+/* Une liste déroulante décale son texte de 4 px : on la ramène sous le titre. */
+.aj-reglages {
+  display: grid;
+  margin: 4px 0 0 -4px;
+}
+.main .aj-reglages select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.main .aj-reglages select:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.main .aj-cote-note {
+  max-width: 52em;
+  margin-bottom: 12px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.aj-report {
+  grid-column: 1 / -1;
+  font-size: 14px;
+}
+.aj-report summary {
+  width: fit-content;
+  padding-block: 4px;
+  color: var(--aj-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.aj-copier {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+}
+.main .aj-copier textarea {
+  width: 100%;
+  max-height: 50vh;
+  field-sizing: content;
+  resize: vertical;
+}
+.aj-copier > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--ink-2);
+}
+.aj-autres-semaines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+
 .aj-attente {
   display: grid;
   gap: 40px;
@@ -782,8 +1003,41 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 36px;
   }
+  .aj-jours {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aj-jours > li {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    align-content: start;
+    gap: 12px 20px;
+    min-height: 0;
+    padding: 14px;
+  }
+  .aj-jours > li > :not(:first-child) {
+    grid-column: 2;
+  }
+  .aj-jours > li > div {
+    grid-row: 1 / span 2;
+  }
+  .aj-reglages {
+    grid-template-columns: 110px minmax(0, 170px);
+    gap: 12px;
+  }
 }
 @media (max-width: 720px) {
+  .aj-jours > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aj-jours > li > :not(:first-child) {
+    grid-column: 1;
+  }
+  .aj-jours > li > div {
+    grid-row: auto;
+  }
+  .main .aj-reglages select {
+    min-height: 44px;
+  }
   .aj-tete {
     display: grid;
     gap: 20px;
@@ -823,6 +1077,21 @@
   }
   .aj-carte > .btn {
     grid-column: 3;
+  }
+  .aj-action {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 4px 14px;
+    padding: 14px;
+  }
+  .aj-action > .aj-ico {
+    grid-row: span 2;
+    align-self: start;
+  }
+  .aj-action > div {
+    grid-column: 2 / -1;
+  }
+  .aj-action > .aj-num {
+    text-align: left;
   }
   .aj-ajout {
     padding-inline: 14px;

@@ -974,7 +974,8 @@ export async function reporterTaches(
 }
 
 // Rend aux tâches déplacées leur date d'avant, et à la synchro du CRM celles qu'elle suivait.
-export type DateDAvant = TacheVisee & { echeance: string; choisie: boolean };
+// Une date vide : la tâche était de côté.
+export type DateDAvant = TacheVisee & { echeance: string | null; choisie: boolean };
 export const rendreDates = (
   db: Database,
   propre: Instance,
