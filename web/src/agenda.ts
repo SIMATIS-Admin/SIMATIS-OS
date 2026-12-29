@@ -19,6 +19,8 @@ export type EvenementVu = {
   serie: boolean;
   // Du temps bloqué pour travailler.
   reserve: boolean;
+  // Faux : il laisse Marc libre (un anniversaire, un rappel).
+  occupe: boolean;
   statut: 'rdv' | 'a_trier' | 'ignore' | null;
   maReponse: Reponse | null;
   invites: { total: number; oui: number; non: number } | null;
@@ -37,7 +39,6 @@ export type FicheEvenement = EvenementVu & {
   participants: { adresse: string; nom: string | null; reponse: Reponse; contact: Ref | null }[];
   repetition: Repetition | null;
   rappelMin: number | null;
-  occupe: boolean;
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
@@ -56,8 +57,7 @@ export type SaisieEvenement = {
   lienVisio: string | null;
 };
 export type Portee = 'une' | 'tout';
-// `suiteDe` : le geste précédent, quand la question « Prévenir » attend encore sa réponse.
-type Vu = { version: string; portee: Portee; suiteDe?: string };
+type Vu = { version: string; portee: Portee };
 export type ResultatGeste = {
   id: string | null;
   jeton: string;
@@ -66,7 +66,24 @@ export type ResultatGeste = {
   // Rien n'est parti chez le fournisseur.
   dansLOs: boolean;
 };
-export type PeriodeAgenda = { agendas: AgendaOs[]; evenements: EvenementVu[] } & (
+// Un changement que les invités ne connaissent pas encore.
+export type QuestionAgenda = {
+  jeton: string;
+  // Null : supprimé.
+  id: string | null;
+  qui: string[];
+  titre: string;
+  debut: string;
+  fin: string;
+  journee: boolean;
+  supprime: boolean;
+  dansLOs: boolean;
+};
+export type PeriodeAgenda = {
+  agendas: AgendaOs[];
+  evenements: EvenementVu[];
+  questions: QuestionAgenda[];
+} & (
   | { etat: 'non_configure' }
   | { etat: 'ok'; releveLe: string; erreur?: string }
   | { etat: 'erreur'; releveLe: string | null; erreur: string }
@@ -104,6 +121,8 @@ export const prevenirInvites = (slug: string, jeton: string) =>
     inst(slug, `agenda/gestes/${jeton}/prevenir`),
     envoi('POST'),
   );
+export const sansPrevenirInvites = (slug: string, jeton: string) =>
+  request<object>(inst(slug, `agenda/gestes/${jeton}/sans-prevenir`), envoi('POST'));
 
 export type NouvelAgenda =
   | { identifiant: string }

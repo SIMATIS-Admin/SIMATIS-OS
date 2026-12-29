@@ -104,7 +104,9 @@ const lireJour = (candidats: CandidatCockpit[], enCours: CandidatCockpit | null 
   });
 const afficher = async (lot = 'relances') => {
   location.hash = `#/simatis/cockpit/enchainer/${lot}`;
-  const vue = render(<Enchainer slug="simatis" lot={lot} dansBoite="dans l’Inbox" />);
+  const vue = render(
+    <Enchainer slug="simatis" lot={lot} dansBoite="dans l’Inbox" lire={api.fetchJourCockpit} />,
+  );
   await attendre(0);
   return vue;
 };

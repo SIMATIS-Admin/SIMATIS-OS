@@ -41,6 +41,7 @@ export const evenement = (id: string, plus: Partial<EvenementVu> = {}): Evenemen
   lienVisio: null,
   serie: false,
   reserve: false,
+  occupe: true,
   statut: 'rdv',
   maReponse: null,
   invites: null,
@@ -65,7 +66,6 @@ export const ficheDe = (e: EvenementVu, plus: Partial<FicheEvenement> = {}): Fic
   participants: [],
   repetition: null,
   rappelMin: null,
-  occupe: true,
   lien: null,
   liens: { contacts: [], entreprises: [], affaires: [] },
   compteRendu: false,
@@ -91,7 +91,13 @@ export const tache = (id: string, plus: Partial<TacheVue> = {}): TacheVue => ({
 export const periode = (
   evenements: EvenementVu[],
   agendas: AgendaOs[] = [MARC, PIERRE],
-): PeriodeAgenda => ({ etat: 'ok', releveLe: '2027-01-06T09:00:00.000Z', agendas, evenements });
+): PeriodeAgenda => ({
+  etat: 'ok',
+  releveLe: '2027-01-06T09:00:00.000Z',
+  agendas,
+  evenements,
+  questions: [],
+});
 export const semaineTaches = (plus: Partial<SemaineTaches> = {}): SemaineTaches => ({
   taches: [],
   enRetard: [],

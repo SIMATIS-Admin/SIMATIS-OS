@@ -116,7 +116,11 @@ export type SourceAgenda = {
 export type Cible = Pick<
   EvenementLu,
   'cle' | 'uid' | 'occurrence' | 'titre' | 'description' | 'lieu' | 'debut' | 'fin' | 'journee'
->;
+> &
+  Partial<Pick<EvenementLu, 'invites' | 'lienVisio' | 'rappelMin'>> & {
+    // Les adresses de Marc, qui ne compte pas parmi les invités.
+    moi?: string[];
+  };
 export type Personne = { adresse: string; nom: string | null };
 export type Methode = 'REQUEST' | 'CANCEL';
 export type Fait = {

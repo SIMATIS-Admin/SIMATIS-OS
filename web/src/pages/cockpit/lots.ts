@@ -261,15 +261,17 @@ const FINI: Record<Lot['genre'], string> = {
   mails: 'Mails à jour',
   inbox: 'Inbox à jour',
 };
-// Lots vus depuis l'ouverture de l'OS, pour le jour `cle` : le pilote en revient par un autre écran.
-let vus: { cle: string; genres: Map<string, Lot['genre']> } = { cle: '', genres: new Map() };
+// Lots vus depuis l'ouverture de l'OS, par espace et par jour (`cle`) : le pilote en revient par un
+// autre écran, ou par le Cockpit d'un client.
+const vus = new Map<string, Map<string, Lot['genre']>>();
 
 // Ce que le pilote a fini de valider aujourd'hui.
 export function lotsFinis(cle: string, lots: Pick<Lot, 'id' | 'genre'>[]): string[] {
-  if (vus.cle !== cle) vus = { cle, genres: new Map() };
-  for (const l of lots) vus.genres.set(l.id, l.genre);
+  const genres = vus.get(cle) ?? new Map<string, Lot['genre']>();
+  vus.set(cle, genres);
+  for (const l of lots) genres.set(l.id, l.genre);
   const restants = new Set(lots.map((l) => l.id));
-  const finis = [...vus.genres].filter(([id]) => !restants.has(id)).map(([, genre]) => genre);
+  const finis = [...genres].filter(([id]) => !restants.has(id)).map(([, genre]) => genre);
   const campagnes = finis.filter((g) => g === 'campagne').length;
   return [...new Set(finis)].map((g) =>
     g === 'campagne' && campagnes > 1 ? `${campagnes} campagnes relues` : FINI[g],

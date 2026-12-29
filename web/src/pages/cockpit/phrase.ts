@@ -15,6 +15,8 @@ const ENTAMER = 10;
 export type Geste =
   | { genre: 'lot'; lot: Lot }
   | { genre: 'ligne'; ligne: LigneCockpit }
+  // Une action du plan d'un client, à relancer.
+  | { genre: 'action'; id: string }
   | { genre: 'lien'; lien: string };
 export type Phrase = {
   titre: string;

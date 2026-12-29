@@ -254,7 +254,9 @@ export async function heuresPrises(
           tx
             .select({ un: sql`1` })
             .from(e)
-            .where(and(eq(e.instanceId, currentInstance), eq(e.idOs, r.eventId))),
+            .where(
+              and(eq(e.instanceId, currentInstance), eq(e.idOs, r.eventId), isNull(e.supprimeLe)),
+            ),
         ),
       ),
     );

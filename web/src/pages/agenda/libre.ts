@@ -1,8 +1,8 @@
 import type { EvenementVu } from '../../agenda.js';
 import type { AgendaOs, TacheVue } from '../../api.js';
 import { jourParis } from '../taches/creneaux.js';
-import { enBandeau, estAutrui, partDuJour } from './evenements.js';
-import { JOURNEE, minutesDe } from './temps.js';
+import { auJour, estAutrui, partDuJour } from './evenements.js';
+import { heureDite, JOURNEE, minutesDe } from './temps.js';
 
 export type Occupation = { id: string; nom: string; de: number; a: number };
 
@@ -10,8 +10,15 @@ const OUVRE = 8 * 60;
 const FERME = 19 * 60;
 const PAS = 15;
 
+export const heuresDe = ({ de, a }: Occupation) =>
+  de === 0 && a === JOURNEE ? 'toute la journée' : `${heureDite(de)} – ${heureDite(a)}`;
+
+// L'OS ne sait rien d'un agenda qu'il n'affiche pas.
+export const unAgendaCache = (agendas: AgendaOs[]) =>
+  agendas.some((a) => a.sorte === 'moi' && a.suivi && !a.affiche);
+
 // Ce qui prend l'heure de Marc un jour donné : ses rendez-vous et ses tâches à heure dite. Un créneau
-// réservé, l'agenda d'un autre ou une invitation déclinée laissent la place.
+// réservé, l'agenda d'un autre, un anniversaire ou une invitation déclinée laissent la place.
 export function occupations(
   jour: string,
   evenements: EvenementVu[],
@@ -23,11 +30,12 @@ export function occupations(
   const parId = new Map(agendas.map((a) => [a.id, a]));
   const siens = evenements.flatMap((e) => {
     const agenda = e.agendaId ? parId.get(e.agendaId) : undefined;
-    if (e.reserve || enBandeau(e) || e.maReponse === 'non') return [];
+    if (!e.occupe || e.reserve || e.maReponse === 'non') return [];
     if (autre) {
       if (e.agendaId !== autre.id && !e.aussi.includes(autre.id)) return [];
     } else if (estAutrui(agenda) || agenda?.genre === 'feries') return [];
-    const part = partDuJour(e, jour);
+    const entiere = auJour(e, jour) ? { de: 0, a: JOURNEE } : null;
+    const part = e.journee ? entiere : partDuJour(e, jour);
     return part ? [{ id: e.id, nom: e.client?.nom ?? e.titre, ...part }] : [];
   });
   const faire = taches.flatMap((t) => {

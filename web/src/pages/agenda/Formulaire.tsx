@@ -1,26 +1,23 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { fetchPeriode, type EvenementVu, type Portee, type Rythme } from '../../agenda.js';
+import { useState, type FormEvent } from 'react';
+import type { Portee, Rythme } from '../../agenda.js';
 import type { AgendaOs, TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { Destinataires } from '../messages/redaction/Destinataires.js';
 import { valable } from '../messages/redaction/adresses.js';
 import { Modal } from '../Overlay.js';
-import { jourParis } from '../taches/creneaux.js';
-import { estAutrui } from './evenements.js';
-import { chevauche, creneauxLibres, occupations } from './libre.js';
+import { Disponibilite, type Journee } from './Disponibilite.js';
 import { rappelDit } from './Fiche.js';
-import { agendasPossibles, estCommencee, type Saisie } from './saisie.js';
-import { dureeDite, heureDite, horloge, instantDe, jourDit, minutesDe } from './temps.js';
-import { useRelu } from './useRelu.js';
+import { agendasPossibles, estCommencee, retouches, type Saisie } from './saisie.js';
+import { dureeDite, horloge } from './temps.js';
 
 const DUREES = [15, 30, 45, 60, 90, 120, 180, 240];
-const RAPPELS = [0, 10, 30, 60, 120, 1440];
+const LA_VEILLE = 1440;
+const RAPPELS = [0, 10, 30, 60, 120, LA_VEILLE];
 const RYTHMES: [Rythme, string][] = [
   ['semaine', 'Chaque semaine'],
   ['quinzaine', 'Tous les quinze jours'],
   ['mois', 'Chaque mois'],
 ];
-const [FRISE_DE, FRISE_A] = [8 * 60, 20 * 60];
 
 const avec = (liste: number[], valeur: number | null) =>
   valeur === null || liste.includes(valeur) ? liste : [...liste, valeur].sort((x, y) => x - y);
@@ -28,15 +25,17 @@ const avec = (liste: number[], valeur: number | null) =>
 type Props = {
   slug: string;
   depart: Saisie;
+  // Ce dont les changements partent : le rendez-vous tel qu'il est, ou une saisie vide.
+  base: Saisie;
   // En modification : le rendez-vous, et s'il fait partie d'une série.
   modifie?: { id: string; serie: boolean } | undefined;
   // Une saisie laissée en plan, remise dans le formulaire.
   reprise?: boolean | undefined;
   agendas: AgendaOs[];
-  // Ce qui est déjà lu : au-delà, le jour choisi se relit.
+  // Ce qui est déjà lu : au-delà, le jour choisi se lit à part.
   jours: string[];
-  evenements: EvenementVu[];
-  taches: TacheVue[];
+  lue: Journee;
+  visible: (t: TacheVue) => boolean;
   maintenant: Date;
   onVider: () => void;
   onFermer: (saisie: Saisie) => void;
@@ -45,8 +44,8 @@ type Props = {
 };
 
 export function Formulaire(p: Props) {
-  const { slug, depart, modifie, agendas } = p;
-  const [s, setS] = useState(depart);
+  const { slug, base, modifie, agendas } = p;
+  const [s, setS] = useState(p.depart);
   const [portee, setPortee] = useState<Portee>('une');
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
@@ -55,60 +54,9 @@ export function Formulaire(p: Props) {
 
   const possibles = agendasPossibles(agendas);
   const choisi = agendas.find((a) => a.id === s.agendaId) ?? (modifie ? undefined : possibles[0]);
-  const autre = estAutrui(choisi) ? choisi : undefined;
-
-  /* ---------- La journée choisie ---------- */
-  const connue = p.jours.includes(s.jour);
-  const { lu, echec } = useRelu(
-    s.jour,
-    () => fetchPeriode(slug, s.jour, s.jour),
-    !connue && s.jour !== '',
-  );
-  const evenements = connue ? p.evenements : lu?.evenements;
-  const occupees = useMemo(
-    () =>
-      evenements ? occupations(s.jour, evenements, agendas, autre ? [] : p.taches, autre) : null,
-    [evenements, agendas, p.taches, s.jour, autre],
-  );
-  const gene = occupees && !s.journee ? chevauche(occupees, s.de, s.de + s.duree, modifie?.id) : [];
-  const instant = p.maintenant.toISOString();
-  const passe = !s.journee && s.jour !== '' && instantDe(s.jour, s.de) < instant;
-  const libres =
-    occupees && !s.journee
-      ? creneauxLibres(occupees, s.duree, {
-          n: 4,
-          sauf: modifie?.id ?? null,
-          depuis: s.jour === jourParis(instant) ? minutesDe(instant) : 0,
-        })
-          .filter((de) => de !== s.de)
-          .slice(0, 3)
-      : [];
-  // L'OS ne sait rien d'un agenda qu'il n'affiche pas.
-  const cache = autre
-    ? !autre.affiche
-    : agendas.some((a) => a.sorte === 'moi' && a.suivi && !a.affiche);
-
-  const dispo = () => {
-    if (s.journee || s.jour === '') return null;
-    if (!occupees) return echec ? 'La journée n’a pas pu être relue.' : 'Lecture de la journée…';
-    const quand = `${jourDit(s.jour)} à ${heureDite(s.de)}`;
-    if (gene.length > 0) {
-      const [x] = gene;
-      const suite =
-        gene.length > 1 ? `, et ${gene.length - 1} autre${gene.length > 2 ? 's' : ''}` : '';
-      const quoi = `${x!.nom}, ${heureDite(x!.de)} – ${heureDite(x!.a)}${suite}`;
-      return autre ? `${autre.nom} est déjà pris : ${quoi}.` : `En même temps que ${quoi}.`;
-    }
-    if (autre)
-      return cache
-        ? `${autre.nom} n’est pas affiché : l’OS ne sait pas s’il est libre.`
-        : `${autre.nom} est libre ${quand}.`;
-    return `Vous êtes libre ${quand}${cache ? ', d’après les agendas affichés' : ''}.`;
-  };
-  const texteDispo = dispo();
 
   // Une répétition se change pour toute la série, jamais pour une seule date.
-  const regleChangee = JSON.stringify(s.repetition) !== JSON.stringify(depart.repetition);
+  const regleChangee = JSON.stringify(s.repetition) !== JSON.stringify(base.repetition);
   const effective: Portee = regleChangee ? 'tout' : portee;
   const envoyer = async (e: FormEvent) => {
     e.preventDefault();
@@ -123,12 +71,13 @@ export function Formulaire(p: Props) {
     setEnCours(false);
     setErreur(refus);
   };
-  const place = (de: number, a: number) => {
-    const [x, y] = [Math.max(de, FRISE_DE), Math.min(a, FRISE_A)];
-    if (y <= x) return { display: 'none' };
-    const large = FRISE_A - FRISE_DE;
-    return { left: `${((x - FRISE_DE) / large) * 100}%`, width: `${((y - x) / large) * 100}%` };
+  const cocherJournee = (journee: boolean) => {
+    // Une journée commence à minuit : trente minutes avant, c'est la veille à 23 h 30.
+    const jours = s.rappelMin !== null && s.rappelMin > 0 && s.rappelMin % LA_VEILLE === 0;
+    const rappelMin = journee ? (jours ? s.rappelMin : null) : (s.rappelMin ?? base.rappelMin);
+    poser({ journee, rappelMin });
   };
+  const change = modifie ? Object.keys(retouches(base, s)).length > 0 : estCommencee(s);
   const nom = creneau ? 'créneau réservé' : 'rendez-vous';
 
   return (
@@ -141,9 +90,11 @@ export function Formulaire(p: Props) {
       <form className="agenda-form" onSubmit={(e) => void envoyer(e)} noValidate>
         {p.reprise && (
           <p className="agenda-reprise">
-            Votre saisie précédente est revenue.{' '}
+            {modifie
+              ? 'Vos changements précédents sont revenus.'
+              : 'Votre saisie précédente est revenue.'}{' '}
             <button type="button" className="lien" onClick={p.onVider}>
-              Repartir de zéro
+              {modifie ? 'Les abandonner' : 'Repartir de zéro'}
             </button>
           </p>
         )}
@@ -225,45 +176,24 @@ export function Formulaire(p: Props) {
             <input
               type="checkbox"
               checked={s.journee}
-              onChange={(e) => poser({ journee: e.target.checked })}
+              onChange={(e) => cocherJournee(e.target.checked)}
             />
             <span>Toute la journée</span>
           </label>
         </div>
         {!s.journee && (
-          <div className="agenda-dispo">
-            <div className="agenda-frise" aria-hidden="true">
-              {occupees?.map(
-                (o) => o.id !== modifie?.id && <i key={o.id} style={place(o.de, o.a)} />,
-              )}
-              <b
-                className={gene.length > 0 ? 'gene' : undefined}
-                style={place(s.de, s.de + s.duree)}
-              />
-              {[8, 10, 12, 14, 16, 18, 20].map((h) => (
-                <span
-                  key={h}
-                  style={{ left: `${((h * 60 - FRISE_DE) / (FRISE_A - FRISE_DE)) * 100}%` }}
-                >
-                  {h}
-                </span>
-              ))}
-            </div>
-            <p role="status" className={gene.length > 0 ? 'gene' : undefined}>
-              {texteDispo}
-              {passe && ' Cette heure est passée.'}
-            </p>
-            {libres.length > 0 && (
-              <p className="agenda-aussi">
-                {gene.length > 0 ? 'Libre :' : 'Aussi libre :'}
-                {libres.map((de) => (
-                  <button key={de} type="button" className="btn" onClick={() => poser({ de })}>
-                    {heureDite(de)}
-                  </button>
-                ))}
-              </p>
-            )}
-          </div>
+          <Disponibilite
+            slug={slug}
+            saisie={s}
+            agendas={agendas}
+            choisi={choisi}
+            jours={p.jours}
+            lue={p.lue}
+            visible={p.visible}
+            maintenant={p.maintenant}
+            sauf={modifie?.id ?? null}
+            onHeure={(de) => poser({ de })}
+          />
         )}
         <div className="agenda-deux">
           {!creneau && (
@@ -341,7 +271,7 @@ export function Formulaire(p: Props) {
               }
             >
               <option value="">Aucun</option>
-              {avec(RAPPELS, s.rappelMin).map((m) => (
+              {avec(s.journee ? [LA_VEILLE] : RAPPELS, s.rappelMin).map((m) => (
                 <option key={m} value={m}>
                   {m === 0 ? 'À l’heure dite' : `${rappelDit(m)} avant`}
                 </option>
@@ -402,7 +332,7 @@ export function Formulaire(p: Props) {
         )}
         <footer>
           <button type="button" className="btn" onClick={() => p.onFermer(s)}>
-            {modifie || !estCommencee(s) ? 'Annuler' : 'Fermer'}
+            {change ? 'Fermer' : 'Annuler'}
           </button>
           <button type="submit" className="btn primary" disabled={enCours || s.jour === ''}>
             {enCours ? 'Enregistrement…' : 'Enregistrer'}

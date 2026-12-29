@@ -881,7 +881,7 @@ describe('Aujourdhui', () => {
         .getAllByRole('listitem')
         .map((l) => l.textContent),
     ).toEqual([
-      'Planifier la semaine',
+      'Ma semaine',
       'Trier les tâches anciennes',
       'Relances',
       'Temps par espace',

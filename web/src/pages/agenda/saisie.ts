@@ -112,6 +112,13 @@ export function changements(avant: Saisie, apres: Saisie): Partial<SaisieEveneme
     ),
   );
 }
+// Ce que Marc a changé, champ par champ : de quoi le remettre plus tard sur un rendez-vous relu.
+export const retouches = (avant: Saisie, apres: Saisie): Partial<Saisie> =>
+  Object.fromEntries(
+    Object.entries(apres).filter(
+      ([cle, v]) => JSON.stringify(v) !== JSON.stringify(avant[cle as keyof Saisie]),
+    ),
+  );
 export const estCommencee = (s: Saisie) =>
   Boolean(s.titre.trim() || s.lieu.trim() || s.description.trim() || s.lienVisio.trim()) ||
   s.invites.length > 0;

@@ -9,6 +9,7 @@ import type { Database } from '../db.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
+import { taireErreurs } from '../messages/erreurs.js';
 import { accesDe, agendaAJour, type AccesAgenda } from './acces.js';
 import { manquants, passageEnCours } from './bascule.js';
 import {
@@ -73,7 +74,15 @@ export type SurInstance = <P extends SlugParams>(
   traiter: (i: Instance, request: FastifyRequest<P>, reply: FastifyReply) => unknown,
 ) => (request: FastifyRequest<P>, reply: FastifyReply) => Promise<unknown>;
 
-export function registerAgendaRoutes(app: FastifyInstance, deps: AgendaDeps): void {
+export function registerAgendaRoutes(racine: FastifyInstance, deps: AgendaDeps): void {
+  void racine.register((app, _options, pret) => {
+    taireErreurs(app);
+    routes(app, deps);
+    pret();
+  });
+}
+
+function routes(app: FastifyInstance, deps: AgendaDeps): void {
   const { db, agendaServeur, secretsDir } = deps;
   const acces = accesDe(deps);
   const surInstance: SurInstance = (traiter) => async (request, reply) => {

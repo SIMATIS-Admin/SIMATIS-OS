@@ -1,11 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ajouterAgenda,
-  creerEvenement,
-  fetchEvenement,
   fetchPeriode,
   modifierEvenement,
-  nouvelId,
   reglerAgenda,
   remettreAgenda,
   retirerAgenda,
@@ -31,28 +28,22 @@ import { dansCombien, heureDe, motifDe, nomDe, prochaineVisio } from './evenemen
 import { Fiche } from './Fiche.js';
 import { Formulaire } from './Formulaire.js';
 import { DUREE_TACHE, Grille } from './Grille.js';
-import { occupations, premierLibre, type Creneau } from './libre.js';
+import { occupations, premierLibre, unAgendaCache, type Creneau } from './libre.js';
 import { Mois } from './Mois.js';
 import { Prevenir } from './Prevenir.js';
-import {
-  changements,
-  estCommencee,
-  nouvelleSaisie,
-  saisieDe,
-  versEvenement,
-  type Saisie,
-} from './saisie.js';
+import type { Saisie } from './saisie.js';
 import { TachesAPlacer, type GroupeTaches } from './TachesAPlacer.js';
 import {
   avancer,
   heureDite,
   instantDe,
-  jourDit,
   joursDe,
   minutesDe,
+  quandDit,
   titrePeriode,
   type Vue,
 } from './temps.js';
+import { useEdition } from './useEdition.js';
 import { useGestes } from './useGestes.js';
 import { useGrille, type Prise, type Visee } from './useGrille.js';
 import { raison, useEcran, useMaintenant, useRelu } from './useRelu.js';
@@ -70,13 +61,6 @@ const vueRetenue = (): Vue => {
   }
 };
 const VUE_TOUCHE: Record<string, Vue> = { d: 'jour', w: 'semaine', m: 'mois' };
-
-type Edition = {
-  saisie: Saisie;
-  reprise?: boolean;
-  modifie?: { id: string; version: string; serie: boolean };
-};
-const quandDit = (iso: string) => `${jourDit(jourParis(iso))}, ${heureDite(minutesDe(iso))}`;
 
 export function Agenda({ slug }: { slug: string }) {
   const maintenant = useMaintenant();
@@ -100,7 +84,7 @@ export function Agenda({ slug }: { slug: string }) {
   // La semaine entière même en vue jour : passer au lendemain n'attend pas.
   const lus = useMemo(() => joursDe(vue === 'mois' ? 'mois' : 'semaine', jour), [vue, jour]);
   const [du, au] = [lus[0]!, lus.at(-1)!];
-  const { lu, echec, relire } = useRelu(`${du}:${au}`, async () => {
+  const { lu, frais, echec, relire } = useRelu(`${du}:${au}`, async () => {
     const [agenda, taches] = await Promise.allSettled([
       fetchPeriode(slug, du, au),
       fetchTaches(slug, du, au),
@@ -108,7 +92,7 @@ export function Agenda({ slug }: { slug: string }) {
     if (agenda.status === 'rejected') throw agenda.reason;
     return { agenda: agenda.value, taches: taches.status === 'fulfilled' ? taches.value : null };
   });
-  const gestes = useGestes(slug, relire);
+  const gestes = useGestes(slug, relire, frais?.agenda.questions);
   const { dire } = gestes;
   // Le même d'un dessin à l'autre : l'annonce compte ses dix secondes.
   const taire = useCallback(() => dire(null), [dire]);
@@ -148,7 +132,7 @@ export function Agenda({ slug }: { slug: string }) {
   const placees = toutes.filter((t) => t.avecHeure && t.echeance);
   const activites = useActivites(slug, {
     hubspot: lu?.taches?.hubspot ?? false,
-    relire: () => relire(true),
+    relire: async () => void (await relire(true)),
     dire: useCallback((m: string | null) => m && dire({ texte: '', refus: m }), [dire]),
   });
   const ouvertes = [...filtrees.retard, ...filtrees.periode]
@@ -171,7 +155,9 @@ export function Agenda({ slug }: { slug: string }) {
     },
     { titre: 'Sans date', taches: filtrees.sansDate },
   ];
+  // Rien n'est libre tant que rien n'a été lu.
   const libre = (duree: number): Creneau | null =>
+    lu &&
     premierLibre(jours, duree, (j) => occupations(j, evenements, agendas, placees), maintenant);
   const placer = async (t: TacheVue, { jour: j, de }: Creneau, duree?: number) => {
     const dureeMinutes = duree ?? t.dureeMinutes ?? DUREE_TACHE;
@@ -216,10 +202,9 @@ export function Agenda({ slug }: { slug: string }) {
 
   /* ---------- Créer, modifier ---------- */
   const [ouvert, setOuvert] = useState<{ id: string; depuis: HTMLElement } | null>(null);
-  const [edition, setEdition] = useState<Edition | null>(null);
+  const { edition, ...saisies } = useEdition(slug, gestes);
   const [visio, setVisio] = useState(false);
   const [ajout, setAjout] = useState(false);
-  const laissee = useRef<Saisie | null>(null);
   const vuOuvert = ouvert && evenements.find((e) => e.id === ouvert.id);
 
   const nouveau = (
@@ -232,71 +217,12 @@ export function Agenda({ slug }: { slug: string }) {
     },
   ) => {
     setOuvert(null);
-    const neuve = nouvelleSaisie(genre, depart);
-    const avant = laissee.current;
-    const reprise = avant?.genre === genre;
-    const { agendaId, de, duree } = neuve;
-    setEdition({
-      saisie: reprise
-        ? { ...avant, jour: neuve.jour, jourFin: neuve.jour, de, duree, agendaId }
-        : neuve,
-      reprise,
-    });
-  };
-  const enregistrer = async (s: Saisie, portee: Portee): Promise<string | null> => {
-    const { modifie, saisie: depart } = edition!;
-    const finir = () => {
-      setEdition(null);
-      if (!modifie) laissee.current = null;
-    };
-    if (!modifie) {
-      const saisie = versEvenement(s);
-      const { titre, debut } = saisie;
-      const refus = await gestes.geste(
-        () =>
-          creerEvenement(slug, {
-            id: nouvelId(),
-            ...(s.agendaId ? { agendaId: s.agendaId } : {}),
-            saisie,
-          }),
-        s.journee ? `${titre}, ${jourDit(s.jour)}.` : `${titre}, ${quandDit(debut)}.`,
-      );
-      if (refus) return refus.texte;
-      finir();
-      return null;
-    }
-    const saisie = changements(depart, s);
-    if (Object.keys(saisie).length === 0) {
-      finir();
-      return null;
-    }
-    const deplace = saisie.debut !== undefined && !s.journee;
-    const refus = await gestes.geste(
-      (suite) =>
-        modifierEvenement(slug, modifie.id, {
-          version: modifie.version,
-          portee: modifie.serie ? portee : 'une',
-          saisie,
-          ...suite,
-        }),
-      deplace ? `Rendez-vous déplacé au ${quandDit(saisie.debut!)}.` : 'Rendez-vous modifié.',
-      { id: modifie.id },
-    );
-    if (!refus) {
-      finir();
-      return null;
-    }
-    if (!refus.ailleurs) return refus.texte;
-    // La saisie reste : elle s'appuiera sur le rendez-vous tel qu'il est maintenant.
-    const f = await fetchEvenement(slug, modifie.id).catch(() => null);
-    if (!f) return 'Ce rendez-vous n’est plus dans l’agenda.';
-    setEdition({ ...edition!, modifie: { ...modifie, version: f.version } });
-    return 'Ce rendez-vous a changé ailleurs entre-temps. Enregistrez à nouveau pour garder vos changements.';
+    saisies.nouveau(genre, depart);
   };
   const supprimer = async (e: EvenementVu, portee: Portee) => {
     setOuvert(null);
     const refus = await gestes.geste(
-      (suite) => supprimerEvenement(slug, e.id, { version: e.version, portee, ...suite }),
+      () => supprimerEvenement(slug, e.id, { version: e.version, portee }),
       portee === 'tout' && e.serie ? 'Série supprimée.' : `${nomDe(e)} : supprimé.`,
       { id: e.id, provisoire: null },
     );
@@ -319,13 +245,7 @@ export function Agenda({ slug }: { slug: string }) {
     setOuvert(null);
     const horaire = { debut, fin, journee: false };
     const refus = await gestes.geste(
-      (suite) =>
-        modifierEvenement(slug, e.id, {
-          version: e.version,
-          portee: 'une',
-          saisie: horaire,
-          ...suite,
-        }),
+      () => modifierEvenement(slug, e.id, { version: e.version, portee: 'une', saisie: horaire }),
       etire
         ? `${nomDe(e)} se termine à ${heureDite(minutesDe(fin))}.`
         : `${nomDe(e)} : ${quandDit(debut)}, au lieu de ${quandDit(e.debut)}.`,
@@ -432,6 +352,7 @@ export function Agenda({ slug }: { slug: string }) {
   const duJour = useRelu(aujourdhui, () => fetchPeriode(slug, aujourdhui, aujourdhui), ailleurs);
   const suivante = prochaineVisio(
     ailleurs ? (duJour.lu?.evenements ?? []) : evenements,
+    agendas,
     maintenant,
   );
 
@@ -607,6 +528,7 @@ export function Agenda({ slug }: { slug: string }) {
               groupes={groupes}
               aujourdhui={aujourdhui}
               libre={(t) => libre(t.dureeMinutes ?? DUREE_TACHE)}
+              agendaCache={unAgendaCache(agendas)}
               glisser={vue !== 'mois' && !etroit}
               echec={lu !== null && lu.taches === null}
               onPrendre={(ev, t) =>
@@ -621,16 +543,18 @@ export function Agenda({ slug }: { slug: string }) {
             />
           )}
           <div className="mails-annonces">
+            {/* En s'effaçant, elle ne doit pas déplacer les questions sous la souris. */}
+            <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={taire} />
             {gestes.questions.map((q) => (
               <Prevenir
                 key={q.jeton}
                 question={q}
+                occupee={gestes.occupees.has(q.jeton)}
                 onPrevenir={() => void gestes.prevenir(q)}
-                onSans={() => gestes.sansPrevenir(q)}
+                onSans={() => void gestes.sansPrevenir(q)}
                 onAnnuler={() => void gestes.annulerQuestion(q)}
               />
             ))}
-            <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={taire} />
           </div>
         </div>
       </div>
@@ -644,10 +568,7 @@ export function Agenda({ slug }: { slug: string }) {
           onFermer={() => setOuvert(null)}
           onModifier={(f: FicheEvenement) => {
             setOuvert(null);
-            setEdition({
-              saisie: saisieDe(f),
-              modifie: { id: f.id, version: f.version, serie: f.serie },
-            });
+            saisies.modifier(f);
           }}
           onSupprimer={(e, portee) => void supprimer(e, portee)}
           onTrie={() => void relire(true)}
@@ -655,26 +576,20 @@ export function Agenda({ slug }: { slug: string }) {
       )}
       {edition && (
         <Formulaire
-          key={edition.modifie?.id ?? (edition.reprise ? 'reprise' : 'neuf')}
+          key={edition.id}
           slug={slug}
           depart={edition.saisie}
+          base={edition.base}
           reprise={edition.reprise}
           modifie={edition.modifie}
           agendas={agendas}
-          jours={lus}
-          evenements={evenements}
-          taches={placees}
+          jours={lu ? lus : []}
+          lue={{ evenements, taches: lu?.taches ? placees : null }}
+          visible={visible}
           maintenant={maintenant}
-          onVider={() => {
-            laissee.current = null;
-            const { genre, jour: j, de, duree } = edition.saisie;
-            setEdition({ saisie: nouvelleSaisie(genre, { jour: j, de, duree }) });
-          }}
-          onFermer={(s) => {
-            if (!edition.modifie) laissee.current = estCommencee(s) ? s : null;
-            setEdition(null);
-          }}
-          onEnregistrer={enregistrer}
+          onVider={saisies.vider}
+          onFermer={saisies.fermer}
+          onEnregistrer={saisies.enregistrer}
         />
       )}
       {visio && (

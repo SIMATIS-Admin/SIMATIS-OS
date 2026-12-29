@@ -22,6 +22,8 @@ type Props = {
   aujourdhui: string;
   // Le premier créneau libre de la période affichée.
   libre: (t: TacheVue) => Creneau | null;
+  // Un agenda de Marc n'est pas affiché : l'OS ne sait pas ce qu'il contient.
+  agendaCache: boolean;
   // Rien ne se glisse dans un mois, ni sur un téléphone.
   glisser: boolean;
   echec: boolean;
@@ -181,7 +183,8 @@ export function TachesAPlacer(p: Props) {
       })}
       {pleins.length > 0 && (
         <p className="agenda-aide">
-          L’heure proposée est votre premier créneau libre, pour {DUREE_TACHE} minutes sauf durée
+          L’heure proposée est votre premier créneau libre
+          {p.agendaCache && ', d’après les agendas affichés'}, pour {DUREE_TACHE} minutes sauf durée
           choisie.
           {p.glisser && ' Vous pouvez aussi glisser la tâche dans l’agenda.'}
         </p>

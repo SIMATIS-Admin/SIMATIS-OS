@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, like, lt, ne, notExists, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, like, lt, ne, notExists, sql } from 'drizzle-orm';
 import { classerEvenement } from '../cockpit/agenda.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { statutsAgenda } from '../conversion/classement-rdv.js';
@@ -42,6 +42,8 @@ export type EvenementVu = {
   serie: boolean;
   // Du temps bloqué pour travailler, pas un rendez-vous avec quelqu'un.
   reserve: boolean;
+  // Faux : l'agenda laisse Marc libre (un anniversaire, un rappel).
+  occupe: boolean;
   // Pour les seuls agendas qui comptent.
   statut: StatutRdv | null;
   maReponse: Reponse | null;
@@ -61,7 +63,6 @@ export type FicheEvenement = EvenementVu & {
   participants: (Invite & { contact: Ref | null })[];
   repetition: Repetition | null;
   rappelMin: number | null;
-  occupe: boolean;
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
@@ -71,6 +72,8 @@ type Fiche = typeof rendezVous.$inferSelect;
 type Ligne = {
   id: string;
   rdvId: string;
+  // Pour les dates d'une série, que la même fiche relie au client.
+  uid: string | null;
   agenda: Agenda | null;
   aussi: string[];
   e: Pick<
@@ -97,6 +100,7 @@ type Ligne = {
 const deLaCopie = (e: LigneEvenement, agenda: Agenda): Ligne => ({
   id: e.id,
   rdvId: e.idOs ?? e.eventId,
+  uid: e.occurrence ? e.uid : null,
   agenda,
   aussi: [],
   e,
@@ -107,16 +111,16 @@ const deLaFiche = (r: Fiche): Ligne => {
   return {
     id: r.eventId,
     rdvId: r.eventId,
+    uid: null,
     agenda: null,
     aussi: [],
     e: {
       ...v,
-      invites: r.participants.map((adresse) => ({ adresse, nom: null, reponse: 'attente' })),
+      invites: v.invites.map((i) => ({ ...i, reponse: 'attente' })),
       maReponse: null,
       occurrence: '',
       organisateur: null,
       occupe: true,
-      rappelMin: null,
       regle: null,
       lien: null,
     },
@@ -137,6 +141,7 @@ const horsAgenda = (tx: Tx) =>
           and(
             eq(agendaEvenements.instanceId, currentInstance),
             eq(agendaEvenements.idOs, rendezVous.eventId),
+            isNull(agendaEvenements.supprimeLe),
           ),
         ),
     ),
@@ -168,6 +173,24 @@ async function decrire(
 ): Promise<{ vue: EvenementVu; fiche: Fiche | null; liens: FicheEvenement['liens'] }[]> {
   if (lignes.length === 0) return [];
   const miennes = await mesAdresses(tx);
+  // Une série n'a qu'une fiche, posée sur une de ses dates.
+  const uids = [...new Set(lignes.flatMap((l) => l.uid ?? []))];
+  const deSerie = new Map(
+    uids.length === 0
+      ? []
+      : (
+          await tx
+            .select({ uid: agendaEvenements.uid, idOs: agendaEvenements.idOs })
+            .from(agendaEvenements)
+            .where(
+              and(
+                eq(agendaEvenements.instanceId, currentInstance),
+                inArray(agendaEvenements.uid, uids),
+                isNotNull(agendaEvenements.idOs),
+              ),
+            )
+        ).map((e) => [e.uid, e.idOs!]),
+  );
   const fiches = new Map(
     (
       await tx
@@ -176,10 +199,7 @@ async function decrire(
         .where(
           and(
             eq(rendezVous.instanceId, currentInstance),
-            inArray(
-              rendezVous.eventId,
-              lignes.map((l) => l.rdvId),
-            ),
+            inArray(rendezVous.eventId, [...lignes.map((l) => l.rdvId), ...deSerie.values()]),
           ),
         )
     ).map((r) => [r.eventId, r]),
@@ -241,10 +261,11 @@ async function decrire(
   return lignes.map((l) => {
     const { e, agenda } = l;
     const fiche = fiches.get(l.rdvId) ?? null;
+    const relie = fiche ?? fiches.get(deSerie.get(l.uid ?? '') ?? '');
     const liens = {
-      contacts: (fiche && poses.contacts.get(fiche.id)) ?? [],
-      entreprises: (fiche && poses.entreprises.get(fiche.id)) ?? [],
-      affaires: (fiche && poses.affaires.get(fiche.id)) ?? [],
+      contacts: [...((relie && poses.contacts.get(relie.id)) ?? [])],
+      entreprises: [...((relie && poses.entreprises.get(relie.id)) ?? [])],
+      affaires: [...((relie && poses.affaires.get(relie.id)) ?? [])],
     };
     // Sans lien posé à la main, ce sont les invités qui disent de quel client il s'agit.
     if (liens.contacts.length + liens.entreprises.length + liens.affaires.length === 0) {
@@ -287,6 +308,7 @@ async function decrire(
         !e.journee &&
         // Sans personne, un événement qui laisse libre est du temps pour travailler.
         (genre === 'reserve' || ((long || !e.occupe) && e.invites.length === 0 && !e.lienVisio)),
+      occupe: e.occupe,
       statut: !agenda || agenda.suivi ? (statuts.get(l.rdvId) ?? null) : null,
       maReponse: aMoi ? e.maReponse : null,
       invites:
@@ -334,6 +356,7 @@ async function joursFeriesVus(tx: Tx, du: string, au: string): Promise<Evenement
       lienVisio: null,
       serie: false,
       reserve: false,
+      occupe: false,
       statut: null,
       maReponse: null,
       invites: null,
@@ -476,7 +499,6 @@ export async function lireFiche(
       participants: e.invites.map((i) => ({ ...i, contact: contactDe(i.adresse) })),
       repetition: repetitionDe(e.regle),
       rappelMin: e.rappelMin,
-      occupe: e.occupe,
       lien: e.lien,
       liens,
       compteRendu: Boolean(rdv?.compteRendu),

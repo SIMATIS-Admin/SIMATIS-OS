@@ -8,6 +8,7 @@ import {
   type LectureAgenda,
   type ObjetLu,
   type Portee,
+  type SaisieEvenement,
 } from './types.js';
 
 // Où sont les fichiers d'un agenda : chez Infomaniak, ou dans l'OS.
@@ -18,10 +19,34 @@ export type Depot = {
   retirer(cle: string, version: string): Promise<void>;
 };
 
+const adressesDe = (invites: { adresse: string }[], sauf: string[] = []) =>
+  invites
+    .map((i) => i.adresse.toLowerCase())
+    .filter((a) => !sauf.includes(a))
+    .sort()
+    .join();
+
 // Ce que Marc voyait est-il encore vrai ? La réponse d'un invité, elle, a pu arriver entre-temps.
-export function verifierInchange(vu: Cible, actuel: EvenementLu | undefined): void {
+// `saisie` : ce qu'elle remplace doit être ce qu'il voyait aussi.
+export function verifierInchange(
+  vu: Cible,
+  actuel: EvenementLu | undefined,
+  saisie: Partial<SaisieEvenement> = {},
+): void {
+  const moi = [...(vu.moi ?? []), ...(actuel?.organisateur ? [actuel.organisateur] : [])];
   if (
     !actuel ||
+    // Importé sans ses invités : l'OS, lui, les connaît encore, et la saisie les rend.
+    (saisie.invites &&
+      vu.invites &&
+      actuel.invites.length > 0 &&
+      adressesDe(actuel.invites, moi) !== adressesDe(vu.invites, moi)) ||
+    (saisie.lienVisio !== undefined &&
+      vu.lienVisio !== undefined &&
+      actuel.lienVisio !== vu.lienVisio) ||
+    (saisie.rappelMin !== undefined &&
+      vu.rappelMin !== undefined &&
+      actuel.rappelMin !== vu.rappelMin) ||
     actuel.titre !== vu.titre ||
     actuel.description !== vu.description ||
     actuel.lieu !== vu.lieu ||
@@ -67,14 +92,45 @@ const inviter =
       maintenant: new Date(),
     });
 
+const JOUR = 86_400_000;
+// Ce que dit un fichier, sans ce que le serveur y met de son côté ni les réponses des invités.
+function contenu(ics: string, debut: Date): string {
+  const periode = {
+    du: new Date(debut.getTime() - 60 * JOUR),
+    au: new Date(debut.getTime() + 400 * JOUR),
+  };
+  const lus = lireIcs(ics, { ...periode, moi: [], cle: '', version: '' });
+  if (lus.length === 0) return ics;
+  return JSON.stringify(
+    lus
+      .sort((a, b) => a.occurrence.localeCompare(b.occurrence))
+      .map((e) => ({ ...e, maReponse: null, invites: adressesDe(e.invites) })),
+  );
+}
+
 export function ecrivainIcs(depot: Depot): EcrivainAgenda {
-  function verifier(vu: Cible, { ics, version }: ObjetLu) {
+  function verifier(vu: Cible, { ics, version }: ObjetLu, saisie?: Partial<SaisieEvenement>) {
     const lus = lireIcs(ics, { du: vu.debut, au: vu.fin, moi: [], cle: vu.cle, version });
     verifierInchange(
       vu,
       lus.find((e) => e.uid === vu.uid && e.occurrence === vu.occurrence),
+      saisie,
     );
   }
+  // La version à écraser pour annuler : celle du geste, ou une autre si le rendez-vous est redevenu
+  // ce que le geste en avait fait (un geste suivant, annulé avant lui).
+  async function versionDe(laisse: ObjetLu, debut: Date): Promise<string> {
+    const actuel = await depot.lire(laisse.cle);
+    if (!actuel) throw new ModifieAilleurs();
+    if (
+      actuel.version !== laisse.version &&
+      contenu(actuel.ics, debut) !== contenu(laisse.ics, debut)
+    )
+      throw new ModifieAilleurs();
+    return actuel.version;
+  }
+  const remettre = async (laisse: ObjetLu, ics: string, debut: Date) =>
+    range(await depot.poser(laisse.cle, ics, await versionDe(laisse, debut)));
   return {
     async creer(agenda, saisie, { id, idOs, organisateur }) {
       const cle = `${agenda.replace(/\/$/, '')}/${id}.ics`;
@@ -82,14 +138,19 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
       const o = await depot.poser(cle, ics, null).catch(async (erreur: unknown) => {
         const deja = erreur instanceof ModifieAilleurs ? await depot.lire(cle) : null;
         if (!deja) throw erreur;
-        return deja;
+        // Envoyé deux fois : la seconde saisie corrige peut-être la première.
+        const corrige = modifierIcs(deja.ics, 'tout', saisie, new Date());
+        const debut = new Date(saisie.debut);
+        return contenu(corrige, debut) === contenu(deja.ics, debut)
+          ? deja
+          : depot.poser(cle, corrige, deja.version);
       });
       return {
         uid: id,
         lecture: range(o),
         invitation: inviter(o.ics, 'tout'),
         async defaire() {
-          await depot.retirer(cle, o.version);
+          await depot.retirer(cle, await versionDe(o, new Date(saisie.debut)));
           return parti(cle);
         },
       };
@@ -98,7 +159,7 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
     async modifier(_agenda, vu, portee, saisie) {
       const avant = await depot.lire(vu.cle);
       if (!avant) throw new ModifieAilleurs();
-      verifier(vu, avant);
+      verifier(vu, avant, saisie);
       const ics = modifierIcs(
         avant.ics,
         portee,
@@ -111,7 +172,7 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
         uid: vu.uid,
         lecture: range(apres),
         invitation: inviter(apres.ics, portee),
-        defaire: async () => range(await depot.poser(vu.cle, avant.ics, apres.version)),
+        defaire: () => remettre(apres, avant.ics, vu.debut),
       };
     },
 
@@ -133,7 +194,7 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
       return {
         ...fait,
         lecture: range(apres),
-        defaire: async () => range(await depot.poser(vu.cle, avant.ics, apres.version)),
+        defaire: () => remettre(apres, avant.ics, vu.debut),
       };
     },
   };

@@ -88,11 +88,13 @@ describe('Écrire un événement dans son fichier', () => {
     expect(fichiers.size).toBe(0);
   });
 
-  it('le même formulaire deux fois : un seul événement, celui du premier envoi', async () => {
+  it('le même formulaire deux fois : un seul événement, et la dernière saisie l’emporte', async () => {
     const { ecrivain, fichiers } = await creer();
-    const encore = await ecrivain.creer('/marc/perso', { ...SAISIE, titre: 'Autre' }, QUI);
+    await ecrivain.creer('/marc/perso', SAISIE, QUI);
+    expect(fichiers.get(CLE)?.version).toBe('v1');
+    const encore = await ecrivain.creer('/marc/perso', { ...SAISIE, titre: 'Corrigé' }, QUI);
     expect(fichiers.size).toBe(1);
-    expect(lire(objets(encore.lecture).objets[0]!.ics)[0]?.titre).toBe('Point fictif');
+    expect(lire(objets(encore.lecture).objets[0]!.ics)[0]?.titre).toBe('Corrigé');
   });
 
   it('déplace, puis remet', async () => {
@@ -172,6 +174,43 @@ describe('Écrire un événement dans son fichier', () => {
     const [e] = objets(fait.lecture).objets.flatMap((o) => lire(o.ics));
     expect(e).toMatchObject({ lieu: 'Annecy' });
     expect(fichiers.get(CLE)!.ics).toContain('ACCEPTED');
+  });
+
+  it('deux changements s’annulent l’un après l’autre, mais pas par-dessus un troisième', async () => {
+    const { ecrivain, vu, depot, fichiers, fait: cree } = await creer();
+    const un = await ecrivain.modifier('/marc/perso/', vu[0]!, 'tout', { titre: 'Un' });
+    const deux = await ecrivain.modifier('/marc/perso/', lire(fichiers.get(CLE)!.ics)[0]!, 'tout', {
+      titre: 'Deux',
+    });
+    await expect(un.defaire()).rejects.toBeInstanceOf(ModifieAilleurs);
+    await deux.defaire();
+    await un.defaire();
+    expect(lire(fichiers.get(CLE)!.ics)[0]?.titre).toBe('Point fictif');
+    const { ics, version } = fichiers.get(CLE)!;
+    const change = await depot.poser(CLE, ics.replace('Point fictif', 'Au téléphone'), version);
+    await expect(cree.defaire()).rejects.toBeInstanceOf(ModifieAilleurs);
+    await depot.poser(CLE, ics, change.version);
+    await cree.defaire();
+    expect(fichiers.size).toBe(0);
+  });
+
+  it('un invité, une visio ou un rappel ajoutés ailleurs : pas effacés sans le dire', async () => {
+    const zoe = { adresse: 'zoe@acme.example', nom: null };
+    const { ecrivain, vu, depot, fichiers } = await creer({ invites: [zoe], rappelMin: 10 });
+    const avec = fichiers
+      .get(CLE)!
+      .ics.replace('ATTENDEE', 'ATTENDEE:mailto:paul@acme.example\r\nATTENDEE')
+      .replace('TRIGGER:-PT10M', 'TRIGGER:-PT1H')
+      .replace('SUMMARY', 'LOCATION:https://meet.example/x\r\nSUMMARY');
+    await depot.poser(CLE, avec, 'v1');
+    const cible: Cible = { ...vu[0]!, lieu: 'https://meet.example/x' };
+    for (const saisie of [{ invites: [zoe] }, { rappelMin: 5 }])
+      await expect(ecrivain.modifier('/marc/perso/', cible, 'tout', saisie)).rejects.toBeInstanceOf(
+        ModifieAilleurs,
+      );
+    // Un changement qui n'y touche pas passe, et les garde.
+    await ecrivain.modifier('/marc/perso/', cible, 'tout', { titre: 'Neuf' });
+    expect(fichiers.get(CLE)!.ics).toContain('paul@acme.example');
   });
 
   it('supprimé ailleurs : à changer, c’est trop tard ; à supprimer, c’est déjà fait', async () => {

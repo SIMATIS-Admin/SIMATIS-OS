@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -5,6 +6,7 @@ import { agendaFictif, evenementFictif, fausseSource } from '../../test/evenemen
 import { GoogleError } from '../connecteurs/google/oauth.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
+import { decrireRdv } from '../conversion/rdv.js';
 import { contacts, entreprises, rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -37,6 +39,7 @@ type Reponse = {
   releveLe: string;
   agendas: AgendaVue[];
   evenements: EvenementVu[];
+  questions: unknown[];
 };
 
 describe('L’écran Agenda', () => {
@@ -244,6 +247,40 @@ describe('L’écran Agenda', () => {
       expect(par.Hebdo).toMatchObject({ serie: true });
     });
 
+    it('l’écran sait ce qui prend du temps, et un bloc défini en rendez-vous garde sa date', async () => {
+      await poser({
+        marc: [
+          evenementFictif('bloc', {
+            titre: 'Atelier fictif',
+            debut: le(0, 8),
+            fin: le(0, 12),
+            lieu: 'Salle fictive',
+          }),
+          evenementFictif('anniv', {
+            titre: 'Anniversaire',
+            debut: le(1, 0),
+            fin: le(2, 0),
+            journee: true,
+            occupe: false,
+          }),
+        ],
+      });
+      const vus = (await semaine()).evenements;
+      expect(vus.map((e) => [e.titre, e.occupe])).toEqual([
+        ['Atelier fictif', true],
+        ['Anniversaire', false],
+      ]);
+      const { rdvId } = await appel<FicheEvenement>('GET', `agenda/evenements/${vus[0]!.id}`);
+      await decrireRdv(t.app.db, siege, rdvId, 'rdv');
+      const [r] = await tx((x) => x.select().from(rendezVous).where(eq(rendezVous.eventId, rdvId)));
+      expect(r).toMatchObject({
+        titre: 'Atelier fictif',
+        debut: le(0, 8),
+        fin: le(0, 12),
+        lieu: 'Salle fictive',
+      });
+    });
+
     it('les autres : un même rendez-vous une seule fois, « Occupé » quand le titre est caché', async () => {
       const commun = evenementFictif('commun', { debut: le(0, 9), fin: le(0, 10) });
       await poser({
@@ -363,6 +400,28 @@ describe('L’écran Agenda', () => {
       expect((await semaine()).evenements).toEqual([]);
     });
 
+    it('la question sans réponse revient avec l’écran, jusqu’à ce que Marc réponde', async () => {
+      await poser({});
+      const { jeton, id } = await creer(ID, { invites: [{ adresse: LEA, nom: null }] });
+      const { questions } = await semaine();
+      expect(questions).toEqual([
+        {
+          jeton,
+          id,
+          qui: ['Léa Dupont'],
+          titre: 'Point fictif',
+          debut: le(1, 9).toISOString(),
+          fin: le(1, 10).toISOString(),
+          journee: false,
+          supprime: false,
+          dansLOs: false,
+        },
+      ]);
+      expect((await appel('POST', `agenda/gestes/${jeton}/sans-prevenir`)).code).toBe(200);
+      expect((await semaine()).questions).toEqual([]);
+      expect((await appel('POST', `agenda/gestes/${ID}/sans-prevenir`)).code).toBe(200);
+    });
+
     it('dit pourquoi : changé ailleurs, impossible, panne, saisie incomplète', async () => {
       await poser({});
       await creer(ID);
@@ -383,6 +442,12 @@ describe('L’écran Agenda', () => {
       expect((await appel('GET', `agenda/evenements/${ID}`)).code).toBe(404);
       f.source.modifier = () => Promise.reject(new GoogleError('Agenda injoignable', 503));
       expect(await change({})).toMatchObject({ code: 502, error: 'Agenda injoignable' });
+      // Une panne inattendue ne cite pas le rendez-vous.
+      f.source.modifier = () => Promise.reject(new Error('Failed query: Point fictif'));
+      expect(await change({})).toMatchObject({
+        code: 500,
+        error: 'L’OS a rencontré un problème. Réessayez dans un instant.',
+      });
       const { agendas: lus } = await semaine();
       const pierre = lus.find((a) => a.nom === 'Pierre')!.id;
       expect(

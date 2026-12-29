@@ -340,12 +340,57 @@ describe('Écrire dans Google Agenda', () => {
     expect(appels[0]!.corps).not.toHaveProperty('recurrence');
   });
 
-  it('formulaire envoyé deux fois : le même événement', async () => {
-    const { source, appels } = ecrivain(409, evenement({ id: CLE }));
-    const fait = await source.creer('p', SAISIE, { id: ID, idOs: null, organisateur: null });
+  it('formulaire envoyé deux fois : le même événement, corrigé si la saisie a changé', async () => {
+    const deja = evenement({
+      id: CLE,
+      summary: 'Point fictif',
+      location: 'Annecy',
+      attendees: [{ email: 'zoe@acme.example', displayName: 'Zoé' }],
+      reminders: { overrides: [{ method: 'popup', minutes: 10 }] },
+    });
+    const { source, appels } = ecrivain(409, deja);
+    const o = { id: ID, idOs: null, organisateur: null };
+    const fait = await source.creer('p', SAISIE, o);
     expect(fait.lecture).toMatchObject({ evenements: [{ cle: CLE }] });
-    expect(appels[1]).toMatchObject({ methode: 'GET' });
+    expect(appels.map((a) => a.methode)).toEqual(['POST', 'GET']);
     expect(appels[1]!.url.pathname).toMatch(new RegExp(`/events/${CLE}$`));
+    const autre = ecrivain(409, deja, evenement({ id: CLE, summary: 'Corrigé' }));
+    const corrige = await autre.source.creer('p', { ...SAISIE, titre: 'Corrigé' }, o);
+    expect(autre.appels[2]).toMatchObject({ methode: 'PATCH', corps: { summary: 'Corrigé' } });
+    expect(corrige.lecture).toMatchObject({ evenements: [{ titre: 'Corrigé' }] });
+  });
+
+  it('annuler après un aller-retour : la version a changé, pas l’événement', async () => {
+    const apres = evenement({ etag: '"e2"', start: heure('2027-01-13T10:00:00+01:00') });
+    const horaire = { debut: '2027-01-13T09:00:00.000Z', fin: '2027-01-13T10:00:00.000Z' };
+    const revenu = { ...apres, etag: '"e4"', start: heure('2027-01-13T09:00:00Z') };
+    const oui = ecrivain(evenement(), apres, 412, revenu, evenement({ etag: '"e5"' }));
+    await (await oui.source.modifier('p', cible(), 'tout', horaire)).defaire();
+    expect(oui.appels[4]).toMatchObject({ methode: 'PATCH', siVersion: '"e4"' });
+    const ailleurs = { ...revenu, start: heure('2027-01-20T09:00:00Z') };
+    const non = ecrivain(evenement(), apres, 412, ailleurs);
+    const fait = await non.source.modifier('p', cible(), 'tout', horaire);
+    await expect(fait.defaire()).rejects.toBeInstanceOf(ModifieAilleurs);
+    // Une création se retire de même.
+    const cree = evenement({ id: CLE });
+    const encore = ecrivain(cree, 412, { ...cree, etag: '"e9"' }, null);
+    const neuf = await encore.source.creer('p', SAISIE, { id: ID, idOs: null, organisateur: null });
+    await neuf.defaire();
+    expect(encore.appels[3]).toMatchObject({ methode: 'DELETE', siVersion: '"e9"' });
+  });
+
+  it('un invité ajouté ailleurs n’est pas effacé sans le dire', async () => {
+    const zoe = { adresse: 'zoe@acme.example', nom: null };
+    const vu = { ...cible(), invites: [{ ...zoe, reponse: 'attente' as const }] };
+    const { source, appels } = ecrivain(
+      evenement({ attendees: [{ email: zoe.adresse }, { email: 'paul@acme.example' }] }),
+    );
+    await expect(
+      source.modifier('p', vu, 'tout', {
+        invites: [zoe, { adresse: 'lea@acme.example', nom: null }],
+      }),
+    ).rejects.toBeInstanceOf(ModifieAilleurs);
+    expect(appels).toHaveLength(1);
   });
 
   it('une série ou une journée entière', async () => {

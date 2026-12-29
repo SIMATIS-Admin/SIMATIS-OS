@@ -19,7 +19,8 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { mailBoites, mailRedactionPieces, mailRedactions } from '../messages/schema.js';
-import { agendaAJour } from './acces.js';
+import { agendaAJour, heuresPrises } from './acces.js';
+import { lireEcran } from './ecran.js';
 import { creerGestes, empreinte, visibleDe, type Gestes } from './gestes.js';
 import { agendaEvenements, agendas } from './schema.js';
 import { GesteImpossible, ModifieAilleurs, type SaisieEvenement } from './types.js';
@@ -361,15 +362,157 @@ describe('Gestes sur l’agenda', () => {
     expect(await tx((x) => x.$count(rendezVous))).toBe(3);
   });
 
+  const ecran = () => {
+    const jour = (d: Date) => d.toISOString().slice(0, 10);
+    return tx((x) => lireEcran(x, siege, { du: jour(DEBUT), au: jour(dans(28 * 24)) }, 'Marc'));
+  };
+
+  it('une série avec un client connu : toutes ses dates, et une seule fiche qui ne bouge plus', async () => {
+    const { ligne } = await creer({
+      invites: [LEA],
+      repetition: { rythme: 'semaine', jusquau: null },
+    });
+    const vues = await ecran();
+    expect(vues).toHaveLength(5);
+    expect(new Set(vues.map((e) => e.client?.nom))).toEqual(new Set(['Acme Fictive']));
+    const objets = [...f.fichiers.values()].map((o) => ({ ...o, version: 'relu' }));
+    f.contenu.set('/cal/marc/', { objets, presents: null, retires: [], repere: 'r2' });
+    await agendaAJour(t.app.db, siege, acces(), { force: true });
+    expect(await tx((x) => x.$count(rendezVous))).toBe(1);
+    expect(await fiche()).toMatchObject({ eventId: ligne.eventId, debut: DEBUT, statut: 'rdv' });
+    // Toute la série bouge : la fiche suit la même date.
+    await deplacer(ligne.id, a(2), 'tout');
+    expect((await fiche())!.debut).toEqual(dans(2));
+    expect(await ecran()).toHaveLength(5);
+    // Sa date seule est supprimée : la fiche ne passe pas à la suivante.
+    const [premiere] = await lignes();
+    await g.supprimer(siege, premiere!.id, {
+      version: await version(premiere!.id),
+      portee: 'une',
+    });
+    expect(await fiche()).toMatchObject({ debut: dans(2), statut: 'ignore' });
+    expect(await ecran()).toHaveLength(4);
+  });
+
+  it('un rendez-vous déjà relié qui devient hebdomadaire garde sa fiche', async () => {
+    const { id } = await creer({ invites: [LEA] });
+    await deplacer(id, { repetition: { rythme: 'semaine', jusquau: null } }, 'tout');
+    expect(await ecran()).toHaveLength(5);
+    expect(await fiche()).toMatchObject({ debut: DEBUT, statut: 'rdv' });
+  });
+
+  it('le dernier invité retiré l’est vraiment ; annuler le rend', async () => {
+    const { id } = await creer();
+    await deplacer(id, { invites: [LEA] });
+    const r = await deplacer(id, { invites: [] });
+    expect((await lignes())[0]!.invites).toEqual([]);
+    expect((await deplacer(id, a(5))).prevenir).toBeNull();
+    await deplacer(id, a(0));
+    await g.annuler(siege, r.jeton);
+    expect((await lignes())[0]!.invites).toMatchObject([{ adresse: LEA.adresse }]);
+  });
+
+  it('un invité ajouté au téléphone n’est pas effacé sans le dire', async () => {
+    const { id } = await creer({ invites: [LEA] });
+    const [cle, o] = [...f.fichiers][0]!;
+    const avecPaul = {
+      ...o,
+      version: 'telephone',
+      ics: o.ics.replace('ATTENDEE', 'ATTENDEE:mailto:paul@acme.example\r\nATTENDEE'),
+    };
+    f.fichiers.set(cle, avecPaul);
+    const zoe = { adresse: 'zoe@acme.example', nom: null };
+    await expect(deplacer(id, { invites: [LEA, zoe] })).rejects.toThrow(ModifieAilleurs);
+    expect(f.fichiers.get(cle)).toEqual(avecPaul);
+    // Un simple déplacement, lui, ne touche pas aux invités.
+    await deplacer(id, a(3));
+    expect(f.fichiers.get(cle)!.ics).toContain('paul@acme.example');
+  });
+
+  it('même formulaire renvoyé après une correction : un seul rendez-vous, corrigé', async () => {
+    const id = uuid();
+    await g.creer(siege, { id, saisie: saisie({ invites: [LEA] }) });
+    await g.creer(siege, { id, saisie: saisie({ invites: [LEA], titre: 'Corrigé', ...a(2) }) });
+    expect(await lignes()).toMatchObject([{ titre: 'Corrigé', debut: dans(2) }]);
+    expect(await fiche()).toMatchObject({ titre: 'Corrigé', debut: dans(2) });
+    expect(g.questions(siege)).toHaveLength(1);
+  });
+
+  it('un rendez-vous de l’OS déplacé puis remis reste à l’écran et garde son heure', async () => {
+    const eventId = `os:${uuid()}`;
+    await tx((x) =>
+      x.insert(rendezVous).values({
+        instanceId: siege.id,
+        eventId,
+        titre: 'Ancien',
+        debut: DEBUT,
+        fin: dans(1),
+        participants: [],
+        statut: 'rdv',
+      }),
+    );
+    const r = await deplacer(eventId, a(4));
+    await g.annuler(siege, r.jeton);
+    expect(await ecran()).toMatchObject([{ id: eventId, titre: 'Ancien' }]);
+    const prises = await tx((x) => heuresPrises(x, { du: DEBUT, au: dans(10) }));
+    expect(prises.map((p) => p.debut)).toEqual([DEBUT]);
+  });
+
+  it('le même rendez-vous dans l’agenda d’un collègue : la fiche suit celui de Marc', async () => {
+    const { id } = await creer({ invites: [LEA] });
+    const chezPierre = [...f.fichiers.values()].map((o) => ({ ...o, cle: '/cal/pierre/x.ics' }));
+    f.contenu.set('/cal/pierre/', {
+      objets: chezPierre,
+      presents: null,
+      retires: [],
+      repere: 'r2',
+    });
+    await tx((x) => x.update(agendas).set({ suivi: true, affiche: true }));
+    await deplacer(id, a(48));
+    await agendaAJour(t.app.db, siege, acces(), { force: true });
+    await agendaAJour(t.app.db, siege, acces(), { force: true });
+    expect((await fiche())!.debut).toEqual(dans(48));
+    await g.supprimer(siege, id, { version: await version(id), portee: 'tout' });
+    expect(await fiche()).toMatchObject({ statut: 'ignore' });
+  });
+
+  it('pendant le passage à Infomaniak, un agenda encore chez Google ne se modifie pas', async () => {
+    const { id } = await creer();
+    await tx((x) =>
+      x.update(agendas).set({ fournisseur: 'google' }).where(eq(agendas.nom, 'Marc')),
+    );
+    for (const geste of [
+      g.supprimer(siege, id, { version: await version(id), portee: 'tout' }),
+      deplacer(id, a(3)),
+    ])
+      await expect(geste).rejects.toThrow(/encore chez Google/);
+    expect(await lignes()).toHaveLength(1);
+  });
+
+  it('Google renomme l’événement : annuler sa création retire bien la fiche', async () => {
+    const vrai = f.source.creer.bind(f.source);
+    f.source.creer = (agenda, s, o) => vrai(agenda, s, { ...o, id: `${o.id}@google.com` });
+    const { jeton } = await creer({ invites: [LEA] });
+    await g.annuler(siege, jeton);
+    expect(await fiche()).toBeUndefined();
+  });
+
   describe('prévenir', () => {
     it('proposé pour un nouvel horaire, un nouvel invité ou une annulation, sinon jamais', async () => {
-      const { id, prevenir } = await creer({ invites: [LEA] });
+      const { id, prevenir, jeton } = await creer({ invites: [LEA] });
       expect(prevenir).toEqual(['Léa Dupont']);
+      await g.prevenir(siege, jeton);
       expect((await deplacer(id, { titre: 'Autre titre' })).prevenir).toBeNull();
       expect((await deplacer(id, { rappelMin: 10, lieu: 'Bureau' })).prevenir).toBeNull();
-      expect((await deplacer(id, a(3))).prevenir).toEqual(['Léa Dupont']);
+      const d = await deplacer(id, a(3));
+      expect(d.prevenir).toEqual(['Léa Dupont']);
+      await g.prevenir(siege, d.jeton);
       const paul = { adresse: 'paul@acme.example', nom: 'Paul Fictif' };
       expect((await deplacer(id, { invites: [LEA, paul] })).prevenir).toEqual(['Paul Fictif']);
+      // Paul n'en sait encore rien : un nouveau titre ne le fait pas oublier.
+      const t2 = await deplacer(id, { titre: 'Encore un autre' });
+      expect(t2.prevenir).toEqual(['Paul Fictif']);
+      await g.prevenir(siege, t2.jeton);
       const s = await g.supprimer(siege, id, { version: await version(id), portee: 'tout' });
       expect(s.prevenir).toEqual(['Léa Dupont', 'Paul Fictif']);
       // Sans invité, ou déjà passé.
@@ -378,7 +521,8 @@ describe('Gestes sur l’agenda', () => {
     });
 
     it('le mail part dans dix secondes, avec l’invitation ; annuler retire les deux', async () => {
-      const { id } = await creer({ invites: [LEA] });
+      const { id, jeton: creation } = await creer({ invites: [LEA] });
+      g.sansPrevenir(siege, creation);
       const { jeton } = await deplacer(id, a(48));
       const mail = await g.prevenir(siege, jeton);
       expect(mail).toMatchObject({
@@ -397,19 +541,12 @@ describe('Gestes sur l’agenda', () => {
     });
 
     it('déplacé deux fois avant de prévenir : le mail part de l’horaire que l’invité connaît', async () => {
-      const suite = async (id: string, suiteDe: string, plus: Partial<SaisieEvenement>) =>
-        g.modifier(siege, id, {
-          version: await version(id),
-          portee: 'une',
-          saisie: plus,
-          suiteDe,
-        });
-      const { id, jeton: creation } = await creer({ invites: [LEA] });
+      const { id } = await creer({ invites: [LEA] });
       // Jamais annoncé : il l'est à son dernier horaire, comme un nouveau.
-      const r = await suite(id, creation, a(2));
+      const r = await deplacer(id, a(2));
       expect((await g.prevenir(siege, r.jeton)).corps).toContain('Je vous confirme');
-      const un = await deplacer(id, a(24));
-      const deux = await suite(id, un.jeton, a(48));
+      await deplacer(id, a(24));
+      const deux = await deplacer(id, a(48));
       const { corps } = await g.prevenir(siege, deux.jeton);
       const heure = (d: Date) =>
         d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' });
@@ -417,19 +554,19 @@ describe('Gestes sur l’agenda', () => {
       expect(corps).toContain(jours[0]);
       expect(corps).toContain(jours[1]);
       // Revenu à l'horaire connu, ou supprimé avant d'avoir été annoncé : rien à dire.
-      const trois = await deplacer(id, a(72));
-      expect((await suite(id, trois.jeton, a(48))).prevenir).toBeNull();
+      await deplacer(id, a(72));
+      expect((await deplacer(id, a(48))).prevenir).toBeNull();
       const neuf = await creer({ invites: [LEA] });
       const s = await g.supprimer(siege, neuf.id, {
         version: await version(neuf.id),
         portee: 'tout',
-        suiteDe: neuf.jeton,
       });
       expect(s.prevenir).toBeNull();
     });
 
     it('mail déjà parti : l’annulation est refusée, et l’explique', async () => {
-      const { id } = await creer({ invites: [LEA] });
+      const { id, jeton: creation } = await creer({ invites: [LEA] });
+      g.sansPrevenir(siege, creation);
       const { jeton } = await g.supprimer(siege, id, {
         version: await version(id),
         portee: 'tout',
@@ -439,6 +576,81 @@ describe('Gestes sur l’agenda', () => {
       await tx((x) => x.update(mailRedactions).set({ etat: 'envoye' }));
       await expect(g.annuler(siege, jeton)).rejects.toThrow('Le mail est déjà parti');
       expect(await lignes()).toEqual([]);
+    });
+
+    it('deux clics à la fois : un seul mail ; annuler en même temps : aucun', async () => {
+      const { id } = await creer({ invites: [LEA] });
+      const { jeton } = await deplacer(id, a(48));
+      const [x, y] = await Promise.all([g.prevenir(siege, jeton), g.prevenir(siege, jeton)]);
+      expect(x.id).toBe(y.id);
+      expect(await tx((q) => q.$count(mailRedactions))).toBe(1);
+      const autre = await deplacer(id, a(72));
+      const [annule, mail] = await Promise.allSettled([
+        g.annuler(siege, autre.jeton),
+        g.prevenir(siege, autre.jeton),
+      ]);
+      expect([annule.status, mail.status]).toEqual(['fulfilled', 'rejected']);
+      expect(await tx((q) => q.$count(mailRedactions))).toBe(1);
+      expect((await lignes())[0]!.debut).toEqual(dans(48));
+    });
+
+    it('changé au téléphone depuis la question : le mail ne part pas avec l’ancien horaire', async () => {
+      const { id } = await creer({ invites: [LEA] });
+      const { jeton } = await deplacer(id, a(48));
+      await tx((x) =>
+        x
+          .update(agendaEvenements)
+          .set({ debut: dans(50), fin: dans(51) })
+          .where(eq(agendaEvenements.id, id)),
+      );
+      await expect(g.prevenir(siege, jeton)).rejects.toThrow(/a encore changé/);
+      expect(await tx((x) => x.$count(mailRedactions))).toBe(0);
+      expect(g.questions(siege)).toEqual([]);
+    });
+
+    it('annulation refusée par l’agenda : le mail ne part pas, et c’est dit', async () => {
+      const { id } = await creer({ invites: [LEA] });
+      const { jeton } = await deplacer(id, a(48));
+      await g.prevenir(siege, jeton);
+      const [cle, o] = [...f.fichiers][0]!;
+      f.fichiers.set(cle, { ...o, version: 'tel', ics: o.ics.replace('Point fictif', 'Autre') });
+      await expect(g.annuler(siege, jeton)).rejects.toThrow(/mail à vos invités.*n’est pas parti/);
+      expect(await tx((x) => x.$count(mailRedactions))).toBe(0);
+    });
+
+    it('les questions sans réponse se retrouvent, sauf celles qui ont eu la leur', async () => {
+      const { id, jeton: creation } = await creer({ invites: [LEA] });
+      expect(g.questions(siege)).toMatchObject([
+        { jeton: creation, id, qui: ['Léa Dupont'], titre: 'V - Acme x Marc - Point fictif' },
+      ]);
+      const un = await deplacer(id, a(24));
+      expect(g.questions(siege).map((q) => q.jeton)).toEqual([un.jeton]);
+      g.sansPrevenir(siege, un.jeton);
+      expect(g.questions(siege)).toEqual([]);
+      const deux = await deplacer(id, a(48));
+      await g.prevenir(siege, deux.jeton);
+      expect(g.questions(siege)).toEqual([]);
+      const s = await g.supprimer(siege, id, { version: await version(id), portee: 'tout' });
+      expect(g.questions(siege)).toMatchObject([{ jeton: s.jeton, id: null, supprime: true }]);
+      const autre = await createInstance(t.owner.db, {
+        slug: 'autre',
+        nom: 'Autre',
+        type: 'propre',
+      });
+      expect(g.questions(autre)).toEqual([]);
+    });
+
+    it('déplacé deux fois, annulé une fois : la première question revient, et s’annule aussi', async () => {
+      const { id, jeton: creation } = await creer({ invites: [LEA] });
+      await g.prevenir(siege, creation);
+      const un = await deplacer(id, a(24));
+      const deux = await deplacer(id, a(48));
+      await g.annuler(siege, deux.jeton);
+      expect((await lignes())[0]!.debut).toEqual(dans(24));
+      expect(g.questions(siege).map((q) => q.jeton)).toEqual([un.jeton]);
+      await g.annuler(siege, un.jeton);
+      expect((await lignes())[0]!.debut).toEqual(DEBUT);
+      expect(g.questions(siege)).toEqual([]);
     });
   });
 });

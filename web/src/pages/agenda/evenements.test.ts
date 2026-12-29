@@ -59,18 +59,23 @@ describe('Ce qu’un rendez-vous montre', () => {
 
   it('la prochaine visio, dans l’heure', () => {
     const a = (iso: string) => new Date(iso);
-    expect(prochaineVisio([BOREAL], a('2027-01-06T08:59:00Z'))).toBeNull();
-    expect(prochaineVisio([BOREAL], a('2027-01-06T09:20:00Z'))?.id).toBe('boreal');
+    expect(prochaineVisio([BOREAL], [MARC], a('2027-01-06T08:59:00Z'))).toBeNull();
+    expect(prochaineVisio([BOREAL], [MARC], a('2027-01-06T09:20:00Z'))?.id).toBe('boreal');
     expect(net(dansCombien(BOREAL.debut, a('2027-01-06T09:20:00Z')))).toBe('Dans 40 min');
     expect(dansCombien(BOREAL.debut, a('2027-01-06T10:20:00Z'))).toBe('En cours');
-    expect(prochaineVisio([BOREAL], a('2027-01-06T11:00:00Z'))).toBeNull();
+    expect(prochaineVisio([BOREAL], [MARC], a('2027-01-06T11:00:00Z'))).toBeNull();
     // Celle qui commence l'emporte sur celle qui se termine.
     const suivante = evenement('s', {
       lienVisio: 'https://visio.exemple.example/b',
       debut: '2027-01-06T11:00:00Z',
       fin: '2027-01-06T12:00:00Z',
     });
-    expect(prochaineVisio([suivante, BOREAL], a('2027-01-06T10:30:00Z'))?.id).toBe('boreal');
-    expect(prochaineVisio([suivante, BOREAL], a('2027-01-06T10:55:00Z'))?.id).toBe('s');
+    expect(prochaineVisio([suivante, BOREAL], [MARC], a('2027-01-06T10:30:00Z'))?.id).toBe(
+      'boreal',
+    );
+    expect(prochaineVisio([suivante, BOREAL], [MARC], a('2027-01-06T10:55:00Z'))?.id).toBe('s');
+    // Celle d'un collègue n'est pas la sienne.
+    const collegue = { ...BOREAL, agendaId: 'pierre' };
+    expect(prochaineVisio([collegue], [MARC, PIERRE], a('2027-01-06T09:20:00Z'))).toBeNull();
   });
 });

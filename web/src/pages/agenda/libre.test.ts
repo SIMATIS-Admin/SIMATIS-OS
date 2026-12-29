@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agendaFictif, BOREAL, evenement, MARC, PIERRE, tache } from './essais.js';
-import { chevauche, creneauxLibres, occupations, premierLibre } from './libre.js';
+import { chevauche, creneauxLibres, heuresDe, occupations, premierLibre } from './libre.js';
 
 const FERIES = agendaFictif('feries', { sorte: 'os', genre: 'feries' });
 const JOUR = '2027-01-06';
@@ -28,6 +28,25 @@ describe('Créneaux libres', () => {
       { id: 't', nom: 'Tâche t', de: 540, a: 585 },
       { id: 'boreal', nom: 'Boréal Énergie', de: 660, a: 720 },
     ]);
+  });
+
+  it('une journée entière et un rendez-vous de plusieurs jours prennent tout le jour, un anniversaire non', () => {
+    const entiere = { journee: true, debut: JOUR, fin: '2027-01-07' };
+    const vus = occupations(
+      JOUR,
+      [
+        evenement('conge', entiere),
+        evenement('anniv', { ...entiere, occupe: false }),
+        evenement('salon', { debut: '2027-01-05T08:00:00Z', fin: '2027-01-07T17:00:00Z' }),
+      ],
+      [MARC],
+    );
+    expect(vus.map(({ id, de, a }) => [id, de, a])).toEqual([
+      ['conge', 0, 1440],
+      ['salon', 0, 1440],
+    ]);
+    expect(heuresDe(vus[0]!)).toBe('toute la journée');
+    expect(heuresDe({ id: 'x', nom: 'X', de: 600, a: 660 })).toBe('10\u00a0h – 11\u00a0h');
   });
 
   it('une salle ou l’agenda d’un autre : on ne regarde que lui', () => {

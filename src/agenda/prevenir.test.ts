@@ -34,6 +34,13 @@ describe('Le mail qui prévient d’un changement', () => {
     expect(phrase(mardi, { ...mardi, fin: new Date('2027-01-05T10:30:00Z') })).toBe(
       'Notre rendez-vous du mardi 5 janvier à 10 h se terminera à 11 h 30.',
     );
+    expect(phrase(mardi, { ...mardi, fin: new Date('2027-01-06T14:00:00Z') })).toBe(
+      'Notre rendez-vous du mardi 5 janvier à 10 h se terminera le mercredi 6 janvier à 15 h.',
+    );
+    const salon = horaire('2027-01-04T23:00:00Z', '2027-01-05T23:00:00Z', { journee: true });
+    expect(phrase(salon, { ...salon, fin: new Date('2027-01-07T23:00:00Z') })).toBe(
+      'Notre rendez-vous du mardi 5 janvier durera jusqu’au jeudi 7 janvier.',
+    );
     expect(
       phrase(mardi, horaire('2027-01-06T23:00:00Z', '2027-01-07T23:00:00Z', { journee: true })),
     ).toBe('Notre rendez-vous du mardi 5 janvier à 10 h est déplacé au jeudi 7 janvier.');

@@ -8,26 +8,41 @@ export const raison = (e: unknown) =>
 // on y revient, le temps de le relire.
 export function useRelu<T>(cle: string, lire: () => Promise<T>, actif = true) {
   const [lus, setLus] = useState<ReadonlyMap<string, T>>(new Map());
+  // La dernière lecture réussie, quelle que soit la période.
+  const [frais, setFrais] = useState<T | null>(null);
   const [echec, setEchec] = useState<string | null>(null);
-  const dernier = useRef(lire);
-  dernier.current = lire;
+  // Un geste peut finir après un changement de période : la clé et sa lecture se prennent ensemble.
+  const voulu = useRef({ cle, lire });
+  voulu.current = { cle, lire };
   const tour = useRef(0);
+  const enCours = useRef(Promise.resolve(false));
+  const perimees = useRef(false);
 
-  // `oublier` : un geste a pu changer les autres périodes aussi.
-  const relire = useCallback(
-    async (oublier = false) => {
-      const n = ++tour.current;
+  // `oublier` : un geste a pu changer les autres périodes aussi. Faux si rien n'a pu être lu.
+  const relire = useCallback((oublier = false): Promise<boolean> => {
+    const n = ++tour.current;
+    const { cle, lire } = voulu.current;
+    perimees.current ||= oublier;
+    const lecture = async () => {
       try {
-        const lu = await dernier.current();
-        if (n !== tour.current) return;
-        setLus((avant) => new Map<string, T>(oublier ? [] : avant).set(cle, lu));
+        const lu = await lire();
+        // Une lecture partie depuis en dira plus : c'est elle qui compte.
+        if (n !== tour.current) return enCours.current;
+        const vider = perimees.current;
+        perimees.current = false;
+        setLus((avant) => new Map<string, T>(vider ? [] : avant).set(cle, lu));
+        setFrais(lu);
         setEchec(null);
+        return true;
       } catch (e) {
-        if (n === tour.current) setEchec(raison(e));
+        if (n !== tour.current) return enCours.current;
+        setEchec(raison(e));
+        return false;
       }
-    },
-    [cle],
-  );
+    };
+    enCours.current = lecture();
+    return enCours.current;
+  }, []);
   useEffect(() => {
     if (!actif) return;
     void relire();
@@ -38,12 +53,13 @@ export function useRelu<T>(cle: string, lire: () => Promise<T>, actif = true) {
     document.addEventListener('visibilitychange', siVisible);
     return () => {
       tour.current += 1;
+      enCours.current = Promise.resolve(false);
       window.clearInterval(minuteur);
       document.removeEventListener('visibilitychange', siVisible);
     };
-  }, [actif, relire]);
+  }, [actif, cle, relire]);
 
-  return { lu: lus.get(cle) ?? null, echec, relire };
+  return { lu: lus.get(cle) ?? null, frais, echec, relire };
 }
 
 export function useMaintenant(): Date {

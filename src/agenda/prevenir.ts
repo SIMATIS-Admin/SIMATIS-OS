@@ -31,10 +31,19 @@ function phrase({ avant, apres, serie }: Changement): string {
   const lui = `${nom} du ${quand(avant)}`;
   if (!apres) return `${lui} est annulé${suite}.`;
   const memeJour = jourDe(avant.debut) === jourDe(apres.debut);
+  if (memeJour && avant.journee && apres.journee) {
+    // La fin est exclue : le dernier jour est celui d'avant.
+    const dernier = jour(new Date(apres.fin.getTime() - 1));
+    return dernier === jour(apres.debut)
+      ? `${lui} ne durera qu’une journée${suite}.`
+      : `${lui} durera jusqu’au ${dernier}${suite}.`;
+  }
   if (!memeJour || avant.journee || apres.journee)
     return `${lui} est déplacé au ${quand(apres)}${suite}.`;
   if (avant.debut.getTime() === apres.debut.getTime())
-    return `${lui} se terminera à ${heure(apres.fin)}${suite}.`;
+    return jourDe(apres.debut) === jourDe(apres.fin)
+      ? `${lui} se terminera à ${heure(apres.fin)}${suite}.`
+      : `${lui} se terminera le ${jour(apres.fin)} à ${heure(apres.fin)}${suite}.`;
   const sens = apres.debut < avant.debut ? 'avancé' : 'repoussé';
   return `${lui} est ${sens} à ${heure(apres.debut)} le même jour${suite}.`;
 }
@@ -43,7 +52,7 @@ function objet({ avant, apres }: Changement): string {
   if (!avant) return `Rendez-vous du ${quand(apres!)}`;
   if (!apres) return `Rendez-vous du ${quand(avant)} annulé`;
   return avant.debut.getTime() === apres.debut.getTime()
-    ? `Rendez-vous du ${quand(avant)} : nouvelle heure de fin`
+    ? `Rendez-vous du ${quand(avant)} : nouvelle ${apres.journee ? 'date' : 'heure'} de fin`
     : `Rendez-vous déplacé au ${quand(apres)}`;
 }
 
