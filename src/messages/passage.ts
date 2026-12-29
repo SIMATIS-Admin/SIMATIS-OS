@@ -4,6 +4,7 @@ import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { technique } from '../db/technique.js';
+import { rejoindreMails } from '../inbox/dans-mails.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { boiteDe } from './boite.js';
@@ -283,7 +284,10 @@ async function unPassage(
     });
   }
 
-  await ecrire((tx) => poserReponses(tx));
+  await ecrire(async (tx) => {
+    await poserReponses(tx);
+    await rejoindreMails(tx);
+  });
   if (listeRefusee) throw listeRefusee.erreur;
 
   await ecrire(async (tx, b) => {

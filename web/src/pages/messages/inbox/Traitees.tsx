@@ -16,12 +16,14 @@ const ISSUES = {
   reponse: 'Réponse envoyée',
   livre_blanc: 'Livre blanc envoyé',
   compte_rendu: 'Compte rendu rangé',
+  dans_mails: 'Se traite dans Mails',
 };
 function issue(s: SujetVue): string {
   if (s.type === 'a_valider')
     return s.proposition?.statut === 'ecartee' ? 'Proposition écartée' : 'Proposition validée';
   if (s.statut === 'tache') return 'Tâche créée';
-  return s.statut === 'sans_suite' ? 'Classée sans suite' : ISSUES[s.issue ?? 'fait'];
+  if (s.issue !== 'dans_mails' && s.statut === 'sans_suite') return 'Classée sans suite';
+  return ISSUES[s.issue ?? 'fait'];
 }
 
 type Paquet = { cle: string; titre: string; lot: string | null; lignes: SujetVue[] };

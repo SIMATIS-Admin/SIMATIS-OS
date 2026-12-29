@@ -5,6 +5,7 @@ import { configureConnexion } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
+import { poserReponses } from '../messages/claude.js';
 import { rangerMessages, recalculer } from '../messages/copie.js';
 import { boiteDe, creerBoite } from '../messages/passage.js';
 import {
@@ -15,10 +16,11 @@ import {
 } from '../messages/redaction.js';
 import type { MessageLu } from '../messages/types.js';
 import { prospectionOccurrences } from '../prospection/schema.js';
-import { deposerMail } from './dans-mails.js';
+import { deposerMail, rejoindreMails } from './dans-mails.js';
 import { deposerSujet } from './depot.js';
 import { preparerReponse } from './reponse-preparee.js';
-import { marquerTraite } from './service.js';
+import { sujetsTraites } from './report.js';
+import { listInbox, marquerTraite, remettreATraiter } from './service.js';
 
 const HEURE = 3_600_000;
 const CLE = 'gmail:fil-fictif-1';
@@ -160,6 +162,90 @@ describe('Inbox : un mail à répondre se traite dans Mails', () => {
   ])('laisse à l’Inbox une conversation %s', async (_cas, preparerCas) => {
     await preparerCas();
     expect(await deposer()).toBeNull();
+  });
+
+  describe('Entrées déjà ouvertes', () => {
+    const rejoindre = () => dans(rejoindreMails);
+    const poser = () => dans(poserReponses);
+    const lue = async (id: string) =>
+      (
+        await t.owner.pool.query<{ statut: string; issue: string | null; par: string | null }>(
+          'select statut, issue, traite_par as par from sujets where id = $1',
+          [id],
+        )
+      ).rows[0]!;
+
+    it('quittent l’Inbox en laissant leur réponse dans la conversation', async () => {
+      const { id } = await entree();
+      await preparer('Bonjour Paul.');
+      expect(await rejoindre()).toBe(1);
+      expect(await lue(id)).toEqual({ statut: 'sans_suite', issue: 'dans_mails', par: 'os' });
+      expect(await listInbox(t.app.db, siege, 'ouvertes')).toEqual([]);
+      // Le passage suivant efface les réponses des entrées closes : pas celle-ci.
+      await poser();
+      expect(await redactions()).toMatchObject([{ corps: '<p>Bonjour Paul.</p>', claude: true }]);
+      expect(await rejoindre()).toBe(0);
+      expect(await deposer()).toBe('existant');
+      // Rien à reporter dans le second cerveau : le mail n'est pas traité.
+      expect(await dans(sujetsTraites)).toEqual([]);
+    });
+
+    it('partent sans réponse préparée : la routine peut encore l’écrire', async () => {
+      await entree();
+      expect(await rejoindre()).toBe(1);
+      expect(await deposer()).toBe('cree');
+      await preparer('Écrite après coup.');
+      expect(await redactions()).toMatchObject([{ corps: '<p>Écrite après coup.</p>' }]);
+    });
+
+    it('ne ramènent pas une réponse que Marc avait jetée', async () => {
+      await entree();
+      await preparer('Bonjour Paul.');
+      await dans(async (tx) => supprimerRedaction(tx, (await listerRedactions(tx))[0]!.id));
+      expect(await rejoindre()).toBe(1);
+      expect(await deposer()).toBe('existant');
+      await preparer('Encore.');
+      expect(await redactions()).toEqual([]);
+    });
+
+    it('restent quand Marc les a remises à traiter', async () => {
+      const { id } = await entree();
+      await rejoindre();
+      await remettreATraiter(t.app.db, siege, id);
+      expect(await rejoindre()).toBe(0);
+      expect((await lue(id)).statut).toBe('a_traiter');
+    });
+
+    it.each<[string, string]>([
+      ['où Marc a écrit', "brouillon = 'Mes notes'"],
+      ['suivie', 'suivi = true'],
+      ['mise en attente', "revient_le = now() + interval '1 day'"],
+      ['que Marc a modifiée', `tri = '{"etat":"ecarte","le":"2026-12-29"}'`],
+      ['à laquelle Claude propose autre chose', `tri = '{"etat":"propose","decision":"tache"}'`],
+      ['déposée par autre chose que la routine', "source = 'manuel'"],
+      ['qui n’est pas un mail à répondre', "type = 'devis'"],
+    ])('garde une entrée %s', async (_cas, valeurs) => {
+      const { id } = await entree();
+      await t.owner.pool.query(`update sujets set ${valeurs}`);
+      expect(await rejoindre()).toBe(0);
+      expect((await lue(id)).statut).toBe('a_traiter');
+    });
+
+    it('gardent leur place quand Mails ne montre pas la conversation', async () => {
+      const { id } = await entree();
+      await t.owner.pool.query('update mail_conversations set en_boite = false');
+      expect(await rejoindre()).toBe(0);
+      expect((await lue(id)).statut).toBe('a_traiter');
+    });
+
+    it('gardent leur place tant que leur réponse n’a pas pu être posée', async () => {
+      const { id } = await entree();
+      await t.owner.pool.query(
+        `update sujets set reponse_preparee = '{"texte":"Prête","prepareeLe":"2026-12-29T08:00:00Z"}'`,
+      );
+      expect(await rejoindre()).toBe(0);
+      expect((await lue(id)).statut).toBe('a_traiter');
+    });
   });
 
   it('ne regarde que les mails', async () => {

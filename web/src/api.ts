@@ -1131,7 +1131,7 @@ export type SujetVue = {
   traiteAt: string | null;
   // `pilote`, ou ce qui a décidé sans lui.
   traitePar: string | null;
-  issue: 'fait' | 'reponse' | 'livre_blanc' | 'compte_rendu' | null;
+  issue: 'fait' | 'reponse' | 'livre_blanc' | 'compte_rendu' | 'dans_mails' | null;
   // Entrées rangées du même geste.
   lot: string | null;
   suivi: boolean;

@@ -38,8 +38,15 @@ export const ORIGINES_SUJET = [
 ] as const;
 // `sans_suite` : classé sans rien en faire ; jamais reporté dans le second cerveau.
 export const STATUTS_SUJET = ['a_traiter', 'tache', 'traite', 'sans_suite'] as const;
-// Ce qui a clos une entrée traitée. Un message parti ne se reprend pas.
-export const ISSUES_SUJET = ['fait', 'reponse', 'livre_blanc', 'compte_rendu'] as const;
+// Ce qui a clos une entrée. Un message parti ne se reprend pas. `dans_mails` : l'OS l'a retirée, sa
+// conversation la montre déjà dans « À répondre ».
+export const ISSUES_SUJET = [
+  'fait',
+  'reponse',
+  'livre_blanc',
+  'compte_rendu',
+  'dans_mails',
+] as const;
 export const PRIORITE_MIN = 1;
 export const PRIORITE_MAX = 5;
 export const PRIORITE_DEFAUT = 3;

@@ -8,6 +8,7 @@ import { citationDe } from './citation.js';
 import { classerSujets, fermerClaude } from './claude.js';
 import { boiteDe } from './passage.js';
 import {
+  mailConversations,
   mailMessages,
   mailPieces,
   mailRedactionPieces,
@@ -363,9 +364,20 @@ export async function supprimerRedaction(tx: Tx, id: string): Promise<boolean> {
   const faites = await tx
     .delete(mailRedactions)
     .where(and(celle(id), inArray(mailRedactions.etat, [...MODIFIABLES, 'a_verifier'])))
-    .returning({ sujetId: mailRedactions.sujetId });
+    .returning({
+      sujetId: mailRedactions.sujetId,
+      conversationId: mailRedactions.conversationId,
+    });
   // Jetée par le pilote, la réponse préparée ne doit pas revenir.
   const preparees = faites.flatMap((r) => r.sujetId ?? []);
+  const fils = faites.flatMap((r) => (r.sujetId && r.conversationId) || []);
+  if (fils.length > 0)
+    await tx
+      .update(mailConversations)
+      .set({ reponsePrepareeAt: new Date() })
+      .where(
+        and(eq(mailConversations.instanceId, currentInstance), inArray(mailConversations.id, fils)),
+      );
   if (preparees.length > 0)
     await tx
       .update(sujets)
