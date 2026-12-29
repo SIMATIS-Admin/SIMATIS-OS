@@ -187,7 +187,9 @@ describe('Lecture d’une conversation', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Visio' }));
       expect(onInviter).toHaveBeenCalledOnce();
       rerender(ecran({ onInviter, invite: true }));
-      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Visio' }).disabled).toBe(true);
+      // `disabled` lui ferait perdre le focus, que la fenêtre rend en se fermant.
+      const bouton = screen.getByRole<HTMLButtonElement>('button', { name: 'Visio' });
+      expect([bouton.disabled, bouton.ariaDisabled]).toEqual([false, 'true']);
     });
 
     it('un mail automatique n’a personne à inviter', async () => {

@@ -25,7 +25,7 @@ function Hote({ sources }: { sources: Record<string, SourceInvitation | null> })
   return (
     <>
       {Object.entries(sources).map(([nom, source]) => (
-        <button key={nom} type="button" disabled={enCours} onClick={() => inviter(source)}>
+        <button key={nom} type="button" aria-disabled={enCours} onClick={() => inviter(source)}>
           {nom}
         </button>
       ))}

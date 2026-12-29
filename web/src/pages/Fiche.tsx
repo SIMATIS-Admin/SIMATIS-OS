@@ -561,7 +561,7 @@ export function Fiche({
         {kind === 'contact' && (
           <button
             className="btn"
-            disabled={visio.enCours}
+            aria-disabled={visio.enCours}
             onClick={() => visio.inviter({ contact: id })}
           >
             <Icon name="camera" />

@@ -51,7 +51,7 @@ export function RdvConfirme({
           Voir dans l’agenda
         </a>
       ) : (
-        <button type="button" className="btn primary" disabled={occupe} onClick={onCreer}>
+        <button type="button" className="btn primary" aria-disabled={occupe} onClick={onCreer}>
           Créer la visio
         </button>
       )}

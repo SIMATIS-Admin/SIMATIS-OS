@@ -558,7 +558,12 @@ export function Lecture({
                   {plusieurs && bouton('tous', 'Répondre à tous', 'repondreTous', 'A')}
                   {bouton('transferer', 'Transférer', 'transferer', 'F')}
                   {lue.contact.etat !== 'aucun' && (!confirme || confirme.cree) && (
-                    <button type="button" className="btn" disabled={invite} onClick={onInviter}>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-disabled={invite}
+                      onClick={onInviter}
+                    >
                       <Icon name="camera" />
                       Visio
                     </button>

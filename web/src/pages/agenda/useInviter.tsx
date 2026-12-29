@@ -22,6 +22,7 @@ const CLE_VIDE = 'visio';
 
 // La fenêtre d'invitation, ouverte par-dessus l'écran où l'on est : un mail, une fiche, Rendez-vous.
 // `onFait` : quelque chose a été créé, envoyé ou annulé.
+// `enCours` : pour `aria-disabled` ; `disabled` ferait perdre le focus que la fenêtre rend en se fermant.
 export function useInviter(slug: string, onFait?: () => void) {
   const maintenant = useMaintenant();
   const etroit = useEcran('(max-width: 767px)');
