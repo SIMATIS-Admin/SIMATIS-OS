@@ -42,6 +42,8 @@ export function registerResumeRunnerRoutes(
           debut: r.debut,
           fin: r.finEnregistrement ?? r.finRendezVous,
           participants: r.participants,
+          // Ce que Marc a noté pendant l'échange.
+          notes: r.notes,
           // Les personnes que l'OS reconnaît dans le CRM : le compte rendu les nomme et les accorde.
           interlocuteurs: r.dossier.interlocuteurs.map(({ nom, entreprise }) => ({
             nom,
@@ -68,9 +70,8 @@ export function registerResumeRunnerRoutes(
       if (!corps.success) return reply.code(400).send({ error: 'Résumé invalide' });
       // Une suite illisible ne doit jamais perdre le résumé : elle est simplement ignorée.
       const lue = suiteAnnonceeSchema.safeParse((request.body as { suite?: unknown }).suite);
-      const suite = lue.success ? { instance: cible, annoncee: lue.data } : undefined;
       const pose = await withInstance(db, cible.id, (tx) =>
-        poserResume(tx, request.params.id, corps.data.resume, suite),
+        poserResume(tx, request.params.id, corps.data.resume, cible, lue.data),
       );
       if (!pose) return reply.code(404).send({ error: 'Session introuvable' });
       return { ok: true };

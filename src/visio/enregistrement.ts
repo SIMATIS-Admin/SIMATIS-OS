@@ -191,14 +191,15 @@ export type MorceauLu = Pick<
 export async function lireSession(
   tx: Tx,
   id: string,
-): Promise<(EnregistrementVisio & { morceaux: MorceauLu[] }) | null> {
-  const [session] = await tx
-    .select()
+): Promise<(EnregistrementVisio & { morceaux: MorceauLu[]; libre: boolean }) | null> {
+  const [lue] = await tx
+    .select({ session: enregistrementsVisio, source: rendezVous.source })
     .from(enregistrementsVisio)
+    .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
     .where(
       and(eq(enregistrementsVisio.instanceId, currentInstance), eq(enregistrementsVisio.id, id)),
     );
-  if (!session) return null;
+  if (!lue) return null;
   const morceaux = await tx
     .select({
       id: morceauxVisio.id,
@@ -213,12 +214,12 @@ export async function lireSession(
     .from(morceauxVisio)
     .where(eq(morceauxVisio.enregistrementId, id))
     .orderBy(asc(morceauxVisio.debutMs), asc(morceauxVisio.rang));
-  return { ...session, morceaux };
+  return { ...lue.session, libre: lue.source === SOURCE_RDV_LIBRE, morceaux };
 }
 
 // Une session close sans morceau (navigateur fermé tout de suite) n'attend aucun texte : personne
 // ne viendra la finaliser, on le fait ici.
-export async function finaliserCloses(tx: Tx, relire = false): Promise<number> {
+export async function finaliserCloses(tx: Tx, relire = false): Promise<string[]> {
   const closes = await tx
     .select({ id: enregistrementsVisio.id })
     .from(enregistrementsVisio)
@@ -228,10 +229,17 @@ export async function finaliserCloses(tx: Tx, relire = false): Promise<number> {
         eq(enregistrementsVisio.statut, 'clos'),
       ),
     );
-  let n = 0;
-  for (const { id } of closes) if (await finaliser(tx, id, relire)) n++;
-  return n;
+  const finies: string[] = [];
+  for (const { id } of closes) if (await finaliser(tx, id, relire)) finies.push(id);
+  return finies;
 }
+
+// Autis lancé puis arrêté aussitôt : il n'y a pas de quoi écrire un compte rendu. Un ancien Autis ne
+// dit pas combien de temps il a enregistré : l'heure de fin en tient lieu.
+export const DUREE_MIN_S = 60;
+export const tropCourt = (s: { secondes: number | null; debutAt: Date; finAt: Date | null }) =>
+  (s.secondes ?? (s.finAt ? (s.finAt.getTime() - s.debutAt.getTime()) / 1000 : DUREE_MIN_S)) <
+  DUREE_MIN_S;
 
 const dateParis = (d: Date) =>
   new Intl.DateTimeFormat('fr-FR', {
@@ -249,6 +257,10 @@ const heureParis = (d: Date) =>
   })
     .format(d)
     .replace(':', 'h');
+
+// Sépare deux enregistrements d'un même rendez-vous.
+export const enteteEnregistrement = (quand: Date) =>
+  `— Enregistrement du ${dateParis(quand)} à ${heureParis(quand)} —`;
 
 // Enregistrement lancé hors agenda : l'OS lui crée un rendez-vous à l'instant, sans copie dans
 // Google (aucune invitation, aucun événement). Marc le rattache ensuite à qui il veut.
@@ -499,6 +511,7 @@ export async function fusionnerSession(
   const modifs: {
     compteRendu?: string;
     compteRenduAt?: Date;
+    compteRenduOrigine?: 'claude';
     transcript?: string;
     transcriptAt?: Date;
   } = {};
@@ -507,8 +520,7 @@ export async function fusionnerSession(
   if (texte) {
     if (!net(cible.transcript)) modifs.transcript = texte;
     else if (net(cible.transcript) !== texte) {
-      const quand = session.debutAt;
-      modifs.transcript = `${net(cible.transcript)}\n\n— Enregistrement du ${dateParis(quand)} à ${heureParis(quand)} —\n${texte}`;
+      modifs.transcript = `${net(cible.transcript)}\n\n${enteteEnregistrement(session.debutAt)}\n${texte}`;
     }
     if (modifs.transcript !== undefined) modifs.transcriptAt = new Date();
   }
@@ -517,6 +529,7 @@ export async function fusionnerSession(
     if (!net(cible.compteRendu)) {
       modifs.compteRendu = net(session.resume);
       modifs.compteRenduAt = new Date();
+      modifs.compteRenduOrigine = 'claude';
       compteRendu = 'repris';
     } else {
       compteRendu = net(cible.compteRendu) === net(session.resume) ? 'repris' : 'conserve';
@@ -573,7 +586,7 @@ async function fusionnerRdvLibre(
     .where(eq(enregistrementsVisio.id, sessionId));
   const net = (t: string | null) => (t ?? '').trim();
 
-  const modifsCible: {
+  const modifsCible: Partial<Pick<typeof libre, 'compteRenduOrigine' | 'compteRenduReluAt'>> & {
     compteRendu?: string;
     compteRenduAt?: Date;
     transcript?: string;
@@ -590,6 +603,8 @@ async function fusionnerRdvLibre(
     if (!net(cible.compteRendu)) {
       modifsCible.compteRendu = libre.compteRendu ?? '';
       modifsCible.compteRenduAt = libre.compteRenduAt ?? new Date();
+      modifsCible.compteRenduOrigine = libre.compteRenduOrigine;
+      modifsCible.compteRenduReluAt = libre.compteRenduReluAt;
       modifsLibre.compteRendu = null;
       modifsLibre.compteRenduAt = null;
     } else if (

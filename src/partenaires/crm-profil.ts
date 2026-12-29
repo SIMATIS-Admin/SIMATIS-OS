@@ -1,7 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, isNotNull, notInArray, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  notExists,
+  notInArray,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { CHAMPS_QUALIFICATION, CRITERES_QUALIFICATION } from 'os-agents-relay';
+import { estNonRelu, nonRelu } from '../crm/compte-rendu.js';
 import { pipelineSource } from '../crm/pipeline.js';
 import {
   activites,
@@ -321,8 +334,10 @@ async function lireBrut(
           debut: iso(r.debut),
           fin: iso(r.fin),
           lieu: r.lieu,
-          compte_rendu: r.compteRendu,
-          compte_rendu_at: iso(r.compteRenduAt),
+          // Pas avant que Marc l'ait lu : ce que le client a déjà reçu ne bouge pas d'ici là.
+          ...(nonRelu(r)
+            ? {}
+            : { compte_rendu: r.compteRendu, compte_rendu_at: iso(r.compteRenduAt) }),
         },
         liens: {
           contacts: c.get(r.id) ?? [],
@@ -332,7 +347,29 @@ async function lireBrut(
       }));
     }
     case 'activite':
-      return (await tx.select().from(activites).where(ou(activites))).map((r) => ({
+      return (
+        await tx
+          .select()
+          .from(activites)
+          .where(
+            and(
+              ou(activites),
+              notExists(
+                tx
+                  .select({ id: rendezVous.id })
+                  .from(rendezVous)
+                  .where(
+                    and(
+                      eq(rendezVous.instanceId, currentInstance),
+                      eq(activites.source, 'rdv'),
+                      eq(rendezVous.eventId, activites.sourceId),
+                      estNonRelu(),
+                    ),
+                  ),
+              ),
+            ),
+          )
+      ).map((r) => ({
         id: r.id,
         source: r.source,
         modifieLe: r.updatedAt,
@@ -498,6 +535,8 @@ function colonnes(objet: ObjetCrm, champs: Record<string, unknown>): Record<stri
       mettre('fin', 'fin', date);
       mettre('lieu', 'lieu', texte);
       mettre('compte_rendu', 'compteRendu', texte);
+      // Écrit chez le client : ce n'est plus le texte de Claude.
+      if (a('compte_rendu')) out.compteRenduOrigine = 'pilote';
       mettre('compte_rendu_at', 'compteRenduAt', date);
       break;
     case 'activite':

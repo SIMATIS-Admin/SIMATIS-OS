@@ -5,6 +5,7 @@ import { buildApp } from '../app.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
+import { SOURCE_RDV_LIBRE } from './enregistrement.js';
 
 describe('Résumé d’une visio enregistrée', () => {
   let t: TestApp;
@@ -15,12 +16,17 @@ describe('Résumé d’une visio enregistrée', () => {
   const exec = (method: 'GET' | 'POST', url: string, payload?: object) =>
     app.inject({ method, url, headers: { authorization: `Bearer ${runner}` }, payload });
 
-  // Une visio terminée : session transcrite, avec son texte.
-  const visioTranscrite = async (eventId: string, transcript: string) => {
-    const rdv = await fabrique(t).insere(a, 'rendez_vous', 'event_id, titre, statut', [
+  // Une suite à valider : sans elle, le compte rendu se range sans passer par l'Inbox.
+  const suite = { relance: { titre: 'Relancer', echeance: '2031-03-18', certain: true } };
+
+  // Une visio terminée : session transcrite, avec son texte. Lancée hors agenda, l'OS ne sait pas
+  // où ranger son compte rendu.
+  const visioTranscrite = async (eventId: string, transcript: string, source = 'natif') => {
+    const rdv = await fabrique(t).insere(a, 'rendez_vous', 'event_id, titre, statut, source', [
       eventId,
       `Visio ${eventId}`,
       'rdv',
+      source,
     ]);
     return fabrique(t).insere(a, 'enregistrements_visio', 'rendez_vous_id, statut, transcript', [
       rdv,
@@ -83,7 +89,7 @@ describe('Résumé d’une visio enregistrée', () => {
   });
 
   it('enregistre le résumé et dépose une seule entrée dans l’Inbox', async () => {
-    const id = await visioTranscrite('os:res-2', 'Moi : Texte fictif.');
+    const id = await visioTranscrite('os:res-2', 'Moi : Texte fictif.', SOURCE_RDV_LIBRE);
     for (let i = 0; i < 2; i++) {
       const r = await exec('POST', `/api/runner/resumes/${id}`, {
         instance: 'res-a',
@@ -117,7 +123,11 @@ describe('Résumé d’une visio enregistrée', () => {
       'routine',
       'agenda:os:res-5',
     ]);
-    await exec('POST', `/api/runner/resumes/${id}`, { instance: 'res-a', resume: 'Résumé rangé.' });
+    await exec('POST', `/api/runner/resumes/${id}`, {
+      instance: 'res-a',
+      resume: 'Résumé rangé.',
+      suite,
+    });
     const visio = await t.owner.pool.query(
       "select 1 from sujets where source = 'visio' and source_id = $1",
       [id],
@@ -143,6 +153,7 @@ describe('Résumé d’une visio enregistrée', () => {
     await exec('POST', `/api/runner/resumes/${id}`, {
       instance: 'res-a',
       resume: 'Résumé complet fictif.',
+      suite,
     });
     const r = await t.owner.pool.query<{
       contact_id: string;
@@ -200,7 +211,7 @@ describe('Résumé d’une visio enregistrée', () => {
   });
 
   it('une visio sans invité reconnu dépose un dossier sans interlocuteur, sans bloquer', async () => {
-    const id = await visioTranscrite('os:res-8', 'Moi : Texte fictif.');
+    const id = await visioTranscrite('os:res-8', 'Moi : Texte fictif.', SOURCE_RDV_LIBRE);
     await exec('POST', `/api/runner/resumes/${id}`, {
       instance: 'res-a',
       resume: 'Résumé fictif.',
@@ -221,7 +232,11 @@ describe('Résumé d’une visio enregistrée', () => {
       'routine',
       'agenda:os:res-9',
     ]);
-    await exec('POST', `/api/runner/resumes/${id}`, { instance: 'res-a', resume: 'Résumé rangé.' });
+    await exec('POST', `/api/runner/resumes/${id}`, {
+      instance: 'res-a',
+      resume: 'Résumé rangé.',
+      suite,
+    });
     const r = await t.owner.pool.query<{ nom: string }>(
       "select compte_rendu_prepare->'dossier'->'interlocuteurs'->0->>'nom' as nom from sujets where source_id = 'agenda:os:res-9'",
     );

@@ -17,6 +17,7 @@ type VisioAResumer = {
   debut?: string | null;
   fin?: string | null;
   participants?: string[];
+  notes?: string | null;
   // Reconnus dans le CRM par l'OS : le compte rendu les nomme et les accorde.
   interlocuteurs?: { nom: string; entreprise: string | null }[];
 };
@@ -133,19 +134,28 @@ export function remplir(modele: string, valeurs: Record<string, string>): string
   return modele.replace(/\{\{(\w+)\}\}/g, (m, cle: string) => valeurs[cle] ?? m);
 }
 
+// Une ligne de titre dans les notes ne doit pas se lire comme une partie du prompt.
+const citer = (texte: string) =>
+  texte
+    .trim()
+    .split('\n')
+    .map((l) => `> ${l}`)
+    .join('\n');
+
 const NATURE_TRANSCRIPTION = 'Transcription brute';
 const NATURE_EXTRAITS =
   "Notes d'extraction, bloc par bloc et dans l'ordre de la réunion (la transcription a été trop longue pour un seul passage : ces notes en sont la matière complète ; rédige le compte rendu à partir d'elles, en respectant toutes les règles)";
 
 export const promptResume = (
   modele: string,
-  v: Pick<VisioAResumer, 'titre' | 'debut' | 'fin' | 'participants' | 'interlocuteurs'>,
+  v: Pick<VisioAResumer, 'titre' | 'debut' | 'fin' | 'participants' | 'interlocuteurs' | 'notes'>,
   texte: string,
   glossaire: string,
   nature = NATURE_TRANSCRIPTION,
 ): string =>
   remplir(modele, {
     ...metadonnees(v),
+    NOTES: v.notes?.trim() ? citer(v.notes) : 'aucune',
     GLOSSAIRE: glossaire.trim() || 'non fourni',
     NATURE_TEXTE: nature,
     TRANSCRIPT: texte,

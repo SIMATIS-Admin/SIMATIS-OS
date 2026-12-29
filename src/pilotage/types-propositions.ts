@@ -173,6 +173,8 @@ export const noteSecondCerveau = z.object({
   texte: z.string().min(1).max(20_000),
   destination: z.string().max(300).nullish(),
   origine: z.string().max(200).nullish(),
+  // Le rendez-vous dont c'est le compte rendu : tant qu'elle attend, la note suit son texte.
+  rdv: z.string().max(300).nullish(),
 });
 
 registerPropositionType({

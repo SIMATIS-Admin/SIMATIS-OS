@@ -280,6 +280,7 @@ import {
   decrireRdv,
   decrireRdvEnMasse,
   enregistrerCompteRendu,
+  marquerRelu,
   getRendezVous,
   lierRdv,
   lierRendezVous,
@@ -2504,6 +2505,15 @@ export function registerApi(
         throw error;
       }
     }),
+  );
+
+  app.post<CrRoute>(
+    '/api/i/:slug/rendez-vous/:id/compte-rendu/relu',
+    onInstance<CrRoute>(async (i, request, reply) =>
+      (await withInstance(db, i.id, (tx) => marquerRelu(tx, request.params.id.slice(0, 300))))
+        ? { ok: true }
+        : reply.code(404).send({ error: 'Ce rendez-vous n’a pas de compte rendu.' }),
+    ),
   );
 
   // Devis: SIMATIS's own instance only (module devis); anywhere else the screen does not exist.

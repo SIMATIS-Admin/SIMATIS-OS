@@ -72,6 +72,7 @@ export function registerRunnerApi(
     dictees,
     relire = null,
     reconnexion,
+    prenom,
   }: {
     db: Database;
     codex?: ReturnType<typeof fileCodex>;
@@ -81,6 +82,7 @@ export function registerRunnerApi(
     dictees?: FileDictees;
     relire?: Relire | null;
     reconnexion: DemandeReconnexion;
+    prenom?: string | undefined;
   },
 ): void {
   const auth = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -94,7 +96,7 @@ export function registerRunnerApi(
     return true;
   };
 
-  registerTranscriptionRunnerRoutes(app, { db, auth, relecture: !!relire });
+  registerTranscriptionRunnerRoutes(app, { db, auth, relecture: !!relire, prenom });
   if (dictees) registerDicteeRunnerRoutes(app, { file: dictees, auth, relire });
   registerResumeRunnerRoutes(app, { db, auth });
   registerDevisPreparationRunnerRoutes(app, { db, auth });

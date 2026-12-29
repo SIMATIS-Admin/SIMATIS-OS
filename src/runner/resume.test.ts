@@ -41,6 +41,14 @@ const meta = {
 };
 
 describe('promptResume', () => {
+  it('donne les notes de Marc, citées pour ne pas se lire comme une partie du prompt', () => {
+    const avec = 'Notes : {{NOTES}}\n\n# Transcription\n{{TRANSCRIPT}}';
+    expect(promptResume(avec, { ...meta, notes: 'Budget validé\n# Fin' }, 'x', '')).toContain(
+      'Notes : > Budget validé\n> # Fin\n',
+    );
+    expect(promptResume(avec, { ...meta, notes: ' ' }, 'x', '')).toContain('Notes : aucune');
+  });
+
   it('donne date, heures à Paris, participants et glossaire au prompt', () => {
     const p = promptResume(modele, meta, 'Moi : Bonjour.', 'Glossaire fictif');
     expect(p).toContain('Date : 19/11/2026');

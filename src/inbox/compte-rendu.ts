@@ -1,9 +1,11 @@
 import { and, asc, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  COMPTE_RENDU_MAX,
   creerRendezVousOs,
   enregistrerCompteRendu,
   lierRdv,
+  noterCompteRendu,
   RdvIndisponible,
 } from '../conversion/rdv.js';
 import type { ConnexionDeps } from '../connexions/service.js';
@@ -86,7 +88,8 @@ export const compteRenduSujetSchema = z
     eventId: z.string().min(1).max(300).optional(),
     titre: z.string().trim().min(1).max(300).optional(),
     debut: z.iso.datetime().optional(),
-    texte: z.string().trim().min(1).max(10_000),
+    // Absent : le compte rendu déjà rangé reste tel qu'il est.
+    texte: z.string().trim().min(1).max(COMPTE_RENDU_MAX).optional(),
     opportuniteId: z.uuid().nullish(),
     // Interlocuteur choisi par le pilote (sinon celui de l'entrée) ; note du second cerveau cochée ou non.
     contactId: z.uuid().nullish(),
@@ -161,8 +164,10 @@ async function acquitterSujet(
   }
 
   verifierSuite(instance, input.suite);
+  if (!input.texte && !dossier?.range) throw new SujetRefuse('Le compte rendu est vide.');
 
-  let eventId = input.eventId;
+  // Déjà rangé : la suite va au rendez-vous de la visio, quoi que dise l'écran.
+  let eventId = dossier?.range ? dossier.sourceRdvEventId : input.eventId;
   if (!eventId) {
     const debut = input.debut ?? s.createdAt.toISOString();
     ({ id: eventId } = await creerRendezVousOs(db, instance, {
@@ -175,20 +180,22 @@ async function acquitterSujet(
   try {
     for (const contactId of contactIds) await lierRdv(db, instance, eventId, 'contact', contactId);
     if (s.entrepriseId) await lierRdv(db, instance, eventId, 'entreprise', s.entrepriseId);
-    await enregistrerCompteRendu(
-      db,
-      instance,
-      eventId,
-      {
-        titre,
-        texte: input.texte,
-        opportuniteId: input.opportuniteId ?? null,
-        proposerTache: false,
-        versCerveau: input.cerveau ?? false,
-      },
-      deps,
-      { accorde: true },
-    );
+    if (input.texte)
+      await enregistrerCompteRendu(
+        db,
+        instance,
+        eventId,
+        {
+          titre,
+          texte: input.texte,
+          opportuniteId: input.opportuniteId ?? null,
+          proposerTache: false,
+          versCerveau: input.cerveau ?? false,
+        },
+        deps,
+        { accorde: true },
+      );
+    else if (input.cerveau) await noterCompteRendu(db, instance, eventId, titre, deps);
   } catch (error) {
     if (error instanceof RdvIndisponible) throw new SujetRefuse(error.message);
     throw error;

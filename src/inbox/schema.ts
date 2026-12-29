@@ -160,6 +160,8 @@ export type DossierRdv = {
   }[];
   // La suite déduite du compte rendu (livraison 2) : lignes que Marc coche, corrige ou écarte.
   suite?: LigneSuite[];
+  // Le compte rendu est déjà sur le rendez-vous : il ne reste que la suite à valider.
+  range?: true;
 };
 
 // Ce que l'exécuteur a lu dans la visio : une suite annoncée, avec son degré de certitude.

@@ -12,12 +12,21 @@ import { ateliersStrategie } from '../atelier/schema.js';
 import { atelierActif } from '../atelier/service.js';
 import { vmaTests } from '../vma/schema.js';
 import { diagnosticProjets } from '../diagnostic/schema.js';
+import { estNonRelu } from './compte-rendu.js';
 import { emailsDuContact, normaliserEmail } from './emails.js';
 import { assurerLiensPrincipaux, lireLiens, type LienFiche } from './liens.js';
 import { prospectionOccurrences } from '../prospection/schema.js';
 import { pipelineSource } from './pipeline.js';
 import { rendezVousDe, type RdvLie } from './rdv-liens.js';
-import { activites, contactEmails, contacts, entreprises, opportunites, taches } from './schema.js';
+import {
+  activites,
+  contactEmails,
+  contacts,
+  entreprises,
+  opportunites,
+  rendezVous,
+  taches,
+} from './schema.js';
 import { copieEnLectureSeule, MESSAGE_LECTURE_SEULE } from './source.js';
 import { CrmIndisponible } from './service.js';
 import { listTachesOuvertes, type TacheVue } from './taches.js';
@@ -34,6 +43,8 @@ export type Evenement = {
   texte: string | null;
   at: string;
   origine: 'hubspot' | 'os';
+  // Le rendez-vous dont Claude a rangé le compte rendu, tant que personne ne l'a relu.
+  aRelire?: string;
   // Mailbox a mail was read in, when the instance has two.
   compte?: string;
   mail?: {
@@ -163,6 +174,23 @@ async function lire(tx: Tx, kind: Kind, id: string, maintenant: Date): Promise<F
       ),
     )
     .orderBy(desc(activites.at));
+  const rdvNotes = notes.flatMap((n) => (n.source === 'rdv' && n.sourceId ? [n.sourceId] : []));
+  const aRelire = new Set(
+    rdvNotes.length
+      ? (
+          await tx
+            .select({ eventId: rendezVous.eventId })
+            .from(rendezVous)
+            .where(
+              and(
+                eq(rendezVous.instanceId, currentInstance),
+                inArray(rendezVous.eventId, rdvNotes),
+                estNonRelu(),
+              ),
+            )
+        ).map((r) => r.eventId)
+      : [],
+  );
   const faites = await tx
     .select({ id: taches.id, titre: taches.titre, faitAt: taches.faitAt, source: taches.source })
     .from(taches)
@@ -195,6 +223,9 @@ async function lire(tx: Tx, kind: Kind, id: string, maintenant: Date): Promise<F
       texte: n.resume,
       at: n.at.toISOString(),
       origine: origine(n.source),
+      ...(n.source === 'rdv' && n.sourceId && aRelire.has(n.sourceId)
+        ? { aRelire: n.sourceId }
+        : {}),
     })),
     ...envois.map((o) => ({
       id: `prospection-${o.id}`,

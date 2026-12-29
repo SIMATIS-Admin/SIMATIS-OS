@@ -48,6 +48,8 @@ export const enregistrementsVisio = pgTable(
     // Résumé rédigé par Claude à partir du transcript, à relire par Marc.
     resume: text('resume'),
     resumeAt: timestamp('resume_at', { withTimezone: true }),
+    // Ce que ce résumé a donné au compte rendu du rendez-vous : redemandé, il prend sa place.
+    texteRange: text('texte_range'),
     // Marc l'a vu : il quitte les enregistrements à revoir du cockpit pour l'archive.
     vuAt: timestamp('vu_at', { withTimezone: true }),
     // Ce qu'Autis dit de lui pendant qu'il enregistre, et ce que l'OS lui demande. Un ancien Autis ne

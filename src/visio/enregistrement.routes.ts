@@ -17,8 +17,6 @@ import {
   modifierSession,
   supprimerSession,
   cloturerAbandonnees,
-  finaliser,
-  finaliserCloses,
   FusionImpossible,
   fusionnerSession,
   marquerVu,
@@ -30,7 +28,9 @@ import {
   recevoirMorceau,
   SessionCloseErreur,
   visiosCandidates,
+  tropCourt,
 } from './enregistrement.js';
+import { finirCloses, finirSession } from './rangement.js';
 import { recevoirSigne } from './pilotage.js';
 import { RESUME_MAX } from './resume.js';
 import { enregistrementsVisio, morceauxVisio, PISTES } from './schema.js';
@@ -52,7 +52,11 @@ type SessionParams = SlugParams & { id: string };
 // routes, jamais les tables.
 export function registerEnregistrementRoutes(
   app: FastifyInstance,
-  { db, relecture = false }: { db: Database; relecture?: boolean },
+  {
+    db,
+    relecture = false,
+    prenom = 'Marc',
+  }: { db: Database; relecture?: boolean; prenom?: string | undefined },
 ): void {
   // Le son arrive tel quel dans le corps de la requête.
   app.addContentTypeParser(
@@ -202,7 +206,7 @@ export function registerEnregistrementRoutes(
       const session = await withInstance(db, instance.id, async (tx) => {
         if (!(await lireSession(tx, request.params.id))) return null;
         await clore(tx, request.params.id);
-        await finaliser(tx, request.params.id, relecture);
+        await finirSession(tx, request.params.id, { instance, prenom, relire: relecture });
         return lireSession(tx, request.params.id);
       });
       if (!session) return reply.code(404).send({ error: 'Session introuvable' });
@@ -382,6 +386,8 @@ const resume = (s: NonNullable<Awaited<ReturnType<typeof lireSession>>>) => ({
   // Tant que la session n'est pas finalisée : le texte déjà transcrit, pour l'affichage en direct.
   transcript: s.transcript ?? (assemblerTranscript(s.morceaux) || null),
   resume: s.resume,
+  // Rien à rédiger : il n'a duré qu'un instant.
+  court: s.statut === 'transcrit' && !s.libre && tropCourt(s),
   morceaux: s.morceaux.length,
   transcrits: s.morceaux.filter((m) => m.texte !== null).length,
 });
@@ -393,9 +399,11 @@ export function registerTranscriptionRunnerRoutes(
     db,
     auth,
     relecture = false,
+    prenom = 'Marc',
   }: {
     db: Database;
     relecture?: boolean;
+    prenom?: string | undefined;
     auth: (request: FastifyRequest, reply: FastifyReply) => Promise<boolean>;
   },
 ): void {
@@ -405,7 +413,7 @@ export function registerTranscriptionRunnerRoutes(
     for (const instance of await listInstances(db)) {
       const rows = await withInstance(db, instance.id, async (tx) => {
         await cloturerAbandonnees(tx, new Date());
-        await finaliserCloses(tx, relecture);
+        await finirCloses(tx, { instance, prenom, relire: relecture });
         return tx
           .select({
             enregistrementId: morceauxVisio.enregistrementId,
@@ -464,7 +472,7 @@ export function registerTranscriptionRunnerRoutes(
           });
         }
         await poserTexte(tx, request.params.id, piste.data, rang.data, corps.data.texte);
-        await finaliser(tx, request.params.id, relecture);
+        await finirSession(tx, request.params.id, { instance, prenom, relire: relecture });
         return (await lireSession(tx, request.params.id))?.statut ?? null;
       });
       return { statut };

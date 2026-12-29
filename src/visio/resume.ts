@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -6,9 +6,11 @@ import { deposerSujet } from '../inbox/depot.js';
 import { construireDossier } from '../inbox/dossier-rdv.js';
 import { sujets } from '../inbox/schema.js';
 import { proposerResumeAuSujet } from '../inbox/sujet-rdv.js';
-import { construireSuite } from '../inbox/suite-rdv.js';
+import { aDecider, construireSuite } from '../inbox/suite-rdv.js';
 import type { SuiteAnnoncee } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
+import { DUREE_MIN_S, SOURCE_RDV_LIBRE } from './enregistrement.js';
+import { rangerResume, rienADecider } from './rangement.js';
 import { enregistrementsVisio } from './schema.js';
 
 const PAR_PASSAGE = 3;
@@ -16,7 +18,8 @@ const PAR_PASSAGE = 3;
 export const RESUME_MAX = 20_000;
 const EXTRAIT_INBOX = 2_000;
 
-// Visios transcrites que personne n'a encore résumées. Une visio sans parole transcrite n'a rien à résumer.
+// Visios transcrites que personne n'a encore résumées. Une visio sans parole transcrite n'a rien à
+// résumer ; celle d'un rendez-vous, interrompue aussitôt, non plus.
 export async function sessionsAResumer(tx: Tx) {
   return tx
     .select({
@@ -28,6 +31,7 @@ export async function sessionsAResumer(tx: Tx) {
       finEnregistrement: enregistrementsVisio.finAt,
       finRendezVous: rendezVous.fin,
       participants: rendezVous.participants,
+      notes: rendezVous.notes,
     })
     .from(enregistrementsVisio)
     .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
@@ -38,19 +42,25 @@ export async function sessionsAResumer(tx: Tx) {
         isNull(enregistrementsVisio.resume),
         isNotNull(enregistrementsVisio.transcript),
         ne(enregistrementsVisio.transcript, ''),
+        or(
+          eq(rendezVous.source, SOURCE_RDV_LIBRE),
+          sql`coalesce(${enregistrementsVisio.secondes}, extract(epoch from (${enregistrementsVisio.finAt} - ${enregistrementsVisio.debutAt})), ${DUREE_MIN_S}) >= ${DUREE_MIN_S}`,
+        ),
         sql`(${enregistrementsVisio.relecture} IS NULL OR ${enregistrementsVisio.relecture}->>'etat' IN ('corrige', 'manuelle'))`,
       ),
     )
     .limit(PAR_PASSAGE);
 }
 
-// Enregistre le résumé et le dépose dans l'Inbox (une seule entrée par visio, même si l'exécuteur
-// rend deux fois son résultat). Marc le relit, puis en fait le compte rendu du rendez-vous.
+// Enregistre le résumé et en fait le compte rendu du rendez-vous. L'Inbox n'est sollicitée que s'il
+// reste à décider : une suite à valider, ou un enregistrement que l'OS ne sait pas où ranger. Une
+// seule entrée par visio, même si l'exécuteur rend deux fois son résultat.
 export async function poserResume(
   tx: Tx,
   id: string,
   resume: string,
-  suite?: { instance: Instance; annoncee: SuiteAnnoncee },
+  instance: Instance,
+  annoncee?: SuiteAnnoncee,
 ): Promise<boolean> {
   const [s] = await tx
     .update(enregistrementsVisio)
@@ -84,15 +94,24 @@ export async function poserResume(
     debutAt: session?.debutAt ?? r?.debut ?? new Date(),
     participants: r?.participants ?? [],
   });
-  if (suite) {
-    const lignes = await construireSuite(tx, { ...suite, dossier });
+  if (annoncee) {
+    const lignes = await construireSuite(tx, { instance, annoncee, dossier });
     if (lignes.length > 0) dossier.suite = lignes;
   }
+  const range = await rangerResume(tx, id, resume, dossier);
+  if (range) {
+    if (!dossier.suite?.some(aDecider)) {
+      await rienADecider(tx, instance, range);
+      return true;
+    }
+    dossier.range = true;
+  }
+  const texte = range?.texte ?? resume;
   // Le rendez-vous a déjà son entrée « compte rendu » (agenda) : le résumé s'y range, sans doublon.
-  if (await proposerResumeAuSujet(tx, s.rendezVousId, resume, dossier)) return true;
+  if (await proposerResumeAuSujet(tx, s.rendezVousId, texte, dossier)) return true;
   const { id: sujetId } = await deposerSujet(tx, {
     type: 'compte_rendu',
-    titre: `Résumé de la visio : ${r?.titre ?? 'rendez-vous'}`.slice(0, 300),
+    titre: `${range ? 'Suite' : 'Résumé'} de la visio : ${r?.titre ?? 'rendez-vous'}`.slice(0, 300),
     resume: resume.slice(0, EXTRAIT_INBOX),
     origine: 'os',
     source: 'visio',
@@ -104,7 +123,7 @@ export async function poserResume(
   await tx
     .update(sujets)
     .set({
-      compteRenduPrepare: { texte: resume, prepareeLe: new Date().toISOString(), dossier },
+      compteRenduPrepare: { texte, prepareeLe: new Date().toISOString(), dossier },
       updatedAt: new Date(),
     })
     .where(and(eq(sujets.id, sujetId), sql`${sujets.compteRenduPrepare} is null`));

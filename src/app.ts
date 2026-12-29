@@ -350,7 +350,7 @@ export function buildApp({
     ...(clientIA ? { client: clientIA } : {}),
   });
   registerGestionRoutes(app, { db });
-  registerEnregistrementRoutes(app, { db, relecture: !!relire });
+  registerEnregistrementRoutes(app, { db, relecture: !!relire, prenom: cockpitPrenom });
   registerNotesVisioRoutes(app, { db, prenom: cockpitPrenom });
   const dictees = new FileDictees();
   registerDicteeRoutes(app, {
@@ -393,6 +393,7 @@ export function buildApp({
     reconnexion,
     codex,
     engagement,
+    prenom: cockpitPrenom,
     drive: { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
   });
   registerCerveauRoutes(app, { db, lienKdrive: partageKdriveUrl, realWrites });
