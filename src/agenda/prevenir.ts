@@ -1,4 +1,4 @@
-import { echapper } from '../mail/gabarit.js';
+import { bouton, echapper } from '../mail/gabarit.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { PARIS } from './fuseau.js';
 import type { LigneEvenement } from './schema.js';
@@ -63,10 +63,32 @@ export function mailDe(c: Changement, bonjour: string): { objet: string; corps: 
     bonjour,
     phrase(c),
     ...(ou?.lieu ? [`Lieu : ${echapper(ou.lieu)}`] : []),
-    ...(ou?.lienVisio
-      ? [`Visio : <a href="${echapper(ou.lienVisio)}">${echapper(ou.lienVisio)}</a>`]
-      : []),
+    ...(ou?.lienVisio ? [`Visio : ${lien(ou.lienVisio)}`] : []),
     'Bien à vous,',
   ];
   return { objet: objet(c), corps: lignes.map((l) => `<p>${l}</p>`).join('') };
+}
+
+const lien = (adresse: string) => `<a href="${echapper(adresse)}">${echapper(adresse)}</a>`;
+function periode(h: Horaire): string {
+  if (h.journee) {
+    const [premier, dernier] = [jour(h.debut), jour(new Date(h.fin.getTime() - 1))];
+    return premier === dernier ? premier : `du ${premier} au ${dernier}`;
+  }
+  const fin = jourDe(h.debut) === jourDe(h.fin) ? 'à' : `au ${jour(h.fin)},`;
+  return `${jour(h.debut)}, ${heure(h.debut)} ${fin} ${heure(h.fin)}`;
+}
+
+// Le mail que Marc a relu, puis ce qui doit rester juste quoi qu'il ait écrit : la salle et la date.
+export function corpsDuPilote(texte: string, h: Horaire): string {
+  const paragraphes = texte
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => `<p>${echapper(p.trim()).replace(/\n/g, '<br>')}</p>`);
+  const date = periode(h).replace(/^./, (l) => l.toUpperCase());
+  return [
+    ...paragraphes,
+    ...(h.lienVisio ? [bouton('Rejoindre la visio', h.lienVisio)] : []),
+    `<p>${date}${h.lienVisio ? `<br>${lien(h.lienVisio)}` : ''}</p>`,
+  ].join('');
 }

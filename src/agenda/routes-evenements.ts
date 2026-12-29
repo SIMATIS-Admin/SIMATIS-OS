@@ -92,6 +92,24 @@ const modifierSchema = z
   .strict();
 const supprimerSchema = z.object(vu).strict();
 
+const prevenirSchema = z
+  .object({
+    mail: z
+      .object({
+        objet: z.string().trim().min(1, 'Donnez un objet à ce mail.').max(300),
+        texte: z
+          .string()
+          .trim()
+          .min(1, 'Écrivez le message de ce mail.')
+          .max(20_000, 'Ce message est trop long.'),
+        signatureId: z.uuid().nullable(),
+        enReponseA: z.uuid().optional(),
+      })
+      .strict(),
+  })
+  .partial()
+  .strict();
+
 const LIBELLES: Record<string, string> = {
   titre: 'Le titre est trop long.',
   description: 'La description est trop longue.',
@@ -214,12 +232,18 @@ export function registerEvenementsRoutes(
   );
   app.post<JetonParams>(
     '/api/i/:slug/agenda/gestes/:jeton/prevenir',
-    surInstance<JetonParams>((i, request, reply) =>
-      tenter(reply, async () => {
-        const { id, envoyerLe } = await gestes.prevenir(i, request.params.jeton);
+    surInstance<JetonParams>((i, request, reply) => {
+      const lu = prevenirSchema.safeParse(request.body ?? {});
+      if (!lu.success) {
+        const [faute] = lu.error.issues;
+        const dit = faute?.code === 'too_small' || faute?.path[1] === 'texte';
+        return reply.code(400).send({ error: dit ? faute.message : 'Mail incomplet ou invalide.' });
+      }
+      return tenter(reply, async () => {
+        const { id, envoyerLe } = await gestes.prevenir(i, request.params.jeton, lu.data.mail);
         return { id, envoyerLe };
-      }),
-    ),
+      });
+    }),
   );
   app.post<JetonParams>(
     '/api/i/:slug/agenda/gestes/:jeton/sans-prevenir',

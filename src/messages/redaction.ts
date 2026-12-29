@@ -179,7 +179,8 @@ async function signatureParDefaut(tx: Tx, mode: Mode): Promise<string | null> {
 // du fil, seul le texte du pilote reste.
 export async function creerRedaction(
   tx: Tx,
-  o: { mode: Mode; messageId?: string; ecran?: Ecran },
+  // `aPart` : un mail complet de plus dans le fil, sans toucher à la réponse commencée.
+  o: { mode: Mode; messageId?: string; ecran?: Ecran; aPart?: boolean },
 ): Promise<RedactionVue | null> {
   const boite = await boiteDe(tx);
   if (!boite) return null;
@@ -203,12 +204,12 @@ export async function creerRedaction(
   const fil = [...m.references, ...(m.messageId ? [m.messageId] : [])];
   const cible = {
     messageSourceId: m.id,
-    citation: citationDe(o.mode, m),
+    citation: o.aPart ? '' : citationDe(o.mode, m),
     ...(o.mode === 'transferer' ? {} : { enReponseA: m.messageId, references: fil }),
   };
   const gens = destinataires(o.mode, m, boite);
 
-  if (REPONSES.includes(o.mode)) {
+  if (REPONSES.includes(o.mode) && !o.aPart) {
     const [commencee] = await tx
       .select()
       .from(mailRedactions)

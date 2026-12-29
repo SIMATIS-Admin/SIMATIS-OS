@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mailDe, type Horaire } from './prevenir.js';
+import { sansDanger } from '../mail/sans-danger.js';
+import { corpsDuPilote, mailDe, type Horaire } from './prevenir.js';
 
 const horaire = (debut: string, fin: string, plus: Partial<Horaire> = {}): Horaire => ({
   debut: new Date(debut),
@@ -69,5 +70,40 @@ describe('Le mail qui prévient d’un changement', () => {
     expect(mailDe({ avant: null, apres: premier, serie: false }, 'Bonjour,').objet).toBe(
       'Rendez-vous du mardi 1er février à 9 h 05',
     );
+  });
+});
+
+describe('Le mail écrit par Marc', () => {
+  const salle = 'https://kmeet.example/salle?a=1&b=2';
+
+  it('son texte tel quel, puis le bouton, l’adresse en clair et la date', () => {
+    const corps = corpsDuPilote('Bonjour Léa,\n\nÀ <jeudi> & merci,\nMarc\n\n\nFin\n', {
+      ...mardi,
+      lienVisio: salle,
+    });
+    expect(corps).toMatch(
+      /^<p>Bonjour Léa,<\/p><p>À &lt;jeudi&gt; &amp; merci,<br>Marc<\/p><p>Fin<\/p><table/,
+    );
+    expect(texte(corps)).toContain('Rejoindre la visio');
+    // Lisible même quand la messagerie retire le bouton.
+    expect(corps.split('</table>')[1]).toBe(
+      '<p>Mardi 5 janvier, 10 h à 11 h<br><a href="https://kmeet.example/salle?a=1&amp;b=2">https://kmeet.example/salle?a=1&amp;b=2</a></p>',
+    );
+    // Le bouton passe le filtre des mails envoyés.
+    expect(sansDanger(corps)).toContain('background:#');
+  });
+
+  it('sans visio : ni bouton ni adresse ; journées entières', () => {
+    expect(corpsDuPilote('Bonjour,', mardi)).toBe(
+      '<p>Bonjour,</p><p>Mardi 5 janvier, 10 h à 11 h</p>',
+    );
+    const salon = horaire('2027-01-04T23:00:00Z', '2027-01-05T23:00:00Z', { journee: true });
+    expect(corpsDuPilote('Bonjour,', salon)).toContain('<p>Mardi 5 janvier</p>');
+    expect(
+      corpsDuPilote('Bonjour,', { ...salon, fin: new Date('2027-01-07T23:00:00Z') }),
+    ).toContain('<p>Du mardi 5 janvier au jeudi 7 janvier</p>');
+    expect(
+      corpsDuPilote('Bonjour,', horaire('2027-01-05T22:00:00Z', '2027-01-06T01:00:00Z')),
+    ).toContain('<p>Mardi 5 janvier, 23 h au mercredi 6 janvier, 2 h</p>');
   });
 });

@@ -400,6 +400,36 @@ describe('L’écran Agenda', () => {
       expect((await semaine()).evenements).toEqual([]);
     });
 
+    it('prévenir avec le mail écrit par Marc : ce qui manque est dit, sans rien envoyer', async () => {
+      await poser({});
+      const { jeton } = await creer(ID, { invites: [{ adresse: LEA, nom: null }] });
+      const prevenir = (mail: object) =>
+        appel<{ id: string; error?: string }>('POST', `agenda/gestes/${jeton}/prevenir`, { mail });
+      const mail = { objet: 'Notre visio', texte: 'Bonjour Léa,', signatureId: null };
+      for (const [faute, error] of [
+        [{ objet: '  ' }, 'Donnez un objet à ce mail.'],
+        [{ texte: '\n ' }, 'Écrivez le message de ce mail.'],
+        [{ texte: 'a'.repeat(20_001) }, 'Ce message est trop long.'],
+        [{ signatureId: 'x' }, 'Mail incomplet ou invalide.'],
+        [{ surprise: 1 }, 'Mail incomplet ou invalide.'],
+      ] as const)
+        expect(await prevenir({ ...mail, ...faute })).toMatchObject({ code: 400, error });
+      const { rows } = await t.owner.pool.query('select 1 from mail_redactions');
+      expect(rows).toEqual([]);
+      const { code, id } = await prevenir(mail);
+      expect(code).toBe(200);
+      const { rows: partis } = await t.owner.pool.query(
+        'select objet, corps from mail_redactions where id = $1',
+        [id],
+      );
+      expect(partis).toEqual([
+        {
+          objet: 'Notre visio',
+          corps: expect.stringMatching(/^<p>Bonjour Léa,<\/p>/) as string,
+        },
+      ]);
+    });
+
     it('la question sans réponse revient avec l’écran, jusqu’à ce que Marc réponde', async () => {
       await poser({});
       const { jeton, id } = await creer(ID, { invites: [{ adresse: LEA, nom: null }] });

@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { agendaFictif, fausseSource } from '../../test/evenement-fictif.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
 import { GoogleError } from '../connecteurs/google/oauth.js';
@@ -18,7 +19,16 @@ import { creerRendezVousOs } from '../conversion/rdv.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { mailBoites, mailRedactionPieces, mailRedactions } from '../messages/schema.js';
+import { rangerMessages, recalculer } from '../messages/copie.js';
+import { boiteDe } from '../messages/passage.js';
+import { creerRedaction, modifierRedaction } from '../messages/redaction.js';
+import {
+  mailBoites,
+  mailMessages,
+  mailRedactionPieces,
+  mailRedactions,
+} from '../messages/schema.js';
+import { ajouterSignature, definirDefaut } from '../prospection/signatures.js';
 import { agendaAJour, heuresPrises } from './acces.js';
 import { lireEcran } from './ecran.js';
 import { creerGestes, empreinte, visibleDe, type Gestes } from './gestes.js';
@@ -538,6 +548,116 @@ describe('Gestes sur l’agenda', () => {
       await g.annuler(siege, jeton);
       expect(await tx((x) => x.$count(mailRedactions))).toBe(0);
       expect((await lignes())[0]!.debut).toEqual(DEBUT);
+    });
+
+    describe('avec le mail que Marc a écrit', () => {
+      const SALLE = 'https://kmeet.example/simatis-abc';
+      const mail = (plus = {}) => ({
+        objet: 'Notre visio : point fictif',
+        texte: 'Bonjour Léa,\n\nVoici le lien.',
+        signatureId: null,
+        ...plus,
+      });
+      const inviter = () => creer({ invites: [LEA], lienVisio: SALLE });
+      const PNG = {
+        typeMime: 'image/png',
+        imageBase64:
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      };
+
+      it('son objet, son texte, sa signature et l’invitation ; un second clic n’en fait pas deux', async () => {
+        const [s, defaut] = await tx(async (x) => {
+          const [une, deux] = [
+            await ajouterSignature(x, { nom: 'Courte', ...PNG }),
+            await ajouterSignature(x, { nom: 'Complète', ...PNG }),
+          ];
+          await definirDefaut(x, deux.id);
+          return [une, deux];
+        });
+        const { jeton } = await inviter();
+        const parti = await g.prevenir(siege, jeton, mail({ signatureId: s.id }));
+        expect(parti).toMatchObject({
+          mode: 'nouveau',
+          etat: 'a_envoyer',
+          a: [{ adresse: LEA.adresse }],
+          objet: 'Notre visio : point fictif',
+          signature: s.id,
+          pieces: [{ type: 'text/calendar; charset=utf-8; method=REQUEST' }],
+        });
+        expect(parti.corps).toContain('<p>Bonjour Léa,</p><p>Voici le lien.</p>');
+        expect(parti.corps).toContain(`<a href="${SALLE}">${SALLE}</a>`);
+        const [piece] = await tx((x) => x.select().from(mailRedactionPieces));
+        expect(piece!.contenu!.toString().replace(/\r\n /g, '')).toContain(SALLE);
+        expect((await g.prevenir(siege, jeton, mail())).id).toBe(parti.id);
+        expect((await fiche())!.lienVisio).toBe(SALLE);
+        // « Sans signature » l'emporte sur celle par défaut.
+        const autre = await inviter();
+        expect((await g.prevenir(siege, autre.jeton, mail())).signature).toBeNull();
+        await t.owner.pool.query('delete from prospection_signatures where id = any($1)', [
+          [s.id, defaut.id],
+        ]);
+      });
+
+      it('signature supprimée ou boîte débranchée : dit, le rendez-vous reste, et un second essai part', async () => {
+        const { jeton } = await inviter();
+        const inconnue = '00000000-0000-4000-9000-000000000001';
+        await expect(g.prevenir(siege, jeton, mail({ signatureId: inconnue }))).rejects.toThrow(
+          'Cette signature n’existe plus.',
+        );
+        expect(await tx((x) => x.$count(mailRedactions))).toBe(0);
+        expect(await lignes()).toHaveLength(1);
+        expect(g.questions(siege)).toHaveLength(1);
+        expect((await g.prevenir(siege, jeton, mail())).etat).toBe('a_envoyer');
+      });
+
+      it('en réponse à un mail : dans la conversation, sans toucher à la réponse commencée', async () => {
+        const source = await tx(async (x) => {
+          const boite = (await boiteDe(x))!;
+          const m = messageFictif('m1', { references: ['<m0@acme.example>'] });
+          await recalculer(x, boite, await rangerMessages(x, boite, [m], new Date()));
+          const [lu] = await x.select().from(mailMessages);
+          return lu!;
+        });
+        const brouillon = await tx(async (x) => {
+          const r = await creerRedaction(x, { mode: 'repondre', messageId: source.id });
+          await modifierRedaction(x, r!.id, { corps: '<p>Le début de ma réponse</p>' });
+          return r!;
+        });
+        const { jeton } = await inviter();
+        const parti = await g.prevenir(siege, jeton, mail({ enReponseA: source.id }));
+        expect(parti).toMatchObject({
+          mode: 'repondre',
+          conversation: source.conversationId,
+          // Les invités du rendez-vous, pas l'expéditeur du mail.
+          a: [{ adresse: LEA.adresse }],
+          objet: 'Notre visio : point fictif',
+          citation: '',
+        });
+        expect(parti.id).not.toBe(brouillon.id);
+        const lus = await tx((x) => x.select().from(mailRedactions));
+        expect(lus.find((r) => r.id === parti.id)).toMatchObject({
+          enReponseA: '<m1@acme.example>',
+          references: ['<m0@acme.example>', '<m1@acme.example>'],
+        });
+        expect(lus.find((r) => r.id === brouillon.id)).toMatchObject({
+          corps: '<p>Le début de ma réponse</p>',
+          etat: 'brouillon',
+        });
+        await t.owner.db.delete(mailMessages);
+        // Le mail d'origine a disparu entre-temps : l'invitation part quand même, à part.
+        const autre = await inviter();
+        const seul = await g.prevenir(siege, autre.jeton, mail({ enReponseA: source.id }));
+        expect(seul).toMatchObject({ mode: 'nouveau', conversation: null, etat: 'a_envoyer' });
+      });
+
+      it('annulé dans les dix secondes : ni mail, ni rendez-vous, ni fiche', async () => {
+        const { jeton } = await inviter();
+        await g.prevenir(siege, jeton, mail());
+        await g.annuler(siege, jeton);
+        expect(await tx((x) => x.$count(mailRedactions))).toBe(0);
+        expect(await lignes()).toEqual([]);
+        expect(await fiche()).toBeUndefined();
+      });
     });
 
     it('déplacé deux fois avant de prévenir : le mail part de l’horaire que l’invité connaît', async () => {

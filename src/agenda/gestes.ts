@@ -22,6 +22,7 @@ import {
 } from '../messages/redaction.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { canWriteReal } from '../propositions/service.js';
+import { signatureExiste } from '../prospection/signatures.js';
 import { agendaAJour } from './acces.js';
 import { DANS_L_OS } from './choix.js';
 import { periodeDe, ranger, suivreRdvOs, type Contexte, type Gens } from './copie.js';
@@ -35,7 +36,7 @@ import {
 } from './ecrivain.js';
 import { PARIS } from './fuseau.js';
 import { raisonDe } from './panne.js';
-import { mailDe, type Changement, type Horaire } from './prevenir.js';
+import { corpsDuPilote, mailDe, type Changement, type Horaire } from './prevenir.js';
 import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 import {
   GesteImpossible,
@@ -89,6 +90,13 @@ type Geste = {
   // Le geste dont celui-ci a repris la question.
   avant?: string | undefined;
   mail?: string;
+};
+// Le mail que Marc a relu dans le formulaire ; `enReponseA` : le mail reçu auquel il répond.
+export type MailDuPilote = {
+  objet: string;
+  texte: string;
+  signatureId: string | null;
+  enReponseA?: string | undefined;
 };
 export type Question = {
   jeton: string;
@@ -737,7 +745,11 @@ export function creerGestes({
     },
 
     // Le mail part par la file de l'OS, dix secondes plus tard, avec l'invitation jointe.
-    async prevenir(instance: Instance, jeton: string): Promise<RedactionVue> {
+    async prevenir(
+      instance: Instance,
+      jeton: string,
+      duPilote?: MailDuPilote,
+    ): Promise<RedactionVue> {
       const garde = lots.voir(instance.id, jeton);
       if (!garde) throw new GesteImpossible(TROP_TARD);
       return aSonTour(garde, async () => {
@@ -753,7 +765,7 @@ export function creerGestes({
               'Ce rendez-vous a encore changé depuis : aucun mail n’est parti. Prévenez vos invités vous-même si besoin.',
             );
           }
-          return preparer(tx, annonce, fait);
+          return preparer(tx, annonce, fait, duPilote);
         });
         geste.mail = mail.id;
         return mail;
@@ -775,13 +787,37 @@ export function creerGestes({
     return !!e && !horaireChange(e, reste);
   }
 
-  async function preparer(tx: Tx, { a, tous, changement }: Annonce, fait: Fait) {
-    const [moi, mail] = [await organisateurDe(tx), await creerRedaction(tx, { mode: 'nouveau' })];
+  // Un mail d'origine disparu depuis n'empêche pas d'inviter : l'invitation part à part.
+  async function ouvrirMail(tx: Tx, messageId?: string) {
+    const reponse =
+      messageId && (await creerRedaction(tx, { mode: 'repondre', messageId, aPart: true }));
+    return reponse || creerRedaction(tx, { mode: 'nouveau' });
+  }
+
+  async function preparer(
+    tx: Tx,
+    { a, tous, changement }: Annonce,
+    fait: Fait,
+    duPilote?: MailDuPilote,
+  ) {
+    const [moi, mail] = [await organisateurDe(tx), await ouvrirMail(tx, duPilote?.enReponseA)];
     if (!moi || !mail)
       throw new GesteImpossible('Aucune boîte mail n’est branchée. Voyez Paramètres > Connexions.');
+    if (duPilote?.signatureId && !(await signatureExiste(tx, duPilote.signatureId)))
+      throw new GesteImpossible('Cette signature n’existe plus.');
     const qui = a.length === 1 ? (await connus(tx, a)).get(a[0]!.adresse) : undefined;
     const bonjour = a.length === 1 ? salutation(qui?.nom ?? a[0]!.nom, qui?.prenom) : 'Bonjour,';
-    await modifierRedaction(tx, mail.id, { a, ...mailDe(changement, bonjour) });
+    await modifierRedaction(tx, mail.id, {
+      a,
+      cc: [],
+      ...(duPilote
+        ? {
+            objet: duPilote.objet,
+            corps: corpsDuPilote(duPilote.texte, (changement.apres ?? changement.avant)!),
+            signature: duPilote.signatureId,
+          }
+        : mailDe(changement, bonjour)),
+    });
     const methode = changement.apres ? 'REQUEST' : 'CANCEL';
     await ajouterPiece(tx, mail.id, {
       nom: 'invitation.ics',
