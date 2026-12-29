@@ -7,6 +7,7 @@ import { technique } from '../db/technique.js';
 import { rejoindreMails } from '../inbox/dans-mails.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
+import { suivreArrivees } from './arrivees.js';
 import { boiteDe } from './boite.js';
 import { poserReponses } from './claude.js';
 import {
@@ -321,6 +322,7 @@ async function unPassage(
       aReconnecter: false,
     });
   });
+  await ecrire(suivreArrivees);
   await lireInvitationsRecues(ecrire, source, maintenant);
 }
 

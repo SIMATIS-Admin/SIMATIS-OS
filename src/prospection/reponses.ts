@@ -1,9 +1,10 @@
-import { and, desc, eq, gte, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, max, notInArray, sql } from 'drizzle-orm';
 import { baseVivante } from '../base-vivante/schema.js';
 import { contacts } from '../crm/schema.js';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { sujets } from '../inbox/schema.js';
+import { mailConversations, mailMessages, type Boite } from '../messages/schema.js';
 import { CampagneInvalide, verifierReglage } from './campagnes.js';
 import {
   prospectionBrouillons,
@@ -136,6 +137,12 @@ export async function creerCampagneReponse(
     threadId: o.threadId,
   });
 
+  await marquerRepondue(tx, o);
+  return { campagneId: campagne.id };
+}
+
+type Occurrence = typeof prospectionOccurrences.$inferSelect;
+async function marquerRepondue(tx: Executor, o: Occurrence): Promise<void> {
   await tx
     .update(prospectionOccurrences)
     .set({
@@ -144,16 +151,62 @@ export async function creerCampagneReponse(
       updatedAt: new Date(),
     })
     .where(eq(prospectionOccurrences.id, o.id));
-  if (o.baseId) {
-    await tx
-      .update(prospectionSuiviFroid)
-      .set({ statut: 'repondu', updatedAt: new Date() })
-      .where(
-        and(
-          eq(prospectionSuiviFroid.instanceId, currentInstance),
-          eq(prospectionSuiviFroid.baseId, o.baseId),
-        ),
-      );
+  if (!o.baseId) return;
+  await tx
+    .update(prospectionSuiviFroid)
+    .set({ statut: 'repondu', updatedAt: new Date() })
+    .where(
+      and(
+        eq(prospectionSuiviFroid.instanceId, currentInstance),
+        eq(prospectionSuiviFroid.baseId, o.baseId),
+      ),
+    );
+}
+
+// Les réponses arrivées dans la copie des mails. Celle d'un robot (absence du bureau) n'en est pas
+// une. À plusieurs relances dans le même fil, c'est la dernière partie avant la réponse qui l'a eue ;
+// un brouillon compte à défaut, l'OS n'a pas toujours vu partir le mail.
+export async function reconnaitreReponses(tx: Executor, boite: Boite): Promise<number> {
+  const ouvertes = await tx
+    .select()
+    .from(prospectionOccurrences)
+    .where(
+      and(
+        eq(prospectionOccurrences.instanceId, currentInstance),
+        isNotNull(prospectionOccurrences.threadId),
+        gte(prospectionOccurrences.createdAt, new Date(Date.now() - JOURS_MAX * 86400_000)),
+      ),
+    );
+  const fils = [...new Set(ouvertes.map((o) => o.threadId!))].filter(
+    (f) => f.length >= LONGUEUR_FIL_MIN,
+  );
+  if (fils.length === 0) return 0;
+  const miennes = [boite.adresse, ...boite.alias].map((a) => a.toLowerCase());
+  const recus = await tx
+    .select({ fil: mailConversations.cleFil, le: max(mailMessages.recuLe) })
+    .from(mailMessages)
+    .innerJoin(mailConversations, eq(mailConversations.id, mailMessages.conversationId))
+    .where(
+      and(
+        eq(mailMessages.instanceId, currentInstance),
+        eq(mailConversations.boiteId, boite.id),
+        inArray(mailConversations.cleFil, fils),
+        eq(mailMessages.automatique, false),
+        sql`not (${mailMessages.emplacements} && array['envoyes', 'brouillons', 'spam', 'corbeille'])`,
+        notInArray(sql`lower(coalesce(${mailMessages.de}->>'adresse', ''))`, ['', ...miennes]),
+      ),
+    )
+    .groupBy(mailConversations.cleFil);
+  let reconnues = 0;
+  for (const { fil, le } of recus) {
+    const depart = (o: Occurrence) => (o.envoyeAt ?? o.createdAt).getTime();
+    const avant = ouvertes
+      .filter((o) => o.threadId === fil && le !== null && depart(o) <= le.getTime())
+      .sort((a, b) => depart(b) - depart(a));
+    const o = avant.find((x) => x.etat !== 'brouillon') ?? avant[0];
+    if (!o || o.etat === 'reponse' || o.etat === 'rdv') continue;
+    await marquerRepondue(tx, o);
+    reconnues += 1;
   }
-  return { campagneId: campagne.id };
+  return reconnues;
 }

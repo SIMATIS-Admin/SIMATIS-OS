@@ -47,6 +47,7 @@ describe('LinkedIn : nom de l’expéditeur', () => {
   it.each([
     ['Paul Fictif vous a envoyé un message', 'Paul Fictif'],
     ['Paul Fictif vous a envoyé 3 nouveaux messages', 'Paul Fictif'],
+    ['Paul vient de vous envoyer un message', 'Paul'],
     ['Nouveau message de Paul Fictif', 'Paul Fictif'],
     ['Vous avez un nouveau message de Paul Fictif', 'Paul Fictif'],
     ['Paul Fictif sent you a message', 'Paul Fictif'],
