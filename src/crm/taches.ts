@@ -178,20 +178,14 @@ export async function listTaches(
     (b.echeance ? Date.parse(b.echeance) : Infinity);
   const reunir = (cle: 'taches' | 'enRetard' | 'sansEcheance') =>
     parInstance.flatMap((p) => p[cle]).sort(parEcheance);
-  // The CRM and the calendar are the viewed instance's own.
+  // The CRM is the viewed instance's own, and so is the calendar below.
   const data = await withInstance(db, instance.id, async (tx) => ({
     taches: reunir('taches'),
     enRetard: reunir('enRetard'),
     sansEcheance: reunir('sansEcheance'),
     crm: await crmHubspot(tx),
-    agenda: (
-      await tx
-        .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
-        .from(connexions)
-        .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')))
-    )[0],
   }));
-  const { rdv, etat } = await rendezVous(instance, data.agenda, deps, debut, fin);
+  const { rdv, etat } = await rendezVous(db, instance, deps, { debut, fin, maintenant });
   // L'Agenda distingue les rendez-vous de l'organisation grâce au statut de chaque bloc.
   const statuts = await statutsAgenda(db, instance, rdv);
   return {

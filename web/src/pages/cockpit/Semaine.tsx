@@ -364,7 +364,7 @@ export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
       {semaine.agenda !== 'ok' && (
         <p className="alert amber" role="status">
           {semaine.agenda === 'erreur'
-            ? 'L’agenda n’a pas pu être lu : vos rendez-vous et vos congés manquent.'
+            ? 'L’agenda n’a pas pu être lu : des rendez-vous ou des congés peuvent manquer.'
             : 'L’agenda n’est pas encore connecté : vos rendez-vous et vos congés manquent.'}
         </p>
       )}

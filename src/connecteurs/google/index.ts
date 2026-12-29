@@ -67,15 +67,4 @@ export function gmailConnector(options: GoogleOptions = {}): Connector {
   };
 }
 
-export function agendaConnector(options: GoogleOptions = {}): Connector {
-  return {
-    fournisseur: 'google-agenda',
-    sync: async (ctx) => {
-      await googleApi(ctx, options).check();
-      return VIDE;
-    },
-  };
-}
-
 registerConnector(gmailConnector());
-registerConnector(agendaConnector());

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { fauxAgendaGoogle, oublierReleves } from '../../test/google-agenda.js';
 import { fabrique } from '../../test/transfert.js';
 import { buildApp } from '../app.js';
 import { configureConnexion } from '../connexions/service.js';
@@ -99,26 +100,16 @@ describe('Rendez-vous créé dans l’OS', () => {
   it('se mêle aux événements Google, dans l’ordre du temps', async () => {
     await writeGoogleAppSecret(secretsDir, 'GOCSPX-fictif');
     await writeFile(path.join(secretsDir, 'rdv-google.google.json'), '{"refresh_token":"r"}');
-    const fetch = (url: string) =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify(
-            url.includes('oauth2')
-              ? { access_token: 'a' }
-              : {
-                  items: [
-                    {
-                      id: 'evt-g',
-                      summary: 'Événement Google',
-                      start: { dateTime: '2026-10-12T07:00:00Z' },
-                      end: { dateTime: '2026-10-12T07:30:00Z' },
-                    },
-                  ],
-                },
-          ),
-        ),
-      );
-    const liste = await listerRendezVous(t.app.db, avecGoogle, deps(), maintenant, { fetch });
+    const fetch = fauxAgendaGoogle(() => [
+      {
+        id: 'evt-g',
+        summary: 'Événement Google',
+        start: { dateTime: '2026-10-12T07:00:00Z' },
+        end: { dateTime: '2026-10-12T07:30:00Z' },
+      },
+    ]);
+    await oublierReleves(t.owner.db);
+    const liste = await listerRendezVous(t.app.db, avecGoogle, { ...deps(), fetch }, maintenant);
     expect(liste.etat).toBe('ok');
     const titres = liste.rdv.map((r) => r.titre);
     expect(titres).toEqual(['Événement Google', 'Malgré Google']);

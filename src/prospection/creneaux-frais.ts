@@ -1,6 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { creneauxLibres } from '../connecteurs/google/creneaux.js';
-import { freeBusy } from '../connecteurs/google/google.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -12,7 +11,7 @@ import {
 } from '../mail/creneaux-cites.js';
 import type { McpDeps, ToolCtx } from '../mcp/tools.js';
 import { propositions } from '../propositions/schema.js';
-import { connexion, google } from '../routines/outils-mcp.js';
+import { connexion, prochainesHeuresPrises } from '../routines/outils-mcp.js';
 import { prospectionBrouillons, prospectionCampagnes } from './schema.js';
 import { relierTachesFroides, verrouillerCampagnes } from './taches-froides.js';
 
@@ -28,18 +27,7 @@ export async function reserveDeCreneaux(
   } catch (e) {
     return { libelles: [], avertissement: e instanceof Error ? e.message : String(e) };
   }
-  const calendriers = Array.isArray(agenda.reglages.calendriers)
-    ? (agenda.reglages.calendriers as string[])
-    : ['primary'];
-  const occupe =
-    agenda.fournisseur === 'fake'
-      ? []
-      : await freeBusy(
-          await google(ctx),
-          maintenant,
-          new Date(maintenant.getTime() + 45 * 864e5),
-          calendriers,
-        );
+  const occupe = agenda.fournisseur === 'fake' ? [] : await prochainesHeuresPrises(ctx, maintenant);
   const creneaux = creneauxLibres(
     occupe,
     {

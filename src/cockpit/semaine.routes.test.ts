@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { fauxAgendaGoogle } from '../../test/google-agenda.js';
 import { configureConnexion } from '../connexions/service.js';
 import { taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
@@ -39,14 +40,7 @@ describe('Semaine du cockpit : proposition et validation', () => {
   const db = () => t.app.db;
   const ids: Record<string, string> = {};
 
-  const googleFetch = (url: string) =>
-    Promise.resolve(
-      new Response(
-        JSON.stringify(
-          url.includes('oauth2') ? { access_token: 'jeton-fictif' } : { items: evenementsGoogle },
-        ),
-      ),
-    );
+  const googleFetch = fauxAgendaGoogle(() => evenementsGoogle);
 
   const api = async (method: 'GET' | 'POST', slug: string, url: string, payload?: unknown) => {
     const r = await app.inject({

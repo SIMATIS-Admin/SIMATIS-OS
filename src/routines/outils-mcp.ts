@@ -1,7 +1,6 @@
 import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { creneauxLibres, zoned, type CreneauxOptions } from '../connecteurs/google/creneaux.js';
-import { freeBusy } from '../connecteurs/google/google.js';
 import { connexions, type Kind } from '../connexions/schema.js';
 import { ETAPES_TAUX, SOURCE_TAUX_MAX } from '../cockpit/objectif.js';
 import { contexteObjectif, proposerTauxEstimes } from '../cockpit/service.js';
@@ -17,6 +16,7 @@ import { jourDe } from '../pilotage/realisees.js';
 import { relanceEcartee } from '../pilotage/types-propositions.js';
 import '../conversion/types-rdv.js';
 import { niveauAction } from '../propositions/autonomie.js';
+import { agendaAJour, agendasPerimes, heuresPrises } from '../agenda/acces.js';
 import { propositions } from '../propositions/schema.js';
 import { propose } from '../propositions/service.js';
 import { nettoyerCorps } from '../prospection/redaction.js';
@@ -209,23 +209,27 @@ registerTool({
   },
 });
 
+// Proposer un créneau d'après un agenda trop ancien donnerait un rendez-vous déjà pris.
+export async function prochainesHeuresPrises(ctx: ToolCtx, maintenant: Date) {
+  const agenda = await agendaAJour(ctx.deps.db, ctx.instance, ctx.deps, { maintenant });
+  if (agenda.etat === 'erreur') throw new Error(agenda.erreur);
+  const vieux = await agendasPerimes(ctx.tx, maintenant);
+  if (vieux.length > 0)
+    throw new Error(
+      `Pas de créneau proposé : l’OS n’a pas pu relire l’agenda ${vieux.map((n) => `« ${n} »`).join(', ')} depuis plus d’une heure. S’il n’existe plus, il se décoche dans Paramètres > Connexions.`,
+    );
+  return heuresPrises(ctx.tx, {
+    du: maintenant,
+    au: new Date(maintenant.getTime() + 45 * 864e5),
+  });
+}
+
 // Créneaux libres selon les réglages de la routine quotidienne ; `mails` en demande pour plusieurs.
 async function creneauxDeLaRoutine(ctx: ToolCtx, executionId?: string, mails = 1): Promise<Date[]> {
   const agenda = await connexion(ctx, 'agenda', executionId);
   const p = paramsOf('quotidienne', (await getRoutine(ctx.tx, 'quotidienne')).params);
   const maintenant = new Date();
-  const calendriers = Array.isArray(agenda.reglages.calendriers)
-    ? (agenda.reglages.calendriers as string[])
-    : ['primary'];
-  const occupe =
-    agenda.fournisseur === 'fake'
-      ? []
-      : await freeBusy(
-          await google(ctx),
-          maintenant,
-          new Date(maintenant.getTime() + 45 * 864e5),
-          calendriers,
-        );
+  const occupe = agenda.fournisseur === 'fake' ? [] : await prochainesHeuresPrises(ctx, maintenant);
   return creneauxLibres(
     occupe,
     {

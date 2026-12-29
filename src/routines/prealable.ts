@@ -1,4 +1,5 @@
 import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
+import { AGENDAS } from '../agenda/acces.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { MESSAGERIES } from '../connecteurs/messagerie.js';
 import { connexions } from '../connexions/schema.js';
@@ -15,7 +16,7 @@ const FUSEAU = 'Europe/Paris';
 export type Connexion = 'messagerie' | 'agenda';
 export const FOURNISSEURS: Record<Connexion, string[]> = {
   messagerie: MESSAGERIES,
-  agenda: ['google-agenda'],
+  agenda: AGENDAS,
 };
 
 // Ce que l'espace n'a pas branché. Une connexion en erreur n'en fait pas partie : c'est une panne,

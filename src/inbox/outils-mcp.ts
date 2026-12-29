@@ -1,11 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { compteAgenda, evenements } from '../connecteurs/google/google.js';
+import { agendaAJour } from '../agenda/acces.js';
+import { adresseDuPilote, lireEvenements } from '../agenda/lecture.js';
 import { contactEmails, contacts, entreprises } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
 import { estCreneau } from '../pilotage/realisees.js';
-import { connexion, google, messagerie } from '../routines/outils-mcp.js';
+import { connexion, messagerie } from '../routines/outils-mcp.js';
 import {
   brouillonsAnciens,
   domaineDe,
@@ -308,17 +309,19 @@ registerTool({
     const maintenant = new Date();
     const plancher = new Date(maintenant.getTime() - 31 * 864e5);
     const debut = depuis ? new Date(depuis) : new Date(maintenant.getTime() - 3 * 864e5);
-    const calendriers = Array.isArray(c.reglages.calendriers)
-      ? (c.reglages.calendriers as string[])
-      : ['primary'];
-    const g = await google(ctx);
-    const liste = await evenements(g, debut < plancher ? plancher : debut, maintenant, calendriers);
+    const agenda = await agendaAJour(ctx.deps.db, ctx.instance, ctx.deps);
+    if (agenda.etat === 'erreur') throw new Error(agenda.erreur);
+    const liste = await lireEvenements(ctx.tx, {
+      du: debut < plancher ? plancher : debut,
+      au: maintenant,
+      agendas: 'suivis',
+    });
     // Sans ceux déjà écartés ou documentés dans l'OS : la routine ne les propose plus jamais.
     return sansRendezVousClos(
       ctx.tx,
       rendezVousExternes(
         liste,
-        domaineDe(await compteAgenda(g)),
+        domaineDe(await adresseDuPilote(ctx.tx)),
         await annuaire(ctx),
         maintenant,
         await creneauxDefinisRdv(

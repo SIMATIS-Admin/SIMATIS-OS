@@ -1,4 +1,4 @@
-// L'agenda tel que le cockpit le compte : Google, plus les rendez-vous créés dans l'OS que Google
+// L'agenda tel que le cockpit le compte : celui de Marc, plus les rendez-vous créés dans l'OS qu'il
 // n'a pas reçus (copie refusée, simulation, agenda non connecté). Le jour et la semaine lisent ici.
 import { and, eq, gt, inArray, like, lt, ne } from 'drizzle-orm';
 import type { Evenement } from '../connecteurs/google/google.js';
@@ -15,21 +15,21 @@ export async function agendaDuPilote(
   db: Executor,
   propre: Instance,
   perimetre: Instance[],
-  agenda: Parameters<typeof rendezVous>[1],
   deps: CockpitDeps,
-  debut: Date,
-  fin: Date,
+  { debut, fin, maintenant }: { debut: Date; fin: Date; maintenant: Date },
 ): Promise<
   Pick<Awaited<ReturnType<typeof rendezVous>>, 'rdv' | 'etat'> & {
     // Espace de chaque rendez-vous créé dans l'OS : sa fiche ne s'ouvre que là.
     espaces: Map<string, string>;
   }
 > {
-  const { rdv, etat } = await rendezVous(propre, agenda, deps, debut, fin, {
-    ...(deps.fetch ? { fetch: deps.fetch } : {}),
-    tempsDuPilote: true,
+  const { rdv, etat } = await rendezVous(db, propre, deps, {
+    debut,
+    fin,
+    maintenant,
+    pilote: true,
   });
-  // La copie Google porte l'identifiant de l'OS : déplacée à la main, c'est son heure qui compte.
+  // La copie dans l'agenda porte l'identifiant de l'OS : déplacée à la main, c'est son heure qui compte.
   const connus = new Set(rdv.map((e) => e.id));
   const copies = [...connus].filter((id) => id.startsWith('os:'));
   const espaces = new Map<string, string>();

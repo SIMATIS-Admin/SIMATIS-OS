@@ -517,8 +517,8 @@ export function Taches({ slug, commercial = false }: { slug: string; commercial?
       {data && data.rdvEtat !== 'ok' && mode !== 'tableau' && (
         <p className="small muted">
           {data.rdvEtat === 'non_configure'
-            ? 'Rendez-vous Google non branchés : connectez le compte dans Paramètres > Connexions.'
-            : 'Rendez-vous Google indisponibles pour le moment.'}
+            ? 'Agenda non branché : connectez-le dans Paramètres > Connexions.'
+            : 'L’agenda n’a pas pu être relu : des rendez-vous peuvent manquer.'}
         </p>
       )}
       {data &&

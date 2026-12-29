@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
+import { technique } from '../db/technique.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { boiteDe } from './boite.js';
@@ -87,14 +88,6 @@ export async function effacerBoite(db: Database, instance: Instance): Promise<vo
       );
     await tx.delete(mailBoites).where(eq(mailBoites.instanceId, currentInstance));
   });
-}
-
-// Le message d'une erreur de base cite les valeurs écrites, donc du contenu de mail : on n'en garde
-// que le type et le code.
-export function technique(erreur: unknown): string {
-  const e = erreur as { name?: string; code?: unknown; cause?: { code?: unknown } } | null;
-  const code = e?.code ?? e?.cause?.code;
-  return `${e?.name ?? 'Erreur'}${typeof code === 'string' ? ` ${code}` : ''}`;
 }
 
 async function unPassage(

@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { agendaAJour, AGENDAS } from '../agenda/acces.js';
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -185,6 +186,19 @@ export async function syncNow(
 ): Promise<SyncReport> {
   const instance = (await listInstances(db)).find((i) => i.slug === slug);
   if (!instance) throw new Error(`Instance inconnue ou archivée : ${slug}`);
+  const branchee = await withInstance(db, instance.id, async (tx) =>
+    tx
+      .select({ fournisseur: connexions.fournisseur })
+      .from(connexions)
+      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, kind))),
+  );
+  // Un agenda se copie à part, avec sa propre minuterie (startAgendas).
+  if (AGENDAS.includes(branchee[0]?.fournisseur ?? '')) {
+    const agenda = await agendaAJour(db, instance, deps, { force: true });
+    if (agenda.etat !== 'ok' || agenda.erreur)
+      throw new Error(agenda.etat === 'non_configure' ? 'Agenda non branché.' : agenda.erreur);
+    return { lus: 0, crees: 0, maj: 0, erreurs: [] };
+  }
   return syncConnexion(db, instance, kind, deps);
 }
 
@@ -199,7 +213,7 @@ export async function runSchedulerTick(
   for (const instance of await listInstances(db)) {
     const due = await withInstance(db, instance.id, async (tx) =>
       (await tx.select().from(connexions).where(eq(connexions.instanceId, currentInstance))).filter(
-        (c) => isDue(c, now),
+        (c) => !AGENDAS.includes(c.fournisseur) && isDue(c, now),
       ),
     );
     for (const connexion of due) {

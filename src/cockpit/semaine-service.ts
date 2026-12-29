@@ -49,7 +49,6 @@ import {
   CockpitRefuse,
   echeanceLe,
   espaceDuJour,
-  lectureLocale,
   mandatsDe,
   prenomDuPilote,
   rendreDates,
@@ -287,19 +286,14 @@ async function lire(
   const liste = await perimetre(db, propre);
   const mandats = mandatsDe(liste);
   const { heures } = objectifEffectif(propre.config.objectif);
-  const { agenda } = await lectureLocale(db, propre, aujourdhui);
   // Assez loin pour trouver le prochain jour travaillé, et jusqu'au bout de la semaine demandée.
   const fins = [decaler(aujourdhui, HORIZON_JOURS), ...(demande ? [decaler(demande, 7)] : [])];
   const debuts = [aujourdhui, ...(demande ? [demande] : [])];
-  const lecture = await agendaDuPilote(
-    db,
-    propre,
-    liste,
-    agenda,
-    deps,
-    zoned(debuts.sort()[0] ?? aujourdhui, '00:00', FUSEAU),
-    zoned(fins.sort().at(-1) ?? aujourdhui, '00:00', FUSEAU),
-  );
+  const lecture = await agendaDuPilote(db, propre, liste, deps, {
+    debut: zoned(debuts.sort()[0] ?? aujourdhui, '00:00', FUSEAU),
+    fin: zoned(fins.sort().at(-1) ?? aujourdhui, '00:00', FUSEAU),
+    maintenant,
+  });
   const prenom = prenomDuPilote(deps);
   const suivant = (jour: string) => prochainJourTravaille(jour, lecture.rdv, prenom);
   const lundi = demande ?? lundiDe(suivant(aujourdhui));

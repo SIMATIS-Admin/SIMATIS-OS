@@ -1,5 +1,7 @@
 import { and, eq, isNull, lte } from 'drizzle-orm';
-import { evenements, type Evenement, type GoogleOptions } from '../connecteurs/google/google.js';
+import { agendaAJour, type AccesAgenda, type EtatAgenda } from '../agenda/acces.js';
+import { lireEvenements } from '../agenda/lecture.js';
+import type { Evenement } from '../connecteurs/google/google.js';
 import { parseReglages } from '../connecteurs/hubspot/reglages.js';
 import { connexions } from '../connexions/schema.js';
 import { writeVia, type ConnexionDeps } from '../connexions/service.js';
@@ -12,7 +14,6 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
 import { avancerActionDeTache } from '../plan-action/taches.js';
-import { loadInstanceSecrets } from '../secrets.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import {
   compterRdvTenus,
@@ -25,35 +26,25 @@ import {
 
 const FUSEAU = 'Europe/Paris';
 
-// Meetings between two instants, from the instance's agenda (empty when it is not connected).
+// Meetings between two instants, from the OS's copy of the instance's agenda (empty when no agenda
+// is connected). `pilote` : son temps, copies des rendez-vous créés dans l'OS comprises.
 export async function rendezVous(
+  db: Executor,
   instance: Instance,
-  agenda: { fournisseur: string; reglages: Record<string, unknown> } | undefined,
-  deps: ConnexionDeps,
-  debut: Date,
-  fin: Date,
-  options: GoogleOptions = {},
-): Promise<{ rdv: Evenement[]; etat: 'ok' | 'non_configure' | 'erreur'; erreur?: string }> {
-  if (agenda?.fournisseur !== 'google-agenda') return { rdv: [], etat: 'non_configure' };
-  try {
-    const calendriers = Array.isArray(agenda.reglages.calendriers)
-      ? (agenda.reglages.calendriers as string[])
-      : ['primary'];
-    const rdv = await evenements(
-      { instance, secrets: await loadInstanceSecrets(deps.secretsDir, instance.slug) },
-      debut,
-      fin,
-      calendriers,
-      options,
-    );
-    return { rdv, etat: 'ok' };
-  } catch (error) {
-    return {
-      rdv: [],
-      etat: 'erreur',
-      erreur: error instanceof Error ? error.message : String(error),
-    };
-  }
+  deps: AccesAgenda,
+  {
+    debut,
+    fin,
+    maintenant,
+    pilote,
+  }: { debut: Date; fin: Date; maintenant?: Date; pilote?: boolean },
+): Promise<{ rdv: Evenement[]; etat: EtatAgenda['etat']; erreur?: string }> {
+  const lu = await agendaAJour(db, instance, deps, maintenant ? { maintenant } : {});
+  if (lu.etat === 'non_configure') return { rdv: [], etat: lu.etat };
+  const rdv = await withInstance(db, instance.id, (tx) =>
+    lireEvenements(tx, { du: debut, au: fin, agendas: 'suivis', ...(pilote ? { pilote } : {}) }),
+  );
+  return { rdv, etat: lu.etat, ...(lu.erreur ? { erreur: lu.erreur } : {}) };
 }
 
 // "Your day": counts of open tasks overdue and due today (Paris days), today's meetings,
@@ -104,16 +95,13 @@ export async function getBrief(
   }
 
   const crm = data.conn.find((c) => c.kind === 'crm');
-  const agenda = data.conn.find((c) => c.kind === 'agenda');
   const auj = jourDe(maintenant, FUSEAU);
   // One read covers both today's meetings and the 30 days of meetings held.
-  const { rdv, etat, erreur } = await rendezVous(
-    instance,
-    agenda,
-    deps,
-    zoned(decaler(auj, -29), '00:00', FUSEAU),
-    zoned(decaler(auj, 1), '00:00', FUSEAU),
-  );
+  const { rdv, etat, erreur } = await rendezVous(db, instance, deps, {
+    debut: zoned(decaler(auj, -29), '00:00', FUSEAU),
+    fin: zoned(decaler(auj, 1), '00:00', FUSEAU),
+    maintenant,
+  });
   return {
     source: crm?.fournisseur === 'hubspot' ? 'hubspot' : 'natif',
     aFaire: { retard, jour },

@@ -3,12 +3,9 @@ import type { SyncCtx } from '../../connexions/types.js';
 import { logEvent } from '../../journal/service.js';
 import { htmlEnTexte } from '../../mail/en-texte.js';
 import { adressesDe, estAutomatique } from '../envoi-automatique.js';
-import type { Intervalle } from './creneaux.js';
 import { accessToken, GoogleError, type FetchLike } from './oauth.js';
 
-// `tempsDuPilote` : lire l'agenda pour savoir quand le pilote est pris. Les copies des rendez-vous de
-// l'OS sont gardées, sous leur identifiant `os:`, et les invitations qu'il a déclinées écartées.
-export type GoogleOptions = { fetch?: FetchLike; tempsDuPilote?: boolean };
+export type GoogleOptions = { fetch?: FetchLike };
 
 export type Message = {
   id: string;
@@ -26,7 +23,7 @@ export type Message = {
 };
 
 export const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const CALENDAR = 'https://www.googleapis.com/calendar/v3';
+export const CALENDAR = 'https://www.googleapis.com/calendar/v3';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const DOCS = 'https://docs.googleapis.com/v1/documents';
@@ -521,27 +518,6 @@ export async function texteDuFil(
   );
 }
 
-// Busy periods of the instance's calendars (to propose free slots, never to read the meetings).
-export async function freeBusy(
-  ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
-  debut: Date,
-  fin: Date,
-  calendriers: string[] = ['primary'],
-  options: GoogleOptions = {},
-): Promise<Intervalle[]> {
-  const result = await googleApi(ctx, options).request<{
-    calendars: Record<string, { busy?: { start: string; end: string }[] }>;
-  }>('POST', `${CALENDAR}/freeBusy`, {
-    timeMin: debut.toISOString(),
-    timeMax: fin.toISOString(),
-    timeZone: 'Europe/Paris',
-    items: calendriers.map((id) => ({ id })),
-  });
-  return Object.values(result.calendars).flatMap((c) =>
-    (c.busy ?? []).map((b) => ({ debut: new Date(b.start), fin: new Date(b.end) })),
-  );
-}
-
 export type Evenement = {
   id: string;
   debut: Date;
@@ -564,7 +540,7 @@ export type Evenement = {
 };
 
 // Google Agenda's fixed event palette (colorId 1 to 11), so a meeting keeps its Google colour.
-const COULEURS_EVENEMENT: Record<string, string> = {
+export const COULEURS_EVENEMENT: Record<string, string> = {
   '1': '#7986cb',
   '2': '#33b679',
   '3': '#8e24aa',
@@ -579,7 +555,7 @@ const COULEURS_EVENEMENT: Record<string, string> = {
 };
 
 // Marks the Google copy of a meeting created in the OS, so reading the agenda can skip it.
-const CLE_RDV_OS = 'simatisOs';
+export const CLE_RDV_OS = 'simatisOs';
 
 export type EcritureAgenda = {
   // `lienVisio` n'apparaît que si une visio a été demandée.
@@ -651,82 +627,6 @@ export async function creerEvenement(
     },
     simulation: false,
   };
-}
-
-// Meetings between two dates (brief, Rendez-vous screen).
-export async function evenements(
-  ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
-  debut: Date,
-  fin: Date,
-  calendriers: string[] = ['primary'],
-  options: GoogleOptions = {},
-): Promise<Evenement[]> {
-  const api = googleApi(ctx, options);
-  const out: Evenement[] = [];
-  for (const id of calendriers) {
-    // Google pages its answer: a busy month exceeds one page, so follow nextPageToken.
-    let pageToken: string | undefined;
-    do {
-      const page = await api.request<{
-        nextPageToken?: string;
-        items?: {
-          id?: string;
-          summary?: string;
-          location?: string;
-          htmlLink?: string;
-          colorId?: string;
-          recurringEventId?: string;
-          hangoutLink?: string;
-          conferenceData?: { entryPoints?: { uri?: string }[] };
-          extendedProperties?: { private?: Record<string, string> };
-          attendees?: { email?: string; self?: boolean; responseStatus?: string }[];
-          start?: { dateTime?: string; date?: string };
-          end?: { dateTime?: string; date?: string };
-        }[];
-      }>(
-        'GET',
-        `${CALENDAR}/calendars/${encodeURIComponent(id)}/events?${new URLSearchParams({
-          timeMin: debut.toISOString(),
-          timeMax: fin.toISOString(),
-          singleEvents: 'true',
-          orderBy: 'startTime',
-          maxResults: '250',
-          ...(pageToken ? { pageToken } : {}),
-        }).toString()}`,
-      );
-      for (const e of page.items ?? []) {
-        // The copy of a meeting created in the OS: the OS already lists it under its own id.
-        const idOs = e.extendedProperties?.private?.[CLE_RDV_OS];
-        if (idOs && !options.tempsDuPilote) continue;
-        if (
-          options.tempsDuPilote &&
-          e.attendees?.some((a) => a.self && a.responseStatus === 'declined')
-        )
-          continue;
-        const start = e.start?.dateTime ?? e.start?.date;
-        const end = e.end?.dateTime ?? e.end?.date;
-        if (!start || !end) continue;
-        out.push({
-          id: idOs ?? e.id ?? `${id}:${start}`,
-          participants: (e.attendees ?? [])
-            .filter((a) => !a.self && a.email)
-            .map((a) => (a.email ?? '').toLowerCase()),
-          debut: new Date(start),
-          fin: new Date(end),
-          titre: e.summary ?? '(sans titre)',
-          lieu: e.location ?? null,
-          journee: !e.start?.dateTime,
-          agenda: id,
-          couleur: COULEURS_EVENEMENT[e.colorId ?? ''] ?? null,
-          lien: e.htmlLink ?? null,
-          recurrent: !!e.recurringEventId,
-          visio: !!e.hangoutLink || !!e.conferenceData?.entryPoints?.length,
-        });
-      }
-      pageToken = page.nextPageToken;
-    } while (pageToken);
-  }
-  return out.sort((a, b) => a.debut.getTime() - b.debut.getTime());
 }
 
 type Headers = { name: string; value: string }[] | undefined;
@@ -875,58 +775,6 @@ export async function brouillons(
       date: header(headers, 'Date'),
     });
   }
-  return out;
-}
-
-export type AgendaDisponible = {
-  id: string;
-  nom: string;
-  principal: boolean;
-  // reader, writer or owner: a calendar the account can only read is still shown.
-  role: string;
-  couleur: string | null;
-};
-
-// Every calendar the Google account can see: its own, the ones shared with it, the ones it
-// subscribes to (KAIROS, OID…). The id is what the reading settings keep.
-export async function agendasDisponibles(
-  ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
-  options: GoogleOptions = {},
-): Promise<AgendaDisponible[]> {
-  const api = googleApi(ctx, options);
-  const out: AgendaDisponible[] = [];
-  let pageToken: string | undefined;
-  do {
-    const page = await api.request<{
-      nextPageToken?: string;
-      items?: {
-        id?: string;
-        summary?: string;
-        summaryOverride?: string;
-        primary?: boolean;
-        accessRole?: string;
-        backgroundColor?: string;
-      }[];
-    }>(
-      'GET',
-      `${CALENDAR}/users/me/calendarList?${new URLSearchParams({
-        minAccessRole: 'reader',
-        maxResults: '250',
-        ...(pageToken ? { pageToken } : {}),
-      }).toString()}`,
-    );
-    for (const c of page.items ?? []) {
-      if (!c.id) continue;
-      out.push({
-        id: c.id,
-        nom: c.summaryOverride ?? c.summary ?? c.id,
-        principal: c.primary === true,
-        role: c.accessRole ?? 'reader',
-        couleur: c.backgroundColor ?? null,
-      });
-    }
-    pageToken = page.nextPageToken;
-  } while (pageToken);
   return out;
 }
 
