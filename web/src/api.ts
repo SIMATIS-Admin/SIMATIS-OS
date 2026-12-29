@@ -1525,6 +1525,7 @@ export type Preparation = {
 // Les agendas de l'instance, tels que l'OS les a copiés. `suivi` : il compte dans les rendez-vous.
 export type AgendaOs = {
   id: string;
+  fournisseur: 'google' | 'infomaniak' | 'lien' | 'os';
   sorte: 'moi' | 'relie' | 'os';
   nom: string;
   nomOrigine: string | null;

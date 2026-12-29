@@ -1,5 +1,5 @@
 import { GoogleError } from '../connecteurs/google/oauth.js';
-import { technique } from '../messages/passage.js';
+import { technique } from '../db/technique.js';
 import { DavError } from './dav.js';
 
 // Une panne dont le message est écrit pour Marc.

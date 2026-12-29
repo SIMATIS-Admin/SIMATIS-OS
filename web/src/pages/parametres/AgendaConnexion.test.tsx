@@ -6,6 +6,7 @@ import { AgendaConnexion, ChoixAgenda } from './AgendaConnexion.js';
 
 const agenda = (id: string, plus: Partial<AgendaOs> = {}): AgendaOs => ({
   id,
+  fournisseur: 'google',
   sorte: 'moi',
   nom: `Agenda ${id}`,
   nomOrigine: null,
@@ -121,6 +122,35 @@ describe('Paramètres > Connexions > Agenda', () => {
       derniereErreur: 'Infomaniak refuse.',
     });
     expect(await screen.findByText(/Dernière lecture : Infomaniak refuse\./)).toBeTruthy();
+  });
+
+  it('pendant le changement, seuls les agendas du nouveau fournisseur se cochent', async () => {
+    liste.push(agenda('copie', { nom: 'Copie Google', fournisseur: 'infomaniak', suivi: true }));
+    etat = { passage: { vers: 'infomaniak', restants: [], total: 40, repris: 3 } };
+    montrer({ fournisseur: 'infomaniak-agenda' });
+    await screen.findByLabelText(/Copie Google/);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  });
+
+  it('date de lecture : celle de la liste affichée, pas celle d’avant', async () => {
+    etat = { releveLe: new Date().toISOString() };
+    montrer({ derniereSynchro: null });
+    expect(await screen.findByText(/Relu à l’instant|Relu à l'instant/)).toBeTruthy();
+    cleanup();
+    etat = { etat: 'erreur', releveLe: null, erreur: 'Google 503' };
+    montrer({ derniereSynchro: null });
+    expect(await screen.findByText(/Pas encore lu/)).toBeTruthy();
+  });
+
+  it('revenu à Google, le formulaire d’Infomaniak est refermé', async () => {
+    const { rerender } = montrer();
+    fireEvent.click(await screen.findByRole('button', { name: 'Passer à l’agenda Infomaniak' }));
+    expect(screen.getByLabelText(/Mot de passe d’application/)).toBeTruthy();
+    for (const fournisseur of ['infomaniak-agenda', 'google-agenda'])
+      rerender(
+        <AgendaConnexion slug="pilote" c={connexion({ fournisseur })} onChange={onChange} />,
+      );
+    expect(screen.queryByLabelText(/Mot de passe d’application/)).toBeNull();
   });
 
   it('copie presque vide : explique, et ne passe que si Marc confirme', async () => {
