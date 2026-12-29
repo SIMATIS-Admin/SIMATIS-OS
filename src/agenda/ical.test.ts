@@ -596,10 +596,14 @@ describe('invitation', () => {
   it('une seule date d’une série, changée ou non', () => {
     const serie = neuf({ repetition: { rythme: 'semaine', jusquau: null } });
     const occurrence = '2027-01-12T09:00:00.000Z';
-    const deplacee = changer(serie, { occurrence }, {
-      debut: '2027-01-13T14:00:00.000Z',
-      fin: '2027-01-13T15:00:00.000Z',
-    });
+    const deplacee = changer(
+      serie,
+      { occurrence },
+      {
+        debut: '2027-01-13T14:00:00.000Z',
+        fin: '2027-01-13T15:00:00.000Z',
+      },
+    );
     for (const [ics, debut] of [
       [serie, occurrence],
       [deplacee, '2027-01-13T14:00:00.000Z'],
@@ -625,10 +629,7 @@ describe('pourGoogle', () => {
       'u1@essai',
       saisie(),
       depuis({
-        regles: [
-          'RRULE:FREQ=WEEKLY;BYDAY=TU',
-          'EXDATE;TZID=America/New_York:20270119T040000',
-        ],
+        regles: ['RRULE:FREQ=WEEKLY;BYDAY=TU', 'EXDATE;TZID=America/New_York:20270119T040000'],
       }),
     );
     expect(pourGoogle(source)).toEqual({
