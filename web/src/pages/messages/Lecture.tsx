@@ -30,6 +30,7 @@ import { adresseMail } from './onglets.js';
 import { Ecrit } from './redaction/Ecrit.js';
 import { gardienDe } from './redaction/gardien.js';
 import { estVide } from './redaction/nettoyer.js';
+import { RdvConfirme } from './RdvConfirme.js';
 import { Redaction } from './redaction/Redaction.js';
 import { seModifie, type Envois } from './redaction/useEnvois.js';
 import { sansContenu } from './redaction/useRedaction.js';
@@ -59,6 +60,9 @@ type Props = {
   onFiltrer: (de: string) => void;
   onSuivante: () => void;
   onChange: () => void;
+  onInviter: () => void;
+  // La fenêtre d'invitation s'ouvre.
+  invite: boolean;
 };
 // Conversations restantes à partir desquelles la suite de la liste se charge.
 const AVANCE = 3;
@@ -80,6 +84,8 @@ export function Lecture({
   onFiltrer,
   onSuivante,
   onChange,
+  onInviter,
+  invite,
 }: Props) {
   const [lue, setLue] = useState<ConversationMail | null>(null);
   const [echec, setEchec] = useState<'absente' | 'panne' | null>(null);
@@ -447,6 +453,7 @@ export function Lecture({
     </button>
   );
   const attend = lue.attendReponse && !retiree;
+  const confirme = retiree ? null : lue.confirme;
   const maintenant = new Date();
   return (
     <>
@@ -524,6 +531,9 @@ export function Lecture({
                 onFermer={quitter}
               />
             )}
+            {confirme && (
+              <RdvConfirme slug={slug} c={confirme} occupe={invite} onCreer={onInviter} />
+            )}
             <div className="mails-actions">
               {!ouverte && laissee && (
                 <button
@@ -538,9 +548,21 @@ export function Lecture({
               )}
               {!ouverte && cible && (
                 <>
-                  {bouton('repondre', 'Répondre', 'repondre', 'R', attend && !laissee)}
+                  {bouton(
+                    'repondre',
+                    'Répondre',
+                    'repondre',
+                    'R',
+                    attend && !laissee && (!confirme || confirme.cree !== null),
+                  )}
                   {plusieurs && bouton('tous', 'Répondre à tous', 'repondreTous', 'A')}
                   {bouton('transferer', 'Transférer', 'transferer', 'F')}
+                  {lue.contact.etat !== 'aucun' && (!confirme || confirme.cree) && (
+                    <button type="button" className="btn" disabled={invite} onClick={onInviter}>
+                      <Icon name="camera" />
+                      Visio
+                    </button>
+                  )}
                 </>
               )}
               {lien && messages.some((m) => m.brouillon) && (

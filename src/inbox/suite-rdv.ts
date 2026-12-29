@@ -195,7 +195,7 @@ export async function appliquerSuite(
     );
     const eventId =
       deja?.eventId ??
-      (await creerRendezVousOs(db, instance, { titre, debut, dureeMinutes: 60 })).id;
+      (await creerRendezVousOs(db, instance, { titre, debut, dureeMinutes: 60 }, deps)).id;
     if (contactId) await lierRdv(db, instance, eventId, 'contact', contactId);
     if (entrepriseId) await lierRdv(db, instance, eventId, 'entreprise', entrepriseId);
   }

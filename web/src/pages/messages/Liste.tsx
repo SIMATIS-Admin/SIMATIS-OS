@@ -100,6 +100,12 @@ function Ligne({
           <b>{objetDe(l)}</b> <span>{l.extrait}</span>
         </span>
         <span className="mails-marques">
+          {l.aCreer && (
+            <span className="mails-note a-creer">
+              <Icon name="camera" />
+              Visio à créer
+            </span>
+          )}
           {reponse && (
             <span className={`mails-note ${reponse}`}>
               {reponse === 'prete' ? 'Réponse prête' : 'Brouillon'}

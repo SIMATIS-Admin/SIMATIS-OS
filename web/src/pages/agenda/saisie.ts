@@ -31,6 +31,10 @@ export type Depart = {
   duree?: number | undefined;
   agendaId?: string | undefined;
   nature?: Nature | undefined;
+  // Ce qu'un mail ou une fiche apprend déjà.
+  invites?: Saisie['invites'] | undefined;
+  confirme?: Courrier['confirme'];
+  reponse?: Courrier['reponse'];
 };
 
 const BALISE = /<\/?[a-z][^>]*>/i;
@@ -52,7 +56,7 @@ export const nouvelleSaisie = (genre: Saisie['genre'], depart: Depart): Saisie =
   genre,
   agendaId: depart.agendaId ?? null,
   titre: '',
-  invites: [],
+  invites: depart.invites ?? [],
   jour: depart.jour,
   de: depart.de,
   duree: depart.duree ?? 60,
@@ -63,7 +67,7 @@ export const nouvelleSaisie = (genre: Saisie['genre'], depart: Depart): Saisie =
   lienVisio: '',
   description: '',
   rappelMin: genre === 'creneau' ? null : RAPPEL,
-  courrier: genre === 'creneau' ? null : nouveauCourrier(depart.nature ?? 'rdv'),
+  courrier: genre === 'creneau' ? null : nouveauCourrier(depart.nature ?? 'rdv', depart),
 });
 
 export function saisieDe(f: FicheEvenement): Saisie {

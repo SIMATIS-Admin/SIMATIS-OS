@@ -1,7 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
-import { agendaFictif, fausseSource } from '../../test/evenement-fictif.js';
+import { agendaFictif, evenementFictif, fausseSource } from '../../test/evenement-fictif.js';
+import { oublierReleves } from '../../test/google-agenda.js';
 import { messageFictif } from '../../test/message-fictif.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
@@ -346,31 +347,56 @@ describe('Gestes sur l’agenda', () => {
     expect(await lignes()).toMatchObject([{ id: d.id, eventId, debut: dans(6) }]);
   });
 
-  it('créé ailleurs dans l’OS (visio, Inbox) : dans l’agenda Infomaniak aussitôt', async () => {
-    const nouveau = (realWrites = true) =>
-      creerRendezVousOs(
-        t.app.db,
-        siege,
-        {
-          titre: 'Point visio',
-          debut: DEBUT.toISOString(),
-          dureeMinutes: 45,
-          invites: [LEA.adresse],
-        },
-        { realWrites, ...acces() },
-      );
-    const r = await nouveau();
-    // Personne n'a été prévenu, et aucun lien n'existe : l'écran ne doit pas dire l'inverse.
-    expect(r.google).toBe('sans_invitation');
-    expect(await lignes()).toMatchObject([
-      { eventId: r.id, agenda: 'Marc', titre: 'Point visio', invites: [{ adresse: LEA.adresse }] },
-    ]);
-    expect((await nouveau(false)).google).toBe('simulation');
-    f.source.creer = () => Promise.reject(new GoogleError('Panne', 503));
-    expect((await nouveau()).google).toBe('erreur');
-    expect(await lignes()).toHaveLength(1);
-    // Le rendez-vous, lui, n'est jamais perdu.
-    expect(await tx((x) => x.$count(rendezVous))).toBe(3);
+  it.each(['infomaniak', 'google'] as const)(
+    'créé ailleurs dans l’OS (Inbox, proposition) : dans l’agenda aussitôt, chez %s',
+    async (chez) => {
+      if (chez === 'google') {
+        const { agendas: lus } = f.etat;
+        f = fausseSource('google');
+        f.etat.agendas = lus;
+        await tx((x) =>
+          configureConnexion(x, { kind: 'agenda', fournisseur: 'google-agenda', reglages: {} }),
+        );
+        await t.owner.db.delete(agendas);
+        await oublierReleves(t.owner.db);
+        await agendaAJour(t.app.db, siege, acces());
+        f.source.creer = (_agenda, { titre, debut }, { id, idOs }) =>
+          Promise.resolve({
+            uid: `${id}@google.com`,
+            lecture: {
+              evenements: [evenementFictif(id, { titre, debut: new Date(debut), idOs })],
+              partiel: true,
+            },
+            invitation: () => '',
+            defaire: () => Promise.reject(new Error('Rien à défaire ici')),
+          });
+      }
+      const nouveau = (realWrites = true) =>
+        creerRendezVousOs(
+          t.app.db,
+          siege,
+          { titre: 'Point fictif', debut: DEBUT.toISOString(), dureeMinutes: 45 },
+          { realWrites, ...acces() },
+        );
+      const r = await nouveau();
+      expect(r.copie).toBe('ok');
+      expect(await lignes()).toMatchObject([
+        { eventId: r.id, agenda: 'Marc', titre: 'Point fictif' },
+      ]);
+      expect((await nouveau(false)).copie).toBe('simulation');
+      f.source.creer = () => Promise.reject(new GoogleError('Panne', 503));
+      expect((await nouveau()).copie).toBe('erreur');
+      expect(await lignes()).toHaveLength(1);
+      // Le rendez-vous, lui, n'est jamais perdu.
+      expect(await tx((x) => x.$count(rendezVous))).toBe(3);
+    },
+  );
+  it('sans agenda branché, un rendez-vous créé ailleurs reste dans l’OS', async () => {
+    await t.owner.db.delete(connexions);
+    const saisi = { titre: 'Point fictif', debut: DEBUT.toISOString(), dureeMinutes: 45 };
+    const r = await creerRendezVousOs(t.app.db, siege, saisi, { realWrites: true, ...acces() });
+    expect(r).toMatchObject({ copie: 'indisponible' });
+    expect(f.fichiers.size).toBe(0);
   });
 
   const ecran = () => {

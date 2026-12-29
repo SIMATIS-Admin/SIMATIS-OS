@@ -29,6 +29,8 @@ export type LigneMail = {
   corbeille: boolean;
   // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
   attente: string | null;
+  // L'heure qu'un client a confirmée, tant que le rendez-vous n'est pas dans l'agenda.
+  aCreer: string | null;
   pieces: boolean;
   libelles: string[];
 };
@@ -69,10 +71,20 @@ export type MessageMail = {
   tronque: boolean;
   pieces: { id: string; nom: string; type: string; taille: number; integree: boolean }[];
 };
+// Un client a donné son heure (src/messages/rdv-confirme.ts).
+export type RdvConfirme = {
+  debut: string;
+  qui: string;
+  // Ce que Marc a déjà à cette heure-là ; `libre` : rien, d'après son agenda.
+  pris: string | null;
+  libre: boolean;
+  cree: { debut: string; visio: boolean; lien: 'envoye' | 'part' | 'non' } | null;
+};
 export type ConversationMail = {
   ligne: LigneMail;
   messages: MessageMail[];
   attendReponse: boolean;
+  confirme: RdvConfirme | null;
   // Vers Gmail, tant que la boîte y est.
   lien: string | null;
   contact: ContactConversation;

@@ -99,6 +99,8 @@ const ecran = (tour = 0) => (
     onFiltrer={() => undefined}
     onSuivante={() => undefined}
     onChange={() => undefined}
+    onInviter={() => undefined}
+    invite={false}
   />
 );
 const largeur = (large: boolean) =>

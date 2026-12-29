@@ -7,9 +7,7 @@ import {
   gte,
   inArray,
   isNull,
-  lt,
   lte,
-  ne,
   not,
   notExists,
   or,
@@ -25,6 +23,7 @@ import { agendaPrincipal, mesAdresses } from './ecrivain.js';
 import { empreinte } from './empreinte.js';
 import { PARIS } from './fuseau.js';
 import { lireIcs, lireInvitation } from './ical.js';
+import { prisDe } from './prises.js';
 import {
   agendaEvenements,
   agendaInvitations,
@@ -304,31 +303,6 @@ export type VueInvitation = {
   libre: boolean;
 };
 
-// Le même calcul d'heures prises que l'agenda, avec le nom de ce qui gêne.
-async function conflitDe(tx: Tx, uid: string, { debut, fin }: EvenementLu): Promise<string | null> {
-  const e = agendaEvenements;
-  const [autre] = await tx
-    .select({ titre: e.titre })
-    .from(e)
-    .innerJoin(agendas, eq(agendas.id, e.agendaId))
-    .where(
-      and(
-        eq(e.instanceId, currentInstance),
-        eq(agendas.suivi, true),
-        isNull(agendas.supprimeLe),
-        isNull(e.supprimeLe),
-        eq(e.occupe, true),
-        or(isNull(e.maReponse), ne(e.maReponse, 'non')),
-        ne(e.uid, uid),
-        gt(e.fin, debut),
-        lt(e.debut, fin),
-      ),
-    )
-    .orderBy(asc(e.debut))
-    .limit(1);
-  return autre ? autre.titre || 'un rendez-vous' : null;
-}
-
 export async function vueInvitation(
   tx: Tx,
   messageId: string,
@@ -340,7 +314,7 @@ export async function vueInvitation(
   const date = (d: Date) => (e.journee ? jourDe(d, PARIS) : d.toISOString());
   // Une journée entière recouvre tout : dire ce qu'elle gêne n'aiderait pas.
   const aDire = lue.methode === 'REQUEST' && lue.etat === 'ouverte' && !e.journee;
-  const conflit = aDire ? await conflitDe(tx, e.uid, attendu) : null;
+  const conflit = aDire ? await prisDe(tx, attendu, e.uid) : null;
   return {
     methode: lue.methode,
     etat: lue.etat,

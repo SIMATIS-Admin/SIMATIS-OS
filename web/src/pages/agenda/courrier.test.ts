@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   alertes,
   ecrireTexte,
+  heureReprise,
   objetDuMail,
   regler,
   texteDuMail,
@@ -129,4 +130,44 @@ it('un formulaire à peine ouvert n’est pas une saisie commencée', () => {
   expect(estCommencee(regler(visio(), {}, { theme: 'Point' }))).toBe(true);
   expect(estCommencee(ecrireTexte(visio(), 'Bonjour'))).toBe(true);
   expect(estCommencee(avecClaire())).toBe(true);
+});
+
+it('en réponse à un mail : son objet, son auteur, et l’heure qu’il a confirmée', () => {
+  const dix = { jour: '2027-01-07', de: 600, journee: false };
+  const s = regler(
+    nouvelleSaisie('rdv', {
+      jour: dix.jour,
+      de: dix.de,
+      nature: 'visio',
+      invites: [CLAIRE],
+      confirme: dix,
+      reponse: { messageId: 'm1', objet: 'Re: Étude du site', a: [CLAIRE.adresse] },
+    }),
+    {},
+    { connus: CONNUS },
+  );
+  expect(s.invites).toEqual([CLAIRE]);
+  expect(objetDuMail(s)).toBe('Re: Étude du site');
+  expect(objetDuMail(regler(s, {}, { objet: 'À ma façon' }))).toBe('À ma façon');
+  expect(texteDuMail(s)).toContain('Comme convenu ensemble');
+  expect(heureReprise(s)).toBeNull();
+
+  const plusTard = regler(s, { de: 660 });
+  expect(texteDuMail(plusTard)).toContain('Je vous propose plutôt le jeudi 7 janvier à 11 h');
+  expect(heureReprise(plusTard)).toEqual({
+    texte: 'Claire avait confirmé jeudi 7 janvier à 10 h. Le mail propose donc le nouvel horaire.',
+    nom: 'Reprendre 10\u00a0h',
+    saisie: expect.objectContaining({ jour: '2027-01-07', de: 600 }) as unknown,
+  });
+  // Marc a dit que ce nouvel horaire est convenu : le mail ne propose plus rien.
+  expect(heureReprise(regler(plusTard, {}, { convenu: true }))?.texte).toBe(
+    'Claire avait confirmé jeudi 7 janvier à 10 h.',
+  );
+  expect(heureReprise(regler(plusTard, { jour: '2027-01-08' }))?.nom).toBe(
+    'Reprendre jeudi 7 janvier à 10 h',
+  );
+  // Quelqu'un d'autre est invité : l'heure confirmée reste celle du mail.
+  expect(heureReprise(regler(plusTard, { invites: [CLAIRE, HUGO] }))?.texte).toMatch(
+    /^Votre client avait confirmé/,
+  );
 });

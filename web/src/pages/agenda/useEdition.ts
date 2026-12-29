@@ -23,6 +23,8 @@ import { jourDit, quandDit } from './temps.js';
 import type { useGestes } from './useGestes.js';
 
 export type Edition = {
+  // Ce qui retrouve une saisie laissée en plan : le rendez-vous modifié, ou d'où vient la création.
+  cle: string;
   // Celui du formulaire, et du rendez-vous qu'il crée : l'envoyer deux fois n'en crée qu'un.
   id: string;
   // Ce dont le formulaire part, et ce qu'il montre en s'ouvrant.
@@ -34,7 +36,9 @@ export type Edition = {
 };
 // `ferme` : ce qui se dit quand le formulaire n'est plus là pour montrer le refus.
 type Echec = { texte: string; ferme?: string };
-const cleDe = ({ modifie, base }: Edition) => modifie?.id ?? base.genre;
+// Rien n'a bougé depuis l'ouverture : il n'y a rien à garder.
+const sansConnus = (s: Saisie) =>
+  JSON.stringify({ ...s, courrier: s.courrier && { ...s.courrier, connus: null } });
 
 // Le formulaire ouvert, et les saisies fermées avant d'avoir été enregistrées.
 export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<typeof useGestes>) {
@@ -46,27 +50,34 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
 
   const garder = (e: Edition, s: Saisie) => {
     // Une création se garde entière : son mail parle de l'heure qu'elle avait.
-    const change = e.modifie ? retouches(e.base, s) : estCommencee(s) ? s : {};
-    if (Object.keys(change).length === 0) brouillons.current.delete(cleDe(e));
-    else brouillons.current.set(cleDe(e), change);
+    const commencee = estCommencee(s) && sansConnus(s) !== sansConnus(e.base);
+    const change = e.modifie ? retouches(e.base, s) : commencee ? s : {};
+    if (Object.keys(change).length === 0) brouillons.current.delete(e.cle);
+    else brouillons.current.set(e.cle, change);
   };
   const ouvrir = (
     cle: string,
     base: Saisie,
-    modifie?: Edition['modifie'],
-    nature?: Depart['nature'],
+    { modifie, depart }: { modifie?: Edition['modifie']; depart?: Depart } = {},
   ) => {
     const avant = brouillons.current.get(cle);
     // « La reprendre » n'a plus rien à reprendre.
     dire((f) => (f?.mot ? null : f));
     const saisie = { ...base, ...avant };
-    // À une création, c'est l'heure qu'on vient de choisir qui compte.
+    // Dans l'agenda, c'est l'heure et la nature qu'on vient de choisir qui comptent. Depuis un mail,
+    // c'est ce que ce mail dit maintenant.
     const { jour, jourFin, de, duree, agendaId } = base;
-    const horaire = { jour, jourFin, de, duree, agendaId };
+    const { nature } = depart ?? {};
+    const { confirme = null, reponse = null } = base.courrier ?? {};
+    const refaite = (): Saisie =>
+      cle === base.genre
+        ? regler(saisie, { jour, jourFin, de, duree, agendaId }, nature ? { nature } : {})
+        : regler(saisie, {}, { confirme, reponse });
     setEdition({
+      cle,
       id: nouvelId(),
       base,
-      saisie: modifie ? saisie : regler(saisie, horaire, nature ? { nature } : {}),
+      saisie: modifie ? saisie : refaite(),
       reprise: avant !== undefined,
       ...(modifie ? { modifie } : {}),
     });
@@ -75,8 +86,8 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
   // La même saisie, pour un autre rendez-vous.
   const reprendre = (e: Edition, s: Saisie) => {
     if (ouverte.current) return garder(e, s);
-    brouillons.current.delete(cleDe(e));
-    setEdition({ id: nouvelId(), base: e.base, saisie: s, reprise: true });
+    brouillons.current.delete(e.cle);
+    setEdition({ cle: e.cle, id: nouvelId(), base: e.base, saisie: s, reprise: true });
   };
 
   // `mail` absent : l'OS demandera s'il faut prévenir. Null : non.
@@ -131,13 +142,14 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
 
   return {
     edition,
-    nouveau: (genre: Saisie['genre'], depart: Depart) =>
-      ouvrir(genre, nouvelleSaisie(genre, depart), undefined, depart.nature),
+    // `cle` : d'où l'on invite, hors de l'agenda.
+    nouveau: (genre: Saisie['genre'], depart: Depart, cle: string = genre) =>
+      ouvrir(cle, nouvelleSaisie(genre, depart), { depart }),
     modifier: (f: FicheEvenement) =>
-      ouvrir(f.id, saisieDe(f), { id: f.id, version: f.version, serie: f.serie }),
+      ouvrir(f.id, saisieDe(f), { modifie: { id: f.id, version: f.version, serie: f.serie } }),
     vider: () => {
       if (!edition) return;
-      brouillons.current.delete(cleDe(edition));
+      brouillons.current.delete(edition.cle);
       setEdition({ ...edition, id: nouvelId(), saisie: edition.base, reprise: false });
     },
     fermer: (s: Saisie) => {
@@ -162,16 +174,17 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
       mail?: MailInvitation | null,
     ): Promise<string | null> => {
       const e = edition!;
-      brouillons.current.delete(cleDe(e));
+      brouillons.current.delete(e.cle);
       partis.current.add(e.id);
       const refus = await envoyer(e, s, portee, mail);
       partis.current.delete(e.id);
       if (refus === null) setEdition((o) => (o?.id === e.id ? null : o));
       else if (ouverte.current?.id !== e.id) {
-        if (!brouillons.current.has(cleDe(e))) garder(e, s);
+        if (!brouillons.current.has(e.cle)) garder(e, s);
         const { titre } = versEvenement(s);
         const quoi = refus.ferme ?? `« ${titre} » n’est pas enregistré. ${refus.texte}`;
-        const retour = e.modifie ? 'quand vous le modifierez' : 'avec le bouton Créer';
+        const bouton = e.cle === s.genre ? 'Créer' : 'Visio';
+        const retour = e.modifie ? 'quand vous le modifierez' : `avec le bouton ${bouton}`;
         dire({ texte: '', refus: `${quoi} Votre saisie reviendra ${retour}.` });
       }
       return refus?.texte ?? null;

@@ -2,6 +2,7 @@ import {
   convenuATort,
   dateFausse,
   demandeAccord,
+  estConvenu,
   objet,
   quandDit,
   rediger,
@@ -13,7 +14,7 @@ import { titreVisio } from '../../../../src/visio/nomenclature.js';
 import { nouvelleSalle } from '../../../../src/visio/salle.js';
 import type { InvitesConnus } from '../../agenda.js';
 import type { Saisie } from './saisie.js';
-import { instantDe } from './temps.js';
+import { heureDite, instantDe } from './temps.js';
 
 export type Connus = InvitesConnus;
 export type Nature = Invitation['nature'];
@@ -24,6 +25,8 @@ export type Courrier = {
   // Null : l'OS juge d'après l'heure que le client avait donnée.
   convenu: boolean | null;
   confirme: Quand | null;
+  // Le mail reçu auquel l'invitation répond, et à qui.
+  reponse: { messageId: string; objet: string; a: string[] } | null;
   accord: boolean;
   // Vide ou null : l'OS l'écrit d'après les réglages.
   objet: string;
@@ -36,11 +39,15 @@ export type Courrier = {
 
 export const RAPPEL = 30;
 
-export const nouveauCourrier = (nature: Nature): Courrier => ({
+export const nouveauCourrier = (
+  nature: Nature,
+  { confirme = null, reponse = null }: Partial<Pick<Courrier, 'confirme' | 'reponse'>> = {},
+): Courrier => ({
   nature,
   theme: '',
   convenu: null,
-  confirme: null,
+  confirme,
+  reponse,
   accord: true,
   objet: '',
   texte: null,
@@ -79,7 +86,13 @@ export function invitationDe(s: Saisie): Invitation {
     accord: c.accord,
   };
 }
-export const objetDuMail = (s: Saisie) => s.courrier!.objet.trim() || objet(invitationDe(s));
+// À quelqu'un d'autre, le mail part seul : la conversation ne le regarde pas.
+export function reponseDe(s: Saisie): Courrier['reponse'] {
+  const r = s.courrier?.reponse;
+  return r && s.invites.some((i) => r.a.includes(i.adresse.toLowerCase())) ? r : null;
+}
+export const objetDuMail = (s: Saisie) =>
+  s.courrier!.objet.trim() || reponseDe(s)?.objet || objet(invitationDe(s));
 export const texteDuMail = (s: Saisie) => s.courrier!.texte ?? rediger(invitationDe(s));
 
 // Un réglage change : ce que Marc a retouché dans le mail garde ses mots, et suit la date.
@@ -105,6 +118,21 @@ export function ecrireTexte(s: Saisie, texte: string): Saisie {
   const c = s.courrier!;
   const accord = c.nature === 'visio' ? demandeAccord(texte) : c.accord;
   return poserTexte({ ...s, courrier: { ...c, accord } }, texte);
+}
+
+// Marc s'écarte de l'heure que le client avait donnée : le dire, et de quoi y revenir.
+export function heureReprise(s: Saisie): { texte: string; nom: string; saisie: Saisie } | null {
+  const i = invitationDe(s);
+  const { confirme, quand } = i;
+  if (!confirme) return null;
+  const memeJour = confirme.jour === quand.jour && !quand.journee;
+  if (memeJour && confirme.de === quand.de) return null;
+  const suite = estConvenu(i) ? '' : ' Le mail propose donc le nouvel horaire.';
+  return {
+    texte: `${i.prenom ?? 'Votre client'} avait confirmé ${quandDit(confirme)}.${suite}`,
+    nom: `Reprendre ${memeJour ? heureDite(confirme.de) : quandDit(confirme)}`,
+    saisie: regler(s, { jour: confirme.jour, de: confirme.de, journee: false }),
+  };
 }
 
 export type Alerte = { texte: string; corrections: { nom: string; saisie: Saisie }[] };

@@ -18,7 +18,12 @@ function decision(type: string): [valider: string, ecarter: string, suite: strin
     ];
   if (type === 'crm.tache')
     return ['Créer la tâche', 'Écarter', 'La tâche est créée dans l’outil du client.'];
-  if (type === 'rdv.creer') return ['Créer le rendez-vous', 'Écarter', ''];
+  if (type === 'rdv.creer')
+    return [
+      'Créer le rendez-vous',
+      'Écarter',
+      'Il s’ajoute à votre agenda. Personne n’est prévenu.',
+    ];
   if (type === 'devis.transmettre')
     return [
       'Transmettre le devis',

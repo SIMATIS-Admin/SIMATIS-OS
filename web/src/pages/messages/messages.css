@@ -611,13 +611,20 @@
 .mails-note.etroit {
   display: none;
 }
+.mails-note.a-creer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--navy);
+  font-weight: 600;
+}
 .mails-note.attente {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   color: var(--amber);
 }
-.mails-note.attente svg {
+.mails-note:is(.attente, .a-creer) svg {
   width: 15px;
   height: 15px;
 }
@@ -936,6 +943,32 @@
   height: 16px;
   margin-top: 2px;
   color: var(--red);
+}
+/* Un client a donné son heure */
+.mails-confirme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 4px 0 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mails-confirme > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--navy);
+}
+.mails-confirme p {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .mails-invitation-choix {
   display: flex;

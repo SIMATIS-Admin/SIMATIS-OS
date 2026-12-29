@@ -128,7 +128,7 @@ const PREFIXES = {
   reponse: /^\s*(re|ré|rép|aw|sv)\s*(\[\d+\]\s*)?:/i,
   transfert: /^\s*(fwd?|tr|wg)\s*:/i,
 };
-function objetDe(mode: Mode, objet: string | null): string {
+export function objetDe(mode: Mode, objet: string | null): string {
   const connu = objet?.trim() ?? '';
   const [prefixe, regle] =
     mode === 'transferer' ? ['Fwd', PREFIXES.transfert] : ['Re', PREFIXES.reponse];
@@ -145,7 +145,11 @@ function sansDoublon(gens: Adresse[], deja: Set<string>): Adresse[] {
   });
 }
 
-function destinataires(mode: Mode, m: Source, boite: Boite): { a: Adresse[]; cc: Adresse[] } {
+export function destinataires(
+  mode: Mode,
+  m: Source,
+  boite: Boite,
+): { a: Adresse[]; cc: Adresse[] } {
   if (mode === 'transferer') return { a: [], cc: [] };
   const miennes = [boite.adresse, ...boite.alias].map((x) => x.toLowerCase());
   const autres = (liste: Adresse[]) =>

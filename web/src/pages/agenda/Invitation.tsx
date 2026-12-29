@@ -24,10 +24,12 @@ import { quandDe } from './evenements.js';
 import {
   alertes,
   ecrireTexte,
+  heureReprise,
   invitationDe,
   objetDuMail,
   RAPPEL,
   regler,
+  reponseDe,
   texteDuMail,
   titreAuto,
   type Courrier,
@@ -39,6 +41,8 @@ type Props = {
   depart: Saisie;
   // Une saisie laissée en plan, remise dans le formulaire.
   reprise: boolean;
+  // Ce qui manque d'emblée pour inviter.
+  manque?: string | null | undefined;
   etroit: boolean;
   agendas: AgendaOs[];
   jours: string[];
@@ -65,7 +69,7 @@ export function Invitation(p: Props) {
   const [signatures, setSignatures] = useState<SignatureProspection[]>([]);
   const [aide, setAide] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [manque, setManque] = useState<string | null>(null);
+  const [manque, setManque] = useState(p.manque ?? null);
   // Ce qui a déjà retenu un envoi ne le retient pas deux fois.
   const [averti, setAverti] = useState('');
   const [enCours, setEnCours] = useState(false);
@@ -108,8 +112,9 @@ export function Invitation(p: Props) {
       actuel = false;
     };
   }, [slug]);
-  const signature =
-    c.signature === undefined ? (signatures.find((x) => x.defaut)?.id ?? null) : c.signature;
+  const reponse = reponseDe(s);
+  const parDefaut = signatures.find((x) => (reponse ? x.defautReponse : x.defaut))?.id ?? null;
+  const signature = c.signature === undefined ? parDefaut : c.signature;
 
   /* ---------- Enregistrer, envoyer ---------- */
   const possibles = agendasPossibles(agendas);
@@ -146,7 +151,12 @@ export function Invitation(p: Props) {
       { ...s, agendaId: choisi?.id ?? null },
       'une',
       envoyer
-        ? { objet: objetDuMail(s), texte: texteDuMail(s).trim(), signatureId: signature }
+        ? {
+            objet: objetDuMail(s),
+            texte: texteDuMail(s).trim(),
+            signatureId: signature,
+            ...(reponse ? { enReponseA: reponse.messageId } : {}),
+          }
         : null,
     );
     if (refus === null) return;
@@ -167,6 +177,7 @@ export function Invitation(p: Props) {
     else void enregistrer(ecritAQuelquun);
   };
 
+  const reprendre = sansJour ? null : heureReprise(s);
   const prenom = invitationDe(s).prenom;
   const qui = prenom ?? (s.invites.length > 1 ? 'vos invités' : 'votre invité');
   const date = quandDe(versEvenement(s)).replace(/^./, (l) => l.toUpperCase());
@@ -270,6 +281,14 @@ export function Invitation(p: Props) {
               />
             </div>
             <ChampsQuand s={montree} poser={poser} rappel={RAPPEL} sansJournee={visio} />
+            {reprendre && (
+              <p className="inviter-confirme" role="status">
+                <span>{reprendre.texte}</span>
+                <button type="button" className="btn" onClick={() => setS(reprendre.saisie)}>
+                  {reprendre.nom}
+                </button>
+              </p>
+            )}
             {!s.journee && (
               <Disponibilite
                 slug={slug}
@@ -398,6 +417,7 @@ export function Invitation(p: Props) {
               />
               <p className="inviter-a">
                 à {seul ? 'choisir une personne' : s.invites.map((i) => i.adresse).join(', ')}
+                {reponse && ', dans la même conversation'}
               </p>
               <div className="inviter-texte">
                 <textarea

@@ -6,6 +6,7 @@ import { claudeDe, type ClaudeVue } from './claude.js';
 import { chercher, estVisible } from './copie.js';
 import { contactDe, type ContactConversation } from './fiche.js';
 import { lienGmail } from './gmail.js';
+import { confirmees, confirmeesDe, vueConfirmee, type RdvConfirme } from './rdv-confirme.js';
 import { compterRedactions, redactionsDe, type RedactionVue } from './redaction.js';
 import {
   mailBoites,
@@ -44,6 +45,8 @@ export type LigneMail = {
   corbeille: boolean;
   // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
   attente: string | null;
+  // L'heure qu'un client a confirmée, tant que le rendez-vous n'est pas dans l'agenda.
+  aCreer: string | null;
   pieces: boolean;
   libelles: string[];
 };
@@ -87,6 +90,7 @@ export type ConversationVue = {
   ligne: LigneMail;
   messages: MessageVue[];
   attendReponse: boolean;
+  confirme: RdvConfirme | null;
   // Vers Gmail, tant que la boîte y est.
   lien: string | null;
   contact: ContactConversation;
@@ -181,11 +185,12 @@ const colonnesLigne = {
 async function lireLignes(
   tx: Tx,
   condition: SQL,
+  maintenant: Date,
   limite?: number,
   ordre: SQL = desc(mailConversations.dernierAt),
 ): Promise<LigneMail[]> {
   const requete = tx
-    .select(colonnesLigne)
+    .select({ ...colonnesLigne, aRepondre: sql<boolean>`(${attend(maintenant)})` })
     .from(mailConversations)
     .where(and(deLInstance, condition))
     .orderBy(ordre, desc(mailConversations.id));
@@ -210,8 +215,18 @@ async function lireLignes(
       ),
     );
   portes.sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-  return lignes.map(({ dernierAt, nonLus, attente, ...l }) => ({
+  const confirmees = await confirmeesDe(
+    tx,
+    lignes.filter((l) => l.aRepondre).map((l) => l.id),
+    maintenant,
+  );
+  const aCreer = (id: string) => {
+    const c = confirmees.get(id);
+    return c && !c.evenement ? c.debut.toISOString() : null;
+  };
+  return lignes.map(({ dernierAt, nonLus, attente, aRepondre, ...l }) => ({
     ...l,
+    aCreer: aRepondre ? aCreer(l.id) : null,
     dernierLe: dernierAt.toISOString(),
     attente: attente?.toISOString() ?? null,
     nonLu: nonLus > 0,
@@ -256,13 +271,14 @@ export async function pageMails(
       lignes: await lireLignes(
         tx,
         and(...conditions)!,
+        maintenant,
         MAX_ATTENTE,
         asc(mailConversations.attenteJusqua),
       ),
       suite: null,
     };
 
-  const lignes = await lireLignes(tx, and(...conditions)!, PAR_PAGE + 1);
+  const lignes = await lireLignes(tx, and(...conditions)!, maintenant, PAR_PAGE + 1);
   const montrees = lignes.slice(0, PAR_PAGE);
   const devant = deuxParties && !depuis;
   return {
@@ -270,12 +286,13 @@ export async function pageMails(
       ? await lireLignes(
           tx,
           and(visible, revenue(maintenant))!,
+          maintenant,
           undefined,
           desc(mailConversations.attenteJusqua),
         )
       : [],
     aRepondre: devant
-      ? await lireLignes(tx, and(attend(maintenant), not(revenue(maintenant)))!)
+      ? await lireLignes(tx, and(attend(maintenant), not(revenue(maintenant)))!, maintenant)
       : [],
     lignes: montrees,
     suite: lignes.length > PAR_PAGE ? ecrireSuite(montrees.at(-1)!) : null,
@@ -347,7 +364,7 @@ export async function conversation(
   id: string,
   maintenant = new Date(),
 ): Promise<ConversationVue | null> {
-  const [ligne] = await lireLignes(tx, eq(mailConversations.id, id));
+  const [ligne] = await lireLignes(tx, eq(mailConversations.id, id), maintenant);
   if (!ligne) return null;
   const [boite] = await tx
     .select({
@@ -357,6 +374,7 @@ export async function conversation(
       cleFil: mailConversations.cleFil,
       choisi: mailConversations.contactId,
       attendReponse: sql<boolean>`(${attend(maintenant)})`,
+      sansReponseAt: mailConversations.sansReponseAt,
     })
     .from(mailConversations)
     .innerJoin(mailBoites, eq(mailBoites.id, mailConversations.boiteId))
@@ -407,6 +425,27 @@ export async function conversation(
     messages: vus,
     estMoi: (adresse) => miennes.has(adresse),
   });
+  const redactions = await redactionsDe(tx, id);
+  const ecrits = vus.filter((m) => !m.emplacements.includes('brouillons'));
+  const confirmee = (await confirmees(tx, new Map([[id, ecrits]]), maintenant)).get(id);
+  // Marc a répondu autre chose, ou dit qu'il n'y avait rien à répondre.
+  const close =
+    ecrits.at(-1)?.deMoi ||
+    (boite.sansReponseAt && boite.sansReponseAt >= new Date(ligne.dernierLe));
+  const confirme =
+    confirmee && (confirmee.evenement || !close)
+      ? await vueConfirmee(tx, confirmee, {
+          partis: [
+            ...ecrits
+              .filter((m) => m.deMoi && m.recuLe >= confirmee.message.recuLe)
+              .map((m) => `${m.texte ?? ''} ${m.html ?? ''}`),
+            ...redactions.filter((r) => r.etat === 'envoye').map((r) => r.corps),
+          ],
+          enRoute: redactions
+            .filter((r) => r.etat === 'a_envoyer' || r.etat === 'envoi')
+            .map((r) => r.corps),
+        })
+      : null;
   return {
     ligne,
     messages: vus.map((m) => ({
@@ -432,10 +471,11 @@ export async function conversation(
         })),
     })),
     attendReponse: boite.attendReponse,
+    confirme,
     lien: boite.fournisseur === 'gmail' ? lienGmail(boite.adresse, boite.cleFil) : null,
     contact,
-    autres: contact.etat === 'connu' ? await autresMails(tx, id, contact.id) : [],
-    redactions: await redactionsDe(tx, id),
+    autres: contact.etat === 'connu' ? await autresMails(tx, id, contact.id, maintenant) : [],
+    redactions,
     claude: await claudeDe(tx, id),
   };
 }
@@ -444,7 +484,12 @@ const AUTRES_MAILS = 3;
 
 // La recherche trouve vite les mails qui citent ses adresses ; on ne garde que ceux qu'il a écrits
 // ou reçus. Une conversation reliée à la main suit ce choix, quelles que soient ses adresses.
-async function autresMails(tx: Tx, id: string, contactId: string): Promise<LigneMail[]> {
+async function autresMails(
+  tx: Tx,
+  id: string,
+  contactId: string,
+  maintenant: Date,
+): Promise<LigneMail[]> {
   const adresses = await tx
     .select({ email: contactEmails.email })
     .from(contactEmails)
@@ -474,6 +519,7 @@ async function autresMails(tx: Tx, id: string, contactId: string): Promise<Ligne
       not(eq(mailConversations.id, id)),
       or(eq(mailConversations.contactId, contactId), ...siens),
     )!,
+    maintenant,
     AUTRES_MAILS,
   );
 }

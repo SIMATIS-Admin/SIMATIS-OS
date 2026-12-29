@@ -117,7 +117,13 @@ export const supprimerEvenement = (slug: string, id: string, demande: Vu) =>
 export const annulerGesteAgenda = (slug: string, jeton: string) =>
   request<object>(inst(slug, `agenda/gestes/${jeton}/annuler`), envoi('POST'));
 // Le mail que Marc a relu ; sans lui, l'OS écrit le sien.
-export type MailInvitation = { objet: string; texte: string; signatureId: string | null };
+export type MailInvitation = {
+  objet: string;
+  texte: string;
+  signatureId: string | null;
+  // Le mail reçu auquel l'invitation répond.
+  enReponseA?: string;
+};
 export const prevenirInvites = (slug: string, jeton: string, mail?: MailInvitation) =>
   request<{ id: string; envoyerLe: string }>(
     inst(slug, `agenda/gestes/${jeton}/prevenir`),
@@ -141,6 +147,19 @@ export type InvitesConnus = {
 };
 export const fetchInvites = (slug: string, adresses: string[]) =>
   request<InvitesConnus>(inst(slug, 'agenda/invites'), envoi('POST', { adresses }));
+
+// Ce que la fenêtre sait déjà quand on l'ouvre depuis un mail ou une fiche (src/agenda/depart.ts).
+export type SourceInvitation = { fil: string } | { contact: string };
+export type DepartInvitation = {
+  invites: { adresse: string; nom: string | null }[];
+  // L'heure donnée dans le dernier mail.
+  confirme: string | null;
+  reponse: { messageId: string; objet: string } | null;
+  // Le nom d'une fiche où aucun mail ne peut partir.
+  sansAdresse?: string;
+};
+export const fetchDepart = (slug: string, source: SourceInvitation) =>
+  request<DepartInvitation>(inst(slug, `agenda/depart?${new URLSearchParams(source).toString()}`));
 
 // L'invitation reçue dans un mail (src/agenda/invitations.ts).
 export type MaReponse = 'oui' | 'peut_etre' | 'non';

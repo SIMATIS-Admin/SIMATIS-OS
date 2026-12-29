@@ -14,6 +14,7 @@ import {
 } from '../../agenda.js';
 import { fetchTaches, type AgendaOs, type TacheSaisie, type TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
+import { nouvelleSalle } from '../../../../src/visio/salle.js';
 import { Annonce } from '../messages/Annonce.js';
 import { Choix, Menu } from '../messages/Menu.js';
 import { useTouches } from '../messages/useTouches.js';
@@ -47,6 +48,7 @@ import { useEdition } from './useEdition.js';
 import { useGestes } from './useGestes.js';
 import { useGrille, type Prise, type Visee } from './useGrille.js';
 import { raison, useEcran, useMaintenant, useRelu } from './useRelu.js';
+import { VisioImmediate } from './VisioImmediate.js';
 import '../messages/messages.css';
 import '../messages/inbox/inbox.css';
 import './agenda.css';
@@ -62,13 +64,14 @@ const vueRetenue = (): Vue => {
 };
 const VUE_TOUCHE: Record<string, Vue> = { d: 'jour', w: 'semaine', m: 'mois' };
 
-export function Agenda({ slug }: { slug: string }) {
+// `depart` : le jour demandé par un lien.
+export function Agenda({ slug, depart }: { slug: string; depart?: string | undefined }) {
   const maintenant = useMaintenant();
   const aujourdhui = jourParis(maintenant.toISOString());
   const etroit = useEcran('(max-width: 767px)');
   const [voulue, setVoulue] = useState(vueRetenue);
   const vue = etroit && voulue === 'semaine' ? 'jour' : voulue;
-  const [jour, setJour] = useState(aujourdhui);
+  const [jour, setJour] = useState(depart ?? aujourdhui);
 
   const changerVue = (v: Vue) => {
     setVoulue(v);
@@ -204,6 +207,7 @@ export function Agenda({ slug }: { slug: string }) {
   const [ouvert, setOuvert] = useState<{ id: string; depuis: HTMLElement } | null>(null);
   const { edition, ...saisies } = useEdition(slug, gestes);
   const [ajout, setAjout] = useState(false);
+  const [immediate, setImmediate] = useState<string | null>(null);
   const vuOuvert = ouvert && evenements.find((e) => e.id === ouvert.id);
 
   const nouveau = (genre: Saisie['genre'] = 'rdv', depart: Partial<Depart> = {}) => {
@@ -327,7 +331,7 @@ export function Agenda({ slug }: { slug: string }) {
     changerVue('jour');
   };
   const pas = (n: number) => aller(avancer(vue, jour, n));
-  useTouches(edition === null && !ajout, (touche) => {
+  useTouches(edition === null && !ajout && !immediate, (touche) => {
     const t = touche.length === 1 ? touche.toLowerCase() : touche;
     if (t === 't') aller(aujourdhui);
     else if (VUE_TOUCHE[t]) changerVue(VUE_TOUCHE[t]);
@@ -376,6 +380,13 @@ export function Agenda({ slug }: { slug: string }) {
             </Choix>
             <Choix icone="camera" onClick={puis(() => nouveau('rdv', { nature: 'visio' }))}>
               Visio
+            </Choix>
+            <Choix
+              icone="camera"
+              aide="Un lien tout de suite, sans rien planifier"
+              onClick={puis(() => setImmediate(nouvelleSalle()))}
+            >
+              Visio immédiate
             </Choix>
             <Choix
               icone="clock"
@@ -598,6 +609,7 @@ export function Agenda({ slug }: { slug: string }) {
           onFermer={() => setAjout(false)}
         />
       )}
+      {immediate && <VisioImmediate lien={immediate} onFermer={() => setImmediate(null)} />}
       {activites.fenetres}
     </div>
   );

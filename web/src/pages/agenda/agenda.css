@@ -1074,6 +1074,17 @@
   color: var(--ink-2);
   font-size: 14px;
 }
+.inviter-confirme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.inviter-confirme > span {
+  flex: 1 1 200px;
+}
 .inviter-alerte {
   padding: 10px 14px;
   border-radius: 10px;

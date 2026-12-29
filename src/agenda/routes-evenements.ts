@@ -6,6 +6,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { accesDe, agendaAJour, connexionAgenda, ouvrirSelon } from './acces.js';
 import { DavError } from './dav.js';
+import { departDuContact, departDuFil } from './depart.js';
 import { lireEcran, lireFiche } from './ecran.js';
 import { creerGestes } from './gestes.js';
 import { repetitionDe } from './ical.js';
@@ -27,6 +28,11 @@ const periodeSchema = z.object({ du: z.iso.date(), au: z.iso.date() }).refine(({
   const jours = (Date.parse(au) - Date.parse(du)) / JOUR_MS;
   return jours >= 0 && jours <= 42;
 });
+
+const departSchema = z.union([
+  z.object({ fil: z.uuid() }).strict(),
+  z.object({ contact: z.uuid() }).strict(),
+]);
 
 // Une année absurde est une faute de frappe.
 const plausible = (d: string) => d >= '2000-01-01' && d < '2100-01-01';
@@ -268,6 +274,21 @@ export function registerEvenementsRoutes(
         hote,
         ...(await decrireInvites(tx, lu.data.adresses)),
       }));
+    }),
+  );
+  // Inviter depuis une conversation ou une fiche.
+  app.get<SlugParams>(
+    '/api/i/:slug/agenda/depart',
+    surInstance<SlugParams>(async (i, request, reply) => {
+      const lu = departSchema.safeParse(request.query);
+      if (!lu.success) return reply.code(400).send({ error: 'Départ inconnu.' });
+      const q = lu.data;
+      const depart = await withInstance(db, i.id, (tx) =>
+        'fil' in q ? departDuFil(tx, q.fil, new Date()) : departDuContact(tx, q.contact),
+      );
+      if (depart) return depart;
+      const quoi = 'fil' in q ? 'Cette conversation' : 'Cette fiche';
+      return reply.code(404).send({ error: `${quoi} n’existe plus.` });
     }),
   );
   // L'invitation d'un mail reçu.

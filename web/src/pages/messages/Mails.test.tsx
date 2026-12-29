@@ -287,6 +287,14 @@ describe('Mails', () => {
       expect(screen.getByRole('button', { name: 'Ne plus suivre' })).toBeTruthy();
     });
 
+    it('dit la visio à créer, avant le reste', async () => {
+      const confirmee = { aCreer: '2027-01-07T09:00:00.000Z', objet: 'Votre venue', pieces: true };
+      vi.mocked(fetchPageMails).mockResolvedValue(page([ligneMail('a', confirmee)]));
+      render(ecran());
+      const texte = simple((await screen.findByRole('link', { name: /Votre venue/ })).textContent);
+      expect(texte).toContain('Extrait aVisio à créerPièce jointe');
+    });
+
     it('filtre, et change d’avis d’un second appui', async () => {
       render(ecran());
       await screen.findByRole('link', { name: /Objet a/ });

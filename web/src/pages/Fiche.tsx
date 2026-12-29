@@ -23,6 +23,7 @@ import {
 import { dernierJourEngagement, eur, montantEur } from '../crm.js';
 import type { InstanceSummary } from '../nav.js';
 import { Icon } from '../icons.js';
+import { useInviter } from './agenda/useInviter.js';
 import { ActionsFiche } from './liens/ActionsFiche.js';
 import { PastilleInstance } from './transfert/PastilleInstance.js';
 import { AdressesEmail } from './liens/AdressesEmail.js';
@@ -450,6 +451,7 @@ export function Fiche({
     );
   }, [slug, kind, id]);
   useEffect(load, [load]);
+  const visio = useInviter(slug, load);
   useEffect(() => {
     setMails('chargement');
     let actuel = true;
@@ -556,6 +558,16 @@ export function Fiche({
           <Icon name="cal" />
           Nouvelle activité
         </button>
+        {kind === 'contact' && (
+          <button
+            className="btn"
+            disabled={visio.enCours}
+            onClick={() => visio.inviter({ contact: id })}
+          >
+            <Icon name="camera" />
+            Visio
+          </button>
+        )}
         {devisAutorise && kind === 'affaire' && universAffaire === 'Pipeline' && !f.clos && (
           <button
             className="btn"
@@ -594,6 +606,8 @@ export function Fiche({
             )
           ))}
       </div>
+      {visio.fenetre}
+      <div className="mails-annonces fixe">{visio.annonces}</div>
       {data.etapes && !f.clos && (
         <div className="fi-etapes">
           {data.etapes.map((e) => (

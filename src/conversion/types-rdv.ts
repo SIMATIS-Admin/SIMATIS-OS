@@ -6,7 +6,7 @@ import { registerPropositionType } from '../propositions/registry.js';
 import { creerRendezVousDansTx, rdvOsSchema } from './rdv.js';
 
 // Rendez-vous proposé par la routine à partir d'une réponse qui accepte un créneau. Il n'existe
-// dans l'OS (et dans l'agenda Google, si l'écriture réelle est permise) qu'une fois validé.
+// dans l'OS (et dans l'agenda de Marc, si l'écriture réelle est permise) qu'une fois validé.
 export const rdvCreer = z
   .object({
     titre: z.string().trim().min(1).max(300),
@@ -41,6 +41,6 @@ registerPropositionType({
         .insert(rdvContacts)
         .values({ instanceId: currentInstance, rendezVousId: rdv.ligneId, contactId: c.contactId });
     }
-    return { id: rdv.id, google: rdv.google };
+    return { id: rdv.id, copie: rdv.copie };
   },
 });

@@ -507,6 +507,20 @@ describe('L’écran Agenda', () => {
       });
       expect((await appel('POST', 'agenda/invites', { adresses: 'x' })).code).toBe(400);
     });
+
+    it('dit d’où part une invitation, et refuse une demande qui ne mène nulle part', async () => {
+      const inconnu = '00000000-0000-4000-8000-000000000001';
+      expect(await appel('GET', `agenda/depart?fil=${inconnu}`)).toMatchObject({
+        code: 404,
+        error: 'Cette conversation n’existe plus.',
+      });
+      expect(await appel('GET', `agenda/depart?contact=${inconnu}`)).toMatchObject({
+        code: 404,
+        error: 'Cette fiche n’existe plus.',
+      });
+      for (const q of ['', '?fil=x', `?fil=${inconnu}&contact=${inconnu}`])
+        expect((await appel('GET', `agenda/depart${q}`)).code).toBe(400);
+    });
   });
 });
 

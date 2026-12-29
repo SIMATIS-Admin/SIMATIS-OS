@@ -1578,24 +1578,6 @@ export const creerRdvOs = (
   slug: string,
   saisie: { titre: string; debut: string; dureeMinutes: number; lieu: string | null },
 ) => sendJson<{ id: string }>('POST', inst(slug, 'rendez-vous'), saisie);
-// Visio nommée selon la nomenclature, avec lien Meet et invitations (simulation sans le double verrou).
-export type VisioCreee = {
-  id: string;
-  titre: string;
-  lienVisio: string | null;
-  google: 'ok' | 'sans_invitation' | 'simulation' | 'indisponible' | 'erreur';
-};
-export const fetchHoteVisio = () => getJson<{ hote: string }>('/api/visio/hote');
-export const creerVisio = (
-  slug: string,
-  saisie: {
-    entrepriseId: string;
-    motif: string | null;
-    debut: string;
-    dureeMinutes: number;
-    invites: string[];
-  },
-) => sendJson<VisioCreee>('POST', inst(slug, 'visios'), saisie);
 // Enregistrement d'une visio : la capture ne parle à l'OS que par ces appels.
 export type SessionVisio = {
   relecture?: { etat: 'attente' | 'en_cours' | 'corrige' | 'echec' | 'manuelle' } | null;

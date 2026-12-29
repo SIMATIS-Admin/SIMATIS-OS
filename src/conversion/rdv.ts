@@ -1,20 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { agendaAJour, type AccesAgenda } from '../agenda/acces.js';
+import { agendaAJour, connexionAgenda, type AccesAgenda } from '../agenda/acces.js';
 import { poserRdv } from '../agenda/ecrivain.js';
 import { agendasEnPanne, lireEvenement, lireEvenements } from '../agenda/lecture.js';
 import { raisonDe } from '../agenda/panne.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
-import {
-  creerEvenement,
-  type Evenement,
-  type GoogleOptions,
-} from '../connecteurs/google/google.js';
-import { CALENDAR_EVENTS_SCOPE, scopeAccorde } from '../connecteurs/google/oauth.js';
-import { connexions } from '../connexions/schema.js';
+import type { Evenement, GoogleOptions } from '../connecteurs/google/google.js';
 import type { ConnexionDeps } from '../connexions/service.js';
-import type { SyncCtx } from '../connexions/types.js';
 import {
   activites,
   contacts,
@@ -38,7 +31,6 @@ import '../pilotage/types-propositions.js';
 import { canWriteReal, decide, propose, PropositionRefusee } from '../propositions/service.js';
 import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
 import { ajouterLien, liensDe, verifierCible, type CibleRdv } from './liens-rdv.js';
-import { loadInstanceSecrets } from '../secrets.js';
 import { reunionsWispr, sujets } from '../inbox/schema.js';
 import { classerEvenement } from './classement-rdv.js';
 import { plusProche, PROCHE_MS } from './reunion-rdv.js';
@@ -151,30 +143,26 @@ export const rdvOsSchema = z
       .refine((d) => d >= '2000-01-01' && d < '2100-01-01', 'Date hors limites'),
     dureeMinutes: z.number().int().min(5).max(1440).default(60),
     lieu: z.string().trim().max(300).nullish(),
-    // Visio Google Meet et invitations : ne partent que sous le double verrou d'écriture.
-    visio: z.boolean().optional(),
-    invites: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(30).optional(),
   })
   .strict();
 
-// 'indisponible': Google or its agenda access is not connected (the meeting stays in the OS only).
-// 'simulation': real writes are off. 'erreur': Google refused, the meeting is kept in the OS.
-// 'sans_invitation': written to an agenda that creates no video link and warns nobody.
-export type CopieAgenda = 'ok' | 'sans_invitation' | 'simulation' | 'indisponible' | 'erreur';
+// Ce que l'agenda de Marc en a reçu. 'indisponible' : aucun agenda branché. 'simulation' : écritures
+// réelles coupées. 'erreur' : l'agenda a refusé. Dans tous les cas, le rendez-vous reste dans l'OS.
+export type CopieAgenda = 'ok' | 'simulation' | 'indisponible' | 'erreur';
+type DepsRdv = ConnexionDeps & GoogleOptions & Pick<AccesAgenda, 'ouvrir'>;
 
-// A meeting created in the OS keeps an `os:` id, so no agenda read can mistake it for a Google
-// one. When Google is connected with the agenda scope, a copy goes to the main agenda (tagged
-// with that id, so it is not listed twice); a Google failure never loses the meeting.
+// Un rendez-vous créé dans l'OS garde un identifiant `os:` : l'événement que l'agenda en reçoit le
+// porte, et n'est donc pas compté deux fois. Personne n'est prévenu : seul l'écran Agenda invite.
 export async function creerRendezVousOs(
   db: Executor,
   instance: Instance,
   saisie: z.infer<typeof rdvOsSchema>,
-  deps?: ConnexionDeps & GoogleOptions & Pick<AccesAgenda, 'ouvrir'>,
-): Promise<{ id: string; google: CopieAgenda }> {
-  const { id, google } = await withInstance(db, instance.id, (tx) =>
+  deps?: DepsRdv,
+): Promise<{ id: string; copie: CopieAgenda }> {
+  const { id, copie } = await withInstance(db, instance.id, (tx) =>
     creerRendezVousDansTx(tx, instance, saisie, deps),
   );
-  return { id, google };
+  return { id, copie };
 }
 
 // Même création, dans la transaction de l'appelant (une proposition validée l'utilise). `ligneId`
@@ -183,21 +171,11 @@ export async function creerRendezVousDansTx(
   tx: Tx,
   instance: Instance,
   saisie: z.infer<typeof rdvOsSchema>,
-  deps?: ConnexionDeps & GoogleOptions & Pick<AccesAgenda, 'ouvrir'>,
-): Promise<{ id: string; ligneId: string; google: CopieAgenda; lienVisio: string | null }> {
+  deps?: DepsRdv,
+): Promise<{ id: string; ligneId: string; copie: CopieAgenda }> {
   const debut = new Date(saisie.debut);
   const fin = new Date(debut.getTime() + saisie.dureeMinutes * 60_000);
   const eventId = `os:${randomUUID()}`;
-  const invites = [...new Set((saisie.invites ?? []).map((e) => e.trim().toLowerCase()))];
-  const secrets = deps ? await loadInstanceSecrets(deps.secretsDir, instance.slug) : {};
-  const [connexion] = await tx
-    .select({ fournisseur: connexions.fournisseur })
-    .from(connexions)
-    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
-  const branche =
-    !!deps &&
-    !!secrets.GOOGLE_REFRESH_TOKEN &&
-    scopeAccorde(secrets.GOOGLE_SCOPE, CALENDAR_EVENTS_SCOPE);
   const [ligne] = await tx
     .insert(rendezVous)
     .values({
@@ -207,7 +185,7 @@ export async function creerRendezVousDansTx(
       debut,
       fin,
       lieu: saisie.lieu || null,
-      participants: invites,
+      participants: [],
       statut: 'rdv',
     })
     .returning({ id: rendezVous.id });
@@ -218,74 +196,31 @@ export async function creerRendezVousDansTx(
     niveau: 'L1',
     details: { eventId },
   });
-  const resultat = (google: CopieAgenda, lienVisio: string | null = null) => ({
-    id: eventId,
-    ligneId: ligne.id,
-    google,
-    lienVisio,
-  });
-  if (deps && connexion?.fournisseur === 'infomaniak-agenda') {
-    if (!canWriteReal(instance, deps.realWrites)) return resultat('simulation');
-    try {
-      await poserRdv(tx, instance, deps, {
-        idOs: eventId,
-        saisie: {
-          titre: saisie.titre,
-          description: null,
-          lieu: saisie.lieu || null,
-          debut: debut.toISOString(),
-          fin: fin.toISOString(),
-          journee: false,
-          repetition: null,
-          invites: invites.map((adresse) => ({ adresse, nom: null })),
-          rappelMin: null,
-          occupe: true,
-          lienVisio: null,
-        },
-      });
-      return resultat('sans_invitation');
-    } catch (error) {
-      await logEvent(tx, {
-        acteur: 'os',
-        action: `Rendez-vous non copié dans l’agenda : ${raisonDe(error)}`,
-      });
-      return resultat('erreur');
-    }
-  }
-  if (!branche || !deps) return resultat('indisponible');
-  const ctx: SyncCtx = {
-    instance,
-    tx,
-    secrets,
-    reglages: {},
-    connexionId: '',
-    derniereSynchro: null,
-    reel: canWriteReal(instance, deps.realWrites),
-  };
+  const resultat = (copie: CopieAgenda) => ({ id: eventId, ligneId: ligne.id, copie });
+  if (!deps || !(await connexionAgenda(tx))) return resultat('indisponible');
+  if (!canWriteReal(instance, deps.realWrites)) return resultat('simulation');
   try {
-    const copie = await creerEvenement(
-      ctx,
-      {
-        osId: eventId,
+    await poserRdv(tx, instance, deps, {
+      idOs: eventId,
+      saisie: {
         titre: saisie.titre,
-        debut,
-        fin,
-        lieu: saisie.lieu,
-        visio: saisie.visio,
-        invites,
+        description: null,
+        lieu: saisie.lieu || null,
+        debut: debut.toISOString(),
+        fin: fin.toISOString(),
+        journee: false,
+        repetition: null,
+        invites: [],
+        rappelMin: null,
+        occupe: true,
+        lienVisio: null,
       },
-      deps.fetch ? { fetch: deps.fetch } : {},
-    );
-    const lienVisio = copie.evenement?.lienVisio ?? null;
-    if (lienVisio) {
-      await tx.update(rendezVous).set({ lienVisio }).where(eq(rendezVous.id, ligne.id));
-    }
-    return resultat(copie.simulation ? 'simulation' : 'ok', lienVisio);
+    });
+    return resultat('ok');
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     await logEvent(tx, {
       acteur: 'os',
-      action: `Rendez-vous non copié dans Google Agenda (${saisie.titre}) : ${message}`,
+      action: `Rendez-vous non copié dans l’agenda : ${raisonDe(error)}`,
     });
     return resultat('erreur');
   }

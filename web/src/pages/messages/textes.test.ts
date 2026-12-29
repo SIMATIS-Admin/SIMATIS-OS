@@ -29,6 +29,7 @@ const ligne = (plus: Partial<LigneMail>): LigneMail => ({
   spam: false,
   corbeille: false,
   attente: null,
+  aCreer: null,
   pieces: false,
   libelles: [],
   ...plus,

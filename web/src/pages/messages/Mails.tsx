@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal } from '../Overlay.js';
+import { useInviter } from '../agenda/useInviter.js';
 import { Annonce } from './Annonce.js';
 import { Bandeaux, Parametres } from './Bandeaux.js';
 import type { FiltreMails, VueMails } from '../../messages.js';
@@ -51,6 +52,8 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const copiee = estCopiee(etat);
   const pages = usePages(slug, demande, copiee, boite.tour);
   const envois = useEnvois(slug, boite, copiee);
+  const { actualiser } = boite;
+  const visio = useInviter(slug, () => void actualiser());
   const gestes = useGestes(slug, boite, pages.couvrir);
   const [reglage, setReglage] = useState<Reglage | null>(null);
   const [aide, setAide] = useState(false);
@@ -179,6 +182,8 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           onFiltrer={(de) => setReglage({ ecran: 'filtre', de })}
           onSuivante={pages.suivante}
           onChange={() => void boite.actualiser()}
+          onInviter={() => visio.inviter({ fil: conversation })}
+          invite={visio.enCours}
         />
       )}
       {envois.fenetre && (
@@ -229,9 +234,11 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         </Modal>
       )}
       {aide && <Raccourcis touches={raccourcis(possible)} onFermer={() => setAide(false)} />}
+      {visio.fenetre}
       <div className="mails-annonces">
         <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={gestes.fini} />
         <Annonce fait={envois.fait} onAnnuler={envois.revenir} onFini={envois.fini} />
+        {visio.annonces}
       </div>
     </div>
   );
