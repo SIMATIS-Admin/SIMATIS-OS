@@ -5,6 +5,7 @@ import {
   IcsIllisible,
   type EvenementLu,
   type Invite,
+  type MaReponse,
   type Methode,
   type Personne,
   type Portee,
@@ -933,6 +934,97 @@ export function invitation(
     }
   }
   agenda.updatePropertyWithValue('method', methode);
+  return finir(agenda);
+}
+
+const PARTSTATS: Record<MaReponse, string> = {
+  oui: 'ACCEPTED',
+  peut_etre: 'TENTATIVE',
+  non: 'DECLINED',
+};
+function poserMaReponse(e: ICAL.Component, moi: string[], reponse: MaReponse): ICAL.Property {
+  let p = e.getAllProperties('attendee').find((a) => moi.includes(adresseDe(a) ?? ''));
+  if (!p) {
+    p = new ICAL.Property('attendee', e);
+    p.setValue(`mailto:${moi[0]}`);
+    e.addProperty(p);
+  }
+  p.setParameter('partstat', PARTSTATS[reponse]);
+  p.removeParameter('rsvp');
+  return p;
+}
+const dateDe = (e: ICAL.Component) => {
+  const prevue = momentDe(e, 'recurrence-id');
+  return prevue ? identifiant(prevue) : '';
+};
+const numeroDe = (e: ICAL.Component) => Number(e.getFirstPropertyValue('sequence') ?? 0) || 0;
+
+// Ce que l'agenda de Marc garde d'une invitation à laquelle il répond : l'événement de
+// l'organisateur, sa réponse en plus. `actuel` : ce que son agenda en a déjà.
+export function repondreIcs(
+  recu: string,
+  actuel: string | null,
+  moi: string[],
+  reponse: MaReponse,
+): string {
+  const [recue] = lireFichier(recu);
+  recue!.removeAllProperties('method');
+  const recus = recue!.getAllSubcomponents('vevent');
+  // Le rappel de l'organisateur n'est pas celui de Marc.
+  for (const e of recus) e.removeAllSubcomponents('valarm');
+  const agenda = actuel ? lireFichier(actuel)[0]! : recue!;
+  let miens = recus;
+  if (actuel) {
+    const deja = agenda.getAllSubcomponents('vevent');
+    miens = recus.map((e) => {
+      const avant = deja.find((d) => dateDe(d) === dateDe(e));
+      // Un mail plus ancien que ce que l'agenda sait déjà : seule la réponse compte.
+      if (avant && numeroDe(avant) > numeroDe(e)) return avant;
+      for (const rappel of avant?.getAllSubcomponents('valarm') ?? []) e.addSubcomponent(rappel);
+      const idOs = avant?.getFirstPropertyValue('x-simatis-os');
+      if (idOs) e.updatePropertyWithValue('x-simatis-os', idOs);
+      return e;
+    });
+    // Toute la série redonnée : ce qu'une date avait de différent n'y est plus, sauf s'il le redit.
+    const tout = miens.some((e) => !deja.includes(e) && dateDe(e) === '');
+    for (const d of deja)
+      if (!miens.includes(d) && (tout || miens.some((e) => dateDe(e) === dateDe(d))))
+        agenda.removeSubcomponent(d);
+    for (const e of miens) if (!deja.includes(e)) agenda.addSubcomponent(e);
+    const fuseaux = new Set(agenda.getAllSubcomponents('vtimezone').map((z) => texteDe(z, 'tzid')));
+    for (const z of recue!.getAllSubcomponents('vtimezone'))
+      if (!fuseaux.has(texteDe(z, 'tzid'))) agenda.addSubcomponent(z);
+  }
+  for (const e of miens) poserMaReponse(e, moi, reponse);
+  return finir(agenda);
+}
+
+const DANS_UNE_REPONSE = [
+  'uid',
+  'sequence',
+  'recurrence-id',
+  'dtstart',
+  'dtend',
+  'duration',
+  'rrule',
+  'organizer',
+  'summary',
+];
+// Le fichier joint au mail de réponse : la messagerie de l'organisateur y lit qui vient.
+export function reponseIcs(
+  recu: string,
+  moi: string[],
+  reponse: MaReponse,
+  maintenant: Date,
+): string {
+  const { agenda, maitre, exceptions } = ouvrir(recu);
+  for (const e of exceptions) agenda.removeSubcomponent(e);
+  const qui = poserMaReponse(maitre, moi, reponse);
+  for (const p of maitre.getAllProperties())
+    if (p !== qui && !DANS_UNE_REPONSE.includes(p.name)) maitre.removeProperty(p);
+  maitre.removeAllSubcomponents('valarm');
+  maitre.updatePropertyWithValue('dtstamp', maintenantUtc(maintenant));
+  agenda.updatePropertyWithValue('method', 'REPLY');
   return finir(agenda);
 }
 

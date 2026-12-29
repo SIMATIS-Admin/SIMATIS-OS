@@ -1,5 +1,14 @@
-import { ecrireIcs, invitation, lireIcs, modifierIcs, retirerOccurrence } from './ical.js';
 import {
+  ecrireIcs,
+  invitation,
+  lireIcs,
+  lireInvitation,
+  modifierIcs,
+  repondreIcs,
+  retirerOccurrence,
+} from './ical.js';
+import {
+  GesteImpossible,
   ModifieAilleurs,
   type Cible,
   type EcrivainAgenda,
@@ -57,13 +66,15 @@ export function verifierInchange(
     throw new ModifieAilleurs();
 }
 
+// L'événement d'un autre organisateur, ou parti : ce n'est pas à Marc d'y inviter.
+export const pasDInvitation = () => {
+  throw new ModifieAilleurs();
+};
 // Déjà supprimé ailleurs : c'est ce que Marc voulait, et il n'y a plus rien à remettre.
 export const dejaParti = (uid: string, lecture: LectureAgenda): Fait => ({
   uid,
   lecture,
-  invitation: () => {
-    throw new ModifieAilleurs();
-  },
+  invitation: pasDInvitation,
   defaire: () => Promise.reject(new ModifieAilleurs()),
 });
 
@@ -195,6 +206,29 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
         ...fait,
         lecture: range(apres),
         defaire: () => remettre(apres, avant.ics, vu.debut),
+      };
+    },
+
+    async repondre(agenda, { ics, cle, id, moi, reponse }) {
+      const lue = lireInvitation(ics, moi);
+      if (!lue?.debut) throw new GesteImpossible('Cette invitation ne se lit pas.');
+      const { uid, debut } = lue;
+      const ou = cle ?? `${agenda.replace(/\/$/, '')}/${id}.ics`;
+      const avant = await depot.lire(ou);
+      const apres = await depot.poser(
+        ou,
+        repondreIcs(ics, avant?.ics ?? null, moi, reponse),
+        avant?.version ?? null,
+      );
+      return {
+        uid,
+        lecture: range(apres),
+        invitation: pasDInvitation,
+        async defaire() {
+          if (avant) return remettre(apres, avant.ics, debut);
+          await depot.retirer(ou, await versionDe(apres, debut));
+          return parti(ou);
+        },
       };
     },
   };

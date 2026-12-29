@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lireInvitation } from './ical.js';
+import { lireIcs, lireInvitation, repondreIcs, reponseIcs } from './ical.js';
 
 const MOI = ['marc@simatis.example'];
 const fichier = (methode: string, ...lignes: string[]) =>
@@ -122,5 +122,127 @@ describe('lireInvitation : tout le reste', () => {
     expect(lire('')).toBeNull();
     // Une invitation sans date ne se range nulle part.
     expect(lire(fichier('REQUEST', 'SUMMARY:Sans date'))).toBeNull();
+  });
+});
+
+describe('Répondre à une invitation reçue', () => {
+  const recue = (...plus: string[]) =>
+    fichier(
+      'REQUEST',
+      'DTSTART;TZID=Romance Standard Time:20270107T090000',
+      'DTEND;TZID=Romance Standard Time:20270107T100000',
+      'SUMMARY:Point fictif',
+      'ORGANIZER;CN=Claire:mailto:claire@boreal.example',
+      'ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Marc:mailto:Marc@simatis.example',
+      'ATTENDEE;PARTSTAT=ACCEPTED:mailto:hugo@verdance.example',
+      ...plus,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER:-PT5M',
+      'END:VALARM',
+    );
+  const serie = (n: number, ...plus: string[]) =>
+    recue('RRULE:FREQ=WEEKLY;COUNT=3', `SEQUENCE:${n}`, ...plus);
+  const deplacee = (n: number) =>
+    recue('RECURRENCE-ID;TZID=Romance Standard Time:20270114T090000', `SEQUENCE:${n}`)
+      .replace(
+        'DTSTART;TZID=Romance Standard Time:20270107T09',
+        'DTSTART;TZID=Romance Standard Time:20270115T09',
+      )
+      .replace(
+        'DTEND;TZID=Romance Standard Time:20270107T10',
+        'DTEND;TZID=Romance Standard Time:20270115T10',
+      );
+  const dansLAgenda = (ics: string) =>
+    lireIcs(ics, {
+      du: new Date('2027-01-01T00:00:00Z'),
+      au: new Date('2027-02-28T00:00:00Z'),
+      moi: MOI,
+      cle: 'c',
+      version: '',
+    });
+
+  it('dans l’agenda : l’événement de l’organisateur, avec ma réponse, sans son rappel', () => {
+    const ics = repondreIcs(recue(), null, MOI, 'oui');
+    expect(ics).not.toMatch(/METHOD|VALARM|RSVP/);
+    expect(dansLAgenda(ics)).toMatchObject([
+      {
+        uid: 'u-1',
+        titre: 'Point fictif',
+        debut: new Date('2027-01-07T08:00:00Z'),
+        organisateur: 'claire@boreal.example',
+        maReponse: 'oui',
+        invites: [{ adresse: 'claire@boreal.example' }, { adresse: 'hugo@verdance.example' }],
+      },
+    ]);
+    // Changer d'avis ne touche pas au reste.
+    const non = repondreIcs(recue(), ics, MOI, 'non');
+    expect(dansLAgenda(non)).toMatchObject([{ maReponse: 'non', titre: 'Point fictif' }]);
+  });
+
+  it('invité par une autre adresse que la mienne : ma réponse s’ajoute', () => {
+    const ics = repondreIcs(recue().replace('Marc@simatis', 'equipe@simatis'), null, MOI, 'oui');
+    expect(dansLAgenda(ics)[0]!.maReponse).toBe('oui');
+  });
+
+  it('déplacé par l’organisateur : le nouvel horaire, avec mon rappel et ma fiche', () => {
+    const deja = repondreIcs(recue('SEQUENCE:1'), null, MOI, 'oui').replace(
+      'END:VEVENT',
+      'X-SIMATIS-OS:os:1\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\nEND:VEVENT',
+    );
+    const suite = recue('SEQUENCE:2').replaceAll('20270107T', '20270108T');
+    expect(dansLAgenda(repondreIcs(suite, deja, MOI, 'peut_etre'))).toMatchObject([
+      {
+        debut: new Date('2027-01-08T08:00:00Z'),
+        maReponse: 'peut_etre',
+        rappelMin: 30,
+        idOs: 'os:1',
+      },
+    ]);
+    // Un vieux mail rouvert ne ramène pas l'ancien horaire.
+    expect(dansLAgenda(repondreIcs(recue('SEQUENCE:0'), deja, MOI, 'non'))).toMatchObject([
+      { debut: new Date('2027-01-07T08:00:00Z'), maReponse: 'non' },
+    ]);
+  });
+
+  it('une seule date d’une série : les autres ne bougent pas', () => {
+    const deja = repondreIcs(serie(1), null, MOI, 'oui');
+    const jours = (ics: string) =>
+      dansLAgenda(ics).map((e) => [e.debut.toISOString().slice(0, 10), e.maReponse]);
+    expect(jours(deja)).toEqual([
+      ['2027-01-07', 'oui'],
+      ['2027-01-14', 'oui'],
+      ['2027-01-21', 'oui'],
+    ]);
+    const apres = repondreIcs(deplacee(2), deja, MOI, 'non');
+    expect(jours(apres)).toEqual([
+      ['2027-01-07', 'oui'],
+      ['2027-01-15', 'non'],
+      ['2027-01-21', 'oui'],
+    ]);
+    // Toute la série redonnée par l'organisateur : la date à part disparaît.
+    expect(jours(repondreIcs(serie(3), apres, MOI, 'oui'))).toHaveLength(3);
+    expect(jours(repondreIcs(serie(3), apres, MOI, 'oui'))[1]).toEqual(['2027-01-14', 'oui']);
+    // La série inconnue de l'agenda : la date reçue, seule.
+    expect(jours(repondreIcs(deplacee(2), null, MOI, 'oui'))).toEqual([['2027-01-15', 'oui']]);
+  });
+
+  it('à l’organisateur : ma réponse seule, que sa messagerie sait lire', () => {
+    const le = new Date('2027-01-04T10:15:00Z');
+    const ics = reponseIcs(recue('SEQUENCE:4', 'DESCRIPTION:Privé'), MOI, 'peut_etre', le);
+    expect(ics).toContain('METHOD:REPLY');
+    expect(ics).toContain('SEQUENCE:4');
+    expect(ics).toContain('ORGANIZER;CN=Claire:mailto:claire@boreal.example');
+    expect(ics).not.toMatch(/VALARM|DESCRIPTION|hugo@/);
+    expect(lireInvitation(ics, [])).toMatchObject({
+      methode: 'REPLY',
+      uid: 'u-1',
+      debut: new Date('2027-01-07T08:00:00Z'),
+      reponse: { adresse: 'marc@simatis.example', reponse: 'peut_etre', le },
+    });
+    expect(lireInvitation(reponseIcs(deplacee(2), MOI, 'non', le), [])).toMatchObject({
+      occurrence: '2027-01-14T08:00:00.000Z',
+      reponse: { reponse: 'non' },
+    });
   });
 });
