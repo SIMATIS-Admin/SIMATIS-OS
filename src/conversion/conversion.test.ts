@@ -790,6 +790,28 @@ describe('Rendez-vous and Devis', () => {
       });
     });
 
+    it('writes nothing to Google once the agenda is at Infomaniak', async () => {
+      const instance = await reel();
+      const google = fakeAgenda();
+      await writeGoogleToken(secretsDir, 'simatis', {
+        refresh_token: 'r',
+        scope: 'https://www.googleapis.com/auth/calendar.events',
+      });
+      const brancher = (fournisseur: string) =>
+        withInstance(t.app.db, instance.id, (tx) =>
+          configureConnexion(tx, { kind: 'agenda', fournisseur }),
+        );
+      await brancher('infomaniak-agenda');
+      const cree = await creerRendezVousOs(t.app.db, instance, saisie, {
+        secretsDir,
+        realWrites: true,
+        fetch: google.fetch,
+      });
+      expect(cree.google).toBe('indisponible');
+      expect(google.posts).toHaveLength(0);
+      await brancher('google-agenda');
+    });
+
     it('keeps the meeting when Google refuses the copy', async () => {
       const instance = await reel();
       const fetch = (url: string) =>

@@ -1,4 +1,5 @@
-import { and, asc, eq, gt, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, like, lt, ne, notExists, or, sql } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Intervalle } from '../connecteurs/google/creneaux.js';
 import { GoogleError, type FetchLike } from '../connecteurs/google/oauth.js';
 import { connexions, type Connexion } from '../connexions/schema.js';
@@ -11,8 +12,10 @@ import { loadInstanceSecrets } from '../secrets.js';
 import { SERVEUR_INFOMANIAK, sourceCaldav } from './caldav.js';
 import { passageAgenda } from './copie.js';
 import { DavError } from './dav.js';
+import { rendezVous } from '../crm/schema.js';
 import { PARIS } from './fuseau.js';
 import { sourceGoogle } from './google.js';
+import { PanneAgenda, raisonDe } from './panne.js';
 import { agendaEvenements, agendas } from './schema.js';
 import type { SourceAgenda } from './types.js';
 
@@ -52,7 +55,7 @@ const ouvrirSelon =
       );
     const { INFOMANIAK_AGENDA_ID: identifiant, INFOMANIAK_AGENDA_MDP: motDePasse } = secrets;
     if (!identifiant || !motDePasse)
-      throw new Error(
+      throw new PanneAgenda(
         'Mot de passe d’application Infomaniak à saisir dans Paramètres > Connexions.',
       );
     return sourceCaldav({
@@ -87,7 +90,7 @@ function etatDe(c: Connexion, maintenant: Date): EtatAgenda {
 }
 
 // Un relevé à la fois par espace : les demandes simultanées attendent le même.
-const enCours = new Map<string, Promise<void>>();
+const enCours = new Map<string, { fournisseur: string; passage: Promise<void> }>();
 
 async function relever(
   db: Executor,
@@ -96,7 +99,7 @@ async function relever(
   deps: AccesAgenda,
   maintenant: Date,
 ): Promise<void> {
-  const noter = (valeurs: Partial<Connexion>) =>
+  const noter = (valeurs: PgUpdateSetSource<typeof connexions>) =>
     withInstance(db, instance.id, (tx) =>
       tx
         .update(connexions)
@@ -106,15 +109,17 @@ async function relever(
     );
   try {
     const source = await (deps.ouvrir ?? ouvrirSelon(deps))(instance, c);
-    const { adresses } = await passageAgenda(db, instance, source, {
+    const { adresses, releveLe, erreur } = await passageAgenda(db, instance, source, {
       maintenant,
       suivis: calendriersDe(c),
+      confirme: c.reglages.passageConfirme === true,
     });
     await noter({
-      etat: 'ok',
-      derniereErreur: null,
-      derniereSynchro: maintenant,
-      reglages: { ...c.reglages, adresses },
+      etat: age(releveLe, maintenant) > TROP_VIEILLE ? 'erreur' : 'ok',
+      derniereErreur: erreur,
+      derniereSynchro: releveLe,
+      // Seulement ce que le relevé apporte : Marc a pu changer un réglage entre-temps.
+      reglages: sql`${connexions.reglages} || ${JSON.stringify({ adresses })}::jsonb`,
     });
   } catch (erreur) {
     const statut =
@@ -127,19 +132,25 @@ async function relever(
     const agir = [400, 401].includes(statut) || age(c.derniereSynchro, maintenant) > TROP_VIEILLE;
     await noter({
       etat: agir ? 'erreur' : 'ok',
-      derniereErreur: erreur instanceof Error ? erreur.message : 'Lecture impossible',
+      derniereErreur: raisonDe(erreur),
     });
     throw erreur;
   }
 }
 
 function unReleve(...args: Parameters<typeof relever>): Promise<void> {
-  const cle = args[1].id;
-  const deja = enCours.get(cle);
-  if (deja) return deja;
-  const passage = relever(...args).finally(() => enCours.delete(cle));
-  enCours.set(cle, passage);
+  const [, { id }, { fournisseur }] = args;
+  const deja = enCours.get(id);
+  if (deja?.fournisseur === fournisseur) return deja.passage;
+  if (deja) return apresCeluiEnCours(...args);
+  const passage = relever(...args).finally(() => enCours.delete(id));
+  enCours.set(id, { fournisseur, passage });
   return passage;
+}
+// Le relevé en cours a commencé avant le geste de Marc : il ne sait rien de son choix.
+async function apresCeluiEnCours(...args: Parameters<typeof relever>): Promise<void> {
+  await enCours.get(args[1].id)?.passage.catch(() => undefined);
+  return unReleve(...args);
 }
 
 const age = (d: Date | null, maintenant: Date) =>
@@ -168,19 +179,44 @@ export async function agendaAJour(
     age(c.derniereSynchro, maintenant) < FRAICHE ||
     (c.derniereErreur !== null && age(c.derniereTentative, maintenant) < REESSAYER);
   if (recente && !force) return etatDe(c, maintenant);
-  const passage = unReleve(db, instance, c, deps, maintenant).catch(() => undefined);
+  const passage = (force ? apresCeluiEnCours : unReleve)(db, instance, c, deps, maintenant).catch(
+    () => undefined,
+  );
   await (c.derniereSynchro ? Promise.race([passage, patienter(patience)]) : passage);
   const apres = await lire();
   return apres ? etatDe(apres, maintenant) : { etat: 'non_configure' };
 }
 
-// Les heures où Marc n'est pas libre, dans les agendas qui comptent.
+const UNE_HEURE = 60 * MINUTE;
+// Les agendas qui comptent et dont la copie est trop vieille pour proposer une heure à quelqu'un.
+export async function agendasPerimes(tx: Tx, maintenant: Date): Promise<string[]> {
+  const lignes = await tx
+    .select({ nom: agendas.nom, nomChoisi: agendas.nomChoisi })
+    .from(agendas)
+    .where(
+      and(
+        eq(agendas.instanceId, currentInstance),
+        eq(agendas.suivi, true),
+        isNull(agendas.supprimeLe),
+        ne(agendas.fournisseur, 'os'),
+        or(
+          isNull(agendas.releveLe),
+          lt(agendas.releveLe, new Date(maintenant.getTime() - UNE_HEURE)),
+        ),
+      ),
+    )
+    .orderBy(asc(agendas.nom));
+  return lignes.map((a) => a.nomChoisi ?? a.nom);
+}
+
+// Les heures où Marc n'est pas libre : les agendas qui comptent, et les rendez-vous créés dans l'OS
+// que l'agenda n'a pas encore.
 export async function heuresPrises(
   tx: Tx,
   { du, au }: { du: Date; au: Date },
 ): Promise<Intervalle[]> {
-  const e = agendaEvenements;
-  return tx
+  const [e, r] = [agendaEvenements, rendezVous];
+  const dansLAgenda = tx
     .selectDistinct({ debut: e.debut, fin: e.fin })
     .from(e)
     .innerJoin(agendas, eq(agendas.id, e.agendaId))
@@ -195,8 +231,28 @@ export async function heuresPrises(
         gt(e.fin, du),
         lt(e.debut, au),
       ),
-    )
-    .orderBy(asc(e.debut), asc(e.fin));
+    );
+  const dansLOs = tx
+    .select({ debut: sql<Date>`${r.debut}`, fin: sql<Date>`${r.fin}` })
+    .from(r)
+    .where(
+      and(
+        eq(r.instanceId, currentInstance),
+        like(r.eventId, 'os:%'),
+        ne(r.statut, 'ignore'),
+        gt(r.fin, du),
+        lt(r.debut, au),
+        notExists(
+          tx
+            .select({ un: sql`1` })
+            .from(e)
+            .where(and(eq(e.instanceId, currentInstance), eq(e.idOs, r.eventId))),
+        ),
+      ),
+    );
+  return [...(await dansLAgenda), ...(await dansLOs)]
+    .map(({ debut, fin }) => ({ debut: new Date(debut), fin: new Date(fin) }))
+    .sort((a, b) => a.debut.getTime() - b.debut.getTime() || a.fin.getTime() - b.fin.getTime());
 }
 
 export async function tournerAgendas(

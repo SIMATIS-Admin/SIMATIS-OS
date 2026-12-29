@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { agendaFictif, evenementFictif, fausseSource } from '../../test/evenement-fictif.js';
+import { GoogleError } from '../connecteurs/google/oauth.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
@@ -16,7 +17,8 @@ type Reponse = {
   etat: string;
   erreur?: string;
   agendas: AgendaVue[];
-  manquants: { n: number; premiers: { titre: string; debut: string }[] };
+  manquants: { de: string; n: number; premiers: { titre: string; debut: string }[] };
+  passage: { vers: string; restants: string[]; total: number; repris: number } | null;
   error?: string;
 };
 const MOI = 'moi@exemple.example';
@@ -140,17 +142,28 @@ describe('Choisir les agendas qui comptent', () => {
   it('passé chez Infomaniak : dit ce que Google avait en plus', async () => {
     const debut = new Date(Date.now() + 86_400_000);
     f.contenu.set(MOI, { evenements: [evenementFictif('un', { debut })] });
-    expect((await appel('GET', '')).manquants).toEqual({ n: 0, premiers: [] });
+    const avant = await appel('GET', '');
+    expect(avant.manquants).toMatchObject({ n: 0, premiers: [] });
+    expect(avant.passage).toBeNull();
     f = fausseSource('infomaniak');
     f.etat.agendas = [agendaFictif('/calendars/AB1/un/', { nom: 'Marc', principal: true })];
     await withInstance(t.app.db, propre.id, (tx) =>
       configureConnexion(tx, { kind: 'agenda', fournisseur: 'infomaniak-agenda' }),
     );
     await t.owner.db.update(connexions).set({ derniereSynchro: null });
-    expect((await appel('GET', '')).manquants).toEqual({
+    // L'agenda d'Infomaniak est vide : Google sert encore, et Marc décide.
+    const attente = await appel('GET', '');
+    expect(attente.passage).toEqual({ vers: 'infomaniak', restants: [], total: 1, repris: 0 });
+    expect(attente.manquants.n).toBe(0);
+    const apres = await appel('POST', '/passage');
+    expect(apres.statut).toBe(200);
+    expect(apres.passage).toBeNull();
+    expect(apres.manquants).toEqual({
+      de: 'google',
       n: 1,
       premiers: [{ titre: 'Point un', debut: debut.toISOString() }],
     });
+    expect(await reglages()).toMatchObject({ passageConfirme: true });
   });
 
   it('chez Infomaniak, pas d’ajout par identifiant Google, et les réglages de Google restent', async () => {
@@ -174,7 +187,7 @@ describe('Choisir les agendas qui comptent', () => {
 
   it('fournisseur en panne : la liste connue et l’erreur', async () => {
     await appel('GET', '');
-    f.source.agendas = () => Promise.reject(new Error('Google 503'));
+    f.source.agendas = () => Promise.reject(new GoogleError('Google 503', 503));
     await t.owner.db.update(connexions).set({ derniereSynchro: new Date(Date.now() - 3_600_000) });
     const r = await appel('GET', '');
     expect(r).toMatchObject({ etat: 'ok', erreur: 'Google 503' });

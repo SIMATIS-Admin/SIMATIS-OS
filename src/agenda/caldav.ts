@@ -221,10 +221,11 @@ export function sourceCaldav(compte: CompteDav, appeler?: FetchDav): SourceAgend
       }
       liste ??= await toutLister(agenda);
       const presents = [...liste.vus].flatMap(([cle, version]) => (version === null ? [] : [cle]));
-      const { objets, absents } = await lireObjets(
-        agenda,
-        presents.filter((c) => !liste.vus.get(c) || connus.get(c) !== liste.vus.get(c)),
+      const demandes = presents.filter(
+        (c) => !liste.vus.get(c) || connus.get(c) !== liste.vus.get(c),
       );
+      const { objets, absents } = await lireObjets(agenda, demandes);
+      const rendus = new Set([...objets.map((o) => o.cle), ...absents]);
       const partis = new Set([
         ...absents,
         ...[...liste.vus].flatMap(([cle, version]) => (version === null ? [cle] : [])),
@@ -233,7 +234,8 @@ export function sourceCaldav(compte: CompteDav, appeler?: FetchDav): SourceAgend
         objets,
         presents: entiere ? presents.filter((c) => !partis.has(c)) : null,
         retires: [...partis],
-        repere: liste.repere,
+        // Le serveur n'a pas tout rendu : les mêmes changements seront redemandés.
+        repere: demandes.every((c) => rendus.has(c)) ? liste.repere : repere,
       };
     },
   };

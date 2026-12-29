@@ -16,7 +16,7 @@ import { jourDe } from '../pilotage/realisees.js';
 import { relanceEcartee } from '../pilotage/types-propositions.js';
 import '../conversion/types-rdv.js';
 import { niveauAction } from '../propositions/autonomie.js';
-import { agendaAJour, heuresPrises } from '../agenda/acces.js';
+import { agendaAJour, agendasPerimes, heuresPrises } from '../agenda/acces.js';
 import { propositions } from '../propositions/schema.js';
 import { propose } from '../propositions/service.js';
 import { nettoyerCorps } from '../prospection/redaction.js';
@@ -213,6 +213,11 @@ registerTool({
 export async function prochainesHeuresPrises(ctx: ToolCtx, maintenant: Date) {
   const agenda = await agendaAJour(ctx.deps.db, ctx.instance, ctx.deps, { maintenant });
   if (agenda.etat === 'erreur') throw new Error(agenda.erreur);
+  const vieux = await agendasPerimes(ctx.tx, maintenant);
+  if (vieux.length > 0)
+    throw new Error(
+      `Pas de créneau proposé : l’OS n’a pas pu relire l’agenda ${vieux.map((n) => `« ${n} »`).join(', ')} depuis plus d’une heure. S’il n’existe plus, il se décoche dans Paramètres > Connexions.`,
+    );
   return heuresPrises(ctx.tx, {
     du: maintenant,
     au: new Date(maintenant.getTime() + 45 * 864e5),

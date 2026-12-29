@@ -1536,10 +1536,22 @@ export type AgendaOs = {
   genre: 'simple' | 'salle' | 'feries';
   erreur: string | null;
 };
+export type FournisseurAgenda = 'google' | 'infomaniak';
 export type AgendasReponse = {
   agendas: AgendaOs[];
-  // Rendez-vous à venir de Google Agenda absents de chez Infomaniak.
-  manquants?: { n: number; premiers: { titre: string; debut: string }[] };
+  // Rendez-vous à venir de l'agenda quitté, absents du nouveau.
+  manquants?: {
+    de: FournisseurAgenda;
+    n: number;
+    premiers: { titre: string; debut: string }[];
+  };
+  // Changement d'agenda pas encore fait : l'ancien sert toujours.
+  passage?: {
+    vers: FournisseurAgenda;
+    restants: string[];
+    total: number;
+    repris: number;
+  } | null;
 } & (
   | { etat: 'non_configure' }
   | { etat: 'ok'; releveLe: string; erreur?: string }
@@ -1548,6 +1560,8 @@ export type AgendasReponse = {
 export const fetchAgendas = (slug: string) => getJson<AgendasReponse>(inst(slug, 'agendas'));
 export const suivreAgenda = (slug: string, id: string, suivi: boolean) =>
   sendJson<AgendasReponse>('PATCH', inst(slug, `agendas/${encodeURIComponent(id)}`), { suivi });
+export const confirmerPassageAgenda = (slug: string) =>
+  sendJson<AgendasReponse>('POST', inst(slug, 'agendas/passage'), {});
 export const ajouterAgendaGoogle = (slug: string, identifiant: string) =>
   sendJson<AgendasReponse>('POST', inst(slug, 'agendas'), { identifiant });
 export const fetchRendezVous = (slug: string) =>

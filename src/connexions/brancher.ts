@@ -131,6 +131,7 @@ async function choisirAgenda(tx: Tx, fournisseur: 'google-agenda' | 'infomaniak-
     .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
     .from(connexions)
     .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
+  const meme = actuelle?.fournisseur === fournisseur;
   const c = await configureConnexion(tx, {
     kind: 'agenda',
     fournisseur,
@@ -139,14 +140,20 @@ async function choisirAgenda(tx: Tx, fournisseur: 'google-agenda' | 'infomaniak-
       calendriers: ['primary'],
       tamponMin: 15,
       ...actuelle?.reglages,
+      // Une confirmation ne vaut que pour le changement auquel elle répondait.
+      ...(meme ? {} : { passageConfirme: false }),
     },
   });
-  // Ce que l'on savait de l'autre agenda ne dit rien de celui-ci : il est à lire tout de suite.
-  if (actuelle?.fournisseur !== fournisseur)
-    await tx
-      .update(connexions)
-      .set({ derniereSynchro: null, derniereTentative: null, derniereErreur: null })
-      .where(eq(connexions.id, c.id));
+  // Ce que l'on savait de l'autre agenda ne dit rien de celui-ci : il est à lire tout de suite. Et un
+  // refus passé ne dit rien du nouveau mot de passe.
+  await tx
+    .update(connexions)
+    .set({
+      derniereTentative: null,
+      derniereErreur: null,
+      ...(meme ? {} : { derniereSynchro: null }),
+    })
+    .where(eq(connexions.id, c.id));
 }
 
 // L'agenda d'Infomaniak devient celui de l'instance. Rien n'est effacé chez Google.

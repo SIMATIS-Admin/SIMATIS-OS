@@ -5,10 +5,12 @@ import { agendaFictif, evenementFictif, fausseSource } from '../../test/evenemen
 import { GoogleError } from '../connecteurs/google/oauth.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
+import { rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { agendaAJour, heuresPrises, tournerAgendas } from './acces.js';
+import { agendaAJour, agendasPerimes, heuresPrises, tournerAgendas } from './acces.js';
+import { ajouterAgendaGoogle } from './choix.js';
 import { DavError } from './dav.js';
 import { lireEvenements } from './lecture.js';
 import { agendaEvenements, agendas } from './schema.js';
@@ -81,7 +83,7 @@ describe('Accès à l’agenda', () => {
 
   it('fournisseur muet : la copie sert un jour entier, puis l’état dit de quand elle date', async () => {
     await aJour();
-    f.contenu.set('moi@exemple.example', new Error('Google 503'));
+    f.contenu.set('moi@exemple.example', new GoogleError('Google 503', 503));
     expect(await aJour(apres(2 * H))).toEqual({
       etat: 'ok',
       releveLe: MAINTENANT,
@@ -115,7 +117,7 @@ describe('Accès à l’agenda', () => {
   });
 
   it('jamais lu : l’erreur telle quelle, puis tout revient', async () => {
-    f.contenu.set('moi@exemple.example', new Error('Google 401'));
+    f.contenu.set('moi@exemple.example', new GoogleError('Google 401', 401));
     expect(await aJour()).toEqual({ etat: 'erreur', releveLe: null, erreur: 'Google 401' });
     f.contenu.set('moi@exemple.example', { evenements: [evenementFictif('un')] });
     expect(await aJour(apres(2 * 60_000))).toMatchObject({ etat: 'ok' });
@@ -191,6 +193,141 @@ describe('Accès à l’agenda', () => {
       { debut: new Date('2027-01-12T09:00:00Z'), fin: new Date('2027-01-12T10:00:00Z') },
       { debut: new Date('2027-01-13T09:00:00Z'), fin: new Date('2027-01-13T10:00:00Z') },
     ]);
+  });
+
+  it('heures prises : un rendez-vous de l’OS compte avant d’être dans l’agenda', async () => {
+    f.contenu.set('moi@exemple.example', {
+      evenements: [
+        evenementFictif('copie', { idOs: 'os:1', debut: new Date('2027-01-14T09:00Z') }),
+      ],
+    });
+    await aJour();
+    const rdv = (eventId: string, jour: number, statut: 'rdv' | 'ignore' = 'rdv') => ({
+      instanceId: propre.id,
+      eventId,
+      titre: 'Visite',
+      debut: new Date(Date.UTC(2027, 0, jour, 9)),
+      fin: new Date(Date.UTC(2027, 0, jour, 10)),
+      statut,
+    });
+    await t.owner.db
+      .insert(rendezVous)
+      .values([rdv('os:1', 13), rdv('os:2', 15), rdv('os:3', 16, 'ignore'), rdv('g9', 17)]);
+    const prises = await withInstance(t.app.db, propre.id, (tx) => heuresPrises(tx, FENETRE));
+    // Celui qui a bougé sur le téléphone compte à sa nouvelle heure seulement.
+    expect(prises.map((p) => p.debut.getUTCDate())).toEqual([14, 15]);
+    await t.owner.db.delete(rendezVous);
+  });
+
+  // Un relevé retenu en route, le temps d'un geste de Marc.
+  const pendantUnReleve = async (geste: () => Promise<unknown>) => {
+    let finir = () => {};
+    const attente = new Promise<void>((resolve) => (finir = resolve));
+    const parti = new Promise<void>((resolve) =>
+      ouvrir.mockImplementationOnce(() => {
+        resolve();
+        return attente.then(() => f.source);
+      }),
+    );
+    const passage = aJour();
+    await parti;
+    const suite = geste();
+    finir();
+    await passage;
+    return suite;
+  };
+
+  it('un agenda ajouté pendant un relevé n’est pas oublié, et il est lu tout de suite', async () => {
+    await brancher(propre, { calendriers: ['primary'], tamponMin: 15 });
+    f.etat.agendas.push(agendaFictif('salle@exemple.example', { aMoi: false }));
+    await pendantUnReleve(async () => {
+      await withInstance(t.app.db, propre.id, (tx) =>
+        ajouterAgendaGoogle(tx, 'salle@exemple.example'),
+      );
+      await agendaAJour(t.app.db, propre, deps, { maintenant: MAINTENANT, force: true });
+    });
+    expect((await connexion())?.reglages).toEqual({
+      calendriers: ['primary', 'salle@exemple.example'],
+      tamponMin: 15,
+      adresses: ['moi@exemple.example'],
+    });
+    expect(ouvrir).toHaveBeenCalledTimes(2);
+  });
+
+  it('changer d’agenda pendant un relevé : le nouveau est lu avant de répondre', async () => {
+    const etat = await pendantUnReleve(async () => {
+      await brancher(propre, {}, 'infomaniak-agenda');
+      return aJour();
+    });
+    expect(etat).toMatchObject({ etat: 'ok' });
+    expect(ouvrir).toHaveBeenCalledTimes(2);
+  });
+
+  it('un événement que la base refuse n’arrête pas l’agenda, et rien n’en est cité', async () => {
+    const impossible = new Date('0000-01-01T00:00:00Z');
+    f.contenu.set('moi@exemple.example', {
+      evenements: [
+        evenementFictif('un'),
+        evenementFictif('nul', {
+          titre: 'a\0b',
+          invites: [{ adresse: 'zoe@acme.example', nom: 'Z\0oé', reponse: 'oui' }],
+        }),
+        evenementFictif('rappel', { rappelMin: 10_079_989_920 }),
+        evenementFictif('antique', { debut: impossible }),
+      ],
+    });
+    expect(await aJour()).toEqual({ etat: 'ok', releveLe: MAINTENANT });
+    expect(await titres()).toEqual(['Point un', 'ab', 'Point rappel']);
+    // Une panne de la base cite ses valeurs : Marc ne lit qu'une phrase.
+    await aJour();
+    f.contenu.set('moi@exemple.example', new Error('insert … Négociation secrète'));
+    const panne = await aJour(apres(H));
+    expect(panne).toMatchObject({ erreur: 'L’agenda n’a pas pu être copié (Error).' });
+    expect((await t.owner.db.select().from(agendas))[0]?.erreur).toBe(
+      'L’agenda n’a pas pu être copié (Error).',
+    );
+  });
+
+  it('l’agenda principal en panne : l’état vieillit, même si les autres se lisent', async () => {
+    f.etat.agendas.push(agendaFictif('feries', { nom: 'Fériés', aMoi: false }));
+    await aJour();
+    f.contenu.set('moi@exemple.example', new GoogleError('Google 500', 500));
+    expect(await aJour(apres(H))).toEqual({
+      etat: 'ok',
+      releveLe: MAINTENANT,
+      erreur: 'L’agenda « Agenda moi@exemple.example » n’a pas été relu : Google 500',
+    });
+    expect(await aJour(apres(72 * H))).toMatchObject({ etat: 'erreur', releveLe: MAINTENANT });
+  });
+
+  it('un agenda coché en panne à côté du principal : dit, sans vieillir le reste', async () => {
+    f.etat.agendas.push(agendaFictif('salle', { nom: 'Salle' }));
+    f.contenu.set('salle', new GoogleError('Google 404', 404));
+    await brancher(propre, { calendriers: ['primary', 'salle'] });
+    expect(await aJour()).toEqual({
+      etat: 'ok',
+      releveLe: MAINTENANT,
+      erreur: 'L’agenda « Salle » n’a pas été relu : Google 404',
+    });
+    // Un agenda qui ne compte pas ne se plaint pas.
+    await t.owner.db.update(agendas).set({ suivi: false }).where(eq(agendas.cle, 'salle'));
+    expect(await aJour(apres(H))).toEqual({ etat: 'ok', releveLe: apres(H) });
+  });
+
+  it('aucun agenda coché dans ce compte : lu quand même, sans date impossible', async () => {
+    await brancher(propre, { calendriers: ['parti@exemple.example'] });
+    expect(await aJour()).toEqual({ etat: 'ok', releveLe: MAINTENANT });
+    expect(await titres()).toEqual([]);
+  });
+
+  it('agendas trop vieux pour proposer une heure', async () => {
+    const perimes = (quand: Date) =>
+      withInstance(t.app.db, propre.id, (tx) => agendasPerimes(tx, quand));
+    f.etat.agendas.push(agendaFictif('pierre', { nom: 'Pierre' }));
+    await aJour();
+    expect(await perimes(apres(H - 60_000))).toEqual([]);
+    // Celui de Pierre ne compte pas dans les heures prises.
+    expect(await perimes(apres(H + 60_000))).toEqual(['Agenda moi@exemple.example']);
   });
 
   it('la minuterie passe partout, un espace en panne n’arrête pas les autres', async () => {

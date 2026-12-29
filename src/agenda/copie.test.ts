@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { agendaFictif, evenementFictif, fausseSource } from '../../test/evenement-fictif.js';
+import { GoogleError } from '../connecteurs/google/oauth.js';
 import { rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -121,7 +122,7 @@ describe('Copie des agendas', () => {
     poser(evenementFictif('a'));
     f.contenu.set('equipe', { evenements: [evenementFictif('c')] });
     await passer();
-    f.contenu.set('moi@exemple.example', new Error('Google Agenda ne répond pas'));
+    f.contenu.set('moi@exemple.example', new GoogleError('Google Agenda ne répond pas', 503));
     f.contenu.set('equipe', { evenements: [evenementFictif('d')] });
     await passer(plusTard(5));
     expect(await titres({ agendas: 'affiches' })).toEqual(['Point a', 'Point d']);
@@ -132,7 +133,7 @@ describe('Copie des agendas', () => {
     });
     expect(par['Équipe']).toMatchObject({ erreur: null, releveLe: plusTard(5) });
     // Tout est en panne : le passage échoue.
-    f.contenu.set('equipe', new Error('Google Agenda ne répond pas'));
+    f.contenu.set('equipe', new GoogleError('Google Agenda ne répond pas', 503));
     await expect(passer(plusTard(10))).rejects.toThrow('Google Agenda ne répond pas');
   });
 

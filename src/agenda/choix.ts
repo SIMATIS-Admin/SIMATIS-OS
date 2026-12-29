@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { connexions, type Connexion } from '../connexions/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -21,7 +21,10 @@ async function connexionAgenda(tx: Tx): Promise<Connexion | undefined> {
 const retenir = (tx: Tx, c: Connexion, calendriers: string[]) =>
   tx
     .update(connexions)
-    .set({ reglages: { ...c.reglages, calendriers }, updatedAt: new Date() })
+    .set({
+      reglages: sql`${connexions.reglages} || ${JSON.stringify({ calendriers })}::jsonb`,
+      updatedAt: new Date(),
+    })
     .where(eq(connexions.id, c.id));
 
 async function marquer(tx: Tx, a: Agenda, suivi: boolean): Promise<void> {
@@ -80,4 +83,21 @@ export async function ajouterAgendaGoogle(tx: Tx, identifiant: string): Promise<
   if (connu && !connu.suivi) await marquer(tx, connu, true);
   const calendriers = calendriersDe(c);
   if (!calendriers.includes(identifiant)) await retenir(tx, c, [...calendriers, identifiant]);
+}
+
+export async function confirmerPassage(tx: Tx): Promise<void> {
+  const c = await connexionAgenda(tx);
+  if (!c) return;
+  await tx
+    .update(connexions)
+    .set({
+      reglages: sql`${connexions.reglages} || '{"passageConfirme": true}'::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(eq(connexions.id, c.id));
+  await logEvent(tx, {
+    acteur: 'pilote',
+    action: 'Changement d’agenda confirmé malgré des rendez-vous absents',
+    niveau: 'L2',
+  });
 }

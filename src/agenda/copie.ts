@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   and,
+  desc,
   eq,
   getTableColumns,
   gt,
@@ -20,15 +21,26 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { mailBoites } from '../messages/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
-import { anciens, heritage, reprendre, terminer, type Reprise } from './bascule.js';
+import {
+  anciens,
+  heritage,
+  passageVers,
+  peutFinir,
+  prendreLaSuite,
+  reprendre,
+  terminer,
+  type Reprise,
+} from './bascule.js';
 import { PARIS } from './fuseau.js';
 import { lireIcs } from './ical.js';
+import { PanneAgenda, raisonDe } from './panne.js';
 import { agendaEvenements, agendaObjets, agendas, type Agenda } from './schema.js';
 import type { AgendaLu, EvenementLu, LectureAgenda, Periode, SourceAgenda } from './types.js';
 
 export const FENETRE = { avantJours: 400, apresJours: 550 };
 // Au-delà, un agenda qui revient vide est suspect.
 const BEAUCOUP = 20;
+const UN_AN = 365 * 24 * 60;
 const PAR_LOT = 400;
 
 export const periodeDe = (maintenant: Date): Periode => {
@@ -57,6 +69,15 @@ const colonnes = Object.entries(getTableColumns(agendaEvenements)).filter(
   ([nom]) => ![...REPERES, 'eventId', 'uid', 'occurrence'].includes(nom),
 );
 const nouvelle = (nom: string) => sql`excluded.${sql.identifier(nom)}`;
+
+// Ce que la base ne sait pas écrire : le caractère nul, et une moitié d'émoji.
+function lisible<T>(v: T): T {
+  if (typeof v === 'string') return v.replaceAll('\0', '').toWellFormed() as T;
+  if (Array.isArray(v)) return v.map(lisible) as T;
+  if (v && Object.getPrototypeOf(v) === Object.prototype)
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lisible(x)])) as T;
+  return v;
+}
 
 const sansPersonne = (e: Pick<EvenementLu, 'organisateur' | 'invites' | 'maReponse'>) =>
   !e.organisateur && e.invites.length === 0 && e.maReponse === null;
@@ -92,48 +113,61 @@ async function ecrire(
       )
       .orderBy(agendaEvenements.createdAt);
     const dejaVus = Map.groupBy(connus, cleDe);
-    await tx
-      .insert(agendaEvenements)
-      .values(
-        lot.map((e) => {
-          const siens = dejaVus.get(cleDe(e)) ?? [reprise(e)].filter((c) => c !== undefined);
-          const eventId =
-            e.idOs ??
-            siens[0]?.eventId ??
-            (agenda.fournisseur === 'google' ? e.cle : identifiant(e.uid, e.occurrence));
-          // Un événement importé n'a plus ses invités : l'OS garde ceux qu'il connaissait.
-          const avec = sansPersonne(e) ? siens.find((c) => !sansPersonne(c)) : undefined;
-          return {
-            ...e,
-            ...(avec
-              ? {
-                  organisateur: avec.organisateur,
-                  invites: avec.invites,
-                  maReponse: avec.maReponse,
-                }
-              : {}),
-            instanceId: agenda.instanceId,
-            agendaId: agenda.id,
-            supprimeLe: null,
-            eventId,
-            idOs: eventId.startsWith('os:') ? eventId : null,
-          };
+    const lignes = lot.map((e): Ligne => {
+      const siens = dejaVus.get(cleDe(e)) ?? [reprise(e)].filter((c) => c !== undefined);
+      const eventId =
+        e.idOs ??
+        siens[0]?.eventId ??
+        (agenda.fournisseur === 'google' ? e.cle : identifiant(e.uid, e.occurrence));
+      // Un événement importé n'a plus ses invités : l'OS garde ceux qu'il connaissait.
+      const avec = sansPersonne(e) ? siens.find((c) => !sansPersonne(c)) : undefined;
+      return {
+        ...e,
+        ...(avec
+          ? { organisateur: avec.organisateur, invites: avec.invites, maReponse: avec.maReponse }
+          : {}),
+        rappelMin: e.rappelMin === null ? null : Math.min(e.rappelMin, UN_AN),
+        instanceId: agenda.instanceId,
+        agendaId: agenda.id,
+        supprimeLe: null,
+        eventId,
+        idOs: eventId.startsWith('os:') ? eventId : null,
+      };
+    });
+    await inserer(tx, lignes);
+  }
+}
+
+type Ligne = typeof agendaEvenements.$inferInsert;
+// Un événement que la base refuse ne doit pas arrêter tout l'agenda : le lot est repris un par un.
+async function inserer(tx: Tx, lignes: Ligne[]): Promise<void> {
+  const essayer = (l: Ligne[]) =>
+    tx.transaction((essai) =>
+      essai
+        .insert(agendaEvenements)
+        .values(l)
+        .onConflictDoUpdate({
+          target: [agendaEvenements.agendaId, agendaEvenements.uid, agendaEvenements.occurrence],
+          set: {
+            ...Object.fromEntries(colonnes.map(([cle, c]) => [cle, nouvelle(c.name)])),
+            updatedAt: sql`now()`,
+          },
+          setWhere: sql`(${sql.join(
+            colonnes.map(([, c]) => sql`${c}`),
+            sql`, `,
+          )}) is distinct from (${sql.join(
+            colonnes.map(([, c]) => nouvelle(c.name)),
+            sql`, `,
+          )})`,
         }),
-      )
-      .onConflictDoUpdate({
-        target: [agendaEvenements.agendaId, agendaEvenements.uid, agendaEvenements.occurrence],
-        set: {
-          ...Object.fromEntries(colonnes.map(([cle, c]) => [cle, nouvelle(c.name)])),
-          updatedAt: sql`now()`,
-        },
-        setWhere: sql`(${sql.join(
-          colonnes.map(([, c]) => sql`${c}`),
-          sql`, `,
-        )}) is distinct from (${sql.join(
-          colonnes.map(([, c]) => nouvelle(c.name)),
-          sql`, `,
-        )})`,
-      });
+    );
+  try {
+    await essayer(lignes);
+  } catch (panne) {
+    let refuses = 0;
+    for (const l of lignes) await essayer([l]).catch(() => (refuses += 1));
+    // Aucun ne passe : ce n'est pas la faute d'un événement.
+    if (refuses === lignes.length && refuses > 1) throw panne;
   }
 }
 
@@ -254,10 +288,11 @@ const revientVide = (l: LectureAgenda, maintenant: Date): boolean =>
 export async function ranger(
   tx: Tx,
   agenda: Agenda,
-  lecture: LectureAgenda,
+  lue: LectureAgenda,
   contexte: Contexte,
 ): Promise<void> {
   const { maintenant } = contexte;
+  const lecture = lisible(lue);
   const suite: Partial<Agenda> = { releveLe: maintenant, erreur: null, videLe: null };
   if (
     !agenda.videLe &&
@@ -323,7 +358,7 @@ async function rangerListe(
   fournisseur: SourceAgenda['fournisseur'],
   lus: AgendaLu[],
   { suivis, avant, maintenant }: { suivis: string[]; avant: Agenda[]; maintenant: Date },
-): Promise<Agenda[]> {
+): Promise<{ liste: Agenda[]; disparus: string[] }> {
   const uniques = [...new Map(lus.map((a) => [a.cle, a])).values()];
   await tx
     .insert(agendas)
@@ -343,6 +378,8 @@ async function rangerListe(
         ...Object.fromEntries(
           ['sorte', 'nom', 'couleur', 'droits', 'principal', 'genre'].map((c) => [c, nouvelle(c)]),
         ),
+        // De retour après avoir disparu : ce que l'OS en savait date.
+        releveLe: sql`case when ${agendas.supprimeLe} is null then ${agendas.releveLe} end`,
         supprimeLe: null,
         updatedAt: sql`now()`,
       },
@@ -351,7 +388,7 @@ async function rangerListe(
     eq(agendas.instanceId, currentInstance),
     eq(agendas.fournisseur, fournisseur),
   );
-  await tx
+  const disparus = await tx
     .update(agendas)
     .set({ supprimeLe: maintenant })
     .where(
@@ -363,11 +400,15 @@ async function rangerListe(
           uniques.map((a) => a.cle),
         ),
       ),
-    );
-  return tx
-    .select()
-    .from(agendas)
-    .where(and(duFournisseur, isNull(agendas.supprimeLe)));
+    )
+    .returning({ id: agendas.id });
+  return {
+    liste: await tx
+      .select()
+      .from(agendas)
+      .where(and(duFournisseur, isNull(agendas.supprimeLe))),
+    disparus: disparus.map((a) => a.id),
+  };
 }
 
 // Un rendez-vous créé dans l'OS puis changé sur le téléphone : sa fiche suit.
@@ -444,41 +485,81 @@ async function oublier(tx: Tx, instance: Instance, liste: Agenda[], aLire: Agend
     .where(and(eq(agendas.instanceId, instance.id), inArray(agendas.id, ids)));
 }
 
-// Un relevé de tous les agendas du fournisseur. `suivis` ne sert qu'à la première rencontre d'un agenda.
+// De quand date ce qui compte : l'agenda principal, ou à défaut tous ceux que Marc a cochés.
+async function fraicheur(
+  tx: Tx,
+  maintenant: Date,
+): Promise<{ releveLe: Date | null; erreur: string | null }> {
+  const suivis = await tx
+    .select()
+    .from(agendas)
+    .where(
+      and(
+        eq(agendas.instanceId, currentInstance),
+        isNull(agendas.supprimeLe),
+        eq(agendas.suivi, true),
+      ),
+    )
+    .orderBy(desc(agendas.principal), agendas.nom);
+  const principaux = suivis.filter((a) => a.principal);
+  const dates = (principaux.length > 0 ? principaux : suivis).map((a) => a.releveLe);
+  const panne = suivis.find((a) => a.erreur);
+  return {
+    releveLe: dates.includes(null)
+      ? null
+      : new Date(Math.min(maintenant.getTime(), ...dates.map((d) => d!.getTime()))),
+    erreur: panne
+      ? `L’agenda « ${panne.nomChoisi ?? panne.nom} » n’a pas été relu : ${panne.erreur}`
+      : null,
+  };
+}
+
+// Un relevé de tous les agendas du fournisseur. `suivis` ne sert qu'à la première rencontre d'un
+// agenda ; `confirme` : Marc veut passer à ce fournisseur même s'il y manque des rendez-vous.
 export async function passageAgenda(
   db: Executor,
   instance: Instance,
   source: SourceAgenda,
-  { maintenant = new Date(), suivis = ['primary'] }: { maintenant?: Date; suivis?: string[] } = {},
-): Promise<{ adresses: string[] }> {
+  {
+    maintenant = new Date(),
+    suivis = ['primary'],
+    confirme = false,
+  }: { maintenant?: Date; suivis?: string[]; confirme?: boolean } = {},
+): Promise<{ adresses: string[]; releveLe: Date | null; erreur: string | null }> {
   const [adresses, lus] = [await source.adresses(), await source.agendas()];
-  if (lus.length === 0) throw new Error('Aucun agenda dans ce compte.');
+  if (lus.length === 0) throw new PanneAgenda('Aucun agenda dans ce compte.');
   const { fournisseur } = source;
   const avant = await withInstance(db, instance.id, (tx) => anciens(tx, fournisseur));
-  const { liste, reprise, connus, boites } = await withInstance(db, instance.id, async (tx) => ({
-    liste: await rangerListe(tx, instance, fournisseur, lus, { suivis, avant, maintenant }),
-    reprise: await reprendre(tx, avant),
-    connus: await tx
-      .select({
-        agendaId: agendaObjets.agendaId,
-        cle: agendaObjets.cle,
-        version: agendaObjets.version,
-      })
-      .from(agendaObjets)
-      .where(eq(agendaObjets.instanceId, currentInstance)),
-    // Marc est aussi invité par l'adresse et les alias de sa boîte mail.
-    boites: await tx
-      .select({ adresse: mailBoites.adresse, alias: mailBoites.alias })
-      .from(mailBoites)
-      .where(eq(mailBoites.instanceId, currentInstance)),
-  }));
-  const moi = [...adresses, ...boites.flatMap((b) => [b.adresse, ...b.alias])];
+  const { liste, disparus, reprise, connus, boites } = await withInstance(
+    db,
+    instance.id,
+    async (tx) => ({
+      ...(await rangerListe(tx, instance, fournisseur, lus, { suivis, avant, maintenant })),
+      reprise: await reprendre(tx, avant),
+      connus: await tx
+        .select({
+          agendaId: agendaObjets.agendaId,
+          cle: agendaObjets.cle,
+          version: agendaObjets.version,
+        })
+        .from(agendaObjets)
+        .where(eq(agendaObjets.instanceId, currentInstance)),
+      // Marc est aussi invité par l'adresse et les alias de sa boîte mail.
+      boites: await tx
+        .select({ adresse: mailBoites.adresse, alias: mailBoites.alias })
+        .from(mailBoites)
+        .where(eq(mailBoites.instanceId, currentInstance)),
+    }),
+  );
+  // Sa boîte mail d'abord : le compte d'un agenda peut porter une adresse technique.
+  const moi = [...boites.flatMap((b) => [b.adresse, ...b.alias]), ...adresses];
   const contexte = { moi, maintenant, reprise };
   const parAgenda = Map.groupBy(connus, (c) => c.agendaId);
   // L'espace d'un mandat ne garde que les agendas choisis pour lui : les autres ne le concernent pas.
   const aLire = instance.type === 'propre' ? liste : liste.filter((a) => a.suivi);
   await withInstance(db, instance.id, (tx) => oublier(tx, instance, liste, aLire));
   const pannes: unknown[] = [];
+  const premiers: string[] = [];
   for (const agenda of aLire) {
     try {
       const lecture = await source.lire(
@@ -490,20 +571,31 @@ export async function passageAgenda(
         periodeDe(maintenant),
       );
       await withInstance(db, instance.id, (tx) => ranger(tx, agenda, lecture, contexte));
+      if (!agenda.releveLe) premiers.push(agenda.id);
     } catch (erreur) {
       pannes.push(erreur);
       await withInstance(db, instance.id, (tx) =>
         tx
           .update(agendas)
-          .set({ erreur: erreur instanceof Error ? erreur.message : 'Lecture impossible' })
+          .set({ erreur: raisonDe(erreur) })
           .where(eq(agendas.id, agenda.id)),
       );
     }
   }
   if (pannes.length > 0 && pannes.length === aLire.length) throw pannes[0];
-  await withInstance(db, instance.id, async (tx) => {
-    if (pannes.length === 0) await terminer(tx, fournisseur, avant, maintenant);
+  const etat = await withInstance(db, instance.id, async (tx) => {
+    await prendreLaSuite(tx, fournisseur, { premiers, disparus }, maintenant);
+    const passage = await passageVers(tx, fournisseur, maintenant);
+    const fini = !passage || peutFinir(passage, confirme);
+    if (passage && fini) await terminer(tx, fournisseur, avant, maintenant);
     await suivreRdvOs(tx, maintenant);
+    const { releveLe, erreur } = await fraicheur(tx, maintenant);
+    return {
+      releveLe,
+      erreur: fini
+        ? erreur
+        : 'Le changement d’agenda n’est pas fini : voyez Paramètres > Connexions.',
+    };
   });
-  return { adresses: [...new Set(moi.map((a) => a.toLowerCase()))] };
+  return { adresses: [...new Set(moi.map((a) => a.toLowerCase()))], ...etat };
 }

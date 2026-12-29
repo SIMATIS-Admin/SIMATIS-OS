@@ -104,6 +104,43 @@ describe('Brancher l’agenda Infomaniak', () => {
     expect(r.body).not.toContain(comptes.marc.motDePasse);
   });
 
+  it('mot de passe ressaisi : l’ancien refus s’efface, la date de lecture reste', async () => {
+    const lu = new Date('2027-01-10T08:00:00Z');
+    await t.owner.db.update(connexions).set({
+      derniereSynchro: lu,
+      derniereTentative: lu,
+      derniereErreur: 'Infomaniak refuse.',
+      etat: 'erreur',
+    });
+    expect((await poster('infomaniak-agenda', saisie)).json()).toEqual({ ok: true });
+    const [c] = await t.owner.db.select().from(connexions).where(eq(connexions.kind, 'agenda'));
+    expect(c).toMatchObject({
+      etat: 'ok',
+      derniereErreur: null,
+      derniereTentative: null,
+      derniereSynchro: lu,
+    });
+  });
+
+  it('une confirmation ne vaut que pour le changement auquel elle répondait', async () => {
+    const confirme = async () => (await agenda())?.reglages.passageConfirme;
+    await t.owner.db
+      .update(connexions)
+      .set({ reglages: { ...reglages, passageConfirme: true } })
+      .where(eq(connexions.kind, 'agenda'));
+    await poster('infomaniak-agenda', saisie);
+    expect(await confirme()).toBe(true);
+    await withInstance(t.app.db, instance.id, (tx) =>
+      configureConnexion(tx, {
+        kind: 'agenda',
+        fournisseur: 'google-agenda',
+        reglages: { ...reglages, passageConfirme: true },
+      }),
+    );
+    await poster('infomaniak-agenda', saisie);
+    expect(await confirme()).toBe(false);
+  });
+
   it('reconnecter Google pour les mails ou Drive ne reprend pas l’agenda', async () => {
     await withInstance(t.app.db, instance.id, brancherGoogle);
     expect((await agenda())?.fournisseur).toBe('infomaniak-agenda');
