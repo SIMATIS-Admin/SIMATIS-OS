@@ -17,7 +17,6 @@ import { ficheDe, type TacheCandidate } from './selection.js';
 import {
   changerTaches,
   echeanceLe,
-  lectureLocale,
   lireAgenda,
   prenomDuPilote,
   rendreDates,
@@ -121,8 +120,7 @@ async function etalement(
 async function preparer(db: Database, propre: Instance, deps: CockpitDeps, maintenant: Date) {
   const aujourdhui = jourDe(maintenant, FUSEAU);
   const liste = await perimetre(db, propre);
-  const { agenda } = await lectureLocale(db, propre, aujourdhui);
-  const { rdv } = await lireAgenda(db, propre, liste, agenda, deps, aujourdhui);
+  const { rdv } = await lireAgenda(db, propre, liste, deps, aujourdhui, maintenant);
   const suivant = (jour: string) => prochainJourTravaille(jour, rdv, prenomDuPilote(deps));
   // La veille d'aujourd'hui : son jour travaillé suivant est aujourd'hui, sauf congé ou week-end.
   const jour = suivant(decaler(aujourdhui, -1));
