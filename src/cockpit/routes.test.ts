@@ -1,3 +1,4 @@
+import { agendas } from '../agenda/schema.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { fauxAgendaGoogle, oublierReleves } from '../../test/google-agenda.js';
 import { buildApp } from '../app.js';
 import { configureConnexion } from '../connexions/service.js';
 import { taches } from '../crm/schema.js';
@@ -63,13 +65,7 @@ describe('Routes du cockpit', () => {
         new Response(JSON.stringify({ error: { message: 'Panne fictive' } }), { status: 500 }),
       );
     }
-    return Promise.resolve(
-      new Response(
-        JSON.stringify(
-          url.includes('oauth2') ? { access_token: 'jeton-fictif' } : { items: evenementsGoogle },
-        ),
-      ),
-    );
+    return fauxAgendaGoogle(() => evenementsGoogle)(url);
   };
 
   const get = async (slug: string, url: string) => {
@@ -419,6 +415,7 @@ describe('Routes du cockpit', () => {
   });
 
   it('invitation « P - » au nom inconnu : signalée, le jour reste Mon activité', async () => {
+    await oublierReleves(t.owner.db);
     evenementsGoogle = [
       {
         id: 'presence-inconnue',
@@ -446,6 +443,9 @@ describe('Routes du cockpit', () => {
         end: { dateTime: '2027-01-14T14:00:00Z' },
       },
     ];
+    // Jamais relevé : rien à montrer en attendant.
+    await t.owner.db.delete(agendas);
+    await oublierReleves(t.owner.db);
     googleEnErreur = true;
     const panne = await get('cockpit-propre', `jour?jour=${jour}`);
     expect(panne.status).toBe(200);
@@ -458,12 +458,23 @@ describe('Routes du cockpit', () => {
     expect((await lireJour(t.app.db, propre, jour))?.programme ?? null).toBeNull();
 
     googleEnErreur = false;
+    horloge = new Date('2027-01-14T07:02:00Z');
     const retour = await get('cockpit-propre', `jour?jour=${jour}`);
     expect(retour.body.agenda).toBe('ok');
     expect(
       retour.body.programme.elements.filter((e) => e.genre === 'rdv').map((e) => e.titre),
     ).toEqual(['Rendez-vous fictif retrouvé']);
     expect((await lireJour(t.app.db, propre, jour))?.programme).toEqual(retour.body.programme);
+
+    // En panne plus tard dans la journée : la copie de l'OS garde les rendez-vous.
+    googleEnErreur = true;
+    horloge = new Date('2027-01-14T10:00:00Z');
+    const copie = await envoyer('POST', 'cockpit-propre', 'jour/reorganiser', { jour });
+    expect(copie.body.agenda).toBe('ok');
+    expect(
+      copie.body.programme.elements.filter((e) => e.genre === 'rdv').map((e) => e.titre),
+    ).toEqual(['Rendez-vous fictif retrouvé']);
+    googleEnErreur = false;
   });
 
   it('préparation du matin, agenda en erreur : rien d’enregistré, le passage suivant réessaie', async () => {

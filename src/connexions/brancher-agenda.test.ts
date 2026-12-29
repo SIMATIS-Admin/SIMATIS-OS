@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { comptes, startCaldav, type TestCaldav } from '../../test/caldav.js';
@@ -11,7 +12,8 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { writeGoogleToken } from '../secrets.js';
 import { brancherGoogle } from './brancher.js';
-import { configureConnexion } from './service.js';
+import { connexions } from './schema.js';
+import { configureConnexion, runSchedulerTick } from './service.js';
 
 type Connexions = {
   connexions: {
@@ -19,6 +21,7 @@ type Connexions = {
     fournisseur: string;
     etat: string;
     reglages: Record<string, unknown>;
+    derniereSynchro: string | null;
     secret: { present: boolean } | null;
   }[];
 };
@@ -77,12 +80,19 @@ describe('Brancher l’agenda Infomaniak', () => {
 
   it('brancher garde les réglages, et le mot de passe ne ressort jamais', async () => {
     await serveur.creerAgenda('Marc');
+    const lu = new Date('2027-01-10T08:00:00Z');
+    await t.owner.db
+      .update(connexions)
+      .set({ derniereSynchro: lu, derniereTentative: lu, derniereErreur: 'Google 503' });
     expect((await poster('infomaniak-agenda', saisie)).json()).toEqual({ ok: true });
     expect(await agenda()).toMatchObject({
       fournisseur: 'infomaniak-agenda',
       etat: 'ok',
       reglages,
       secret: { present: true },
+      // Google venait d'être lu ; Infomaniak, lui, ne l'a jamais été.
+      derniereSynchro: null,
+      derniereErreur: null,
     });
     const fichier = path.join(secretsDir, 'pilote.agenda.json');
     expect(JSON.parse(await readFile(fichier, 'utf8'))).toMatchObject({
@@ -97,6 +107,22 @@ describe('Brancher l’agenda Infomaniak', () => {
   it('reconnecter Google pour les mails ou Drive ne reprend pas l’agenda', async () => {
     await withInstance(t.app.db, instance.id, brancherGoogle);
     expect((await agenda())?.fournisseur).toBe('infomaniak-agenda');
+  });
+
+  it('relire à la demande copie l’agenda, la minuterie des autres connexions n’y touche pas', async () => {
+    const lu = async () => (await agenda())?.derniereSynchro;
+    const regler = (r: typeof reglages | { frequence: '3h' }) =>
+      withInstance(t.app.db, instance.id, (tx) =>
+        tx.update(connexions).set({ reglages: r }).where(eq(connexions.kind, 'agenda')),
+      );
+    await regler({ ...reglages, frequence: '3h' });
+    expect(await runSchedulerTick(t.app.db, { secretsDir, realWrites: false })).toBe(0);
+    expect(await lu()).toBeNull();
+    expect((await poster('agenda/sync')).statusCode).toBe(200);
+    expect(await lu()).not.toBeNull();
+    const liste = await app.inject('/api/i/pilote/agendas');
+    expect(liste.json()).toMatchObject({ etat: 'ok', agendas: [{ nom: 'Marc', suivi: true }] });
+    await regler(reglages);
   });
 
   it('revenir à Google Agenda, seulement si Google est connecté', async () => {

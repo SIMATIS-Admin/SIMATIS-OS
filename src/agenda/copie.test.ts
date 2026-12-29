@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { agendaFictif, evenementFictif, fausseSource } from '../../test/evenement-fictif.js';
+import { rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
@@ -56,6 +57,16 @@ describe('Copie des agendas', () => {
       await dans((tx) => tx.delete(agendas).where(eq(agendas.instanceId, i.id)), i);
     f = fausseSource();
     f.etat.agendas = [agendaFictif('moi@exemple.example', { principal: true, nom: 'Marc' })];
+  });
+  const rdv = (eventId: string, debut: Date) => ({
+    instanceId: siege.id,
+    source: 'os',
+    sourceId: eventId,
+    eventId,
+    titre: 'Point créé',
+    debut,
+    fin: new Date(debut.getTime() + 3_600_000),
+    statut: 'rdv' as const,
   });
   const poser = (...evenements: ReturnType<typeof evenementFictif>[]) =>
     f.contenu.set('moi@exemple.example', { evenements });
@@ -214,6 +225,52 @@ describe('Copie des agendas', () => {
     const stable = identifiant('x@acme.example', '2027-01-12T09:00:00.000Z');
     expect(stable).toMatch(/^ev:[\w-]{22}$/);
     expect(identifiant('x@acme.example', '')).not.toBe(stable);
+  });
+
+  it('un rendez-vous de l’OS changé puis supprimé sur le téléphone : sa fiche suit', async () => {
+    const os = (quand: Date, plus = {}) =>
+      evenementFictif('b', { debut: quand, idOs: 'os:tel', titre: 'Point créé', ...plus });
+    await dans((tx) =>
+      tx
+        .insert(rendezVous)
+        .values([
+          { ...rdv('os:tel', jour(13)), lieu: 'Atelier fictif' },
+          { ...rdv('os:tenu', jour(14)), compteRendu: 'Compte rendu fictif' },
+          rdv('os:ailleurs', jour(15)),
+        ]),
+    );
+    const fiche = async (id: string) =>
+      (await dans((tx) => tx.select().from(rendezVous).where(eq(rendezVous.eventId, id))))[0];
+    const tenu = evenementFictif('c', { debut: jour(14), idOs: 'os:tenu', titre: 'Point créé' });
+    const autreAgenda = evenementFictif('a');
+    poser(autreAgenda, os(jour(13)), tenu);
+    await passer();
+    poser(autreAgenda, os(jour(20), { titre: 'Point déplacé' }), tenu);
+    await passer();
+    expect(await fiche('os:tel')).toMatchObject({
+      titre: 'Point déplacé',
+      debut: jour(20),
+      fin: new Date(jour(20).getTime() + 3_600_000),
+      // L'agenda n'en dit rien : ce que l'OS savait reste.
+      lieu: 'Atelier fictif',
+      statut: 'rdv',
+    });
+    // Occupé sans titre ne remplace pas un titre.
+    poser(autreAgenda, os(jour(20), { titre: '' }), tenu);
+    await passer();
+    expect((await fiche('os:tel'))?.titre).toBe('Point déplacé');
+
+    poser(autreAgenda);
+    await passer();
+    // Son choix : le classement automatique n'y revient pas.
+    expect(await fiche('os:tel')).toMatchObject({ statut: 'ignore', tri: 'manuel' });
+    // Il a eu lieu : on en a le compte rendu.
+    expect((await fiche('os:tenu'))?.statut).toBe('rdv');
+    expect((await fiche('os:ailleurs'))?.statut).toBe('rdv');
+    // Marc le reprend : un passage suivant ne revient pas dessus.
+    await dans((tx) => tx.update(rendezVous).set({ statut: 'rdv' }));
+    await passer(jour(12, 11));
+    expect((await fiche('os:tel'))?.statut).toBe('rdv');
   });
 
   it('un même événement dans deux agendas suivis ne compte qu’une fois, le principal gagne', async () => {

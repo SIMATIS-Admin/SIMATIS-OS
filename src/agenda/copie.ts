@@ -1,7 +1,19 @@
 import { createHash } from 'node:crypto';
-import { and, eq, getTableColumns, gt, inArray, isNull, notInArray, sql } from 'drizzle-orm';
-import type { PgColumn } from 'drizzle-orm/pg-core';
+import {
+  and,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNull,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
+import { alias, type PgColumn } from 'drizzle-orm/pg-core';
 import { zoned } from '../connecteurs/google/creneaux.js';
+import { rendezVous } from '../crm/schema.js';
 import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -330,13 +342,85 @@ async function rangerListe(
     .where(and(duFournisseur, isNull(agendas.supprimeLe)));
 }
 
+// Un rendez-vous créé dans l'OS puis changé sur le téléphone : sa fiche suit.
+async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
+  const [r, e] = [rendezVous, agendaEvenements];
+  // L'agenda qui n'indique pas de lieu n'efface pas celui que l'OS connaît.
+  const lieu = sql`coalesce(${e.lieu}, ${r.lieu})`;
+  await tx
+    .update(r)
+    .set({
+      titre: sql`${e.titre}`,
+      debut: sql`${e.debut}`,
+      fin: sql`${e.fin}`,
+      lieu,
+      updatedAt: maintenant,
+    })
+    .from(e)
+    .innerJoin(agendas, eq(agendas.id, e.agendaId))
+    .where(
+      and(
+        eq(r.instanceId, currentInstance),
+        eq(e.instanceId, currentInstance),
+        eq(e.idOs, r.eventId),
+        isNull(e.supprimeLe),
+        isNull(agendas.supprimeLe),
+        ne(e.titre, ''),
+        sql`(${r.titre}, ${r.debut}, ${r.fin}, ${r.lieu}) is distinct from (${e.titre}, ${e.debut}, ${e.fin}, ${lieu})`,
+      ),
+    );
+  // Supprimé sur le téléphone : il n'aura pas lieu, sauf si son compte rendu dit le contraire. Une
+  // seule fois, au passage qui le constate : Marc peut le reprendre.
+  const copie = alias(agendaEvenements, 'copie');
+  await tx
+    .update(r)
+    .set({ statut: 'ignore', tri: 'manuel', updatedAt: maintenant })
+    .from(e)
+    .innerJoin(agendas, eq(agendas.id, e.agendaId))
+    .where(
+      and(
+        eq(r.instanceId, currentInstance),
+        eq(e.instanceId, currentInstance),
+        eq(e.idOs, r.eventId),
+        eq(e.supprimeLe, maintenant),
+        isNull(agendas.supprimeLe),
+        isNull(r.compteRendu),
+        notExists(
+          tx
+            .select({ un: sql`1` })
+            .from(copie)
+            .where(
+              and(
+                eq(copie.instanceId, currentInstance),
+                eq(copie.idOs, r.eventId),
+                isNull(copie.supprimeLe),
+              ),
+            ),
+        ),
+      ),
+    );
+}
+
+async function oublier(tx: Tx, instance: Instance, liste: Agenda[], aLire: Agenda[]) {
+  const ids = liste.filter((a) => !aLire.includes(a)).map((a) => a.id);
+  if (ids.length === 0) return;
+  for (const table of [agendaEvenements, agendaObjets])
+    await tx
+      .delete(table)
+      .where(and(eq(table.instanceId, instance.id), inArray(table.agendaId, ids)));
+  await tx
+    .update(agendas)
+    .set({ repere: null, deplieLe: null })
+    .where(and(eq(agendas.instanceId, instance.id), inArray(agendas.id, ids)));
+}
+
 // Un relevé de tous les agendas du fournisseur. `suivis` ne sert qu'à la première rencontre d'un agenda.
 export async function passageAgenda(
   db: Executor,
   instance: Instance,
   source: SourceAgenda,
   { maintenant = new Date(), suivis = ['primary'] }: { maintenant?: Date; suivis?: string[] } = {},
-): Promise<void> {
+): Promise<{ adresses: string[] }> {
   const [adresses, lus] = [await source.adresses(), await source.agendas()];
   if (lus.length === 0) throw new Error('Aucun agenda dans ce compte.');
   const { liste, connus, boites } = await withInstance(db, instance.id, async (tx) => ({
@@ -358,8 +442,11 @@ export async function passageAgenda(
   const moi = [...adresses, ...boites.flatMap((b) => [b.adresse, ...b.alias])];
   const contexte = { moi, maintenant };
   const parAgenda = Map.groupBy(connus, (c) => c.agendaId);
+  // L'espace d'un mandat ne garde que les agendas choisis pour lui : les autres ne le concernent pas.
+  const aLire = instance.type === 'propre' ? liste : liste.filter((a) => a.suivi);
+  await withInstance(db, instance.id, (tx) => oublier(tx, instance, liste, aLire));
   const pannes: unknown[] = [];
-  for (const agenda of liste) {
+  for (const agenda of aLire) {
     try {
       const lecture = await source.lire(
         agenda.cle,
@@ -380,5 +467,7 @@ export async function passageAgenda(
       );
     }
   }
-  if (pannes.length === liste.length) throw pannes[0];
+  if (pannes.length > 0 && pannes.length === aLire.length) throw pannes[0];
+  await withInstance(db, instance.id, (tx) => suivreRdvOs(tx, maintenant));
+  return { adresses: [...new Set(moi.map((a) => a.toLowerCase()))] };
 }

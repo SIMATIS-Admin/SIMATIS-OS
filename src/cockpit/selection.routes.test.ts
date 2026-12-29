@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { fauxAgendaGoogle, oublierReleves } from '../../test/google-agenda.js';
 import { configureConnexion } from '../connexions/service.js';
 import { contacts, opportunites, rendezVous, taches } from '../crm/schema.js';
 import { SOURCE_CRM_OS } from '../crm/source.js';
@@ -98,14 +99,7 @@ describe('Cockpit : sélection du jour', () => {
     registerCockpitRoutes(app, {
       db: t.app.db,
       connexionDeps: { secretsDir, realWrites: false },
-      googleFetch: (url) =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify(
-              url.includes('oauth2') ? { access_token: 'jeton-fictif' } : { items: evenements },
-            ),
-          ),
-        ),
+      googleFetch: fauxAgendaGoogle(() => evenements),
       maintenant: () => horloge,
     });
     await app.ready();
@@ -118,6 +112,7 @@ describe('Cockpit : sélection du jour', () => {
   beforeEach(async () => {
     horloge = DIX_HEURES;
     evenements = [];
+    await oublierReleves(t.owner.db);
     await t.owner.db.delete(cockpitJours);
     for (const i of [propre, mandat])
       await withInstance(t.owner.db, i.id, async (tx) => {

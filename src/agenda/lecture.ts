@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Evenement } from '../connecteurs/google/google.js';
+import { connexions } from '../connexions/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { jourDe } from '../pilotage/realisees.js';
-import { agendaEvenements, agendas } from './schema.js';
+import { agendaEvenements, agendas, type Agenda } from './schema.js';
 
 // Une journée entière est une date : minuit en heure universelle, comme partout dans l'OS.
 const enDate = (d: Date) => new Date(`${jourDe(d)}T00:00:00Z`);
@@ -58,4 +59,68 @@ export async function lireEvenements(
       },
     ];
   });
+}
+
+// Les agendas qui comptent et que le dernier relevé n'a pas pu lire.
+export async function agendasEnPanne(tx: Tx): Promise<string[]> {
+  const lignes = await tx
+    .select({ nom: agendas.nom, nomChoisi: agendas.nomChoisi })
+    .from(agendas)
+    .where(
+      and(
+        eq(agendas.instanceId, currentInstance),
+        eq(agendas.suivi, true),
+        isNull(agendas.supprimeLe),
+        isNotNull(agendas.erreur),
+      ),
+    )
+    .orderBy(asc(agendas.nom));
+  return lignes.map((a) => a.nomChoisi ?? a.nom);
+}
+
+// Relevée avec les agendas ; '' tant qu'aucun relevé n'a réussi.
+export async function adresseDuPilote(tx: Tx): Promise<string> {
+  const [c] = await tx
+    .select({ reglages: connexions.reglages })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
+  const adresses = c?.reglages.adresses;
+  return Array.isArray(adresses) ? ((adresses as string[])[0] ?? '') : '';
+}
+
+export type AgendaVue = Pick<
+  Agenda,
+  'id' | 'sorte' | 'couleur' | 'droits' | 'principal' | 'affiche' | 'suivi' | 'genre' | 'erreur'
+> & {
+  nom: string;
+  // Le nom chez le fournisseur, quand Marc en a choisi un autre.
+  nomOrigine: string | null;
+};
+const ORDRE: Agenda['sorte'][] = ['moi', 'relie', 'os'];
+
+export async function listerAgendas(tx: Tx): Promise<AgendaVue[]> {
+  const lignes = await tx
+    .select()
+    .from(agendas)
+    .where(and(eq(agendas.instanceId, currentInstance), isNull(agendas.supprimeLe)));
+  return lignes
+    .map((a) => ({
+      id: a.id,
+      sorte: a.sorte,
+      nom: a.nomChoisi ?? a.nom,
+      nomOrigine: a.nomChoisi ? a.nom : null,
+      couleur: a.couleurChoisie ?? a.couleur,
+      droits: a.droits,
+      principal: a.principal,
+      affiche: a.affiche,
+      suivi: a.suivi,
+      genre: a.genre,
+      erreur: a.erreur,
+    }))
+    .sort(
+      (a, b) =>
+        ORDRE.indexOf(a.sorte) - ORDRE.indexOf(b.sorte) ||
+        Number(b.principal) - Number(a.principal) ||
+        a.nom.localeCompare(b.nom, 'fr'),
+    );
 }

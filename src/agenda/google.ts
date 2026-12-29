@@ -7,6 +7,7 @@ import {
   googleApi,
   type GoogleOptions,
 } from '../connecteurs/google/google.js';
+import { GoogleError } from '../connecteurs/google/oauth.js';
 import type { SyncCtx } from '../connexions/types.js';
 import { PARIS } from './fuseau.js';
 import { visioDans } from './ical.js';
@@ -59,7 +60,7 @@ const DROITS: Record<string, Droits> = {
 const instantDe = (m: Moment): Date | null =>
   m.dateTime ? new Date(m.dateTime) : m.date ? zoned(m.date, '00:00', PARIS) : null;
 const occurrenceDe = (e: EvenementGoogle): string => {
-  const prevue = e.recurringEventId ? e.originalStartTime : undefined;
+  const prevue = e.recurringEventId ? (e.originalStartTime ?? e.start) : undefined;
   return prevue?.date ?? (prevue?.dateTime ? new Date(prevue.dateTime).toISOString() : '');
 };
 
@@ -131,7 +132,8 @@ const lireAgenda = (c: AgendaGoogle): AgendaLu[] =>
 
 export function sourceGoogle(
   ctx: Pick<SyncCtx, 'secrets' | 'instance'>,
-  options: GoogleOptions = {},
+  // `enPlus` : agendas lus par leur identifiant, sans être dans la liste du compte.
+  { enPlus = [], ...options }: GoogleOptions & { enPlus?: string[] } = {},
 ): SourceAgenda {
   const api = googleApi(ctx, options);
   async function toutes<T>(chemin: string, params: Record<string, string>): Promise<T[]> {
@@ -151,10 +153,26 @@ export function sourceGoogle(
   return {
     fournisseur: 'google',
     adresses: async () => [await compteAgenda(ctx, options)],
-    agendas: async () =>
-      (await toutes<AgendaGoogle>('/users/me/calendarList', { maxResults: '250' })).flatMap(
-        lireAgenda,
-      ),
+    async agendas() {
+      const lus = (
+        await toutes<AgendaGoogle>('/users/me/calendarList', { maxResults: '250' })
+      ).flatMap(lireAgenda);
+      for (const id of enPlus) {
+        if (id === 'primary' || lus.some((a) => a.cle === id)) continue;
+        try {
+          const c = await api.request<AgendaGoogle>(
+            'GET',
+            `${CALENDAR}/calendars/${encodeURIComponent(id)}`,
+          );
+          lus.push(...lireAgenda({ ...c, id }));
+        } catch (erreur) {
+          if (!(erreur instanceof GoogleError && [403, 404].includes(erreur.status))) throw erreur;
+          // Identifiant inconnu ou accès retiré : sa lecture échouera, et l'écran le dira.
+          lus.push(...lireAgenda({ id }));
+        }
+      }
+      return lus;
+    },
     // Toute la période à chaque fois : Google ne sait pas donner les seuls changements d'une période.
     async lire(agenda: string, _depuis: unknown, { du, au }: Periode) {
       const items = await toutes<EvenementGoogle>(

@@ -15,6 +15,7 @@ import { startRelevePartenaires } from './partenaires/releve.js';
 import { startPartagePlan } from './plan-action/partage-minuterie.js';
 import { startEnvois } from './messages/envoi.js';
 import { startOriginaux } from './messages/originaux.js';
+import { startAgendas } from './agenda/acces.js';
 import { startCopieMails, technique } from './messages/passage.js';
 import { startReports } from './messages/reporter.js';
 import { ouvrirBoite } from './messages/routes.js';
@@ -99,6 +100,7 @@ async function prepareDatabase(): Promise<void> {
 let stopScheduler = () => {};
 let stopPlanification = () => {};
 let stopPassagesLinkedin = () => {};
+let stopAgendas = () => {};
 let stopCopieMails = () => {};
 let stopOriginaux = () => {};
 let stopEnvois = () => Promise.resolve();
@@ -137,6 +139,10 @@ try {
       if (r.nouveaux > 0) app.log.info(r, 'linkedin messages filed');
     },
     onError: (err, slug) => app.log.warn({ err, slug }, 'linkedin pass failed'),
+  });
+  stopAgendas = startAgendas(db, {
+    secretsDir: config.secretsDir,
+    onError: (err, slug) => app.log.warn({ probleme: technique(err), slug }, 'agenda pass failed'),
   });
   const ouvrir = ouvrirBoite(db, config.secretsDir, { mailsDir: config.mailsDir });
   stopCopieMails = startCopieMails(db, {
@@ -238,6 +244,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopScheduler();
     stopPlanification();
     stopPassagesLinkedin();
+    stopAgendas();
     stopCopieMails();
     stopOriginaux();
     const envoisFinis = Promise.all([stopEnvois(), stopReports()]);

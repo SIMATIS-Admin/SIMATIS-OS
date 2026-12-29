@@ -128,14 +128,25 @@ export async function brancherInfomaniak(
 
 async function choisirAgenda(tx: Tx, fournisseur: 'google-agenda' | 'infomaniak-agenda') {
   const [actuelle] = await tx
-    .select({ reglages: connexions.reglages })
+    .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
     .from(connexions)
     .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
-  await configureConnexion(tx, {
+  const c = await configureConnexion(tx, {
     kind: 'agenda',
     fournisseur,
-    reglages: { frequence: 'manuel', tamponMin: 15, ...actuelle?.reglages },
+    reglages: {
+      frequence: 'manuel',
+      calendriers: ['primary'],
+      tamponMin: 15,
+      ...actuelle?.reglages,
+    },
   });
+  // Ce que l'on savait de l'autre agenda ne dit rien de celui-ci : il est à lire tout de suite.
+  if (actuelle?.fournisseur !== fournisseur)
+    await tx
+      .update(connexions)
+      .set({ derniereSynchro: null, derniereTentative: null, derniereErreur: null })
+      .where(eq(connexions.id, c.id));
 }
 
 // L'agenda d'Infomaniak devient celui de l'instance. Rien n'est effacé chez Google.
@@ -194,11 +205,7 @@ export async function brancherGoogle(tx: Tx): Promise<void> {
     });
   }
   if (!agendaAilleurs && fournisseur.get('agenda') !== 'google-agenda') {
-    await configureConnexion(tx, {
-      kind: 'agenda',
-      fournisseur: 'google-agenda',
-      reglages: { frequence: 'manuel', calendriers: ['primary'], tamponMin: 15 },
-    });
+    await choisirAgenda(tx, 'google-agenda');
   }
   await tx
     .update(connexions)

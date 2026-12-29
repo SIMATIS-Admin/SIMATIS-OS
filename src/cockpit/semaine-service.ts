@@ -40,7 +40,6 @@ import {
 import {
   CockpitRefuse,
   espaceDuJour,
-  lectureLocale,
   mandatsDe,
   prenomDuPilote,
   type CockpitDeps,
@@ -214,16 +213,11 @@ async function calculer(
   const mandats = mandatsDe(liste);
   const objectif = objectifEffectif(propre.config.objectif);
   const jours = joursOuvres(lundi);
-  const { agenda } = await lectureLocale(db, propre, lundi);
-  const lecture = await agendaDuPilote(
-    db,
-    propre,
-    liste,
-    agenda,
-    deps,
-    zoned(lundi, '00:00', FUSEAU),
-    zoned(decaler(lundi, 7), '00:00', FUSEAU),
-  );
+  const lecture = await agendaDuPilote(db, propre, liste, deps, {
+    debut: zoned(lundi, '00:00', FUSEAU),
+    fin: zoned(decaler(lundi, 7), '00:00', FUSEAU),
+    maintenant,
+  });
   const planifiables = [];
   for (const jour of jours) {
     const ligne = await lireJour(db, propre, jour);
