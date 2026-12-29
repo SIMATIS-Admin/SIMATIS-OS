@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { jourParis } from '../taches/creneaux.js';
@@ -37,6 +37,25 @@ type Props = {
 export function TachesAPlacer(p: Props) {
   const [depliees, setDepliees] = useState<string[]>([]);
   const [confirme, setConfirme] = useState(false);
+  // Une tâche placée ou faite quitte la liste avec le bouton qui avait le clavier.
+  const panneau = useRef<HTMLElement>(null);
+  const partie = useRef<{ rang: number; classe: string } | null>(null);
+  const boutons = (classe: string) => [
+    ...(panneau.current?.querySelectorAll<HTMLElement>(`li .${classe}`) ?? []),
+  ];
+  const partir = (b: HTMLElement, classe: string) => {
+    partie.current = { rang: boutons(classe).indexOf(b), classe };
+  };
+  useEffect(() => {
+    if (!partie.current || document.activeElement !== document.body) return;
+    const { rang, classe } = partie.current;
+    partie.current = null;
+    const restants = boutons(classe);
+    (
+      restants[Math.min(rang, restants.length - 1)] ??
+      panneau.current?.querySelector<HTMLElement>('.fermer')
+    )?.focus();
+  }, [p.groupes]);
   const jourDitCourt = (jour: string) =>
     jour === p.aujourdhui ? 'aujourd’hui' : semaineLongue(jour);
   const ligne = (t: TacheVue, retard = false) => {
@@ -55,7 +74,10 @@ export function TachesAPlacer(p: Props) {
           className="agenda-rond"
           aria-label={`Marquer faite : ${t.titre}`}
           title="Marquer faite"
-          onClick={() => p.onCocher(t)}
+          onClick={(e) => {
+            partir(e.currentTarget, 'agenda-rond');
+            p.onCocher(t);
+          }}
         >
           <Icon name="check" />
         </button>
@@ -70,9 +92,12 @@ export function TachesAPlacer(p: Props) {
           {c && (
             <button
               type="button"
-              className="lien"
+              className="lien placer"
               aria-label={`Placer « ${t.titre} » ${jourDit(c.jour)} à ${heureDite(c.de)}`}
-              onClick={() => p.onPlacer(t, c)}
+              onClick={(e) => {
+                partir(e.currentTarget, 'placer');
+                p.onPlacer(t, c);
+              }}
             >
               Placer {jourDitCourt(c.jour)} à {heureDite(c.de)}
             </button>
@@ -83,7 +108,7 @@ export function TachesAPlacer(p: Props) {
   };
   const pleins = p.groupes.filter((g) => g.taches.length > 0);
   return (
-    <aside id="agenda-taches" className="agenda-taches" aria-label="Tâches à placer">
+    <aside ref={panneau} id="agenda-taches" className="agenda-taches" aria-label="Tâches à placer">
       <header>
         <h2>Tâches à placer</h2>
         <button
@@ -97,7 +122,7 @@ export function TachesAPlacer(p: Props) {
         </button>
         <button
           type="button"
-          className="mails-bouton"
+          className="mails-bouton fermer"
           aria-label="Fermer les tâches"
           title="Fermer"
           onClick={p.onFermer}

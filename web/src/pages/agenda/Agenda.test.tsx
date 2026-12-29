@@ -461,6 +461,32 @@ it('une tâche se place au premier créneau libre, et s’annule', async () => {
   );
 });
 
+it('au clavier, une tâche placée laisse la main à la suivante, puis au panneau', async () => {
+  let reste = [tache('une'), tache('deux')];
+  taches = semaineTaches({ sansEcheance: reste });
+  repondre = (a) => {
+    if (!a.chemin.startsWith('taches/')) return undefined;
+    reste = reste.filter((t) => a.chemin !== `taches/${t.id}`);
+    taches = semaineTaches({ sansEcheance: reste });
+    return { corps: tache('x') };
+  };
+  await ouvrir();
+  cliquer(/Tâches à placer/);
+  const placer = (nom: RegExp) => {
+    const b = screen.getByRole('button', { name: nom });
+    b.focus();
+    fireEvent.click(b);
+  };
+  placer(/^Placer « Tâche une »/);
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Placer « Tâche deux »/),
+  );
+  placer(/^Placer « Tâche deux »/);
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Fermer les tâches'),
+  );
+});
+
 it('une tâche se glisse dans l’agenda, et les retards se reportent d’un coup', async () => {
   const retard = ['a', 'b'].map((id) => tache(id, { echeance: '2026-12-30T08:00:00.000Z' }));
   taches = semaineTaches({ enRetard: retard, sansEcheance: [tache('libre')] });
