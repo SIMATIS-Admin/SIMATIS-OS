@@ -37,6 +37,11 @@ export function Agenda({
   return ouvrir === 'taches' ? (
     <Taches slug={slug} />
   ) : (
-    <Ecran slug={slug} depart={jourDe(ouvrir)} annonce={quittee} />
+    <Ecran
+      slug={slug}
+      depart={jourDe(ouvrir)}
+      annonce={quittee}
+      onAnnoncee={() => setQuittee(null)}
+    />
   );
 }

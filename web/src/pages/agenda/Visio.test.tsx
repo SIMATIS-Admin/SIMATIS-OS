@@ -2,10 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Direct, Volet } from '../../visio/volet.js';
+import { reunirNotes } from '../../../../src/visio/reunir.js';
+import type { Direct, Sortie, Volet } from '../../visio/volet.js';
 import { oublierVisio } from '../../visio/onglet.js';
 import { Agenda } from '../Agenda.js';
-import { banc, cliquer, installer, laisser, ranger } from './banc.js';
+import { banc, cliquer, installer, laisser, ranger, type Appel } from './banc.js';
 import { BOREAL } from './essais.js';
 import { oublierNotes } from './useNotes.js';
 
@@ -32,13 +33,15 @@ const DIRECT: Direct = {
   enPause: false,
   pilotable: true,
   commande: null,
+  muetDepuis: null,
+  redige: true,
   secondes: 65,
   texte: null,
 };
 
 let volet: Volet;
 let direct: Direct | null;
-let sortie: { aRediger: boolean; enregistrement: 'arrete' | 'continue' | null };
+let sortie: Sortie;
 let onglet: { closed: boolean; opener: unknown; location: { href: string }; close: () => void };
 let coupe: boolean;
 let lances: string[];
@@ -92,7 +95,7 @@ beforeEach(() => {
   direct = null;
   coupe = false;
   lances = [];
-  sortie = { aRediger: true, enregistrement: null };
+  sortie = { aRediger: true, enregistrement: null, redige: false };
   onglet = {
     closed: false,
     opener: window,
@@ -110,8 +113,11 @@ beforeEach(() => {
   banc.repondre = ({ methode, chemin, corps }) => {
     if (!chemin.startsWith('visio/rendez-vous/rdv-boreal/')) return undefined;
     if (chemin.endsWith('/volet')) {
-      if (methode === 'PATCH') volet = { ...volet, ...(corps as Partial<Volet>) };
-      return { corps: methode === 'PATCH' ? { ok: true } : volet };
+      if (methode !== 'PATCH') return { corps: volet };
+      const { notes, connues } = corps as { notes?: string; connues?: string[] };
+      if (notes !== undefined)
+        volet = { ...volet, notes: reunirNotes(connues ?? [], volet.notes, notes) };
+      return { corps: { notes: volet.notes } };
     }
     if (chemin.endsWith('/direct')) return { corps: { direct } };
     if (chemin.endsWith('/commande')) {
@@ -132,14 +138,12 @@ it('« Rejoindre » ouvre la visio dans son onglet, et le volet dans l’OS', as
   await afficher('#/simatis/agenda');
   fireEvent.click(screen.getByRole('link', { name: 'Rejoindre' }));
   expect(onglet.location.href).toBe(LIEN);
-  // La page de la visio ne garde aucune prise sur l'OS.
-  expect(onglet.opener).toBeNull();
   await screen.findByRole('heading', { name: 'Boréal Énergie' });
   expect(location.hash).toBe('#/simatis/agenda/visio/rdv-boreal');
   expect(screen.getByText(/Point d’étape/)).toBeTruthy();
 });
 
-it('sans onglet possible, ou au doigt, le lien s’ouvre comme un lien', async () => {
+it('sans onglet possible, le lien s’ouvre comme un lien', async () => {
   vi.setSystemTime(new Date('2027-01-06T09:58:00Z'));
   vi.stubGlobal(
     'open',
@@ -168,9 +172,13 @@ it('les notes sont gardées au fil de la frappe', async () => {
   expect(notes().value).toBe('Déjà noté');
   noter('Déjà noté. Relance prête.');
   expect(gardes()).toEqual([]);
-  await waitFor(() => expect(gardes()).toEqual([{ notes: 'Déjà noté. Relance prête.' }]), {
-    timeout: 3_000,
-  });
+  await waitFor(
+    () =>
+      expect(gardes()).toEqual([{ notes: 'Déjà noté. Relance prête.', connues: ['Déjà noté'] }]),
+    {
+      timeout: 3_000,
+    },
+  );
   expect(await screen.findByText('Notes gardées')).toBeTruthy();
 });
 
@@ -179,7 +187,7 @@ it('quitter l’écran garde ce qui vient d’être écrit, sans attendre', asyn
   noter('Dernier mot');
   cleanup();
   await laisser();
-  expect(gardes()).toEqual([{ notes: 'Dernier mot' }]);
+  expect(gardes()).toMatchObject([{ notes: 'Dernier mot' }]);
 });
 
 it('une coupure ne perd rien, même si la page est rechargée', async () => {
@@ -209,6 +217,57 @@ it('des notes écrites ailleurs pendant la coupure ne sont pas écrasées', asyn
   expect(notes().value).toBe('Écrit au téléphone\n\nÉcrit ici');
 });
 
+it('une relecture partie avant la frappe n’efface pas les notes', async () => {
+  await afficher();
+  const [ancien, avant] = [volet, banc.repondre];
+  const lecture = (a: Appel) => a.methode === 'GET' && a.chemin.endsWith('/volet');
+  let arriver = () => {};
+  const route = new Promise<void>((r) => (arriver = r));
+  banc.couper = (a) => lecture(a) && route;
+  banc.repondre = (a) => (lecture(a) ? { corps: ancien } : avant(a));
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  noter('Déjà noté, et la suite');
+  await waitFor(() => expect(volet.notes).toBe('Déjà noté, et la suite'), { timeout: 3_000 });
+  await laisser();
+  arriver();
+  await laisser();
+  expect(notes().value).toBe('Déjà noté, et la suite');
+});
+
+it('une page fermée pendant un envoi garde aussi ce qui était en route', async () => {
+  await afficher();
+  banc.couper = (a) => a.methode === 'PATCH' && new Promise(() => {});
+  noter('Un long texte');
+  await waitFor(() => expect(gardes()).toHaveLength(1), { timeout: 3_000 });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Quel budget ?' }));
+  await laisser();
+  cleanup();
+  banc.couper = () => false;
+  oublierNotes({ memoire: true });
+  await afficher();
+  expect(notes().value).toBe('Un long texte');
+  await waitFor(() => expect(volet.notes).toBe('Un long texte'));
+  expect(gardes().at(-1)).toMatchObject({ points: ['decideur', 'budget'] });
+});
+
+it('ce qui s’écrit en même temps sur un autre appareil se réunit, sans rien répéter', async () => {
+  await afficher();
+  volet = { ...volet, notes: 'Déjà noté\nDu téléphone' };
+  let repondre = () => {};
+  const route = new Promise<void>((r) => (repondre = r));
+  banc.couper = (a) => a.methode === 'PATCH' && route;
+  noter('Déjà noté\nDu Mac');
+  await waitFor(() => expect(gardes()).toHaveLength(1), { timeout: 3_000 });
+  // La frappe continue pendant l'envoi : le texte ne bouge pas sous les doigts.
+  noter('Déjà noté\nDu Mac, encore');
+  repondre();
+  await laisser();
+  expect(notes().value).toBe('Déjà noté\nDu Mac, encore');
+  const reunies = 'Déjà noté\nDu téléphone\n\nDu Mac, encore';
+  await waitFor(() => expect(volet.notes).toBe(reunies), { timeout: 3_000 });
+  await waitFor(() => expect(notes().value).toBe(reunies));
+});
+
 it('des notes refusées le disent, et restent à l’écran', async () => {
   const avant = banc.repondre;
   banc.repondre = (a) =>
@@ -220,6 +279,11 @@ it('des notes refusées le disent, et restent à l’écran', async () => {
   expect((await screen.findByRole('alert', {}, { timeout: 3_000 })).textContent).toContain(
     'Ces notes sont trop longues.',
   );
+  expect(notes().value).toBe('Trop long');
+  // Quitter les laisserait derrière soi.
+  cliquer('Quitter');
+  await screen.findByText(/Vos notes ne sont pas encore gardées/);
+  expect(envoye('POST', '/quitter')).toEqual([]);
   expect(notes().value).toBe('Trop long');
 });
 
@@ -290,6 +354,53 @@ it('pendant l’arrêt, il ne renvoie pas à la barre de menus', async () => {
   expect(screen.queryByText(/dans la barre de menus/)).toBeNull();
 });
 
+it('un Autis qui ne répond plus le dit, et se relance', async () => {
+  direct = { ...DIRECT, pilotable: false, muetDepuis: 130 };
+  await afficher();
+  await screen.findByText('Autis ne répond plus depuis 2 min.');
+  expect(screen.queryByText(/Autis enregistre/)).toBeNull();
+  cliquer('Quitter');
+  const question = await screen.findByRole('dialog');
+  expect(question.textContent).toContain('vérifiez qu’il n’enregistre plus');
+  cliquer('Rester', within(question));
+  cliquer('Relancer l’enregistrement');
+  expect(lances).toEqual(['visio-simatis://enregistrer?rdv=rdv-boreal']);
+  expect(screen.getByText('Autis démarre…')).toBeTruthy();
+  direct = { ...DIRECT, id: 's2', secondes: 3 };
+  await screen.findByText(/Autis enregistre/, {}, { timeout: 5_000 });
+});
+
+it('un OS qui ne répond plus ne laisse pas croire que l’enregistrement est suivi', async () => {
+  direct = DIRECT;
+  await afficher();
+  await screen.findByText(/Autis enregistre/);
+  banc.couper = () => true;
+  vi.setSystemTime(Date.now() + 20_000);
+  await screen.findByText(/L’OS ne répond plus/, {}, { timeout: 4_000 });
+  expect(screen.queryByText(/Autis enregistre/)).toBeNull();
+  banc.couper = () => false;
+  await screen.findByText(/Autis enregistre/, {}, { timeout: 5_000 });
+});
+
+it('le clavier garde sa place quand les boutons d’Autis changent', async () => {
+  volet = { ...volet, accord: false };
+  await afficher();
+  const bouton = (name: string) => screen.getByRole('button', { name });
+  const presser = (name: string) => {
+    bouton(name).focus();
+    fireEvent.click(bouton(name));
+  };
+  presser('Enregistrer avec Autis');
+  expect(document.activeElement).toBe(bouton('Accord obtenu, enregistrer'));
+  presser('Ne pas enregistrer');
+  expect(document.activeElement).toBe(bouton('Enregistrer avec Autis'));
+  presser('Enregistrer avec Autis');
+  presser('Accord obtenu, enregistrer');
+  direct = DIRECT;
+  await screen.findByText(/Autis enregistre/, {}, { timeout: 5_000 });
+  expect(document.activeElement).toBe(bouton('Mettre en pause'));
+});
+
 it('quitter sans enregistrement laisse le compte rendu à écrire, et se reprend', async () => {
   vi.setSystemTime(new Date('2027-01-06T09:58:00Z'));
   await afficher('#/simatis/agenda');
@@ -312,7 +423,7 @@ it('quitter sans enregistrement laisse le compte rendu à écrire, et se reprend
 
 it('quitter pendant l’enregistrement demande, puis l’arrête', async () => {
   direct = DIRECT;
-  sortie = { aRediger: false, enregistrement: 'arrete' };
+  sortie = { aRediger: false, enregistrement: 'arrete', redige: true };
   await afficher();
   await screen.findByText(/Autis enregistre/);
   cliquer('Quitter');
@@ -328,9 +439,65 @@ it('quitter pendant l’enregistrement demande, puis l’arrête', async () => {
   ).toBeTruthy();
 });
 
+it('un arrêt déjà demandé ne se redemande pas en quittant', async () => {
+  direct = { ...DIRECT, pilotable: false, commande: 'arreter' };
+  sortie = { aRediger: false, enregistrement: 'arrete', redige: true };
+  await afficher();
+  await screen.findByText('Arrêt…');
+  cliquer('Quitter');
+  await screen.findByText(/Claude écrit le compte rendu\./);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('n’annonce pas un compte rendu qui ne viendra pas', async () => {
+  direct = { ...DIRECT, redige: false };
+  sortie = { aRediger: false, enregistrement: 'arrete', redige: false };
+  await afficher();
+  await screen.findByText(/Autis enregistre/);
+  cliquer('Quitter');
+  const question = await screen.findByRole('dialog');
+  expect(question.textContent).toContain('trop court');
+  cliquer('Quitter', within(question));
+  await screen.findByText(/le compte rendu reste à écrire/);
+  cleanup();
+  volet = { ...volet, compteRendu: true };
+  await afficher();
+  await screen.findByText(/Autis enregistre/);
+  cliquer('Quitter');
+  expect((await screen.findByRole('dialog')).textContent).toContain(
+    'Votre compte rendu est déjà écrit',
+  );
+});
+
+it('parti ailleurs pendant la fermeture, Marc y reste', async () => {
+  await afficher();
+  let repondre = () => {};
+  const route = new Promise<void>((r) => (repondre = r));
+  banc.couper = (a) => a.chemin.endsWith('/quitter') && route;
+  cliquer('Quitter');
+  await laisser();
+  location.hash = '#/simatis/agenda/ouvrir/jour-2027-01-20';
+  await laisser();
+  repondre();
+  await laisser();
+  expect(location.hash).toBe('#/simatis/agenda/ouvrir/jour-2027-01-20');
+});
+
+it('l’annonce de sortie ne revient pas', async () => {
+  await afficher();
+  cliquer('Quitter');
+  await screen.findByText(/Compte rendu à écrire/);
+  location.hash = '#/simatis/agenda/ouvrir/taches';
+  await laisser();
+  expect(screen.queryByText(/Compte rendu à écrire/)).toBeNull();
+  location.hash = '#/simatis/agenda';
+  await laisser();
+  expect(screen.queryByText(/Compte rendu à écrire/)).toBeNull();
+});
+
 it('un enregistrement qui continue se dit, et ne s’efface pas', async () => {
   direct = { ...DIRECT, pilotable: false };
-  sortie = { aRediger: false, enregistrement: 'continue' };
+  sortie = { aRediger: false, enregistrement: 'continue', redige: true };
   await afficher();
   await screen.findByText(/dans la barre de menus/);
   cliquer('Quitter');

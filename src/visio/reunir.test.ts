@@ -8,6 +8,13 @@ describe('Réunir des notes écrites à deux endroits', () => {
     ['mon texte contient déjà le sien', [''], 'Un', 'Un deux', 'Un deux'],
     ['chacun a continué', ['Ancien'], 'Ancien. Du Mac.', 'Ancien x', 'Ancien. Du Mac.\n\nx'],
     ['j’ai corrigé, il a continué', ['Ancien'], 'Ancien plus', 'Nouveau', 'Nouveau\n\nplus'],
+    [
+      'ma dernière ligne termine encore son texte',
+      ['Moi'],
+      'Lui\n\nMoi',
+      'Moi, ici',
+      'Lui\n\nMoi, ici',
+    ],
     ['tout diffère', ['Ancien'], 'Du Mac', 'Du téléphone', 'Du Mac\n\nDu téléphone'],
     ['j’ai tout effacé, il n’a rien ajouté', ['Ancien'], 'Ancien', '', ''],
     ['j’ai tout effacé, il a continué', ['Ancien'], 'Ancien. Du Mac.', '', '. Du Mac.'],

@@ -70,10 +70,12 @@ export function Agenda({
   slug,
   depart,
   annonce = null,
+  onAnnoncee,
 }: {
   slug: string;
   depart?: string | undefined;
   annonce?: Fait | null;
+  onAnnoncee?: () => void;
 }) {
   const maintenant = useMaintenant();
   const aujourdhui = jourParis(maintenant.toISOString());
@@ -109,8 +111,11 @@ export function Agenda({
   // Le même d'un dessin à l'autre : l'annonce compte ses dix secondes.
   const taire = useCallback(() => dire(null), [dire]);
   useEffect(() => {
-    if (annonce) dire(annonce);
-  }, [annonce, dire]);
+    if (!annonce) return;
+    dire(annonce);
+    // Dite une fois : revenir à l'agenda plus tard ne la répète pas.
+    onAnnoncee?.();
+  }, [annonce, dire, onAnnoncee]);
 
   // Un réglage se voit avant que le serveur ait répondu.
   const [regles, setRegles] = useState<ReadonlyMap<string, ReglageAgenda>>(new Map());

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../icons.js';
 import type { CommandeAutis } from '../../visio/volet.js';
 import type { EnDirect } from './useDirect.js';
@@ -20,6 +20,33 @@ const duree = (secondes: number) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${fin}` : `${m}:${fin}`;
 };
 
+const depuis = (secondes: number) =>
+  secondes < 90 ? `${secondes} s` : `${Math.round(secondes / 60)} min`;
+
+// Un bouton qui disparaît emporterait le clavier avec lui : celui qui le remplace le reprend.
+function GardeClavier({ etape, children }: { etape: string; children: ReactNode }) {
+  const zone = useRef<HTMLDivElement>(null);
+  const dedans = useRef(false);
+  useEffect(() => {
+    if (dedans.current && document.activeElement === document.body)
+      zone.current?.querySelector('button')?.focus();
+  }, [etape]);
+  return (
+    <div
+      ref={zone}
+      onFocus={() => {
+        dedans.current = true;
+      }}
+      onBlur={(e) => {
+        // Sans destination, c'est peut-être le bouton lui-même qui vient de disparaître.
+        if (e.relatedTarget) dedans.current = zone.current?.contains(e.relatedTarget) ?? false;
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 // L'enregistrement, vu de l'OS. Ce qui s'affiche vient toujours d'Autis, jamais du clic.
 export function Autis({
   rdvId,
@@ -32,20 +59,20 @@ export function Autis({
   suivi: EnDirect;
   lancer: (adresse: string) => void;
 }) {
-  const { direct, tourne, secondes, commander } = suivi;
+  const { direct, tourne, sansOs, suivi: enregistre, secondes, commander } = suivi;
   const [demande, setDemande] = useState(false);
   const [lanceLe, setLanceLe] = useState<number | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [tardif, setTardif] = useState(false);
   useEffect(() => {
-    if (tourne) setLanceLe(null);
-    if (lanceLe === null || tourne) return;
+    if (enregistre) setLanceLe(null);
+    if (lanceLe === null || enregistre) return;
     const minuteur = window.setTimeout(() => {
       setLanceLe(null);
       setTardif(true);
     }, DEMARRAGE);
     return () => window.clearTimeout(minuteur);
-  }, [lanceLe, tourne]);
+  }, [lanceLe, enregistre]);
 
   const demarrer = () => {
     setDemande(false);
@@ -60,6 +87,50 @@ export function Autis({
     commander(commande).catch((e: unknown) => setErreur(raison(e)));
   };
 
+  const lancement = (
+    <>
+      <small role="status">{lanceLe !== null && 'Autis démarre…'}</small>
+      {tardif && (
+        <small role="alert">
+          Autis n’a pas démarré. Vérifiez qu’il est ouvert et n’enregistre pas déjà autre chose.
+        </small>
+      )}
+    </>
+  );
+  const poste = (etape: string, vue: ReactNode) => <GardeClavier etape={etape}>{vue}</GardeClavier>;
+
+  if (sansOs && (tourne || lanceLe !== null))
+    return poste(
+      'sans-os',
+      <p role="alert" className="visio-autis visio-alerte">
+        L’OS ne répond plus.
+        {tourne &&
+          ` Vérifiez l’enregistrement dans Autis${surMac() ? ', dans la barre de menus' : ', sur votre Mac'}.`}
+      </p>,
+    );
+  if (tourne && direct && direct.muetDepuis !== null)
+    return poste(
+      'muet',
+      <div className="visio-autis" role="group" aria-label="Enregistrement par Autis">
+        <span role="alert" className="visio-alerte">
+          Autis ne répond plus depuis {depuis(direct.muetDepuis)}.
+        </span>
+        {surMac() ? (
+          <button
+            type="button"
+            className="btn"
+            aria-disabled={lanceLe !== null}
+            onClick={() => lanceLe === null && demarrer()}
+          >
+            <Icon name="mic" />
+            Relancer l’enregistrement
+          </button>
+        ) : (
+          <small>Vérifiez-le sur votre Mac.</small>
+        )}
+        {lancement}
+      </div>,
+    );
   if (tourne && direct) {
     const attente = direct.commande;
     const bouton = (nom: string, icone: string, commande: CommandeAutis) => (
@@ -74,7 +145,8 @@ export function Autis({
         <Icon name={icone} />
       </button>
     );
-    return (
+    return poste(
+      'enregistre',
       <div className="visio-autis" role="group" aria-label="Enregistrement par Autis">
         <span className={direct.enPause ? 'visio-temoin pause' : 'visio-temoin'}>
           <i aria-hidden="true" />
@@ -92,13 +164,14 @@ export function Autis({
         )}
         <small role="status">{attente && EN_ATTENTE[attente]}</small>
         {erreur && <small role="alert">{erreur}</small>}
-      </div>
+      </div>,
     );
   }
   if (!surMac())
     return <p className="visio-autis muted">Pour enregistrer, ouvrez la visio sur votre Mac.</p>;
   if (demande)
-    return (
+    return poste(
+      'demande',
       <div className="visio-autis accord" role="alert">
         <span>Votre invité n’a pas été prévenu. Demandez son accord à voix haute.</span>
         <button type="button" className="btn primary" onClick={demarrer}>
@@ -107,9 +180,10 @@ export function Autis({
         <button type="button" className="btn" onClick={() => setDemande(false)}>
           Ne pas enregistrer
         </button>
-      </div>
+      </div>,
     );
-  return (
+  return poste(
+    'arrete',
     <div className="visio-autis">
       <button
         type="button"
@@ -124,16 +198,10 @@ export function Autis({
         <Icon name="mic" />
         Enregistrer avec Autis
       </button>
-      <small role="status">
-        {lanceLe !== null
-          ? 'Autis démarre…'
-          : direct && !tardif && `Enregistrement terminé (${duree(secondes)}).`}
-      </small>
-      {tardif && (
-        <small role="alert">
-          Autis n’a pas démarré. Vérifiez qu’il est ouvert et n’enregistre pas déjà autre chose.
-        </small>
+      {lanceLe === null && !tardif && direct && (
+        <small role="status">Enregistrement terminé ({duree(secondes)}).</small>
       )}
-    </div>
+      {lancement}
+    </div>,
   );
 }
