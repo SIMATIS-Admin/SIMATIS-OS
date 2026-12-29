@@ -9,7 +9,8 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { cleImap, piecesDeLOriginal } from './original.js';
-import { boiteDe, technique } from './passage.js';
+import { technique } from '../db/technique.js';
+import { boiteDe } from './passage.js';
 import { mailMessages } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 

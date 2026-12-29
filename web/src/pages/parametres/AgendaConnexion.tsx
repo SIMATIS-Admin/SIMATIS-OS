@@ -66,8 +66,8 @@ function BrancherAgendaInfomaniak({
         </p>
       )}
       <p className="small" style={{ margin: 0 }}>
-        Ouvrez config.infomaniak.com, puis « Synchronisation manuelle » : les deux informations y
-        sont. Ce n’est pas le mot de passe d’appareil des mails.
+        Ouvrez config.infomaniak.com, puis « Synchronisation manuelle »&nbsp;: les deux informations
+        y sont. Ce n’est pas le mot de passe d’appareil des mails.
       </p>
       <div className="grid g2">
         <label className="field">
@@ -287,9 +287,11 @@ export function AgendaConnexion({
       setLus(await ajouterAgendaGoogle(slug, identifiant.trim()));
       setIdentifiant('');
     });
-  const agendas = lus?.agendas ?? [];
-  const { de, n: absents, premiers } = lus?.manquants ?? { de: 'google', n: 0, premiers: [] };
   const passage = lus?.passage;
+  // Pendant un changement, ceux de l'ancien fournisseur ne se choisissent plus.
+  const agendas = (lus?.agendas ?? []).filter((a) => !passage || a.fournisseur === passage.vers);
+  const relu = lus && 'releveLe' in lus ? lus.releveLe : c.derniereSynchro;
+  const { de, n: absents, premiers } = lus?.manquants ?? { de: 'google', n: 0, premiers: [] };
   const confirmer = () =>
     void faire(async () => {
       setLus(await confirmerPassageAgenda(slug));
@@ -309,7 +311,7 @@ export function AgendaConnexion({
               Lecture des agendas…
             </p>
           ) : agendas.length > 0 ? (
-            <ul className="checks">
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {agendas.map((a) => (
                 <li key={a.id}>
                   <label className="check">
@@ -378,8 +380,7 @@ export function AgendaConnexion({
       </div>
       <div className="row" style={{ gap: 8, alignItems: 'center' }}>
         <span className="small muted">
-          {c.derniereSynchro ? `Relu ${depuis(c.derniereSynchro)}` : 'Pas encore lu'}, puis toutes
-          les 5 minutes.
+          {relu ? `Relu ${depuis(relu)}` : 'Pas encore lu'}, puis toutes les 5 minutes.
         </span>
         <button
           className="btn sm"
@@ -414,7 +415,7 @@ export function AgendaConnexion({
       <Verrou>
         L’OS garde sa propre copie de ces agendas : il continue de marcher en cas de panne.
       </Verrou>
-      <ChangerDeFournisseur slug={slug} c={c} onChange={onChange} />
+      <ChangerDeFournisseur key={c.fournisseur} slug={slug} c={c} onChange={onChange} />
     </div>
   );
 }

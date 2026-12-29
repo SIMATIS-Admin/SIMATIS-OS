@@ -90,7 +90,16 @@ export async function adresseDuPilote(tx: Tx): Promise<string> {
 
 export type AgendaVue = Pick<
   Agenda,
-  'id' | 'sorte' | 'couleur' | 'droits' | 'principal' | 'affiche' | 'suivi' | 'genre' | 'erreur'
+  | 'id'
+  | 'fournisseur'
+  | 'sorte'
+  | 'couleur'
+  | 'droits'
+  | 'principal'
+  | 'affiche'
+  | 'suivi'
+  | 'genre'
+  | 'erreur'
 > & {
   nom: string;
   // Le nom chez le fournisseur, quand Marc en a choisi un autre.
@@ -106,6 +115,7 @@ export async function listerAgendas(tx: Tx): Promise<AgendaVue[]> {
   return lignes
     .map((a) => ({
       id: a.id,
+      fournisseur: a.fournisseur,
       sorte: a.sorte,
       nom: a.nomChoisi ?? a.nom,
       nomOrigine: a.nomChoisi ? a.nom : null,

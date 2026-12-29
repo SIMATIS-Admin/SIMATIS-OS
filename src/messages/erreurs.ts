@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { technique } from './passage.js';
+import { technique } from '../db/technique.js';
 
 // Une erreur de base cite les valeurs écrites, donc ce que disent les mails : ni l'écran ni le journal
 // ne la reçoivent. Une demande mal faite garde la réponse habituelle.
