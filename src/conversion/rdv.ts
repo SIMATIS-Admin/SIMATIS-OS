@@ -35,6 +35,7 @@ import { decaler, estCreneau, jourDe } from '../pilotage/realisees.js';
 import '../pilotage/types-propositions.js';
 import { canWriteReal, decide, propose, PropositionRefusee } from '../propositions/service.js';
 import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
+import { ajouterLien, verifierCible, type CibleRdv } from './liens-rdv.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { reunionsWispr, sujets } from '../inbox/schema.js';
 import { classerEvenement } from './classement-rdv.js';
@@ -546,15 +547,6 @@ export async function compterATrier(db: Executor, instance: Instance, maintenant
   return r?.n ?? 0;
 }
 
-export class LienRdvInvalide extends Error {}
-
-const cibles = {
-  contact: { table: contacts, nom: 'Contact' },
-  entreprise: { table: entreprises, nom: 'Entreprise' },
-  affaire: { table: opportunites, nom: 'Affaire' },
-} as const;
-export type CibleRdv = keyof typeof cibles;
-
 // The meeting's row, created on the spot when the calendar block was never listed (a link from the
 // Agenda, a compte rendu): its title and times come with the next read of the agenda.
 async function assurerRdv(tx: Tx, eventId: string) {
@@ -577,34 +569,6 @@ async function assurerRdv(tx: Tx, eventId: string) {
     .returning({ id: rendezVous.id });
   if (!row) throw new RdvIndisponible('Rendez-vous introuvable');
   return row.id;
-}
-
-async function verifierCible(tx: Tx, kind: CibleRdv, id: string) {
-  const { table, nom } = cibles[kind];
-  const [found] = await tx
-    .select({ id: table.id })
-    .from(table)
-    .where(and(eq(table.instanceId, currentInstance), eq(table.id, id)));
-  if (!found) throw new LienRdvInvalide(`${nom} introuvable dans cette instance`);
-}
-
-async function ajouterLien(tx: Tx, rdvId: string, kind: CibleRdv, id: string) {
-  const base = { instanceId: currentInstance, rendezVousId: rdvId };
-  if (kind === 'contact')
-    await tx
-      .insert(rdvContacts)
-      .values({ ...base, contactId: id })
-      .onConflictDoNothing();
-  else if (kind === 'entreprise')
-    await tx
-      .insert(rdvEntreprises)
-      .values({ ...base, entrepriseId: id })
-      .onConflictDoNothing();
-  else
-    await tx
-      .insert(rdvAffaires)
-      .values({ ...base, opportuniteId: id })
-      .onConflictDoNothing();
 }
 
 // Replaces the contact and company a meeting is linked to; both null removes the links (the
