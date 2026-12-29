@@ -7,6 +7,7 @@ import {
   lierRdv,
   noterCompteRendu,
   RdvIndisponible,
+  relierHistorique,
 } from '../conversion/rdv.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import { contacts, rendezVous } from '../crm/schema.js';
@@ -94,6 +95,8 @@ export const compteRenduSujetSchema = z
     // Interlocuteur choisi par le pilote (sinon celui de l'entrée) ; note du second cerveau cochée ou non.
     contactId: z.uuid().nullish(),
     cerveau: z.boolean().optional(),
+    // La date du texte que Marc a sous les yeux : complété depuis, il est à relire.
+    vu: z.string().max(40).optional(),
     // Lignes de suite laissées cochées (livraison 2) : diagnostic, rendez-vous, relance.
     suite: suiteAcquittementSchema.optional(),
   })
@@ -163,6 +166,10 @@ async function acquitterSujet(
     if (trouves.length !== contactIds.length) throw new SujetRefuse('Interlocuteur introuvable.');
   }
 
+  if (input.vu && s.compteRenduPrepare && input.vu !== s.compteRenduPrepare.prepareeLe)
+    throw new SujetRefuse(
+      'Ce compte rendu a été complété entre-temps. Relisez-le avant de valider.',
+    );
   verifierSuite(instance, input.suite);
   if (!input.texte && !dossier?.range) throw new SujetRefuse('Le compte rendu est vide.');
 
@@ -195,7 +202,13 @@ async function acquitterSujet(
         deps,
         { accorde: true },
       );
-    else if (input.cerveau) await noterCompteRendu(db, instance, eventId, titre, deps);
+    else {
+      const rdvId = eventId;
+      await withInstance(db, instance.id, (tx) =>
+        relierHistorique(tx, rdvId, contactIds[0] ?? null),
+      );
+      if (input.cerveau) await noterCompteRendu(db, instance, eventId, titre, deps);
+    }
   } catch (error) {
     if (error instanceof RdvIndisponible) throw new SujetRefuse(error.message);
     throw error;

@@ -274,6 +274,7 @@ import { contenuSchema } from '../conversion/devis-contenu.js';
 import { classerPreparation, demanderPreparation } from '../conversion/devis-preparation.js';
 import { genererPdfDevis } from '../conversion/devis-pdf.js';
 import {
+  CompteRenduChange,
   compteRenduSchema,
   compterATrier,
   creerRendezVousOs,
@@ -2502,6 +2503,8 @@ export function registerApi(
         if (error instanceof PropositionRefusee) {
           return reply.code(403).send({ error: error.message });
         }
+        if (error instanceof CompteRenduChange)
+          return reply.code(409).send({ error: error.message });
         throw error;
       }
     }),
@@ -2509,11 +2512,22 @@ export function registerApi(
 
   app.post<CrRoute>(
     '/api/i/:slug/rendez-vous/:id/compte-rendu/relu',
-    onInstance<CrRoute>(async (i, request, reply) =>
-      (await withInstance(db, i.id, (tx) => marquerRelu(tx, request.params.id.slice(0, 300))))
-        ? { ok: true }
-        : reply.code(404).send({ error: 'Ce rendez-vous n’a pas de compte rendu.' }),
-    ),
+    onInstance<CrRoute>(async (i, request, reply) => {
+      const corps = z.object({ vu: z.string().max(40).optional() }).safeParse(request.body ?? {});
+      if (!corps.success) return reply.code(400).send({ error: 'Demande invalide' });
+      try {
+        const lu = await withInstance(db, i.id, (tx) =>
+          marquerRelu(tx, request.params.id.slice(0, 300), corps.data.vu),
+        );
+        return lu
+          ? { ok: true }
+          : await reply.code(404).send({ error: 'Ce rendez-vous n’a pas de compte rendu.' });
+      } catch (error) {
+        if (error instanceof CompteRenduChange)
+          return reply.code(409).send({ error: error.message });
+        throw error;
+      }
+    }),
   );
 
   // Devis: SIMATIS's own instance only (module devis); anywhere else the screen does not exist.

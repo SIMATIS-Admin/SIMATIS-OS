@@ -59,7 +59,10 @@ async function dejaCommence(tx: Tx, eventId: string, notes: string | null): Prom
 }
 
 // Marc a corrigé le compte rendu d'un premier enregistrement : celui-ci en est la suite.
-async function suitUnAutre(tx: Tx, s: typeof enregistrementsVisio.$inferSelect): Promise<boolean> {
+export async function suitUnAutre(
+  tx: Tx,
+  s: Pick<typeof enregistrementsVisio.$inferSelect, 'id' | 'rendezVousId' | 'texteRange'>,
+): Promise<boolean> {
   if (s.texteRange !== null) return false;
   const [autre] = await tx
     .select({ id: enregistrementsVisio.id })
@@ -96,7 +99,9 @@ export async function rangerResume(
         eq(enregistrementsVisio.instanceId, currentInstance),
         eq(enregistrementsVisio.id, sessionId),
       ),
-    );
+    )
+    // Marc écrit peut-être le sien en ce moment.
+    .for('update', { of: rendezVous });
   if (!lu || lu.r.source === SOURCE_RDV_LIBRE) return null;
   const { s, r } = lu;
   const avant = net(r.compteRendu);
@@ -104,10 +109,12 @@ export async function rangerResume(
   if (avant && r.compteRenduOrigine !== 'claude' && !(await suitUnAutre(tx, s)))
     return { ...range, texte: avant };
   if (await dejaCommence(tx, r.eventId, r.notes)) return null;
-  if (avant && s.texteRange === resume) return { ...range, texte: avant };
+  // Déjà rangé tel quel, ou retouché depuis par Marc.
+  if (avant && s.texteRange && (s.texteRange === resume || !avant.includes(s.texteRange)))
+    return { ...range, texte: avant };
   const texte = !avant
     ? resume
-    : s.texteRange && avant.includes(s.texteRange)
+    : s.texteRange
       ? avant.replace(s.texteRange, () => resume)
       : `${avant}\n\n${enteteEnregistrement(s.debutAt)}\n${resume}`;
 

@@ -167,13 +167,28 @@ describe('Le volet d’une visio', () => {
     expect([vide.notes, vide.aborder.some((p) => p.fait)]).toEqual(['', false]);
   });
 
+  it('réunit ce qui s’écrit en même temps sur deux appareils', async () => {
+    const envoyer = async (notes: string, connues: string[]) =>
+      (await noter('note', { notes, connues })).corps;
+    await noter('note', { notes: 'Ancien.' });
+    expect(await envoyer('Ancien. Vingt lignes du Mac.', ['Ancien.'])).toEqual({
+      notes: 'Ancien. Vingt lignes du Mac.',
+    });
+    // Le téléphone n'avait pas encore relu.
+    expect(await envoyer('Ancien. Un mot.', ['Ancien.'])).toEqual({
+      notes: 'Ancien. Vingt lignes du Mac.\n\nUn mot.',
+    });
+    expect((await lire('note')).notes).toBe('Ancien. Vingt lignes du Mac.\n\nUn mot.');
+    await noter('note', { notes: '' });
+  });
+
   it('refuse un rendez-vous inconnu, un autre espace et des notes sans fin', async () => {
     expect((await appel('GET', 'nulle-part', 'volet')).code).toBe(404);
     expect((await noter('nulle-part', { notes: 'x' })).code).toBe(404);
     expect((await appel('GET', 'lu', 'volet', undefined, autre.slug)).code).toBe(404);
     expect((await appel('PATCH', 'lu', 'volet', { notes: 'x' }, autre.slug)).code).toBe(404);
     expect((await appel('POST', 'nulle-part', 'quitter')).code).toBe(404);
-    expect((await noter('lu', { notes: 'x'.repeat(10_001) })).code).toBe(400);
+    expect((await noter('lu', { notes: 'x'.repeat(60_001) })).code).toBe(400);
     expect((await noter('lu', {})).code).toBe(400);
   });
 

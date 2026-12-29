@@ -33,7 +33,8 @@ export async function sujetCompteRenduOuvert(tx: Tx, rdvId: string): Promise<str
 }
 
 // Range le résumé d'une visio dans l'entrée ouverte du rendez-vous : elle le propose à Marc dans le
-// champ du compte rendu, sans écraser une proposition déjà là. Faux si le rendez-vous n'a pas d'entrée.
+// champ du compte rendu, sans écraser une proposition déjà là. Faux si le rendez-vous n'a pas d'entrée,
+// ou si elle porte la suite d'un autre enregistrement.
 export async function proposerResumeAuSujet(
   tx: Tx,
   rdvId: string,
@@ -42,7 +43,7 @@ export async function proposerResumeAuSujet(
 ): Promise<boolean> {
   const id = await sujetCompteRenduOuvert(tx, rdvId);
   if (!id) return false;
-  await tx
+  const [ecrite] = await tx
     .update(sujets)
     .set({
       compteRenduPrepare: {
@@ -52,8 +53,37 @@ export async function proposerResumeAuSujet(
       },
       updatedAt: new Date(),
     })
-    .where(and(eq(sujets.id, id), sql`${sujets.compteRenduPrepare} is null`));
-  return true;
+    .where(and(eq(sujets.id, id), sql`${sujets.compteRenduPrepare} is null`))
+    .returning({ id: sujets.id });
+  if (ecrite) return true;
+  const [entree] = await tx
+    .select({ prepare: sujets.compteRenduPrepare })
+    .from(sujets)
+    .where(eq(sujets.id, id));
+  const deja = entree?.prepare?.dossier;
+  return !deja?.range || deja.sessionVisioId === dossier?.sessionVisioId;
+}
+
+// Le compte rendu rangé a changé : les entrées qui attendent Marc le montrent en entier. La date
+// change avec lui, et une entrée déjà ouverte à l'écran devra être relue.
+export async function suivreCompteRendu(tx: Tx, eventId: string, texte: string): Promise<void> {
+  const maintenant = new Date();
+  await tx
+    .update(sujets)
+    .set({
+      compteRenduPrepare: sql`${sujets.compteRenduPrepare}
+        || jsonb_build_object('texte', ${texte}::text, 'prepareeLe', ${maintenant.toISOString()}::text)`,
+      updatedAt: maintenant,
+    })
+    .where(
+      and(
+        eq(sujets.instanceId, currentInstance),
+        eq(sujets.type, 'compte_rendu'),
+        eq(sujets.statut, 'a_traiter'),
+        sql`${sujets.compteRenduPrepare}->'dossier'->>'range' = 'true'`,
+        sql`${sujets.compteRenduPrepare}->'dossier'->>'sourceRdvEventId' = ${eventId}`,
+      ),
+    );
 }
 
 // L'entrée « compte rendu » ouverte dont le dossier porte ce rendez-vous (celui de la visio ou celui

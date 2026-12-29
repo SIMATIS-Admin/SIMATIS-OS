@@ -16,6 +16,7 @@ const noterSchema = z
   .object({
     notes: z.string().max(NOTES_MAX, 'Ces notes sont trop longues.'),
     points: z.array(z.string().max(60)).max(50),
+    connues: z.array(z.string().max(2 * NOTES_MAX)).max(6),
   })
   .partial()
   .strict()
@@ -52,8 +53,7 @@ export function registerNotesVisioRoutes(
       return reply.code(400).send({ error: lu.error.issues[0]?.message ?? 'Notes invalides.' });
     return sur(params, reply, async (tx, i) => {
       if (!(await lireVolet(tx, i, params.rdvId, prenom))) return null;
-      await noterVisio(tx, params.rdvId, lu.data);
-      return { ok: true };
+      return { notes: await noterVisio(tx, params.rdvId, lu.data) };
     });
   });
   // Relu toutes les quelques secondes : l'enregistrement en cours, et ce qui s'en écrit.

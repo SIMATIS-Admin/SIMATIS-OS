@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { lireFicheDuRdv, type FicheEvenement } from '../agenda/ecran.js';
-import { aCreuser, assurerRdv } from '../conversion/rdv.js';
+import { aCreuser, assurerRdv, COMPTE_RENDU_MAX } from '../conversion/rdv.js';
 import { opportunites, rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -8,9 +8,10 @@ import { sujets } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
 import { commander, lireDirect } from './pilotage.js';
 import { entreeIntacte, rendreLaMain } from './rangement.js';
+import { reunirNotes } from './reunir.js';
 
 // Celle d'un compte rendu : les notes doivent pouvoir en devenir un.
-export const NOTES_MAX = 10_000;
+export const NOTES_MAX = COMPTE_RENDU_MAX;
 
 export type Volet = {
   id: string;
@@ -83,13 +84,26 @@ export async function lireVolet(
   };
 }
 
+// Rend les notes telles qu'elles sont gardées. `connues` : ce que l'écran savait du serveur ; le
+// texte arrivé d'un autre appareil entre-temps s'ajoute au sien au lieu de disparaître.
 export async function noterVisio(
   tx: Tx,
   eventId: string,
-  { notes, points }: { notes?: string | undefined; points?: string[] | undefined },
-): Promise<void> {
+  {
+    notes: ecrites,
+    points,
+    connues,
+  }: {
+    notes?: string | undefined;
+    points?: string[] | undefined;
+    connues?: string[] | undefined;
+  },
+): Promise<string> {
   const id = await assurerRdv(tx, eventId);
-  const avant = await gardeDe(tx, eventId);
+  const [avant] = await tx.select().from(rendezVous).where(duRdv(eventId)).for('update');
+  const gardees = avant?.notes ?? '';
+  const notes =
+    ecrites === undefined || !connues ? ecrites : reunirNotes(connues, gardees, ecrites);
   await tx
     .update(rendezVous)
     .set({
@@ -98,17 +112,20 @@ export async function noterVisio(
       updatedAt: new Date(),
     })
     .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.id, id)));
-  if (notes === undefined) return;
+  if (notes === undefined) return gardees;
   await tx
     .update(sujets)
     .set({ brouillon: notes || null, updatedAt: new Date() })
-    .where(entreeIntacte(eventId, avant?.notes ?? null));
+    .where(entreeIntacte(eventId, gardees));
+  return notes;
 }
 
 export type Sortie = {
   aRediger: boolean;
   // `continue` : Autis ne se pilote pas d'ici, Marc doit l'arrêter lui-même.
   enregistrement: 'arrete' | 'continue' | null;
+  // Claude écrira le compte rendu de cet enregistrement.
+  redige: boolean;
 };
 
 // Marc a quitté la visio. Sans enregistrement, personne n'écrira le compte rendu à sa place.
@@ -122,8 +139,13 @@ export async function quitterVisio(
   if (!lue) return null;
   const direct = await lireDirect(tx, eventId);
   if (direct?.statut === 'en_cours') {
+    const arrete = direct.pilotable || direct.commande === 'arreter';
     if (direct.pilotable) await commander(tx, eventId, 'arreter');
-    return { aRediger: false, enregistrement: direct.pilotable ? 'arrete' : 'continue' };
+    return {
+      aRediger: false,
+      enregistrement: arrete ? 'arrete' : 'continue',
+      redige: direct.redige,
+    };
   }
   const aRediger = await rendreLaMain(
     tx,
@@ -132,7 +154,7 @@ export async function quitterVisio(
     prenom,
     'Visio sans enregistrement : le compte rendu reste à écrire.',
   );
-  return { aRediger: aRediger === true, enregistrement: null };
+  return { aRediger: aRediger === true, enregistrement: null, redige: false };
 }
 
 export async function revenirEnVisio(tx: Tx, eventId: string): Promise<void> {

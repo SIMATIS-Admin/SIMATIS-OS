@@ -2,19 +2,28 @@ import { and, desc, eq } from 'drizzle-orm';
 import { rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
-import { assemblerTranscript, lireSession } from './enregistrement.js';
+import { assemblerTranscript, lireSession, tropCourt } from './enregistrement.js';
+import { suitUnAutre } from './rangement.js';
 import { enregistrementsVisio, type CommandeAutis, type StatutEnregistrement } from './schema.js';
 
 // Pause et arrêt passent par l'OS, et Autis les relève toutes les deux secondes. Par une adresse
 // `visio-simatis://`, le navigateur demanderait confirmation à chaque clic (l'OS est servi sans
 // https), Autis passerait devant la visio, et rien ne marcherait depuis le téléphone.
 const SIGNE_MAX_MS = 15_000;
+// Au-delà, l'enregistrement n'est plus certain. Un ancien Autis ne donne signe que par son son,
+// toutes les trente secondes.
+const MUET_MS = 30_000;
+const MUET_ANCIEN_MS = 90_000;
 
 export type Direct = {
   id: string;
   statut: StatutEnregistrement;
   enPause: boolean;
   pilotable: boolean;
+  // Secondes sans nouvelles d'Autis, quand elles durent : planté, quitté ou coupé du réseau.
+  muetDepuis: number | null;
+  // Arrêté maintenant, l'enregistrement donnera un compte rendu écrit par Claude.
+  redige: boolean;
   // Demandée, pas encore suivie d'effet.
   commande: CommandeAutis | null;
   secondes: number;
@@ -27,7 +36,11 @@ const estLa = (id: string) =>
 // Le dernier enregistrement du rendez-vous.
 export async function lireDirect(tx: Tx, eventId: string): Promise<Direct | null> {
   const [dernier] = await tx
-    .select({ id: enregistrementsVisio.id })
+    .select({
+      id: enregistrementsVisio.id,
+      compteRendu: rendezVous.compteRendu,
+      origine: rendezVous.compteRenduOrigine,
+    })
     .from(enregistrementsVisio)
     .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
     .where(
@@ -38,12 +51,18 @@ export async function lireDirect(tx: Tx, eventId: string): Promise<Direct | null
   const s = dernier && (await lireSession(tx, dernier.id));
   if (!s) return null;
   const tourne = s.statut === 'en_cours';
+  const silence = Date.now() - (s.signeAt ?? s.dernierMorceauAt).getTime();
+  // Arrêté, Autis finit d'envoyer le son sans plus donner signe.
+  const muet = s.commande !== 'arreter' && silence > (s.signeAt ? MUET_MS : MUET_ANCIEN_MS);
+  const deMarc = !!dernier.compteRendu?.trim() && dernier.origine !== 'claude';
   return {
     id: s.id,
     statut: s.statut,
     enPause: tourne && s.enPause,
     pilotable: tourne && s.signeAt !== null && Date.now() - s.signeAt.getTime() < SIGNE_MAX_MS,
     commande: tourne ? s.commande : null,
+    muetDepuis: tourne && muet ? Math.round(silence / 1000) : null,
+    redige: tourne && !tropCourt(s) && (!deMarc || (await suitUnAutre(tx, s))),
     secondes:
       s.secondes ??
       Math.max(0, Math.round(((s.finAt?.getTime() ?? Date.now()) - s.debutAt.getTime()) / 1000)),
