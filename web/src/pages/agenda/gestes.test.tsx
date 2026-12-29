@@ -84,6 +84,8 @@ it('annuler le second déplacement rend la question du premier', async () => {
   await waitFor(() => expect(questions()[0]?.textContent).toContain('jeudi 7 janvier'));
   expect(envoyes('POST').map((a) => a.chemin)).toEqual(['agenda/gestes/j2/annuler']);
   expect(annonces()).toContain('C’est annulé.');
+  // Ce message s'efface tout seul : la question, dessous, ne bouge pas sous la souris.
+  expect(questions()[0]!.nextElementSibling).toBeNull();
 });
 
 it('une question laissée sans réponse est encore là en revenant sur l’écran', async () => {

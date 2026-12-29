@@ -543,6 +543,8 @@ export function Agenda({ slug }: { slug: string }) {
             />
           )}
           <div className="mails-annonces">
+            {/* En s'effaçant, elle ne doit pas déplacer les questions sous la souris. */}
+            <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={taire} />
             {gestes.questions.map((q) => (
               <Prevenir
                 key={q.jeton}
@@ -553,7 +555,6 @@ export function Agenda({ slug }: { slug: string }) {
                 onAnnuler={() => void gestes.annulerQuestion(q)}
               />
             ))}
-            <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={taire} />
           </div>
         </div>
       </div>

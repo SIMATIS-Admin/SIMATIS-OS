@@ -739,6 +739,12 @@
   flex-wrap: wrap;
   justify-content: flex-start;
 }
+@media (max-width: 1100px) {
+  /* Accrochées en haut : c'est au-dessus de l'annonce passagère que la question ne bouge pas. */
+  .agenda-prevenir {
+    order: -1;
+  }
+}
 
 /* ---------- Formulaires ---------- */
 .agenda-form {
