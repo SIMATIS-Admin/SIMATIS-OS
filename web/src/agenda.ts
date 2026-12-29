@@ -124,6 +124,35 @@ export const prevenirInvites = (slug: string, jeton: string) =>
 export const sansPrevenirInvites = (slug: string, jeton: string) =>
   request<object>(inst(slug, `agenda/gestes/${jeton}/sans-prevenir`), envoi('POST'));
 
+// L'invitation reçue dans un mail (src/agenda/invitations.ts).
+export type MaReponse = 'oui' | 'peut_etre' | 'non';
+export type InvitationMail = {
+  methode: 'REQUEST' | 'CANCEL';
+  etat: 'ouverte' | 'passee' | 'remplacee' | 'etrangere';
+  titre: string;
+  debut: string;
+  fin: string;
+  journee: boolean;
+  serie: boolean;
+  lieu: string | null;
+  lienVisio: string | null;
+  organisateur: { adresse: string; nom: string | null } | null;
+  maReponse: MaReponse | null;
+  agenda:
+    ({ id: string; change: 'horaire' | 'lieu' | null; debut: string; fin: string } & Vu) | null;
+  conflit: string | null;
+  libre: boolean;
+};
+const invitation = (slug: string, messageId: string) =>
+  inst(slug, `agenda/invitations/${encodeURIComponent(messageId)}`);
+export const fetchInvitation = (slug: string, messageId: string) =>
+  request<{ invitation: InvitationMail | null }>(invitation(slug, messageId));
+export const repondreInvitation = (slug: string, messageId: string, reponse: MaReponse) =>
+  request<{ jeton: string; envoyerLe: string; dansLOs: boolean }>(
+    invitation(slug, messageId),
+    envoi('POST', { reponse }),
+  );
+
 export type NouvelAgenda =
   | { identifiant: string }
   | { lien: string; nom?: string }

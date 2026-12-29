@@ -880,6 +880,83 @@
 .mails-images span {
   max-width: calc(100% - 24px);
 }
+.mails-invitation {
+  display: flex;
+  gap: 12px;
+  max-width: 620px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mails-invitation > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--navy);
+}
+.mails-invitation > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mails-invitation p {
+  margin: 0;
+}
+.mails-invitation-qui,
+.mails-invitation-note {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.mails-invitation-titre {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+.mails-invitation-ou {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.mails-invitation .mails-invitation-note {
+  margin-top: 6px;
+}
+.mails-invitation-note.gene {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  color: var(--ink);
+}
+.mails-invitation-note.gene svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--red);
+}
+.mails-invitation-choix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.main .mails-invitation-choix [aria-pressed='true'] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+.mails-invitation-suite {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
 .mails-lien {
   min-height: 24px;
   padding: 0;

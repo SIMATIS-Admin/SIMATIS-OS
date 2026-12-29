@@ -17,6 +17,10 @@ vi.mock('../../messages.js', () => ({
   adressePiece: (slug: string, id: string) => `/api/i/${slug}/mails/pieces/${id}`,
 }));
 
+vi.mock('./InvitationRecue.js', () => ({
+  InvitationRecue: ({ messageId }: { messageId: string }) => <p>Invitation de {messageId}</p>,
+}));
+
 import { ApiError } from '../../api.js';
 import {
   creerRedaction,
@@ -81,6 +85,33 @@ describe('Lecture d’une conversation', () => {
     expect(document.body.textContent).toContain('Texte m1');
     expect(screen.getByRole('button', { name: 'Répondre' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Gmail/ })).toBeNull();
+  });
+
+  it('une pièce d’agenda reçue s’ouvre en invitation, pas celle que Marc a envoyée', async () => {
+    const piece = (nom: string, type: string) => ({
+      id: `p-${nom}`,
+      nom,
+      type,
+      taille: 900,
+      integree: false,
+    });
+    vi.mocked(fetchConversation).mockResolvedValue(
+      conversation({
+        messages: [
+          messageMail('m1', { pieces: [piece('devis.pdf', 'application/pdf')] }),
+          messageMail('m2', { deMoi: true, pieces: [piece('invitation.ics', 'text/calendar')] }),
+          messageMail('m3', {
+            pieces: [piece('a', 'text/calendar'), piece('invite.ics', 'application/ics')],
+          }),
+        ],
+      }),
+    );
+    render(ecran());
+    await screen.findByText('Invitation de m3');
+    for (const b of screen.getAllByRole('button', { expanded: false })) fireEvent.click(b);
+    expect(screen.getAllByText(/^Invitation de/).map((p) => p.textContent)).toEqual([
+      'Invitation de m3',
+    ]);
   });
 
   describe('répondre', () => {

@@ -22,6 +22,7 @@ import { CorpsHtml, CorpsTexte } from './Corps.js';
 import { DemandeClaude } from './DemandeClaude.js';
 import { Etiquette } from './Etiquette.js';
 import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
+import { InvitationRecue } from './InvitationRecue.js';
 import { effet, enAttente, quitte } from './gestesMails.js';
 import { quandRevient } from './inbox/regles.js';
 import { Silhouettes, Suivi } from './Liste.js';
@@ -662,6 +663,11 @@ function Message({
     [ouvert, distantes, html],
   );
   const pieces = m.pieces.filter((p) => !p.integree);
+  const invite =
+    !m.deMoi &&
+    m.pieces.some(
+      (p) => /^(text\/calendar|application\/ics)/i.test(p.type) || /\.ics$/i.test(p.nom),
+    );
 
   return (
     <article className="mails-message">
@@ -680,6 +686,7 @@ function Message({
       </button>
       {ouvert && (
         <div className="mails-corps">
+          {invite && <InvitationRecue slug={slug} messageId={m.id} />}
           {masquees && (
             <p className="mails-images">
               <Icon name="info" />
