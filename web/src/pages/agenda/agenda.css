@@ -1672,3 +1672,177 @@
     transition: none;
   }
 }
+
+/* ---------- Pendant la visio ---------- */
+.visio {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1180px;
+}
+.visio-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.visio-tete > div:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.visio-tete h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.visio-tete p {
+  margin: 2px 0 0;
+}
+.visio-autis,
+.visio-sortie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.visio-autis.accord {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fff4dc;
+  color: #5e3c05;
+}
+.visio-autis small:empty {
+  display: none;
+}
+.visio-temoin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.visio-temoin time {
+  font-variant-numeric: tabular-nums;
+}
+.visio-temoin i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c03b2b;
+}
+.visio-temoin.pause i {
+  background: var(--ink-3);
+}
+.main .btn.visio-quitter {
+  border-color: #b3392a;
+  color: #a02f21;
+}
+.visio-alerte {
+  margin: 0;
+  color: #a02f21;
+}
+.visio-seul {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.visio-seul svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.visio-corps {
+  display: grid;
+  grid-template-areas: 'aborder notes' 'direct notes';
+  grid-template-columns: minmax(280px, 2fr) 3fr;
+  grid-template-rows: auto 1fr;
+  gap: 16px;
+}
+.visio-corps > section {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: #fff;
+}
+.visio-corps h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.visio-corps p {
+  margin: 0;
+}
+.visio-aborder {
+  grid-area: aborder;
+}
+.visio-aborder ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.visio-aborder label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 0;
+  cursor: pointer;
+}
+.visio-aborder input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+}
+.visio-aborder .fait span {
+  color: var(--ink-2);
+  text-decoration: line-through;
+}
+.visio-notes {
+  display: flex;
+  flex-direction: column;
+  grid-area: notes;
+}
+.visio-notes textarea {
+  flex: 1;
+  min-height: 340px;
+  margin-top: 8px;
+  font-size: 16px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.visio-direct {
+  grid-area: direct;
+}
+.visio-texte {
+  overflow-y: auto;
+  max-height: 340px;
+  line-height: 1.5;
+}
+.visio-texte p + p {
+  margin-top: 8px;
+}
+.visio-vide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+/* À côté de la visio, la fenêtre de l'OS n'a souvent que la moitié de l'écran. */
+@media (max-width: 1000px) {
+  .visio-corps {
+    grid-template-areas: 'aborder' 'notes' 'direct';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .visio-notes textarea {
+    min-height: 220px;
+  }
+}
+@media (max-width: 767px) {
+  .visio-aborder label {
+    padding: 11px 0;
+  }
+}

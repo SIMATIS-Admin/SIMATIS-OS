@@ -328,12 +328,13 @@ export function App() {
           />
         );
       case 'agenda':
-        // « ouvrir/taches » : toutes les tâches, en tableau.
+        // « ouvrir/taches » : toutes les tâches, en tableau ; « visio/<rendez-vous> » : son volet.
         return (
           <Agenda
             key={current.slug}
             slug={current.slug}
             ouvrir={route.kind === 'ouvrir' ? route.id : undefined}
+            visio={route.kind === 'visio' ? route.id : undefined}
           />
         );
       case 'rendez-vous':

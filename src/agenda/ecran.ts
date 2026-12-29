@@ -41,6 +41,8 @@ type Ref = { id: string; nom: string };
 export type EvenementVu = {
   // Celui de la copie, ou `os:…` pour un rendez-vous de l'OS qu'aucun agenda n'a encore.
   id: string;
+  // Celui de sa fiche et de sa visio.
+  rdvId: string;
   agendaId: string | null;
   // Les autres agendas affichés où figure le même rendez-vous.
   aussi: string[];
@@ -72,7 +74,6 @@ export type EvenementVu = {
 export type FicheEvenement = EvenementVu & {
   agenda: Pick<Agenda, 'id' | 'nom' | 'sorte' | 'fournisseur'> | null;
   // Son identifiant dans les Rendez-vous.
-  rdvId: string;
   description: string | null;
   organisateur: { adresse: string; nom: string | null } | null;
   participants: (Invite & { contact: Ref | null })[];
@@ -307,6 +308,7 @@ async function decrire(
     const organisateur = e.organisateur?.toLowerCase();
     const vue: EvenementVu = {
       id: l.id,
+      rdvId: l.rdvId,
       agendaId: agenda?.id ?? null,
       aussi: l.aussi,
       titre,
@@ -359,6 +361,7 @@ async function joursFeriesVus(tx: Tx, du: string, au: string): Promise<Evenement
   return calendriers.flatMap((a) =>
     feriesEntre(du, au, estAlsaceMoselle(a)).map(({ jour, nom }) => ({
       id: `ferie:${jour}`,
+      rdvId: `ferie:${jour}`,
       agendaId: a.id,
       aussi: [],
       titre: nom,
@@ -471,7 +474,7 @@ export async function lireFiche(
   if (!source) return null;
   const [d] = await decrire(tx, instance, [source], prenom);
   const { vue, fiche: rdv, liens } = d!;
-  const { e, agenda, rdvId } = source;
+  const { e, agenda } = source;
   const parAdresse = await contactsParEmails(
     tx,
     e.invites.map((i) => i.adresse),
@@ -503,7 +506,6 @@ export async function lireFiche(
         sorte: agenda.sorte,
         fournisseur: agenda.fournisseur,
       },
-      rdvId,
       description: e.description,
       organisateur: e.organisateur
         ? {
