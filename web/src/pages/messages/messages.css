@@ -1121,6 +1121,10 @@
   margin: 4px 0 0;
   color: var(--ink-3);
 }
+.mails-volet section > button.mails-lien {
+  display: block;
+  margin-top: 6px;
+}
 .mails-volet > p {
   margin: 14px 0;
   color: var(--ink-2);

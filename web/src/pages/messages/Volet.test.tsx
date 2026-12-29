@@ -15,6 +15,7 @@ vi.mock('../../api.js', async (reel) => ({
   fetchContacts: vi.fn(),
   fetchEntreprises: vi.fn(),
   createContact: vi.fn(),
+  createTache: vi.fn(),
   ajouterEmailContact: vi.fn(),
 }));
 
@@ -22,6 +23,7 @@ import {
   ajouterEmailContact,
   ApiError,
   createContact,
+  createTache,
   fetchContacts,
   fetchEntreprises,
   fetchFiche,
@@ -120,6 +122,7 @@ describe('Fiche à côté du mail', () => {
     vi.mocked(fetchEntreprises)
       .mockReset()
       .mockResolvedValue([{ id: 'e1', nom: 'Acme' }] as never);
+    vi.mocked(createTache).mockReset().mockResolvedValue(tache('n'));
     vi.mocked(createContact).mockReset().mockResolvedValue({ id: 'c2' });
     vi.mocked(ajouterEmailContact).mockReset().mockResolvedValue({ emails: [] });
     vi.mocked(choisirContact).mockReset().mockResolvedValue({});
@@ -213,6 +216,36 @@ describe('Fiche à côté du mail', () => {
     expect(v.queryByText('Autres mails')).toBeNull();
   });
 
+  it('ajoute une tâche pour répondre plus tard, reliée à la personne', async () => {
+    render(ecran());
+    const v = within(await volet());
+    fireEvent.click(await v.findByRole('button', { name: 'Ajouter une tâche' }));
+    const saisie = within(await screen.findByRole('dialog', { name: 'Nouvelle activité' }));
+    expect(saisie.getByLabelText<HTMLInputElement>('Intitulé').value).toBe(
+      'Répondre à Paul Fictif : Étude du site',
+    );
+    expect(saisie.getByText('Paul Fictif')).toBeTruthy();
+    fireEvent.change(saisie.getByLabelText('Date'), { target: { value: '2031-03-04' } });
+    vi.mocked(fetchFiche).mockResolvedValue(fiche({ aVenir: [tache('créée')] }));
+    fireEvent.click(saisie.getByRole('button', { name: 'Créer' }));
+    expect(await v.findByText('Tâche créée')).toBeTruthy();
+    expect(vi.mocked(createTache).mock.calls[0]).toMatchObject([
+      'demo',
+      { titre: 'Répondre à Paul Fictif : Étude du site', contactId: 'c1', hubspot: false },
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(v.getByRole('status').textContent).toBe('Tâche ajoutée.');
+  });
+
+  it('une tâche refusée se dit dans la fenêtre, qui garde la saisie', async () => {
+    vi.mocked(createTache).mockRejectedValue(new ApiError('Le serveur ne répond pas.', 502, null));
+    render(ecran());
+    fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une tâche' }));
+    const saisie = within(await screen.findByRole('dialog', { name: 'Nouvelle activité' }));
+    fireEvent.click(saisie.getByRole('button', { name: 'Créer' }));
+    expect(await saisie.findByText('Le serveur ne répond pas.')).toBeTruthy();
+  });
+
   it('se replie, s’en souvient, et signale alors une tâche en retard', async () => {
     vi.mocked(fetchFiche).mockResolvedValue(
       fiche({ aVenir: [tache('retard', { echeance: dans(-1) })] }),
@@ -285,6 +318,7 @@ describe('Fiche à côté du mail', () => {
     render(ecran());
     const v = within(await volet());
     expect(v.getByText(/n’est pas dans votre base/)).toBeTruthy();
+    expect(v.queryByRole('button', { name: 'Ajouter une tâche' })).toBeNull();
     expect(fetchFiche).not.toHaveBeenCalled();
     fireEvent.click(bouton('Créer le contact'));
     const saisie = within(await screen.findByRole('dialog', { name: 'Nouveau contact' }));
