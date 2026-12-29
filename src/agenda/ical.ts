@@ -377,6 +377,60 @@ function lireGroupe(
   return lus.sort((a, b) => a.debut.getTime() - b.debut.getTime());
 }
 
+const METHODES = ['REQUEST', 'REPLY', 'CANCEL'] as const;
+export type InvitationRecue = {
+  methode: (typeof METHODES)[number];
+  uid: string;
+  // '' pour tout l'événement, sinon la date de la série dont il est question.
+  occurrence: string;
+  debut: Date | null;
+  organisateur: string | null;
+  // Null pour une réponse : elle ne redit pas toujours de quoi il s'agit.
+  evenement: EvenementLu | null;
+  reponse: { adresse: string; reponse: Reponse; le: Date | null } | null;
+};
+
+// Ce qu'un mail reçu demande ou répond à propos d'un rendez-vous ; null si son fichier ne dit rien
+// d'utile. Il vient d'ailleurs : rien n'y est tenu pour vrai avant d'être rapproché de l'agenda.
+export function lireInvitation(ics: string, moi: string[]): InvitationRecue | null {
+  try {
+    const [agenda] = lireFichier(ics);
+    const methode = METHODES.find((m) => m === texteDe(agenda!, 'method')?.toUpperCase());
+    const vevents = agenda!.getAllSubcomponents('vevent');
+    const e = vevents.find((v) => !v.hasProperty('recurrence-id')) ?? vevents[0];
+    const uid = e && texteDe(e, 'uid');
+    if (!methode || !uid) return null;
+    const [debut, prevue] = [momentDe(e, 'dtstart'), momentDe(e, 'recurrence-id')];
+    const occurrence = prevue ? identifiant(prevue) : '';
+    const o = e.getFirstProperty('organizer');
+    const commun = {
+      methode,
+      uid,
+      occurrence,
+      debut: debut && instant(debut),
+      organisateur: o ? adresseDe(o) : null,
+    };
+    if (methode === 'REPLY') {
+      const p = e.getFirstProperty('attendee');
+      const adresse = p && adresseDe(p);
+      const reponse = REPONSES[(p?.getFirstParameter('partstat') ?? '').toUpperCase()];
+      if (!adresse || !reponse) return null;
+      const le = momentDe(e, 'dtstamp');
+      return { ...commun, evenement: null, reponse: { adresse, reponse, le: le && instant(le) } };
+    }
+    if (!debut) return null;
+    const suite = { uid, occurrence, regle: regleDe(e)?.toString() ?? null };
+    const contexte = { moi: moi.map((a) => a.toLowerCase()), cle: '', version: '' };
+    return {
+      ...commun,
+      evenement: lireEvenement(e, debut, dureeDe(e, debut), suite, contexte),
+      reponse: null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const HEURE_DE_PARIS = [
   'BEGIN:VTIMEZONE',
   `TZID:${PARIS}`,
