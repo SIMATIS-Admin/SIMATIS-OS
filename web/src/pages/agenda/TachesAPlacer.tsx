@@ -41,7 +41,9 @@ export function TachesAPlacer(p: Props) {
     jour === p.aujourdhui ? 'aujourd’hui' : semaineLongue(jour);
   const ligne = (t: TacheVue, retard = false) => {
     const c = p.libre(t);
-    const de = [t.contact?.nom, t.entreprise?.nom ?? t.instance?.nom].filter(Boolean).join(' · ');
+    // Celles de l'espace ouvert ne le répètent pas.
+    const espace = t.instance?.slug === p.slug ? null : t.instance?.nom;
+    const de = [t.contact?.nom, t.entreprise?.nom ?? espace].filter(Boolean).join(' · ');
     return (
       <li
         key={t.id}

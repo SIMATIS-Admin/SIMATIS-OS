@@ -3,11 +3,13 @@ import type { AgendaOs, TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { jourParis } from '../taches/creneaux.js';
 import { Couleur, teinter } from './Evenement.js';
-import { annonceDe, auJour, enBandeau, heureDe, nomDe, teinteDe } from './evenements.js';
+import { annonceDe, auJour, enBandeau, estAutrui, heureDe, nomDe, teinteDe } from './evenements.js';
 import { heureDite, jourDit, minutesDe, moisDit } from './temps.js';
 
 const SEMAINE = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const MONTRES = 3;
+// Au-delà, la dernière ligne dit combien il en reste.
+const visibles = <T,>(tous: T[]) => tous.slice(0, tous.length > MONTRES ? MONTRES - 1 : MONTRES);
 
 type Props = {
   jour: string;
@@ -33,6 +35,7 @@ export function Mois(p: Props) {
   const parId = new Map(p.agendas.map((a) => [a.id, a]));
   const agendaDe = (e: EvenementVu) => (e.agendaId ? parId.get(e.agendaId) : undefined);
   const estFerie = (e: EvenementVu) => agendaDe(e)?.genre === 'feries';
+  const autrui = ({ e }: Element) => e !== undefined && estAutrui(agendaDe(e));
   const duJour = (jour: string): Element[] =>
     [
       ...p.evenements
@@ -40,13 +43,13 @@ export function Mois(p: Props) {
         .map((e) => ({
           cle: e.id,
           e,
-          // Ce qui dure plus d'un jour d'abord.
           heure: enBandeau(e) || jourParis(e.debut) !== jour ? -1 : minutesDe(e.debut),
         })),
       ...p.taches
         .filter((t) => t.avecHeure && t.echeance && jourParis(t.echeance) === jour)
         .map((t) => ({ cle: t.id, t, heure: minutesDe(t.echeance!) })),
-    ].sort((x, y) => x.heure - y.heure);
+      // Ce qui dure plus d'un jour d'abord, et l'agenda des autres après celui de Marc.
+    ].sort((x, y) => Number(autrui(x)) - Number(autrui(y)) || x.heure - y.heure);
   const ferie = (jour: string) => p.evenements.find((e) => estFerie(e) && auJour(e, jour))?.titre;
 
   const element = ({ cle, e, t, heure }: Element, liste = false) => {
@@ -140,10 +143,10 @@ export function Mois(p: Props) {
               ) : (
                 <>
                   {fete && <em>{fete}</em>}
-                  {tous.slice(0, MONTRES).map((x) => element(x))}
+                  {visibles(tous).map((x) => element(x))}
                   {tous.length > MONTRES && (
                     <button type="button" className="agenda-encore" onClick={() => p.onJour(jour)}>
-                      {tous.length - MONTRES} de plus
+                      {tous.length - visibles(tous).length} de plus
                     </button>
                   )}
                 </>

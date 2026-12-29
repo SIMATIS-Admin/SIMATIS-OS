@@ -275,7 +275,11 @@ it('un rendez-vous glissé change tout de suite, puis l’OS demande s’il faut
   repondre = (a) =>
     a.methode === 'PATCH'
       ? { corps: { id: 'boreal', jeton: 'j1', prevenir: ['Léa Dupont'] } }
-      : undefined;
+      : a.chemin.endsWith('/prevenir')
+        ? { corps: { id: 'm1', envoyerLe: new Date(Date.now() + 400).toISOString() } }
+        : a.chemin === 'mails/redactions/m1'
+          ? { statut: 404, corps: { erreur: 'introuvable' } }
+          : undefined;
   await ouvrir();
   glisser(pave('boreal'), ['2027-01-06', 680], ['2027-01-07', 861]);
   expect(colonne('2027-01-07').contains(pave('boreal'))).toBe(true);
@@ -300,6 +304,40 @@ it('un rendez-vous glissé change tout de suite, puis l’OS demande s’il faut
   expect(await screen.findByText(/il part dans 10 secondes/)).toBeTruthy();
   cliquer('Annuler');
   await waitFor(() => expect(envoyes('POST')[1]?.chemin).toBe('agenda/gestes/j1/annuler'));
+  // Le mail retiré n'existe plus : son absence ne veut pas dire qu'il est parti.
+  await screen.findByText('C’est annulé.');
+  cliquer('Fermer ce message');
+  await new Promise((r) => setTimeout(r, 700));
+  expect(screen.queryByText(/Mail envoyé/)).toBeNull();
+});
+
+it('le mail aux invités n’est dit envoyé que lorsqu’il l’est', async () => {
+  let etat: object = { etat: 'envoye', erreur: null };
+  repondre = (a) => {
+    if (a.methode === 'PATCH')
+      return { corps: { id: 'boreal', jeton: 'j1', prevenir: ['Léa Dupont'] } };
+    if (a.chemin.endsWith('/prevenir'))
+      return { corps: { id: 'm1', envoyerLe: '2027-01-06T08:30:00.000Z' } };
+    return a.chemin === 'mails/redactions/m1' ? { corps: etat } : undefined;
+  };
+  const prevenir = async () => {
+    await ouvrir();
+    glisser(pave('boreal'), ['2027-01-06', 680], ['2027-01-07', 680]);
+    cliquer('Prévenir', within(await screen.findByRole('group', { name: 'Prévenir les invités' })));
+  };
+  await prevenir();
+  expect(await screen.findByText('Mail envoyé à Léa Dupont.')).toBeTruthy();
+  cleanup();
+  etat = { etat: 'echec', erreur: 'L’adresse a été refusée.' };
+  await prevenir();
+  const refus = (await screen.findByRole('alert')).textContent;
+  expect(refus).toMatch(/pas parti\. L’adresse a été refusée\..*brouillons/);
+  expect(screen.queryByText(/Mail envoyé/)).toBeNull();
+  cleanup();
+  etat = { etat: 'a_envoyer', erreur: 'Le serveur d’envoi ne répond pas.' };
+  await prevenir();
+  const attente = (await screen.findByText(/pas encore parti/)).textContent;
+  expect(attente).toMatch(/ne répond pas\. L’OS réessaie tout seul\./);
 });
 
 it('un second déplacement avant la réponse part du premier', async () => {
@@ -366,13 +404,18 @@ it('un rendez-vous changé ailleurs garde la saisie et s’enregistre au second 
 });
 
 /* ---------- Mois et téléphone ---------- */
-it('le mois montre trois rendez-vous par jour, le reste s’ouvre dans la journée', async () => {
+it('le mois tient trois lignes par jour, les agendas des autres en dernier, et la suite dans la journée', async () => {
   localStorage.setItem('agenda.vue', 'mois');
-  evenements = ['a', 'b', 'c', 'd'].map((id) => evenement(id));
+  const tot = { debut: '2027-01-06T07:00:00.000Z', agendaId: 'pierre' };
+  evenements = [evenement('p', tot), ...['a', 'b', 'c'].map((id) => evenement(id))];
   await ouvrir();
   const jour = within(screen.getByRole('group', { name: 'mercredi 6 janvier' }));
-  expect(jour.getAllByRole('button', { name: /^Rendez-vous/ })).toHaveLength(3);
-  cliquer('1 de plus', jour);
+  expect(
+    jour
+      .getAllByRole('button', { name: /^Rendez-vous/ })
+      .map((b) => b.querySelector('b')!.textContent),
+  ).toEqual(['Rendez-vous a', 'Rendez-vous b']);
+  cliquer('2 de plus', jour);
   await waitFor(() => expect(document.querySelectorAll('[data-jour]').length).toBeGreaterThan(0));
   expect(colonne('2027-01-06')).toBeTruthy();
 });

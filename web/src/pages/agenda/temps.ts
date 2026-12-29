@@ -54,11 +54,14 @@ export function titrePeriode(vue: Vue, jour: string, aujourdhui: string): string
   }
   const lundi = lundiDu(jour);
   const dimanche = plusJours(lundi, 6);
-  const fin = dire(dimanche, { day: 'numeric', month: 'long', year: 'numeric' });
+  const memeAnnee = lundi.slice(0, 4) === dimanche.slice(0, 4);
+  // Écrit en entier, un changement d'année ne tient pas dans la barre.
+  const month = memeAnnee ? 'long' : 'short';
+  const fin = dire(dimanche, { day: 'numeric', month, year: 'numeric' });
   const debut = dire(lundi, {
     day: 'numeric',
-    ...(lundi.slice(0, 7) === dimanche.slice(0, 7) ? {} : { month: 'long' }),
-    ...(lundi.slice(0, 4) === dimanche.slice(0, 4) ? {} : { year: 'numeric' }),
+    ...(lundi.slice(0, 7) === dimanche.slice(0, 7) ? {} : { month }),
+    ...(memeAnnee ? {} : { year: 'numeric' }),
   });
   return `${debut === '1' ? '1er' : debut} – ${fin}`;
 }

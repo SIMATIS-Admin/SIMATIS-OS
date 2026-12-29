@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   annulerGesteAgenda,
   prevenirInvites,
@@ -6,6 +6,7 @@ import {
   type ResultatGeste,
 } from '../../agenda.js';
 import { ApiError } from '../../api.js';
+import { fetchRedaction } from '../../messages.js';
 import type { Fait } from '../messages/Annonce.js';
 import { raison } from './useRelu.js';
 
@@ -20,7 +21,10 @@ export type Question = {
 // Ce que l'écran montre avant que le serveur ait répondu. `null` : retiré.
 export type Provisoire = Pick<EvenementVu, 'debut' | 'fin' | 'journee'> | null;
 export type Refus = { texte: string; ailleurs: boolean };
-const DELAI = 10_000;
+const SECONDE = 1000;
+// Le serveur continue seul : on arrête seulement de l'attendre.
+const PATIENCE = 90 * SECONDE;
+const attendre = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 const HORS_AGENDA = 'Il est dans l’OS seulement : l’envoi vers votre agenda n’est pas activé.';
 
 // Chaque geste se voit tout de suite, s'annonce, s'annule, et revient à sa place s'il est refusé.
@@ -31,6 +35,14 @@ export function useGestes(slug: string, relire: (oublier?: boolean) => Promise<v
   const enAttente = useRef(questions);
   enAttente.current = questions;
 
+  const ferme = useRef(false);
+  useEffect(() => {
+    ferme.current = false;
+    return () => {
+      ferme.current = true;
+    };
+  }, []);
+
   const montrer = useCallback((id: string, p?: Provisoire) => {
     setProvisoires((avant) => {
       const apres = new Map(avant);
@@ -39,12 +51,16 @@ export function useGestes(slug: string, relire: (oublier?: boolean) => Promise<v
       return apres;
     });
   }, []);
+  // Annuler retire le mail : son absence ne voudra pas dire qu'il est parti.
+  const annules = useRef(new Set<string>());
   const defaire = useCallback(
     async (jeton: string): Promise<Fait> => {
+      annules.current.add(jeton);
       try {
         await annulerGesteAgenda(slug, jeton);
         return { texte: 'C’est annulé.' };
       } catch (e) {
+        annules.current.delete(jeton);
         return { texte: '', refus: raison(e) };
       } finally {
         await relire(true);
@@ -92,17 +108,42 @@ export function useGestes(slug: string, relire: (oublier?: boolean) => Promise<v
     [montrer, relire, defaire],
   );
 
+  // Null : annulé, ou l'écran est fermé.
+  const issueDuMail = async (id: string, part: number): Promise<{ refus?: string } | null> => {
+    await attendre(Math.max(0, part - Date.now()));
+    while (!ferme.current && Date.now() < part + PATIENCE) {
+      try {
+        const { etat, erreur } = await fetchRedaction(slug, id);
+        if (etat === 'envoye') return {};
+        if (etat === 'brouillon') return null;
+        if (etat === 'echec')
+          return { refus: `pas parti. ${erreur ?? ''} Il vous attend dans Mails, aux brouillons.` };
+        if (etat === 'a_verifier') return { refus: `peut-être pas parti. ${erreur ?? ''}` };
+        if (etat === 'a_envoyer' && erreur)
+          return { refus: `pas encore parti. ${erreur} L’OS réessaie tout seul.` };
+      } catch (e) {
+        // Déjà rangé parmi les mails envoyés.
+        if (e instanceof ApiError && e.status === 404) return {};
+      }
+      await attendre(SECONDE);
+    }
+    return ferme.current ? null : { refus: 'pas encore parti. L’envoi continue tout seul.' };
+  };
   const prevenir = async (q: Question) => {
     try {
-      await prevenirInvites(slug, q.jeton);
+      const { id, envoyerLe } = await prevenirInvites(slug, q.jeton);
       oublierQuestion(q.jeton);
       const a = q.qui.length === 1 ? q.qui[0] : `${q.qui.length} personnes`;
-      setFait({ texte: `Mail à ${a}, il part dans 10 secondes.`, annuler: () => defaire(q.jeton) });
-      window.setTimeout(
-        () =>
-          setFait((f) => (f?.texte.startsWith('Mail à') ? { texte: `Mail envoyé à ${a}.` } : f)),
-        DELAI,
-      );
+      const depart: Fait = {
+        texte: `Mail à ${a}, il part dans 10 secondes.`,
+        annuler: () => defaire(q.jeton),
+      };
+      setFait(depart);
+      const issue = await issueDuMail(id, Date.parse(envoyerLe));
+      if (annules.current.has(q.jeton)) return;
+      if (issue?.refus) setFait({ texte: '', refus: `Votre mail à ${a} n’est ${issue.refus}` });
+      // Ce qui a été annoncé depuis garde sa place, et son bouton Annuler.
+      else if (issue) setFait((f) => (!f || f === depart ? { texte: `Mail envoyé à ${a}.` } : f));
     } catch (e) {
       setFait({ texte: '', refus: raison(e) });
     }

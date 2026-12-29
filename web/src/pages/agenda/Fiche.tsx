@@ -116,7 +116,10 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
   const crm = fiche && [
     ...fiche.liens.entreprises.map(lien('entreprise')),
     ...fiche.liens.affaires.map(lien('affaire')),
-    ...fiche.liens.contacts.map(lien('contact')),
+    // Un invité connu mène déjà à sa fiche.
+    ...fiche.liens.contacts
+      .filter((c) => !fiche.participants.some((x) => x.contact?.id === c.id))
+      .map(lien('contact')),
   ];
   const rappel =
     fiche?.rappelMin === 0

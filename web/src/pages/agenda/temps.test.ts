@@ -37,7 +37,7 @@ describe('Heures et dates de l’agenda', () => {
     const titre = (vue: 'jour' | 'semaine' | 'mois', jour: string) =>
       titrePeriode(vue, jour, '2027-01-06');
     expect(titre('semaine', '2027-01-06')).toBe('4 – 10 janvier 2027');
-    expect(titre('semaine', '2027-01-01')).toBe('28 décembre 2026 – 3 janvier 2027');
+    expect(titre('semaine', '2027-01-01')).toBe('28 déc. 2026 – 3 janv. 2027');
     expect(titre('semaine', '2027-03-31')).toBe('29 mars – 4 avril 2027');
     expect(titre('semaine', '2027-02-03')).toBe('1er – 7 février 2027');
     expect(titre('jour', '2027-01-06')).toBe('Mercredi 6 janvier');

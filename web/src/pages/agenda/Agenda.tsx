@@ -43,7 +43,16 @@ import {
   type Saisie,
 } from './saisie.js';
 import { TachesAPlacer, type GroupeTaches } from './TachesAPlacer.js';
-import { avancer, heureDite, instantDe, jourDit, joursDe, minutesDe, type Vue } from './temps.js';
+import {
+  avancer,
+  heureDite,
+  instantDe,
+  jourDit,
+  joursDe,
+  minutesDe,
+  titrePeriode,
+  type Vue,
+} from './temps.js';
 import { useGestes } from './useGestes.js';
 import { useGrille, type Prise, type Visee } from './useGrille.js';
 import { raison, useEcran, useMaintenant, useRelu } from './useRelu.js';
@@ -148,17 +157,16 @@ export function Agenda({ slug }: { slug: string }) {
     // Déjà dans la grille, à son heure.
     .filter(({ t, le }) => !t.avecHeure || !jours.includes(le));
   const retard = ouvertes.filter(({ le }) => le < aujourdhui).map(({ t }) => t);
+  const nomGroupe = () => {
+    const actuel = jours.includes(aujourdhui);
+    if (vue === 'jour') return actuel ? 'Aujourd’hui' : titrePeriode(vue, jour, aujourdhui);
+    if (vue === 'mois') return actuel ? 'Ce mois-ci' : 'Mois affiché';
+    return actuel ? 'Cette semaine' : 'Semaine affichée';
+  };
   const groupes: GroupeTaches[] = [
     { titre: 'En retard', taches: retard, retard: true },
     {
-      titre:
-        vue === 'mois'
-          ? 'Ce mois-là'
-          : vue === 'semaine'
-            ? 'Cette semaine-là'
-            : jour === aujourdhui
-              ? 'Aujourd’hui'
-              : 'Ce jour-là',
+      titre: nomGroupe(),
       taches: ouvertes.filter(({ le }) => le >= aujourdhui && jours.includes(le)).map(({ t }) => t),
     },
     { titre: 'Sans date', taches: filtrees.sansDate },
