@@ -21,7 +21,7 @@ import { recalculer } from '../messages/copie.js';
 import { mailMessages, mailPieces, type Boite } from '../messages/schema.js';
 import { SourceIndisponible, type SourceMail } from '../messages/types.js';
 import { jourDe } from '../pilotage/realisees.js';
-import { mesAdresses } from './ecrivain.js';
+import { agendaPrincipal, mesAdresses } from './ecrivain.js';
 import { empreinte } from './empreinte.js';
 import { PARIS } from './fuseau.js';
 import { lireIcs, lireInvitation } from './ical.js';
@@ -155,6 +155,7 @@ type LigneInvitation = typeof agendaInvitations.$inferSelect;
 // Passée, remplacée par un mail plus récent, ou envoyée par un autre que l'organisateur : on ne
 // répond plus, ou pas, à celle-là.
 export type EtatInvitation = 'ouverte' | 'passee' | 'remplacee' | 'etrangere';
+type Ecart = 'horaire' | 'lieu' | null;
 export type InvitationLue = {
   ligne: LigneInvitation;
   ics: string;
@@ -164,8 +165,8 @@ export type InvitationLue = {
   organisateur: Personne | null;
   serie: boolean;
   moi: string[];
-  // Ce que l'agenda de Marc en a déjà ; `change` : à un autre horaire.
-  dansLAgenda: { agenda: Agenda; ligne: LigneEvenement; change: boolean } | null;
+  // Ce que l'agenda de Marc en a déjà ; `change` : ce qui n'y est pas encore à jour.
+  dansLAgenda: { agenda: Agenda; ligne: LigneEvenement; change: Ecart } | null;
   maReponse: MaReponse | null;
   // La prochaine date.
   attendu: EvenementLu;
@@ -176,6 +177,16 @@ const memeHoraire = (
   a: Pick<EvenementLu, 'debut' | 'fin'>,
   b: Pick<EvenementLu, 'debut' | 'fin'>,
 ) => a.debut.getTime() === b.debut.getTime() && a.fin.getTime() === b.fin.getTime();
+
+// Un lieu ou un lien que l'invitation ne donne pas n'a pas changé pour autant.
+const autre = (recu: string | null, garde: string | null) =>
+  recu !== null && recu.replace(/\s+/g, ' ') !== (garde ?? '').replace(/\s+/g, ' ').trim();
+const ecartDe = (ligne: LigneEvenement, attendu: EvenementLu): Ecart =>
+  !memeHoraire(ligne, attendu)
+    ? 'horaire'
+    : autre(attendu.lieu, ligne.lieu) || autre(attendu.lienVisio, ligne.lienVisio)
+      ? 'lieu'
+      : null;
 
 // L'événement dans un agenda où Marc écrit : sa réponse y va, pas dans celui d'un collègue invité.
 async function chezMoi(tx: Tx, uid: string, attendu: EvenementLu) {
@@ -199,7 +210,7 @@ async function chezMoi(tx: Tx, uid: string, attendu: EvenementLu) {
   const trouvee =
     lignes.find(({ ligne }) => ligne.occurrence === attendu.occurrence) ??
     lignes.sort((x, y) => ecart(x.ligne) - ecart(y.ligne))[0];
-  return trouvee ? { ...trouvee, change: !memeHoraire(trouvee.ligne, attendu) } : null;
+  return trouvee ? { ...trouvee, change: ecartDe(trouvee.ligne, attendu) } : null;
 }
 
 // L'invitation d'un mail, rapprochée de l'agenda ; null s'il n'y a rien à en dire à Marc.
@@ -261,7 +272,7 @@ export async function invitationDe(
     serie,
     moi,
     dansLAgenda,
-    maReponse: dansLAgenda?.change || dite === 'attente' ? null : dite,
+    maReponse: dansLAgenda?.change === 'horaire' || dite === 'attente' ? null : dite,
     attendu: attendu ?? evenement,
   };
 }
@@ -284,12 +295,13 @@ export type VueInvitation = {
     version: string;
     // Ce que l'invitation concerne : une date d'une série, ou tout.
     portee: 'une' | 'tout';
-    change: boolean;
+    change: Ecart;
     debut: string;
     fin: string;
   } | null;
-  // Ce que Marc a déjà à cette heure-là.
+  // Ce que Marc a déjà à cette heure-là ; `libre` : rien, d'après son agenda.
   conflit: string | null;
+  libre: boolean;
 };
 
 // Le même calcul d'heures prises que l'agenda, avec le nom de ce qui gêne.
@@ -326,7 +338,9 @@ export async function vueInvitation(
   if (!lue) return null;
   const { evenement: e, dansLAgenda: a, attendu } = lue;
   const date = (d: Date) => (e.journee ? jourDe(d, PARIS) : d.toISOString());
-  const aDire = lue.methode === 'REQUEST' && lue.etat === 'ouverte';
+  // Une journée entière recouvre tout : dire ce qu'elle gêne n'aiderait pas.
+  const aDire = lue.methode === 'REQUEST' && lue.etat === 'ouverte' && !e.journee;
+  const conflit = aDire ? await conflitDe(tx, e.uid, attendu) : null;
   return {
     methode: lue.methode,
     etat: lue.etat,
@@ -347,6 +361,7 @@ export async function vueInvitation(
       debut: date(a.ligne.debut),
       fin: date(a.ligne.fin),
     },
-    conflit: aDire ? await conflitDe(tx, e.uid, attendu) : null,
+    conflit,
+    libre: aDire && !conflit && (await agendaPrincipal(tx)) !== undefined,
   };
 }

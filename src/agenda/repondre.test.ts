@@ -149,6 +149,18 @@ describe('Répondre à une invitation reçue par mail', () => {
       maReponse: null,
       agenda: null,
       conflit: 'Point banque',
+      libre: false,
+    });
+    // Une journée entière gênerait tout ce qu'elle contient.
+    const jour = (d: Date) => utc(d).slice(0, 8);
+    const entiere = fichier('REQUEST')
+      .replace(/DTSTART:.*/, `DTSTART;VALUE=DATE:${jour(DEBUT)}`)
+      .replace(/DTEND:.*/, `DTEND;VALUE=DATE:${jour(dans(24))}`);
+    expect(await vue(await recevoir(entiere))).toMatchObject({
+      journee: true,
+      debut: DEBUT.toISOString().slice(0, 10),
+      conflit: null,
+      libre: false,
     });
   });
 
@@ -160,7 +172,7 @@ describe('Répondre à une invitation reçue par mail', () => {
     ]);
     expect(await vue(id)).toMatchObject({
       maReponse: 'oui',
-      agenda: { id: r.id, change: false },
+      agenda: { id: r.id, portee: 'tout', change: null },
       conflit: null,
     });
     const [mail] = await mails();
@@ -230,12 +242,20 @@ describe('Répondre à une invitation reçue par mail', () => {
       etat: 'ouverte',
       maReponse: null,
       debut: dans(26).toISOString(),
-      agenda: { change: true, debut: DEBUT.toISOString() },
+      agenda: { change: 'horaire', debut: DEBUT.toISOString() },
+      libre: true,
     });
     await expect(g.repondre(siege, premier, 'non')).rejects.toThrow(/plus récent/);
     await g.repondre(siege, second, 'oui');
     expect(await lignes()).toMatchObject([{ debut: dans(26), maReponse: 'oui' }]);
     expect(f.fichiers.size).toBe(1);
+    // Même heure, autre lieu : la réponse tient, l'agenda n'a pas encore le lieu.
+    const ailleurs = fichier('REQUEST', 26, ['SEQUENCE:3']).replace('3 rue', '9 rue');
+    const troisieme = await recevoir(ailleurs, dans(-24));
+    expect(await vue(troisieme)).toMatchObject({ maReponse: 'oui', agenda: { change: 'lieu' } });
+    await g.repondre(siege, troisieme, 'oui');
+    expect(await lignes()).toMatchObject([{ lieu: '9 rue Fictive', maReponse: 'oui' }]);
+    expect(await vue(troisieme)).toMatchObject({ agenda: { change: null } });
   });
 
   it('annulée par l’organisateur, ou par quelqu’un d’autre : seul le premier compte', async () => {
