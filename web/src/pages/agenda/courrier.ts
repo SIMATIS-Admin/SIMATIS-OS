@@ -13,6 +13,7 @@ import {
 import { titreVisio } from '../../../../src/visio/nomenclature.js';
 import { nouvelleSalle } from '../../../../src/visio/salle.js';
 import type { InvitesConnus } from '../../agenda.js';
+import { jourParis } from '../taches/creneaux.js';
 import type { Saisie } from './saisie.js';
 import { heureDite, instantDe } from './temps.js';
 
@@ -78,6 +79,7 @@ export function invitationDe(s: Saisie): Invitation {
     nature: c.nature,
     prenom: (seul && !autre && connu(c, seul.adresse)?.prenom) || null,
     quand: { jour: s.jour, de: s.de, journee: s.journee },
+    leJourMeme: s.jour === jourParis(new Date().toISOString()),
     confirme: c.confirme,
     theme: c.theme,
     lieu: s.lieu,

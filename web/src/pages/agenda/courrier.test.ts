@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   alertes,
   ecrireTexte,
@@ -24,6 +24,13 @@ const CONNUS: Connus = {
 const MAINTENANT = new Date('2027-01-06T08:30:00Z');
 const visio = () => nouvelleSaisie('rdv', { jour: '2027-01-07', de: 540, nature: 'visio' });
 const avecClaire = () => regler(visio(), { invites: [CLAIRE] }, { connus: CONNUS });
+beforeEach(() => void vi.useFakeTimers({ now: MAINTENANT, toFake: ['Date'] }));
+afterEach(() => void vi.useRealTimers());
+
+it('la fin du mail suit le jour : « à tout à l’heure » pour aujourd’hui', () => {
+  expect(texteDuMail(avecClaire())).toMatch(/À jeudi,$/);
+  expect(texteDuMail(regler(avecClaire(), { jour: '2027-01-06' }))).toMatch(/À tout à l’heure,$/);
+});
 
 it('le nom dans l’agenda suit la personne et le thème, jusqu’à ce que Marc l’écrive', () => {
   expect(titreAuto(visio())).toBe('');

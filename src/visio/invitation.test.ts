@@ -15,6 +15,7 @@ const base: Invitation = {
   nature: 'visio',
   prenom: 'Claire',
   quand: jeudi,
+  leJourMeme: false,
   confirme: null,
   theme: '',
   lieu: '',
@@ -26,6 +27,16 @@ const inv = (plus: Partial<Invitation> = {}): Invitation => ({ ...base, ...plus 
 const lignes = (...l: string[]) => l.join('\n\n');
 
 describe('rediger', () => {
+  it('le jour même, ne dit pas « À jeudi »', () => {
+    const tantot = inv({ leJourMeme: true });
+    expect(rediger(tantot)).toContain('visio du jeudi 7 janvier à 9 h.');
+    expect(rediger(tantot).endsWith('\n\nÀ tout à l’heure,')).toBe(true);
+    // Retouché puis repoussé : la fin suit.
+    const retouche = rediger(tantot).replace('Bonjour Claire,', 'Chère Claire,');
+    expect(suivre(retouche, tantot, inv()).endsWith('\n\nÀ jeudi,')).toBe(true);
+    expect(dateFausse(rediger(tantot), tantot)).toBeNull();
+  });
+
   it('écrit le message convenu, avec la demande d’accord', () => {
     expect(rediger(inv())).toBe(
       lignes(

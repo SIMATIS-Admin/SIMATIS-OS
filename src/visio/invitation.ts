@@ -9,6 +9,7 @@ export type Invitation = {
   // Null quand il n'y a pas une seule personne au prénom connu.
   prenom: string | null;
   quand: Quand;
+  leJourMeme: boolean;
   // L'horaire que le client avait donné dans son dernier mail.
   confirme: Quand | null;
   theme: string;
@@ -50,12 +51,13 @@ const themeDit = (theme: string) =>
 
 function morceaux(i: Invitation) {
   const theme = themeDit(i.theme);
+  const bientot = i.leJourMeme ? 'À tout à l’heure,' : `À ${semaine(i.quand.jour)},`;
   return {
     salut: i.prenom ? `Bonjour ${i.prenom},` : 'Bonjour,',
     quand: quandDit(i.quand) + (i.rythme ? `, ${RYTHMES[i.rythme]}` : ''),
     lieu: i.nature === 'rdv' && i.lieu.trim() ? `, ${i.lieu.trim()}` : '',
     theme: theme ? ` : ${theme}` : '',
-    fin: estConvenu(i) ? `À ${semaine(i.quand.jour)},` : 'Bien à vous,',
+    fin: estConvenu(i) ? bientot : 'Bien à vous,',
   };
 }
 
