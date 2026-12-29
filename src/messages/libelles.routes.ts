@@ -6,6 +6,7 @@ import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { normaliser } from './copie.js';
+import { proposerFiltres } from './filtres-proposes.js';
 import {
   classerDejaRecus,
   concernees,
@@ -149,6 +150,11 @@ export function registerLibellesRoutes(
   app.get<Slug>(
     '/api/i/:slug/mails/filtres',
     surInstance(({ instance }) => withInstance(db, instance.id, listerFiltres)),
+  );
+
+  app.get<Slug>(
+    '/api/i/:slug/mails/filtres/proposes',
+    surInstance(({ instance }) => withInstance(db, instance.id, (tx) => proposerFiltres(tx))),
   );
 
   app.post<Slug>(

@@ -13,6 +13,8 @@ export class FausseBoite implements SourceMail {
   // Contenu des pièces, par « message/pièce », et ce qui en a été demandé.
   contenus = new Map<string, Buffer>();
   demandes: string[][] = [];
+  // Mails entiers, par clé.
+  originaux = new Map<string, Buffer>();
   avantLecture: () => Promise<void> = () => Promise.resolve();
   private journal: { cle: string; supprime: boolean }[] = [];
 
@@ -94,5 +96,13 @@ export class FausseBoite implements SourceMail {
       this.verifier();
       ok(fn());
     });
+  }
+  async lireOriginaux(cles: string[], garder: (cle: string, brut: Buffer) => Promise<void>) {
+    await this.avantLecture();
+    this.verifier();
+    for (const cle of cles) {
+      const brut = this.originaux.get(cle);
+      if (brut) await garder(cle, brut);
+    }
   }
 }

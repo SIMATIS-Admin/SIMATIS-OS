@@ -53,6 +53,28 @@ describe('Conversations mail', () => {
       ]).size,
     ).toBe(2);
   });
+  it('ouvre un mail de l’OS sur place, et celui d’une messagerie dans un nouvel onglet', async () => {
+    const lienDe = async (lien: string) => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('hors ligne')));
+      const dernier = { ...messages[1]!, mail: { ...messages[1]!.mail!, lien } };
+      const { container } = render(
+        <ConversationMail
+          messages={[messages[0]!, dernier]}
+          contexte={{ slug: 'demo', kind: 'contact', id: 'c' }}
+        />,
+      );
+      container.querySelector('details')!.open = true;
+      fireEvent(container.querySelector('details')!, new Event('toggle'));
+      return screen.findByRole('link', { name: /^Ouvrir dans/ });
+    };
+    const ici = await lienDe('#/demo/messages/fil/f1');
+    expect(ici.textContent).toBe('Ouvrir dans Mails');
+    expect(ici.getAttribute('target')).toBeNull();
+    cleanup();
+    const ailleurs = await lienDe('https://mail.google.com/');
+    expect(ailleurs.textContent).toBe('Ouvrir dans la messagerie ↗');
+    expect(ailleurs.getAttribute('target')).toBe('_blank');
+  });
   it('décode les entités sans interpréter du HTML', () => {
     expect(texteMail('L&#39;échange &amp; <img src=x>')).toBe(
       'L’échange & <img src=x>'.replace('’', "'"),

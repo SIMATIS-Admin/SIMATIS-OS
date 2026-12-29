@@ -1,11 +1,12 @@
 import { and, eq } from 'drizzle-orm';
-import { messagerieDe, MESSAGERIES } from '../connecteurs/messagerie.js';
+import { MESSAGERIES } from '../connecteurs/messagerie.js';
 import { connexions } from '../connexions/schema.js';
 import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { perimetre } from '../instances/service.js';
+import { messagerieDeLecture } from '../messages/messagerie.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { sujets } from './schema.js';
 
@@ -34,7 +35,9 @@ export async function lecteurDeFil(
     .from(connexions)
     .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
   if (!c || c.etat === 'non_configuree' || !MESSAGERIES.includes(c.fournisseur)) return null;
-  const boite = messagerieDe(c.fournisseur, {
+  const boite = await messagerieDeLecture({
+    lire: (fn) => fn(tx),
+    fournisseur: c.fournisseur,
     instance,
     secrets: await loadInstanceSecrets(secretsDir, instance.slug),
   });

@@ -362,6 +362,7 @@ export async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => st
 
 // Un libellé créé dans l'OS prend le dossier du même nom quand il apparaît. Un dossier dont le libellé
 // a été supprimé n'en redonne pas un.
+const exact = (nom: string) => nom.toLowerCase();
 async function adopterDossiers(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<LibelleLu[]> {
   const oublies = await tx
     .select({ chemin: mailDossiers.chemin })
@@ -379,13 +380,18 @@ async function adopterDossiers(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<
     .from(mailLibelles)
     .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.boiteId, boite.id)));
   const connus = new Set(la.map((l) => l.cle));
-  for (const l of gardes) {
-    const sien = la.find(
-      (x) => x.cle.startsWith(SANS_DOSSIER) && x.nom.toLowerCase() === l.nom.toLowerCase(),
-    );
-    if (sien && !connus.has(l.cle))
+  const libres = new Set(la.filter((l) => l.cle.startsWith(SANS_DOSSIER)));
+  // Un serveur qui n'accepte pas le point dans un nom de dossier y met un « _ ».
+  for (const nom of [exact, (n: string) => exact(n).replaceAll('.', '_')])
+    for (const l of gardes) {
+      const sien = connus.has(l.cle)
+        ? undefined
+        : [...libres].find((x) => nom(x.nom) === nom(l.nom));
+      if (!sien) continue;
       await tx.update(mailLibelles).set({ cle: l.cle }).where(eq(mailLibelles.id, sien.id));
-  }
+      libres.delete(sien);
+      connus.add(l.cle);
+    }
   return gardes;
 }
 

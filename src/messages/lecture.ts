@@ -332,6 +332,16 @@ export async function colonne(tx: Tx, maintenant = new Date()): Promise<Colonne>
   };
 }
 
+export async function conversationDuFil(tx: Tx, cleFil: string): Promise<string | null> {
+  const [c] = await tx
+    .select({ id: mailConversations.id })
+    .from(mailConversations)
+    .where(
+      and(eq(mailConversations.instanceId, currentInstance), eq(mailConversations.cleFil, cleFil)),
+    );
+  return c?.id ?? null;
+}
+
 export async function conversation(
   tx: Tx,
   id: string,
@@ -479,11 +489,16 @@ export async function sansReponse(tx: Tx, id: string, vuJusqua: Date | null): Pr
   return faites.length > 0;
 }
 
-export type PieceADonner = { cleMessage: string; cle: string; nom: string };
+export type PieceADonner = { cleMessage: string; cle: string; nom: string; seulIci: boolean };
 
 export async function pieceADonner(tx: Tx, id: string): Promise<PieceADonner | null> {
   const [p] = await tx
-    .select({ cleMessage: mailMessages.cle, cle: mailPieces.cle, nom: mailPieces.nom })
+    .select({
+      cleMessage: mailMessages.cle,
+      cle: mailPieces.cle,
+      nom: mailPieces.nom,
+      seulIci: mailMessages.seulIci,
+    })
     .from(mailPieces)
     .innerJoin(mailMessages, eq(mailMessages.id, mailPieces.messageId))
     .where(and(eq(mailPieces.instanceId, currentInstance), eq(mailPieces.id, id)));

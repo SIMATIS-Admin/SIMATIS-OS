@@ -14,6 +14,7 @@ import {
 import { nomEntier } from './Colonne.js';
 import { couleurLibre, COULEURS } from './couleurs.js';
 import { phraseFiltre } from './Filtres.js';
+import { FiltresProposes } from './FiltresProposes.js';
 import { nombre, pluriel, teinteLibelle } from './textes.js';
 import { useEntree } from './useEntree.js';
 import './libelles.css';
@@ -28,21 +29,23 @@ const Pastille = ({ fond }: { fond: string | null }) => (
   <span className="mails-pastille" style={{ background: teinteLibelle(fond) }} aria-hidden="true" />
 );
 
+export type DepartLibelles = 'nouveau' | 'filtres' | undefined;
+
 export function Libelles({
   slug,
   libelles,
-  nouveau = false,
+  depart,
   onChange,
   onFiltrer,
 }: {
   slug: string;
   libelles: LibelleMail[];
-  // S'ouvre prêt à en créer un.
-  nouveau?: boolean;
+  // Ce qu'on vient y faire : créer un libellé, ou voir les filtres proposés.
+  depart?: DepartLibelles;
   onChange: () => Promise<unknown>;
   onFiltrer: () => void;
 }) {
-  const [ouvert, setOuvert] = useState<string | null>(nouveau ? NOUVEAU : null);
+  const [ouvert, setOuvert] = useState<string | null>(depart === 'nouveau' ? NOUVEAU : null);
   const [filtres, setFiltres] = useState<FiltreMail[] | null>(null);
   const [tour, setTour] = useState(0);
   const boite = useRef<HTMLDivElement>(null);
@@ -141,6 +144,11 @@ export function Libelles({
         <Icon name="plus" />
         Nouveau filtre
       </button>
+      <FiltresProposes
+        slug={slug}
+        attendus={depart === 'filtres'}
+        onCree={() => setTour((n) => n + 1)}
+      />
     </div>
   );
 }

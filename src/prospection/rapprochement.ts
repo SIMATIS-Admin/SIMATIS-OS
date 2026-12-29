@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, isNotNull } from 'drizzle-orm';
-import { messagerieDe, type Messagerie } from '../connecteurs/messagerie.js';
+import { MESSAGERIES, type Messagerie } from '../connecteurs/messagerie.js';
 import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import { contacts } from '../crm/schema.js';
@@ -7,6 +7,7 @@ import type { Database, Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { messagerieDeLecture } from '../messages/messagerie.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { prospectionOccurrences } from './schema.js';
 
@@ -110,9 +111,16 @@ export async function rapprocherInstance(
       .select({ fournisseur: connexions.fournisseur, etat: connexions.etat })
       .from(connexions)
       .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
-    if (!c || c.etat === 'non_configuree' || !['gmail', 'infomaniak'].includes(c.fournisseur))
-      return 0;
+    if (!c || c.etat === 'non_configuree' || !MESSAGERIES.includes(c.fournisseur)) return 0;
     const secrets = await loadInstanceSecrets(deps.secretsDir, instance.slug);
-    return rapprocherEnvois(tx, messagerieDe(c.fournisseur, { instance, secrets }));
+    return rapprocherEnvois(
+      tx,
+      await messagerieDeLecture({
+        lire: (fn) => fn(tx),
+        instance,
+        fournisseur: c.fournisseur,
+        secrets,
+      }),
+    );
   });
 }

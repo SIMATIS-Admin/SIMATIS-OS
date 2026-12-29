@@ -235,10 +235,14 @@ function MessageMail({
                 'Ce message ne contient pas de corps lisible. Ouvrez l’original pour consulter ses éventuelles pièces jointes.'}
             </div>
           )}
-          {mail.lien && (
-            <a href={mail.lien} target="_blank" rel="noreferrer">
-              Ouvrir dans la messagerie ↗
-            </a>
+          {mail.lien?.startsWith('#/') ? (
+            <a href={mail.lien}>Ouvrir dans Mails</a>
+          ) : (
+            mail.lien && (
+              <a href={mail.lien} target="_blank" rel="noreferrer">
+                Ouvrir dans la messagerie ↗
+              </a>
+            )
           )}
         </div>
       )}

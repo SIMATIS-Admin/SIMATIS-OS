@@ -23,6 +23,7 @@ const GENERIQUES = new Set([
   'wanadoo.fr',
   'laposte.net',
 ]);
+export const estGenerique = (domaine: string) => GENERIQUES.has(domaine);
 
 export type Annuaire = {
   contacts: { id: string; email: string | null; entrepriseId: string | null }[];
@@ -73,7 +74,7 @@ export function rattacher(
   const contact = a.contacts.find((c) => c.email?.toLowerCase() === adresse);
   if (contact) return { contactId: contact.id, entrepriseId: contact.entrepriseId };
   const domaine = domaineDe(adresse);
-  if (!domaine || GENERIQUES.has(domaine)) return null;
+  if (!domaine || estGenerique(domaine)) return null;
   const entreprise = a.entreprises.find((e) => e.domaine?.toLowerCase() === domaine);
   return entreprise ? { contactId: null, entrepriseId: entreprise.id } : null;
 }

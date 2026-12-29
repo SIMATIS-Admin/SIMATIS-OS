@@ -48,6 +48,7 @@ services:
       GIT_SSH_COMMAND: ssh -i /app/secrets/autis-ssh/id_ed25519 -o UserKnownHostsFile=/app/secrets/autis-ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SECRETS_DIR: /app/secrets/instances
+      MAILS_DIR: /mails
       REAL_WRITES: ${REAL_WRITES:-off}
       DEMO: ${DEMO:-}
       BACKUP_STATUS_FILE: /app/backup-status/last.json
@@ -75,6 +76,8 @@ services:
       - ${SUPPORTS_HOTE:-./private/supports}:/supports
       - backup-status:/app/backup-status:ro
       - ./private/autis:/autis-data
+      # Originaux des mails, pièces comprises.
+      - ./private/mails:/mails
       - ./private/autis-modeles:/autis-modeles:ro
       - ./private/autis-cerveau:/autis-cerveau
     ports:
@@ -110,6 +113,7 @@ services:
       - ${SAUVEGARDE_HOTE:-backup-local}:/backups
       - ./secrets:/secrets:ro
       - ./private/autis:/autis:ro
+      - ./private/mails:/mails:ro
 
 volumes:
   db-data:

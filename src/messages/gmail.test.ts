@@ -407,6 +407,32 @@ describe('Lecteur Gmail', () => {
     expect((await s.pieces('disparu', ['1'])).size).toBe(0);
   });
 
+  it('lit les mails entiers, un par un, sans s’arrêter à celui qui manque', async () => {
+    const g = fauxGoogle((c, params) =>
+      ['/messages/m1', '/messages/m2'].includes(c)
+        ? { raw: b64(`${params.get('format')} ${c.at(-1)} é`) }
+        : undefined,
+    );
+    const lus: string[] = [];
+    await sourceGmail(ctx, g).lireOriginaux!(['m1', 'parti', 'm2'], (cle, octets) =>
+      Promise.resolve(void lus.push(`${cle} : ${octets.toString()}`)),
+    );
+    expect(lus).toEqual(['m1 : raw 1 é', 'm2 : raw 2 é']);
+  });
+
+  it('un mail entier que Google refuse ne retient pas les autres ; tous refusés, c’est une panne', async () => {
+    const lire = async (cles: string[]) => {
+      const lus: string[] = [];
+      const g = fauxGoogle((c) =>
+        c.endsWith('/refuse') ? refus(500, 'Internal error') : { raw: b64('entier') },
+      );
+      await sourceGmail(ctx, g).lireOriginaux!(cles, (cle) => Promise.resolve(void lus.push(cle)));
+      return lus;
+    };
+    expect(await lire(['m1', 'refuse', 'm2'])).toEqual(['m1', 'm2']);
+    await expect(lire(['refuse'])).rejects.toBeInstanceOf(SourceIndisponible);
+  });
+
   it('ne fait que des lectures', async () => {
     const g = fauxGoogle((c) => {
       if (c === '/profile')
@@ -426,6 +452,7 @@ describe('Lecteur Gmail', () => {
     await s.changements('1');
     await s.lire(['m1']);
     await s.pieces('m1', ['0']);
+    await s.lireOriginaux!(['m1'], () => Promise.resolve());
     expect(g.appels.length).toBeGreaterThanOrEqual(8);
     expect(g.appels.every((a) => a.methode === 'GET' && a.url.startsWith(API))).toBe(true);
   });
