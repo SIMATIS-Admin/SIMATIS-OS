@@ -124,7 +124,12 @@ export type EtatPoste = {
   depuis: string;
   // Fin de la session Claude, quand elle est connue.
   expireLe?: string | undefined;
+  // Notes du second cerveau que le poste n'arrive pas à envoyer.
+  notes?: EnvoiNotes | undefined;
 };
+// `dossier` : un autre travail y est en cours, ou il n'est pas dans l'état attendu.
+export const REFUS_ENVOI = ['github', 'conflit', 'dossier'] as const;
+export type EnvoiNotes = { raison: (typeof REFUS_ENVOI)[number]; nombre: number; depuis: string };
 
 // Workstations running the routine runner: last sign of life, Claude Code version, installed skills.
 // Not instance data: one runner serves every instance of the workstation.

@@ -57,6 +57,22 @@ export function texteEtat({ etat, claude }: BilanRoutines['poste']): string {
   }
 }
 
+const SUITE_NOTES = {
+  github:
+    'L’envoi vers GitHub échoue, nouvel essai toutes les 5 minutes. Si cela dure, demandez à Claude de regarder.',
+  conflit:
+    'Une même note a changé sur deux postes : demandez à Claude de réunir les deux versions.',
+  dossier: 'Un autre travail bloque le dossier : demandez à Claude de regarder.',
+};
+
+// Les notes que l'OS a écrites et qui restent sur le Mac. Rien en retard : rien à dire.
+export function texteNotes({ notes, jour }: BilanRoutines): string | null {
+  if (!notes) return null;
+  const s = notes.nombre > 1;
+  const attente = `${notes.nombre} note${s ? 's attendent d’être envoyées' : ' attend d’être envoyée'}`;
+  return `Second cerveau : ${attente}${depuis(notes.depuis, jour)}. ${SUITE_NOTES[notes.raison]}`;
+}
+
 export const texteEchecs = (n: number) => `${n} routine${n > 1 ? 's' : ''} en échec aujourd’hui.`;
 
 type Clic = { ouverte: boolean; texte: string; pour: string; le: number };

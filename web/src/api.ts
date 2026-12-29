@@ -1938,6 +1938,8 @@ export type BilanRoutines = {
     claude: 'ok' | 'deconnecte' | 'limite' | 'reseau';
   };
   blocage: { type: 'deconnecte' | 'limite' | 'reseau' | 'mac'; depuis: string | null } | null;
+  // Notes du second cerveau que le Mac n'arrive pas à envoyer depuis plus d'une heure.
+  notes: { raison: 'github' | 'conflit' | 'dossier'; nombre: number; depuis: string } | null;
   enAttente: number;
   echecs: { slug: string; espace: string; routine: string; detail: string | null }[];
   espaces: { slug: string; nom: string; cases: CaseRoutine[] }[];

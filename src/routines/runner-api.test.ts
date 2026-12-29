@@ -211,6 +211,17 @@ describe('interface de l’exécuteur', () => {
     expect((await controle('connexion-claude'))?.etat).toBe('ok');
   });
 
+  it('garde ce que l’exécuteur dit des notes qui ne partent pas', async () => {
+    const depuis = new Date().toISOString();
+    const notes = { raison: 'conflit', nombre: 2, depuis };
+    const etat = { claude: 'ok', depuis };
+    await envoyer('presence', { ...POSTE, etat: { ...etat, notes } });
+    const lu = async () => (await t.owner.db.select().from(postes))[0]?.etat;
+    expect(await lu()).toEqual({ ...etat, notes });
+    await envoyer('presence', { ...POSTE, etat });
+    expect(await lu()).toEqual(etat);
+  });
+
   it('un dernier passage en échec se voit sur la routine, avec son motif', async () => {
     expect(await controle('dernier-passage')).toBeUndefined();
     const id = await prendre('inbox', 1);

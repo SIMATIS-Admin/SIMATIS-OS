@@ -41,7 +41,7 @@ import { registerResumeRunnerRoutes } from '../visio/resume.routes.js';
 import { ROUTINES } from './params.js';
 import { connexionsAbsentes } from './prealable.js';
 import type { DemandeReconnexion } from './reconnexion.js';
-import { ETATS_CLAUDE } from './schema.js';
+import { ETATS_CLAUDE, REFUS_ENVOI } from './schema.js';
 import { signalerPoste } from './sante.js';
 import type { FileDictees } from '../dictee/file.js';
 import { registerDicteeRunnerRoutes } from '../dictee/routes.js';
@@ -157,6 +157,13 @@ export function registerRunnerApi(
         claude: z.enum(ETATS_CLAUDE),
         depuis: z.iso.datetime(),
         expireLe: z.iso.datetime().optional(),
+        notes: z
+          .object({
+            raison: z.enum(REFUS_ENVOI),
+            nombre: z.number().int().nonnegative(),
+            depuis: z.iso.datetime(),
+          })
+          .optional(),
       })
       .optional(),
   });

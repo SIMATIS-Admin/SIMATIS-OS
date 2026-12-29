@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ajouterIdee, ecrireNote, ErreurCerveau, lireNote } from './fichiers.js';
+import { ajouterIdee, DOSSIER_IDEES, ecrireNote, ErreurCerveau, lireNote } from './fichiers.js';
 import {
   ajouterDocumentPartage,
   chercherPartage,
@@ -133,6 +133,16 @@ export async function executer(
     if (e instanceof ErreurCerveau) return { ok: false, erreur: e.message, conflit: e.conflit };
     throw e;
   }
+}
+
+// Ce qu'une opération réussie a écrit dans le dossier du poste : la note, le journal, l'index des idées.
+export function fichiersTouches(op: Operation, resultat: Resultat): string[] {
+  if (op.espace === 'partage' || op.type === 'lire' || !resultat.ok || !resultat.chemin) return [];
+  return [
+    resultat.chemin,
+    'log.md',
+    ...(op.type === 'ajouter' ? [`${DOSSIER_IDEES}/index.md`] : []),
+  ];
 }
 
 async function executerPartage(op: Operation, partage: Partage | null): Promise<Resultat> {
