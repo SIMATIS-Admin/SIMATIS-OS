@@ -4,12 +4,16 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contacts, rendezVous } from '../crm/schema.js';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { buildApp } from '../app.js';
+import { configureConnexion } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance, getInstanceBySlug } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
+import { rangerMessages, recalculer } from '../messages/copie.js';
+import { boiteDe, creerBoite } from '../messages/passage.js';
 import { demanderExecution, getExecution } from '../routines/service.js';
 import { deposerSujet } from './depot.js';
 import { attribuerReunion, deposerReunion } from './reunions.js';
@@ -104,6 +108,35 @@ describe('Inbox : outils MCP', () => {
       lienBrouillon: 'javascript:alert(1)',
     });
     expect(refus.isError).toBe(true);
+  });
+
+  it('n’ouvre pas d’entrée pour un mail que Mails montre déjà, et y range la réponse', async () => {
+    const siege = (await getInstanceBySlug(t.owner.db, 'simatis'))!;
+    await creerBoite(t.app.db, siege, 'moi@exemple.example');
+    await withInstance(t.app.db, siege.id, async (tx) => {
+      await configureConnexion(tx, { kind: 'messagerie', fournisseur: 'gmail' });
+      const boite = (await boiteDe(tx))!;
+      const m = messageFictif('m-mails', { cleFil: 'fil-dans-mails', recuLe: new Date() });
+      await recalculer(tx, boite, await rangerMessages(tx, boite, [m], new Date()));
+    });
+    await t.owner.pool.query('update mail_boites set copie_finie_at = now(), releve_at = now()');
+    const perso = await clientDe('simatis');
+    const cle = 'gmail:fil-dans-mails';
+    expect((await call('deposer_sujet', sujet(cle), perso)).json()).toEqual({
+      statut: 'cree',
+      ou: 'mails',
+    });
+    const texte = 'Bonjour, réponse fictive.';
+    expect((await call('preparer_reponse', { cle, texte }, perso)).json()).toEqual({
+      statut: 'enregistree',
+    });
+    expect((await call('deposer_sujet', sujet(cle), perso)).json()).toEqual({
+      statut: 'existant',
+      ou: 'mails',
+    });
+    const { rows } = await t.owner.pool.query('select id from sujets where source_id = $1', [cle]);
+    expect(rows).toEqual([]);
+    await t.owner.pool.query('delete from mail_boites');
   });
 
   it('attache un compte rendu préparé à une entrée compte rendu, et refuse les autres types', async () => {

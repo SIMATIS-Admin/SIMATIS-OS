@@ -99,14 +99,18 @@ async function fusionner(tx: Tx, vers: string, depuis: string[]): Promise<void> 
     .where(inArray(mailConversations.id, [vers, ...depuis]));
   const [garde, ...autres] = choix.sort((a, b) => Number(b.id === vers) - Number(a.id === vers));
   if (!garde) return;
-  const premier = <K extends 'sansReponseAt' | 'attenteAt' | 'attenteJusqua' | 'contactId'>(k: K) =>
-    [garde, ...autres].find((c) => c[k] !== null)?.[k] ?? null;
+  const premier = <
+    K extends 'sansReponseAt' | 'attenteAt' | 'attenteJusqua' | 'reponsePrepareeAt' | 'contactId',
+  >(
+    k: K,
+  ) => [garde, ...autres].find((c) => c[k] !== null)?.[k] ?? null;
   await tx
     .update(mailConversations)
     .set({
       sansReponseAt: premier('sansReponseAt'),
       attenteAt: premier('attenteAt'),
       attenteJusqua: premier('attenteJusqua'),
+      reponsePrepareeAt: premier('reponsePrepareeAt'),
       contactId: premier('contactId'),
     })
     .where(eq(mailConversations.id, vers));

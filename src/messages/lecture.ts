@@ -124,7 +124,7 @@ const dansLaBoite = (maintenant: Date): SQL =>
 
 // Le dernier mot vient d'une personne qui s'adresse au pilote, il y a peu, et le pilote n'a pas dit
 // qu'il n'y avait rien à répondre depuis.
-const attend = (maintenant: Date): SQL =>
+export const attend = (maintenant: Date): SQL =>
   and(
     dansLaBoite(maintenant),
     eq(mailConversations.attendReponse, true),

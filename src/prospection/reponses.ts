@@ -35,7 +35,11 @@ async function occurrenceDe(tx: Executor, sujetId: string) {
     .from(sujets)
     .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, sujetId)));
   if (!sujet || sujet.type !== 'mail_a_repondre') return null;
-  const cherche = `${sujet.sourceId ?? ''} ${sujet.lien ?? ''}`;
+  return occurrenceDuFil(tx, `${sujet.sourceId ?? ''} ${sujet.lien ?? ''}`);
+}
+
+// L'envoi de campagne dont le fil est cité dans ce texte.
+export async function occurrenceDuFil(tx: Executor, cherche: string) {
   if (!cherche.trim()) return null;
   const candidates = await tx
     .select()
