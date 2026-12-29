@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import {
   banc,
@@ -200,8 +200,14 @@ it('une date contredite retient le premier envoi, et se corrige d’un clic', as
   expect(alerte()).toBeUndefined();
   expect(mail()).toContain('jeudi 7 janvier à 10 h');
   ecrire('Message', mail().replace('jeudi 7 janvier à 10 h', 'mardi 5 à 10 h'));
-  // Prévenu, Marc décide.
+  await laisser(650);
   cliquer('Envoyer l’invitation');
+  // Le second clic d'un double clic n'a pas eu le temps de lire.
+  cliquer('Envoyer l’invitation');
+  await laisser();
+  expect(creations()).toHaveLength(0);
+  // Prévenu, Marc décide.
+  await laisser(650);
   cliquer('Envoyer l’invitation');
   await waitFor(() => expect(envois()).toHaveLength(1));
 });
@@ -212,7 +218,7 @@ it('une heure passée est dite avant de partir', async () => {
   ecrire('Jour', '2027-01-05');
   cliquer('Envoyer l’invitation');
   expect(document.querySelector('.inviter-alerte')?.textContent).toContain(
-    'Ce créneau est déjà passé.',
+    'Ce créneau est déjà passé : aucun mail ne partira.',
   );
   expect(creations()).toHaveLength(0);
 });
@@ -238,6 +244,63 @@ it('l’envoi refusé laisse le rendez-vous, et réessayer ne le crée pas deux 
   expect((envois()[1]!.corps.mail as { texte: string }).texte).toMatch(/\nMarc$/);
   expect(creations()).toHaveLength(1);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull());
+  // Annulé après coup, le mail relu revient.
+  await waitFor(() => expect(annonces()).toContain('part dans 10 sec'));
+  cliquer('Annuler');
+  await waitFor(() => expect(mail()).toMatch(/\nMarc$/));
+});
+
+it('annuler une invitation refusée rend le mail que Marc avait écrit', async () => {
+  prevenir();
+  const repondre = banc.repondre;
+  banc.repondre = (a) =>
+    a.chemin.endsWith('/prevenir')
+      ? { statut: 502, corps: { error: 'La messagerie ne répond pas.' } }
+      : repondre(a);
+  await ouvrirVisio();
+  ecrire('Message', `${mail()}\nMarc`);
+  cliquer('Envoyer l’invitation');
+  await screen.findByText(/l’invitation n’est pas partie/);
+  cliquer('Annuler');
+  await waitFor(() => expect(mail()).toMatch(/\nMarc$/));
+});
+
+it('rien à envoyer pour l’OS : le rendez-vous est là, et l’absence de mail se dit', async () => {
+  prevenir({ id: 'neuf', jeton: 'j1', prevenir: null });
+  await ouvrirVisio();
+  cliquer('Envoyer l’invitation');
+  await waitFor(() => expect(annonces()).toContain('Aucun mail n’est parti.'));
+  expect(envois()).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Annuler' })).toBeTruthy();
+});
+
+it('un message vide se dit avant de créer quoi que ce soit', async () => {
+  await ouvrirVisio();
+  ecrire('Message', '  ');
+  cliquer('Envoyer l’invitation');
+  expect(screen.getByRole('alert').textContent).toContain('Écrivez le message');
+  expect(document.activeElement).toBe(champ('Message'));
+  await laisser();
+  expect(creations()).toHaveLength(0);
+});
+
+it('Entrée dans un champ n’envoie rien', async () => {
+  await ouvrirVisio();
+  // Faux : le navigateur ne fera pas partir le formulaire.
+  expect(fireEvent.keyDown(champ('Thème'), { key: 'Enter' })).toBe(false);
+  expect(fireEvent.keyDown(champ('Objet'), { key: 'Enter' })).toBe(false);
+  expect(fireEvent.keyDown(champ('Message'), { key: 'Enter' })).toBe(true);
+});
+
+it('les signatures illisibles : l’OS mettra celle par défaut', async () => {
+  prevenir();
+  const repondre = banc.repondre;
+  banc.repondre = (a) =>
+    a.chemin === 'prospection/signatures' ? { statut: 500, corps: {} } : repondre(a);
+  await ouvrirVisio();
+  cliquer('Envoyer l’invitation');
+  await waitFor(() => expect(envois()).toHaveLength(1));
+  expect(envois()[0]!.corps.mail).not.toHaveProperty('signatureId');
 });
 
 /* ---------- Fermer, reprendre ---------- */
@@ -258,6 +321,33 @@ it('une invitation fermée se reprend telle quelle', async () => {
   cliquer('Fermer', within(fenetre()));
   await laisser(5);
   expect(annonces()).toBe('');
+});
+
+it('reprise par le menu Créer, une invitation garde sa date et son heure', async () => {
+  await ouvrirVisio();
+  cliquer('Fermer', within(fenetre()));
+  cliquer('Créer');
+  fireEvent.click(screen.getByText('Visio'));
+  expect([champ('Jour').value, champ('Heure').value]).toEqual(['2027-01-07', '10:00']);
+  expect(mail()).toContain('Comme convenu ensemble');
+});
+
+it('l’heure choisie par l’OS est une proposition, celle tracée par Marc est convenue', async () => {
+  await ouvrir();
+  cliquer('Créer');
+  fireEvent.click(screen.getByText('Visio'));
+  expect(mail()).toContain('Je vous propose');
+});
+
+it('l’invitation fermée survit au changement d’écran', async () => {
+  await ouvrirVisio();
+  ecrire('Message', mail().replace('Bonjour Claire,', 'Chère Claire,'));
+  cliquer('Fermer', within(fenetre()));
+  cleanup();
+  await ouvrir();
+  cliquer('Créer');
+  fireEvent.click(screen.getByText('Visio'));
+  expect(mail()).toMatch(/^Chère Claire,/);
 });
 
 it('« Ce qui se passe ensuite » s’ouvre par-dessus, et Échap ne ferme que cela', async () => {
@@ -282,6 +372,11 @@ it('au téléphone, les réglages puis le mail', async () => {
   expect(screen.queryByRole('button', { name: 'Envoyer l’invitation' })).toBeNull();
   cliquer('Voir le mail');
   expect(document.querySelector<HTMLElement>('.inviter-mail')!.hidden).toBe(false);
+  // Au même endroit, le même doigt n'envoie pas.
+  cliquer('Envoyer l’invitation');
+  await laisser();
+  expect(creations()).toHaveLength(0);
+  await laisser(650);
   expect(document.querySelector<HTMLElement>('.inviter-details')!.hidden).toBe(true);
   cliquer('Détails');
   expect(document.querySelector<HTMLElement>('.inviter-details')!.hidden).toBe(false);

@@ -21,7 +21,14 @@ export type Question = {
   // L'invitation que Marc a relue n'a pas pu partir : la même attend un nouvel essai.
   ratee?: Ratee | undefined;
 };
-type Ratee = { mail: MailInvitation; pourquoi: string };
+type Ratee = {
+  mail: MailInvitation;
+  pourquoi: string;
+  // Sans réponse de l'OS, l'invitation est peut-être partie : le serveur, lui, ne demande plus rien.
+  perdue: QuestionAgenda | null;
+  // Rend à l'écran l'invitation annulée.
+  reprendre: () => void;
+};
 // Ce que l'écran montre avant que le serveur ait répondu. `null` : retiré.
 export type Provisoire = Pick<EvenementVu, 'debut' | 'fin' | 'journee'> | null;
 // `perdue` : l'OS a peut-être fait ce qu'on lui demandait, sans que sa réponse arrive.
@@ -86,7 +93,11 @@ export function useGestes(
   const questions = useMemo((): Question[] => {
     const siennes = posees.filter(({ tenu }) => tenu.depuis === recues);
     const autres = (recues ?? []).filter((q) => !siennes.some(({ sur }) => sur && sur === q.id));
-    return [...autres, ...siennes.map(({ q }) => q)]
+    const connues = [...autres, ...siennes.map(({ q }) => q)];
+    const perdues = [...ratees.values()].flatMap(({ perdue }) =>
+      perdue && !connues.some((q) => q.jeton === perdue.jeton) ? [perdue] : [],
+    );
+    return [...connues, ...perdues]
       .filter((q) => !reglees.has(q.jeton))
       .map((q) => ({
         jeton: q.jeton,
@@ -210,7 +221,13 @@ export function useGestes(
     } catch (e) {
       setFait({ texte: '', refus: raison(e) });
       // Trop tard, peut-être : le serveur sait ce qui se demande encore.
-      if (e instanceof ApiError) await relire();
+      if (e instanceof ApiError) {
+        setRatees((m) => {
+          const ratee = m.get(q.jeton);
+          return ratee?.perdue ? new Map(m).set(q.jeton, { ...ratee, perdue: null }) : m;
+        });
+        await relire();
+      }
       return null;
     } finally {
       setOccupees((o) => sans(o, q.jeton));
@@ -239,8 +256,14 @@ export function useGestes(
   };
   const prevenir = async (q: Question) => {
     const mail = await repondre(q, () => prevenirInvites(slug, q.jeton, q.ratee?.mail));
-    if (mail) await suivreLeMail(q, mail);
+    if (mail) await suivreLeMail(q, mail, q.ratee && { reprendre: q.ratee.reprendre });
   };
+  // Une réponse perdue se redemande : le serveur rend le mail déjà préparé, sans en faire un second.
+  const confier = (jeton: string, mail: MailInvitation) =>
+    prevenirInvites(slug, jeton, mail).catch((e: unknown) => {
+      if (e instanceof ApiError) throw e;
+      return prevenirInvites(slug, jeton, mail);
+    });
 
   // Crée le rendez-vous et répond aussitôt à la question « Prévenir ? » : le mail relu, ou rien.
   const inviter = async (
@@ -251,19 +274,30 @@ export function useGestes(
     reprendre: () => void,
   ): Promise<Refus | null> => {
     let parti: { r: ResultatGeste; mail: { id: string; envoyerLe: string } } | undefined;
+    let sansMail = false;
     const refus = await geste(async () => {
       const r = await creer();
-      if (!r.prevenir?.length) return r;
+      const { jeton, id, prevenir: qui, dansLOs } = r;
+      if (!qui?.length) {
+        sansMail = mail !== null;
+        return r;
+      }
       try {
-        if (mail) parti = { r, mail: await prevenirInvites(slug, r.jeton, mail) };
-        else await sansPrevenirInvites(slug, r.jeton);
+        if (mail) parti = { r, mail: await confier(jeton, mail) };
+        else await sansPrevenirInvites(slug, jeton);
         return { ...r, prevenir: null };
       } catch (e) {
         // Le rendez-vous est là : la question reste posée, avec ce mail.
-        if (mail) setRatees((m) => new Map(m).set(r.jeton, { mail, pourquoi: raison(e) }));
+        const reste = { titre: '', debut: '', fin: '', journee: false, supprime: false };
+        const perdue = e instanceof ApiError ? null : { ...reste, jeton, id, qui, dansLOs };
+        if (mail)
+          setRatees((m) => new Map(m).set(jeton, { mail, pourquoi: raison(e), perdue, reprendre }));
         return r;
       }
     }, texte);
+    // Le serveur n'avait personne à prévenir : l'heure est passée, par exemple.
+    if (sansMail && !refus)
+      setFait((f) => f && { ...f, texte: `${f.texte} Aucun mail n’est parti.` });
     if (parti) {
       const { jeton, prevenir: qui, dansLOs } = parti.r;
       const avant = `${texte} ${dansLOs ? `${HORS_AGENDA} ` : ''}`;
@@ -284,7 +318,9 @@ export function useGestes(
     sansPrevenir: (q: Question) => repondre(q, () => sansPrevenirInvites(slug, q.jeton)),
     annulerQuestion: async (q: Question) => {
       setOccupees((o) => avec(o, q.jeton));
-      setFait(await defaire(q.jeton));
+      const fait = await defaire(q.jeton);
+      setFait(fait);
+      if (!fait.refus) q.ratee?.reprendre();
       setOccupees((o) => sans(o, q.jeton));
     },
     // Revient sur ce qui est annoncé.

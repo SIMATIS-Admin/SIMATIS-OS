@@ -538,6 +538,12 @@ export function sourceGoogle(
       }
       let e = await lireUn(agenda, cle);
       if (e.recurringEventId && !occurrence) e = await lireUn(agenda, e.recurringEventId);
+      const change = (m: Moment | undefined, d: Date) =>
+        instantDe(m ?? {})?.getTime() !== d.getTime();
+      // L'agenda n'a plus cette date : répondre déplacerait la plus proche.
+      const la = occurrenceDe(e) || (e.start?.date ?? instantDe(e.start ?? {})?.toISOString());
+      if (occurrence && la !== occurrence && change(e.start, evenement.debut))
+        throw new GesteImpossible('Cette date n’est plus dans votre agenda.');
       const avant = e.attendees ?? [];
       const moiLa = avant.find((a) => a.self) ?? { email: moi[0]! };
       const corps: Corps = {
@@ -546,8 +552,6 @@ export function sourceGoogle(
           { ...moiLa, responseStatus: STATUTS[reponse] },
         ],
       };
-      const change = (m: Moment | undefined, d: Date) =>
-        instantDe(m ?? {})?.getTime() !== d.getTime();
       // Une série se décale chez l'organisateur : ses dates ne se récrivent pas d'ici.
       if (!estSerie(e) && (change(e.start, evenement.debut) || change(e.end, evenement.fin))) {
         const { start, end } = pourGoogle(ics);

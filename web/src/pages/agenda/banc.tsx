@@ -3,6 +3,7 @@ import { expect, vi } from 'vitest';
 import type { EvenementVu, FicheEvenement, QuestionAgenda } from '../../agenda.js';
 import type { AgendaOs, SignatureProspection } from '../../api.js';
 import { Agenda } from './Agenda.js';
+import { oublierSaisies } from './useEdition.js';
 import { BOREAL, ficheDe, MARC, periode, PIERRE, semaineTaches } from './essais.js';
 
 // L'écran Agenda devant un serveur fictif, pour les essais.
@@ -166,6 +167,7 @@ export function installer() {
   // Mercredi 6 janvier 2027, 9 h 30 à Paris.
   vi.useFakeTimers({ now: new Date('2027-01-06T08:30:00Z'), toFake: ['Date'] });
   localStorage.clear();
+  oublierSaisies();
   remplacees = new Map();
   Object.assign(banc, NEUF, {
     appels: [],

@@ -20,8 +20,14 @@ import { useInviter } from './useInviter.js';
 
 // La fenêtre d'invitation ouverte d'ailleurs que de l'agenda : un mail, une fiche, Rendez-vous.
 const onFait = vi.fn();
-function Hote({ sources }: { sources: Record<string, SourceInvitation | null> }) {
-  const { inviter, enCours, annonces, fenetre } = useInviter('simatis', onFait);
+function Hote({
+  sources,
+  ici,
+}: {
+  sources: Record<string, SourceInvitation | null>;
+  ici?: string;
+}) {
+  const { inviter, enCours, annonces, fenetre } = useInviter('simatis', onFait, ici);
   return (
     <>
       {Object.entries(sources).map(([nom, source]) => (
@@ -39,14 +45,12 @@ const FIL: DepartInvitation = {
   invites: [{ adresse, nom }],
   confirme: '2027-01-07T09:00:00.000Z',
   reponse: { messageId: 'm1', objet: 'Re: Étude du site' },
+  fiche: null,
 };
+const PAUL = { nom: 'Paul Fictif', liens: { contact: 'c1', entreprise: 'e1' } };
 let departs: Record<string, { statut?: number; corps: unknown }>;
-const poser = () =>
-  render(
-    <Hote
-      sources={{ Mail: { fil: 'f1' }, Autre: { fil: 'f2' }, Fiche: { contact: 'c1' }, Vide: null }}
-    />,
-  );
+const SOURCES = { Mail: { fil: 'f1' }, Autre: { fil: 'f2' }, Fiche: { contact: 'c1' }, Vide: null };
+const poser = () => render(<Hote sources={SOURCES} ici="f1" />);
 const fenetre = () => screen.getByRole('dialog');
 const mail = () => champ('Message').value;
 const annonces = () => document.querySelector('.mails-annonces')!.textContent.replace(/\s/g, ' ');
@@ -65,7 +69,7 @@ beforeEach(() => {
     'fil=f1': { corps: FIL },
     'fil=f2': { corps: { ...FIL, confirme: null } },
     'contact=c1': {
-      corps: { invites: [], confirme: null, reponse: null, sansAdresse: 'Paul Fictif' },
+      corps: { invites: [], confirme: null, reponse: null, fiche: PAUL },
     },
   };
   banc.repondre = (a) => {
@@ -130,10 +134,11 @@ it('quelqu’un d’autre à sa place : l’invitation n’est plus une réponse
   expect(envois()[0]!.corps.mail).not.toHaveProperty('enReponseA');
 });
 
-it('sans heure confirmée, le premier créneau libre', async () => {
+it('sans heure confirmée, le premier créneau libre dans une heure, et c’est une proposition', async () => {
   poser();
   await ouvrir('Autre');
-  expect([champ('Jour').value, champ('Heure').value]).toEqual(['2027-01-06', '09:30']);
+  expect([champ('Jour').value, champ('Heure').value]).toEqual(['2027-01-06', '12:00']);
+  expect(mail()).toContain('Je vous propose le mercredi 6 janvier à 12 h');
   expect(screen.getByText(/Vous êtes libre/)).toBeTruthy();
 });
 
@@ -146,6 +151,14 @@ it('une fiche sans adresse le dit, et laisse l’écrire', async () => {
   ecrire('Avec', 'paul@acme.example');
   fireEvent.keyDown(champ('Avec'), { key: 'Enter' });
   expect(within(fenetre()).queryByRole('alert')).toBeNull();
+  // Le rendez-vous se range sur sa fiche, à son nom.
+  await waitFor(() => expect(champ('Nom dans l’agenda').value).toBe('V - Paul Fictif x Simatis'));
+  cliquer('Envoyer l’invitation');
+  await waitFor(() => expect(creations()).toHaveLength(1));
+  expect(creations()[0]!.corps).toMatchObject({
+    liens: PAUL.liens,
+    saisie: { invites: [{ adresse: 'paul@acme.example', nom: 'Paul Fictif' }] },
+  });
 });
 
 it('sans personne ni mail, la fenêtre s’ouvre aussitôt sur une visio', async () => {
@@ -259,4 +272,83 @@ it('une visio immédiate : une salle, son lien à copier, rien dans l’agenda',
   await within(f).findByText(/Le lien est sélectionné/);
   expect(document.activeElement).toBe(champ('Lien à envoyer'));
   expect(creations()).toHaveLength(0);
+});
+
+it('deux ouvertures de suite : la dernière demandée, et elle seule', async () => {
+  let rendre = () => {};
+  const attente = new Promise<void>((r) => (rendre = r));
+  banc.couper = (a) => (a.chemin === 'agenda/depart?contact=c1' ? attente : false);
+  poser();
+  cliquer('Fiche');
+  await ouvrir('Mail');
+  expect(champ('Objet').value).toBe('Re: Étude du site');
+  rendre();
+  await laisser();
+  expect(champ('Objet').value).toBe('Re: Étude du site');
+});
+
+it('la conversation change avant que la fenêtre s’ouvre : elle ne s’ouvre pas', async () => {
+  let rendre = () => {};
+  const attente = new Promise<void>((r) => (rendre = r));
+  banc.couper = (a) => (a.chemin.startsWith('agenda/depart?') ? attente : false);
+  const { rerender } = poser();
+  cliquer('Mail');
+  expect(screen.getByRole('button', { name: 'Mail' }).getAttribute('aria-disabled')).toBe('true');
+  rerender(<Hote sources={SOURCES} ici="f2" />);
+  expect(screen.getByRole('button', { name: 'Mail' }).getAttribute('aria-disabled')).toBe('false');
+  rendre();
+  await laisser();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('sans lecture sûre de l’agenda, l’OS ne dit pas « vous êtes libre »', async () => {
+  const repondre = banc.repondre;
+  const lire = (plus: object) => {
+    banc.repondre = (a) =>
+      a.chemin.startsWith('agenda?')
+        ? { corps: { ...plus, agendas: [], evenements: [], questions: [] } }
+        : repondre(a);
+  };
+  lire({ etat: 'non_configure' });
+  poser();
+  await ouvrir('Mail');
+  expect(screen.queryByText(/Vous êtes libre/)).toBeNull();
+  expect(screen.getByText(/Aucun agenda n’est branché/)).toBeTruthy();
+  expect(document.querySelector('.agenda-aussi')).toBeNull();
+  cliquer('Fermer', within(fenetre()));
+  lire({ etat: 'erreur', releveLe: null, erreur: 'Google ne répond pas.' });
+  await ouvrir('Mail');
+  expect(screen.queryByText(/Vous êtes libre/)).toBeNull();
+  expect(screen.getByText(/L’agenda n’a pas pu être relu/)).toBeTruthy();
+});
+
+// Le serveur a préparé le mail, mais ses premières réponses se perdent.
+const perdre = (pannes: number) => {
+  banc.couper = (a) => {
+    if (!a.chemin.endsWith('/prevenir') || pannes-- <= 0) return false;
+    // Le mail est préparé : le serveur ne pose plus la question.
+    banc.questions = [];
+    return true;
+  };
+};
+it('une réponse perdue à l’envoi se redemande toute seule', async () => {
+  perdre(1);
+  poser();
+  await ouvrir('Mail');
+  cliquer('Envoyer l’invitation');
+  await waitFor(() => expect(annonces()).toContain('Mail à Claire Dumont, il part dans 10 sec'));
+  expect(envois()).toHaveLength(2);
+  expect(envois()[1]!.corps).toEqual(envois()[0]!.corps);
+});
+
+it('l’OS ne répond plus du tout : l’envoi n’est dit ni fait ni raté', async () => {
+  perdre(2);
+  poser();
+  await ouvrir('Mail');
+  cliquer('Envoyer l’invitation');
+  await screen.findByText(/L’invitation est peut-être partie/);
+  expect(annonces()).not.toContain('n’est pas partie');
+  cliquer('Ne pas envoyer');
+  await waitFor(() => expect(annonces()).toBe(''));
+  expect(envoyes('POST').at(-1)!.chemin).toBe('agenda/gestes/j1/sans-prevenir');
 });

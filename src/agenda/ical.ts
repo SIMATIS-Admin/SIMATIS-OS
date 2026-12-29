@@ -61,15 +61,14 @@ const instant = ({ mur, fuseau }: Moment): Date => fuseau.instant(mur);
 const identifiant = (m: Moment) => (m.mur.isDate ? jourDe(m.mur) : instant(m).toISOString());
 
 const flottant = (t: ICAL.Time): ICAL.Time => (t.isDate ? enJour(t) : avecHeure(t, t));
-function momentsDe(composant: ICAL.Component, nom: string): Moment[] {
-  return composant.getAllProperties(nom).flatMap((p) =>
-    p.getValues().flatMap((v: unknown): Moment[] => {
-      const t = v instanceof ICAL.Period ? v.start : v;
-      if (!(t instanceof ICAL.Time) || Number.isNaN(enNombre(t))) return [];
-      return [{ mur: flottant(t), fuseau: fuseauDe(p, t) }];
-    }),
-  );
-}
+const momentsDeLa = (p: ICAL.Property): Moment[] =>
+  p.getValues().flatMap((v: unknown): Moment[] => {
+    const t = v instanceof ICAL.Period ? v.start : v;
+    if (!(t instanceof ICAL.Time) || Number.isNaN(enNombre(t))) return [];
+    return [{ mur: flottant(t), fuseau: fuseauDe(p, t) }];
+  });
+const momentsDe = (composant: ICAL.Component, nom: string): Moment[] =>
+  composant.getAllProperties(nom).flatMap(momentsDeLa);
 const enNombre = (t: ICAL.Time) => t.year + t.month + t.day;
 const momentDe = (composant: ICAL.Component, nom: string): Moment | null =>
   momentsDe(composant, nom)[0] ?? null;
@@ -964,9 +963,16 @@ export function repondreIcs(
 ): string {
   const [recue] = lireFichier(recu);
   recue!.removeAllProperties('method');
+  const uid = lireInvitation(recu, moi)?.uid;
+  // Marc répond à un rendez-vous : un autre, glissé dans le même fichier, n'entre pas dans son agenda.
+  for (const e of recue!.getAllSubcomponents('vevent'))
+    if (texteDe(e, 'uid') !== uid) recue!.removeSubcomponent(e);
   const recus = recue!.getAllSubcomponents('vevent');
-  // Le rappel de l'organisateur n'est pas celui de Marc.
-  for (const e of recus) e.removeAllSubcomponents('valarm');
+  for (const e of recus) {
+    // Le rappel de l'organisateur n'est pas celui de Marc, ni le lien vers une fiche de l'OS.
+    e.removeAllSubcomponents('valarm');
+    e.removeAllProperties('x-simatis-os');
+  }
   const agenda = actuel ? lireFichier(actuel)[0]! : recue!;
   let miens = recus;
   if (actuel) {
@@ -1031,15 +1037,24 @@ export function pourGoogle(ics: string): {
   recurrence: string[];
 } {
   const { maitre, debut } = ouvrir(ics);
-  const ecrire = ({ mur, fuseau }: Moment): MomentGoogle =>
-    mur.isDate
-      ? { date: jourDe(mur) }
-      : { dateTime: flottant(mur).toString(), timeZone: fuseau.tzid ?? 'UTC' };
+  // Google refuse les fuseaux qu'un fichier nomme à sa façon.
+  const inconnu = ({ tzid }: Fuseau) => tzid !== null && !deNom(tzid);
+  const ecrire = (m: Moment): MomentGoogle => {
+    if (m.mur.isDate) return { date: jourDe(m.mur) };
+    const { mur, fuseau } = inconnu(m.fuseau) ? { mur: paris.mur(instant(m)), fuseau: paris } : m;
+    return { dateTime: flottant(mur).toString(), timeZone: fuseau.tzid ?? 'UTC' };
+  };
+  const enUtc = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, '');
   return {
     start: ecrire(debut),
     end: ecrire({ ...debut, mur: finAuMur(debut, dureeDe(maitre, debut)) }),
     recurrence: ['rrule', 'rdate', 'exdate'].flatMap((nom) =>
-      maitre.getAllProperties(nom).map((p) => p.toICALString()),
+      maitre.getAllProperties(nom).map((p) => {
+        const moments = nom === 'rrule' ? [] : momentsDeLa(p);
+        return moments.some((m) => inconnu(m.fuseau))
+          ? `${nom.toUpperCase()}:${moments.map((m) => enUtc(instant(m))).join(',')}`
+          : p.toICALString();
+      }),
     ),
   };
 }

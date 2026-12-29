@@ -17,7 +17,7 @@ import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { recalculer } from '../messages/copie.js';
 import { mailMessages, mailPieces, type Boite } from '../messages/schema.js';
-import { SourceIndisponible, type SourceMail } from '../messages/types.js';
+import { CopieEffacee, SourceIndisponible, type SourceMail } from '../messages/types.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { agendaPrincipal, mesAdresses } from './ecrivain.js';
 import { empreinte } from './empreinte.js';
@@ -38,7 +38,9 @@ export const PAR_PASSAGE = 10;
 const JOUR = 86_400_000;
 // Plus vieux, un rendez-vous a eu lieu, et sa réponse ne change plus rien.
 const RECENTS = 60 * JOUR;
-const TAILLE_MAX = 1_000_000;
+const TAILLE_MAX = 200_000;
+// Un index refuse les valeurs trop longues.
+const UID_MAX = 800;
 
 type Ecrire = <T>(fn: (tx: Tx, boite: Boite) => Promise<T>) => Promise<T>;
 
@@ -49,6 +51,7 @@ const aLire = (tx: Tx, boite: Boite, maintenant: Date) =>
       conversationId: mailMessages.conversationId,
       cleMessage: mailMessages.cle,
       recuLe: mailMessages.recuLe,
+      de: mailMessages.de,
       cle: mailPieces.cle,
     })
     .from(mailPieces)
@@ -86,34 +89,49 @@ export async function lireInvitationsRecues(
   for (const r of recues) {
     let ics: string | null = null;
     try {
-      ics = (await source.pieces(r.cleMessage, [r.cle])).get(r.cle)?.toString('utf8') ?? null;
+      const lu = (await source.pieces(r.cleMessage, [r.cle])).get(r.cle)?.toString('utf8');
+      // PostgreSQL refuse le caractère nul.
+      ics = lu?.replaceAll('\u0000', '') ?? null;
     } catch (erreur) {
       if (erreur instanceof SourceIndisponible) return;
     }
     const lue = ics === null ? null : lireInvitation(ics, []);
-    await ecrire(async (tx, b) => {
-      await tx
-        .insert(agendaInvitations)
-        .values({
-          instanceId: currentInstance,
-          messageId: r.id,
-          le: lue?.reponse?.le ?? r.recuLe,
-          ...(lue && {
-            methode: lue.methode,
-            uid: lue.uid,
-            occurrence: lue.occurrence,
-            debut: lue.debut,
-            ics: lue.methode === 'REPLY' ? null : ics,
-            adresse: lue.reponse?.adresse ?? null,
-            reponse: lue.reponse?.reponse ?? null,
-          }),
-        })
-        .onConflictDoNothing();
-      // « Accepté » n'appelle pas de réponse.
-      if (lue?.methode !== 'REPLY') return;
-      await tx.update(mailMessages).set({ automatique: true }).where(eq(mailMessages.id, r.id));
-      await recalculer(tx, b, [r.conversationId]);
-    });
+    // « Claire accepte », écrit par quelqu'un d'autre, reste un mail ordinaire.
+    const sincere = !lue?.reponse || lue.reponse.adresse === r.de?.adresse.toLowerCase();
+    const utile = lue && lue.uid.length <= UID_MAX && sincere ? lue : null;
+    const ranger = (contenu: Partial<typeof agendaInvitations.$inferInsert>) =>
+      ecrire(async (tx, b) => {
+        await tx
+          .insert(agendaInvitations)
+          .values({ instanceId: currentInstance, messageId: r.id, le: r.recuLe, ...contenu })
+          .onConflictDoNothing();
+        // « Accepté » n'appelle pas de réponse.
+        if (contenu.methode !== 'REPLY') return;
+        await tx.update(mailMessages).set({ automatique: true }).where(eq(mailMessages.id, r.id));
+        await recalculer(tx, b, [r.conversationId]);
+      });
+    try {
+      const dite = utile?.reponse?.le;
+      await ranger(
+        utile
+          ? {
+              // Datée du futur, une réponse l'emporterait sur toutes les suivantes.
+              le: dite && dite < r.recuLe ? dite : r.recuLe,
+              methode: utile.methode,
+              uid: utile.uid,
+              occurrence: utile.occurrence,
+              debut: utile.debut,
+              ics: utile.methode === 'REPLY' ? null : ics,
+              adresse: utile.reponse?.adresse ?? null,
+              reponse: utile.reponse?.reponse ?? null,
+            }
+          : {},
+      );
+    } catch (erreur) {
+      if (erreur instanceof CopieEffacee) throw erreur;
+      // La base ne veut pas de ce fichier : il est tenu pour lu, sinon il reviendrait à chaque passage.
+      await ranger({});
+    }
   }
 }
 
@@ -134,7 +152,8 @@ export async function avecReponses<E extends Invitable>(tx: Tx, evenements: E[])
     })
     .from(i)
     .where(and(eq(i.instanceId, currentInstance), eq(i.methode, 'REPLY'), inArray(i.uid, uids)))
-    .orderBy(desc(i.le));
+    // Données ensemble, celle pour une date précise l'emporte sur celle pour toute la série.
+    .orderBy(desc(i.le), desc(i.occurrence));
   if (recues.length === 0) return evenements;
   const vaut = (r: (typeof recues)[number], e: E) =>
     r.uid === e.uid &&
@@ -162,6 +181,8 @@ export type InvitationLue = {
   etat: EtatInvitation;
   evenement: EvenementLu;
   organisateur: Personne | null;
+  // L'expéditeur du mail, si ce n'est pas l'organisateur : un secrétariat, un service, ou un intrus.
+  envoyePar: Personne | null;
   serie: boolean;
   moi: string[];
   // Ce que l'agenda de Marc en a déjà ; `change` : ce qui n'y est pas encore à jour.
@@ -219,10 +240,12 @@ export async function invitationDe(
   maintenant: Date,
 ): Promise<InvitationLue | null> {
   const i = agendaInvitations;
-  const [ligne] = await tx
-    .select()
+  const [trouvee] = await tx
+    .select({ ligne: i, de: mailMessages.de })
     .from(i)
+    .innerJoin(mailMessages, eq(mailMessages.id, i.messageId))
     .where(and(eq(i.instanceId, currentInstance), eq(i.messageId, messageId)));
+  const ligne = trouvee?.ligne;
   if (!ligne?.ics || !ligne.methode || ligne.methode === 'REPLY') return null;
   const moi = await mesAdresses(tx);
   const lue = lireInvitation(ligne.ics, moi);
@@ -268,6 +291,7 @@ export async function invitationDe(
     etat,
     evenement,
     organisateur: adresse ? { adresse, nom } : null,
+    envoyePar: trouvee?.de && trouvee.de.adresse.toLowerCase() !== adresse ? trouvee.de : null,
     serie,
     moi,
     dansLAgenda,
@@ -287,6 +311,7 @@ export type VueInvitation = {
   lieu: string | null;
   lienVisio: string | null;
   organisateur: Personne | null;
+  envoyePar: Personne | null;
   maReponse: MaReponse | null;
   // De quoi l'ouvrir ou le retirer, et l'ancien horaire s'il vient de bouger.
   agenda: {
@@ -326,6 +351,7 @@ export async function vueInvitation(
     lieu: e.lieu,
     lienVisio: e.lienVisio,
     organisateur: lue.organisateur,
+    envoyePar: lue.envoyePar,
     maReponse: lue.maReponse,
     agenda: a && {
       id: a.ligne.id,

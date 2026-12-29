@@ -26,7 +26,11 @@ export function Prevenir({
       <div role="status">
         <p>{question.texte}</p>
         {ratee ? (
-          <p>Le rendez-vous est enregistré, mais l’invitation n’est pas partie. {ratee.pourquoi}</p>
+          <p>
+            {ratee.perdue
+              ? 'Le rendez-vous est enregistré, mais l’OS n’a plus répondu. L’invitation est peut-être partie : regardez dans Mails, ou réessayez, elle ne partira pas deux fois.'
+              : `Le rendez-vous est enregistré, mais l’invitation n’est pas partie. ${ratee.pourquoi}`}
+          </p>
         ) : (
           <p>Prévenir {liste(question.qui)} par mail ?</p>
         )}

@@ -35,6 +35,9 @@ export type Depart = {
   invites?: Saisie['invites'] | undefined;
   confirme?: Courrier['confirme'];
   reponse?: Courrier['reponse'];
+  fiche?: Courrier['fiche'];
+  // L'heure vient de l'OS : personne ne l'a encore choisie.
+  propose?: boolean | undefined;
 };
 
 const BALISE = /<\/?[a-z][^>]*>/i;

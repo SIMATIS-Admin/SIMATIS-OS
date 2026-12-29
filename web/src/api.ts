@@ -818,6 +818,8 @@ export type ConnexionsReponse = {
   googleClientDisponible: boolean;
   googleDriveManquant: boolean;
   secondeBoite: boolean;
+  // Infomaniak est branché, et l'on peut encore reprendre Gmail.
+  retourGmail: boolean;
   ecrituresReelles: boolean;
 };
 
@@ -920,6 +922,8 @@ export const brancherHubspot = (
 ) => sendJson<{ ok: true }>('POST', inst(slug, 'connexions/hubspot'), { token, mode });
 export const brancherInfomaniak = (slug: string, email: string, motDePasse: string) =>
   sendJson<{ ok: true }>('POST', inst(slug, 'connexions/infomaniak'), { email, motDePasse });
+export const revenirGmail = (slug: string) =>
+  sendJson<{ ok: true }>('POST', inst(slug, 'connexions/messagerie/gmail'), {});
 export const brancherAgendaInfomaniak = (slug: string, identifiant: string, motDePasse: string) =>
   sendJson<{ ok: true }>('POST', inst(slug, 'connexions/infomaniak-agenda'), {
     identifiant,

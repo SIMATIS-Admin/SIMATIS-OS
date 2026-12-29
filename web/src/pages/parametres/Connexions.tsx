@@ -6,6 +6,7 @@ import {
   demarrerGoogleLecture,
   enregistrerSecretGoogle,
   fetchConnexions,
+  revenirGmail,
   saveReglages,
   saveReglagesCrm,
   syncConnexion,
@@ -18,7 +19,7 @@ import {
 import { Icon } from '../../icons.js';
 import { Tip } from '../widgets.js';
 import { AgendaConnexion, ChoixAgenda } from './AgendaConnexion.js';
-import { depuis, Verrou } from './communs.js';
+import { depuis, Echec, messageDe, Verrou } from './communs.js';
 
 const FREQUENCES = [
   ['3h', 'Toutes les 3 heures'],
@@ -531,13 +532,66 @@ function useSave(slug: string, kind: 'messagerie' | 'agenda', onChange: () => vo
   return { save, error };
 }
 
+function ChangerDeBoite({
+  slug,
+  gmail,
+  retourGmail,
+  onChange,
+}: {
+  slug: string;
+  gmail: boolean;
+  retourGmail: boolean;
+  onChange: () => void;
+}) {
+  const [ouvert, setOuvert] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (gmail && ouvert)
+    return (
+      <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+        <p className="small" style={{ margin: 0 }}>
+          Branchez la même adresse que chez Google. Rien n’est effacé chez Google, et vous pourrez
+          revenir à Gmail tant que vous n’aurez pas cliqué sur « Passer sur Infomaniak » dans
+          Messages. Enchaînez vite : entre les deux, vos nouveaux mails n’arrivent plus dans l’OS.
+        </p>
+        <BrancherInfomaniak slug={slug} onDone={onChange} />
+      </div>
+    );
+  if (!gmail && !retourGmail) return null;
+  const revenir = () => {
+    setBusy(true);
+    setError(null);
+    revenirGmail(slug)
+      .then(onChange, (e: unknown) => setError(messageDe(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+      <div>
+        {gmail ? (
+          <button className="btn" onClick={() => setOuvert(true)}>
+            Brancher la boîte Infomaniak
+          </button>
+        ) : (
+          <button className="btn" disabled={busy} onClick={revenir}>
+            Revenir à Gmail
+          </button>
+        )}
+      </div>
+      {error && <Echec>{error}</Echec>}
+    </div>
+  );
+}
+
 function Messagerie({
   slug,
   c,
+  retourGmail,
   onChange,
 }: {
   slug: string;
   c: ConnexionInfo;
+  retourGmail: boolean;
   onChange: () => void;
 }) {
   const { save, error } = useSave(slug, 'messagerie', onChange);
@@ -586,7 +640,14 @@ function Messagerie({
         </p>
       )}
       {error && <p className="small muted">{error}</p>}
-      <TesterLecture slug={slug} />
+      <TesterLecture key={c.fournisseur} slug={slug} />
+      <ChangerDeBoite
+        key={`changer-${c.fournisseur}`}
+        slug={slug}
+        gmail={c.fournisseur === 'gmail'}
+        retourGmail={retourGmail}
+        onChange={onChange}
+      />
     </div>
   );
 }
@@ -776,7 +837,7 @@ export function Connexions({ slug }: { slug: string }) {
             {kind === 'crm' && c?.fournisseur === 'hubspot' ? (
               <CrmHubspot slug={slug} c={c} options={data.options} onChange={load} />
             ) : kind === 'messagerie' && c && MESSAGERIES.includes(c.fournisseur) ? (
-              <Messagerie slug={slug} c={c} onChange={load} />
+              <Messagerie slug={slug} c={c} retourGmail={data.retourGmail} onChange={load} />
             ) : kind === 'agenda' &&
               c &&
               AGENDAS.includes(c.fournisseur) &&

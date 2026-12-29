@@ -408,7 +408,7 @@ export function RendezVous({ slug, ouvrir }: { slug: string; ouvrir?: string }) 
     <>
       <EnteteCommercial description="Préparez vos échanges, retrouvez les liens et donnez une suite à chaque rendez-vous.">
         <button className="btn" aria-disabled={visio.enCours} onClick={() => visio.inviter(null)}>
-          + Nouvelle visio
+          {visio.enCours ? 'Ouverture…' : '+ Nouvelle visio'}
         </button>
         <button className="btn primary" onClick={() => setCreation(true)}>
           + Nouveau rendez-vous

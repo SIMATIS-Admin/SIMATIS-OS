@@ -12,6 +12,8 @@ let avecInfomaniak = false;
 let degrade = false;
 let driveManquant = false;
 let secondeBoite = false;
+let retourGmail = false;
+let refusRetour: string | null = null;
 
 const reponse = () => ({
   connexions: [
@@ -62,6 +64,7 @@ const reponse = () => ({
   googleClientDisponible: clientDisponible,
   googleDriveManquant: driveManquant,
   secondeBoite,
+  retourGmail,
   ecrituresReelles: false,
 });
 
@@ -79,13 +82,23 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
   }
   if (url.endsWith('/connexions/infomaniak')) {
     const ok = (calls.at(-1)?.body as { motDePasse: string }).motDePasse === 'bon-fictif';
-    if (ok) avecInfomaniak = true;
+    if (ok) {
+      avecInfomaniak = true;
+      retourGmail = avecGoogle;
+      avecGoogle = false;
+    }
     return Promise.resolve(
       new Response(
         JSON.stringify(ok ? { ok: true } : { error: 'La boîte mail refuse ce mot de passe' }),
         { status: ok ? 200 : 400 },
       ),
     );
+  }
+  if (url.endsWith('/messagerie/gmail')) {
+    if (refusRetour)
+      return Promise.resolve(new Response(JSON.stringify({ error: refusRetour }), { status: 400 }));
+    [avecGoogle, avecInfomaniak, retourGmail] = [true, false, false];
+    return json({ ok: true });
   }
   if (url.endsWith('/messagerie/apercu')) {
     return json({
@@ -115,6 +128,8 @@ describe('Paramètres > Connexions', () => {
     degrade = false;
     driveManquant = false;
     secondeBoite = false;
+    retourGmail = false;
+    refusRetour = null;
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
   afterEach(() => {
@@ -304,6 +319,43 @@ describe('Paramètres > Connexions', () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText(/lea@autre.example · Question/)).toBeTruthy();
+  });
+
+  it('goes from a working Gmail to Infomaniak, and back', async () => {
+    avecGoogle = true;
+    render(<Connexions slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Brancher la boîte Infomaniak' }));
+    expect(screen.getByText(/Rien n’est effacé chez Google/)).toBeTruthy();
+    expect(screen.getByText(/vos nouveaux mails n’arrivent plus dans l’OS/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('prenom@exemple.fr'), {
+      target: { value: 'marc@pilote.example' },
+    });
+    const motDePasse = screen.getByLabelText(/Mot de passe d'appareil/);
+    const verifier = screen.getByText('Vérifier et brancher la boîte Infomaniak');
+    fireEvent.change(motDePasse, { target: { value: 'faux' } });
+    fireEvent.click(verifier);
+    expect(await screen.findByText(/refuse ce mot de passe/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'gmail' })).toBeTruthy();
+
+    fireEvent.change(motDePasse, { target: { value: 'bon-fictif' } });
+    fireEvent.click(verifier);
+    expect(await screen.findByRole('heading', { name: 'Infomaniak' })).toBeTruthy();
+    expect(screen.queryByLabelText(/Mot de passe d'appareil/)).toBeNull();
+
+    refusRetour = 'Vos mails sont déjà passés.';
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir à Gmail' }));
+    expect(await screen.findByText('Vos mails sont déjà passés.')).toBeTruthy();
+    refusRetour = null;
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir à Gmail' }));
+    expect(await screen.findByRole('heading', { name: 'gmail' })).toBeTruthy();
+    expect(screen.queryByLabelText(/Mot de passe d'appareil/)).toBeNull();
+  });
+
+  it('does not offer to go back to Gmail when the OS says it is no longer possible', async () => {
+    avecInfomaniak = true;
+    render(<Connexions slug="simatis" />);
+    await screen.findByRole('heading', { name: 'Infomaniak' });
+    expect(screen.queryByRole('button', { name: 'Revenir à Gmail' })).toBeNull();
   });
 
   it('offers a second read-only Gmail mailbox once Gmail is connected', async () => {

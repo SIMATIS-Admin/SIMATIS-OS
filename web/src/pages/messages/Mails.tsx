@@ -53,7 +53,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const pages = usePages(slug, demande, copiee, boite.tour);
   const envois = useEnvois(slug, boite, copiee);
   const { actualiser } = boite;
-  const visio = useInviter(slug, () => void actualiser());
+  const visio = useInviter(slug, () => void actualiser(), conversation);
   const gestes = useGestes(slug, boite, pages.couvrir);
   const [reglage, setReglage] = useState<Reglage | null>(null);
   const [aide, setAide] = useState(false);

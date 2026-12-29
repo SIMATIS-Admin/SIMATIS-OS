@@ -1,4 +1,4 @@
-import type { EvenementVu } from '../../agenda.js';
+import type { EvenementVu, PeriodeAgenda } from '../../agenda.js';
 import type { AgendaOs, TacheVue } from '../../api.js';
 import { jourParis } from '../taches/creneaux.js';
 import { auJour, estAutrui, partDuJour } from './evenements.js';
@@ -16,6 +16,15 @@ export const heuresDe = ({ de, a }: Occupation) =>
 // L'OS ne sait rien d'un agenda qu'il n'affiche pas.
 export const unAgendaCache = (agendas: AgendaOs[]) =>
   agendas.some((a) => a.sorte === 'moi' && a.suivi && !a.affiche);
+
+// Ce qui interdit de dire « vous êtes libre ». Null : l'agenda vient d'être lu.
+export function douteSur(lu: PeriodeAgenda, echec: string | null = null): string | null {
+  if (lu.etat === 'non_configure')
+    return 'Aucun agenda n’est branché : l’OS ne sait pas si vous êtes libre.';
+  return echec || lu.erreur
+    ? 'L’agenda n’a pas pu être relu : vérifiez que vous êtes libre.'
+    : null;
+}
 
 // Ce qui prend l'heure de Marc un jour donné : ses rendez-vous et ses tâches à heure dite. Un créneau
 // réservé, l'agenda d'un autre, un anniversaire ou une invitation déclinée laissent la place.

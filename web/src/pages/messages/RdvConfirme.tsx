@@ -52,7 +52,7 @@ export function RdvConfirme({
         </a>
       ) : (
         <button type="button" className="btn primary" aria-disabled={occupe} onClick={onCreer}>
-          Créer la visio
+          {occupe ? 'Ouverture…' : 'Créer la visio'}
         </button>
       )}
     </div>

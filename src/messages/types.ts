@@ -81,6 +81,9 @@ export type SourceMail = {
   ): Promise<void>;
 };
 
+// La boîte a été effacée ou passée ailleurs pendant un passage : il s'arrête là.
+export class CopieEffacee extends Error {}
+
 // Le fournisseur ne répond pas, ou demande une nouvelle autorisation. Le message s'affiche tel quel :
 // il ne reprend jamais la réponse du fournisseur, qui peut citer une adresse.
 export class SourceIndisponible extends Error {

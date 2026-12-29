@@ -25,6 +25,7 @@ import {
   alertes,
   ecrireTexte,
   heureReprise,
+  inviter,
   invitationDe,
   objetDuMail,
   RAPPEL,
@@ -59,6 +60,9 @@ type Props = {
   ) => Promise<string | null>;
 };
 
+// Le second clic d'un double clic ne vaut pas une réponse à ce qui vient de s'afficher.
+const REPIT = 600;
+
 // Une fenêtre, deux moitiés : les réglages, et le mail tel qu'il sera reçu.
 export function Invitation(p: Props) {
   const { slug, etroit, agendas, maintenant } = p;
@@ -66,7 +70,8 @@ export function Invitation(p: Props) {
   // Une date à moitié tapée est vide : le mail garde la précédente.
   const [sansJour, setSansJour] = useState(false);
   const [volet, setVolet] = useState<'details' | 'mail'>('details');
-  const [signatures, setSignatures] = useState<SignatureProspection[]>([]);
+  // Nulles tant qu'elles ne sont pas lues : le serveur mettra celle par défaut.
+  const [signatures, setSignatures] = useState<SignatureProspection[] | null>(null);
   const [aide, setAide] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [manque, setManque] = useState(p.manque ?? null);
@@ -75,6 +80,8 @@ export function Invitation(p: Props) {
   const [enCours, setEnCours] = useState(false);
   const avec = useRef<HTMLDivElement>(null);
   const alerte = useRef<HTMLDivElement>(null);
+  const message = useRef<HTMLTextAreaElement>(null);
+  const affichee = useRef(-REPIT);
 
   const c = s.courrier!;
   const visio = c.nature === 'visio';
@@ -113,8 +120,10 @@ export function Invitation(p: Props) {
     };
   }, [slug]);
   const reponse = reponseDe(s);
-  const parDefaut = signatures.find((x) => (reponse ? x.defautReponse : x.defaut))?.id ?? null;
+  const parDefaut =
+    signatures && (signatures.find((x) => (reponse ? x.defautReponse : x.defaut))?.id ?? null);
   const signature = c.signature === undefined ? parDefaut : c.signature;
+  const signee = signatures !== null || c.signature !== undefined;
 
   /* ---------- Enregistrer, envoyer ---------- */
   const possibles = agendasPossibles(agendas);
@@ -132,6 +141,10 @@ export function Invitation(p: Props) {
     setVolet('details');
     avec.current?.querySelector('input')?.focus();
   };
+  const versMail = () => {
+    setVolet('mail');
+    affichee.current = performance.now();
+  };
   const enregistrer = async (envoyer: boolean) => {
     if (enCours || sansJour) return;
     setErreur(null);
@@ -141,9 +154,15 @@ export function Invitation(p: Props) {
     const lien = visio && s.lienVisio.trim();
     if (lien && !/^https:\/\/\S+$/.test(lien))
       return setErreur('Le lien de la visio doit commencer par https://.');
+    if (envoyer && !texteDuMail(s).trim()) {
+      setErreur('Écrivez le message, ou enregistrez sans envoyer.');
+      setVolet('mail');
+      message.current?.focus();
+      return;
+    }
     if (envoyer && cle && cle !== averti) {
       setAverti(cle);
-      setVolet('mail');
+      versMail();
       return;
     }
     setEnCours(true);
@@ -154,7 +173,7 @@ export function Invitation(p: Props) {
         ? {
             objet: objetDuMail(s),
             texte: texteDuMail(s).trim(),
-            signatureId: signature,
+            ...(signee ? { signatureId: signature } : {}),
             ...(reponse ? { enReponseA: reponse.messageId } : {}),
           }
         : null,
@@ -173,7 +192,8 @@ export function Invitation(p: Props) {
   const versLeMail = etroit && volet === 'details' && ecritAQuelquun;
   const soumettre = (e: FormEvent) => {
     e.preventDefault();
-    if (versLeMail && !seul) setVolet('mail');
+    if (performance.now() - affichee.current < REPIT) return;
+    if (versLeMail && !seul) versMail();
     else void enregistrer(ecritAQuelquun);
   };
 
@@ -186,7 +206,15 @@ export function Invitation(p: Props) {
   return (
     <>
       <Modal title={visio ? 'Nouvelle visio' : 'Nouveau rendez-vous'} onClose={() => p.onFermer(s)}>
-        <form className="agenda-form inviter" onSubmit={soumettre} noValidate>
+        <form
+          className="agenda-form inviter"
+          onSubmit={soumettre}
+          // Entrée dans un champ ferait partir un mail à un client.
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault();
+          }}
+          noValidate
+        >
           {p.reprise && (
             <p className="agenda-reprise">
               Votre saisie précédente est revenue.{' '}
@@ -224,7 +252,7 @@ export function Invitation(p: Props) {
                 auto={!etroit && seul}
                 onChange={(invites) => {
                   setManque(null);
-                  poser({ invites });
+                  setS((avant) => inviter(avant, invites));
                 }}
               />
               {manque && (
@@ -421,6 +449,7 @@ export function Invitation(p: Props) {
               </p>
               <div className="inviter-texte">
                 <textarea
+                  ref={message}
                   className="input"
                   aria-label="Message"
                   maxLength={20_000}
@@ -438,7 +467,7 @@ export function Invitation(p: Props) {
               </p>
               <Signature
                 slug={slug}
-                signatures={signatures}
+                signatures={signatures ?? []}
                 choisie={signature}
                 onChoisir={(id) => ecrire({ signature: id })}
               />

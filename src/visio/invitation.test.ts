@@ -3,10 +3,12 @@ import {
   ACCORD,
   convenuATort,
   dateFausse,
+  demandeAccord,
   estConvenu,
   objet,
   rediger,
   suivre,
+  visioATort,
   type Invitation,
 } from './invitation.js';
 
@@ -147,6 +149,17 @@ describe('suivre', () => {
     const sien = 'Je souhaite enregistrer notre échange, est-ce d’accord ?';
     expect(suivre(sien, inv({ accord: false }), inv())).toBe(sien);
   });
+  it('ne coupe pas une heure que Marc a écrite lui-même', () => {
+    for (const ecrit of ['à 9 h 30', 'à 9h30', 'à 9 h 15', 'à 9 heures 30']) {
+      const texte = rediger(inv()).replace('à 9 h', ecrit);
+      const juste = inv({ quand: { ...jeudi, de: 9 * 60 + 30 } });
+      expect(suivre(texte, inv(), juste), ecrit).toBe(texte);
+    }
+    const demie = inv({ quand: { ...jeudi, de: 9 * 60 + 30 } });
+    const sien = rediger(demie).replace('Bonjour', 'Chère');
+    expect(suivre(sien, demie, inv())).toContain('du jeudi 7 janvier à 9 h.');
+  });
+
   it('change le lieu, ou l’ajoute', () => {
     const avant = inv({ nature: 'rdv', lieu: 'Annecy' });
     const retouche = rediger(avant).replace('Comme convenu ensemble, je', 'Je');
@@ -177,6 +190,28 @@ describe('dateFausse', () => {
       juste: 'À jeudi,',
     });
   });
+  it('lit les heures comme on les écrit, et la corrige en entier', () => {
+    const mardi = inv({ quand: { jour: '2027-01-12', de: 14 * 60 + 30, journee: false } });
+    for (const [ecrit, lu] of [
+      ['Rendez-vous jeudi 7 janvier à 10 heures.', 'jeudi 7 janvier à 10 heures'],
+      ['Donc jeudi 7 à 10:00.', 'jeudi 7 à 10:00'],
+      [
+        'Notre visio du jeudi 7 janvier 2027 de 10 h à 11 h.',
+        'jeudi 7 janvier 2027 de 10 h à 11 h',
+      ],
+      ['Mardi 12 janvier vers 15h.', 'Mardi 12 janvier vers 15h'],
+      ['Notre visio du 7 janvier à 10 h.', '7 janvier à 10 h'],
+      ['Mardi 12 janvier à 14 h.', 'Mardi 12 janvier à 14 h'],
+    ] as const)
+      expect(dateFausse(ecrit, mardi), ecrit).toEqual({ lu, juste: 'mardi 12 janvier à 14 h 30' });
+    for (const juste of [
+      'Mardi 12 janvier à 14:30.',
+      'Mardi 12 janvier 2027 de 14 h 30 à 15 h 30.',
+      'le 12 janvier à 14h30',
+      'Suite à notre échange du 3 janvier',
+    ])
+      expect(dateFausse(juste, mardi), juste).toBeNull();
+  });
   it('laisse passer ce qui est juste, vague, ou ce que le client avait confirmé', () => {
     for (const texte of [
       rediger(inv()),
@@ -194,6 +229,21 @@ describe('dateFausse', () => {
       dateFausse('jeudi 7 janvier à 9 h', inv({ quand: { ...jeudi, journee: true } })),
     ).toBeNull();
   });
+});
+
+describe('visioATort', () => {
+  it('repère une visio annoncée pour un rendez-vous sur place', () => {
+    const surPlace = inv({ nature: 'rdv' });
+    expect(visioATort('Voici le lien pour notre visio.', surPlace)).toBe(true);
+    expect(visioATort('Voici le lien pour notre visio.', inv())).toBe(false);
+    expect(visioATort(rediger(surPlace), surPlace)).toBe(false);
+  });
+});
+
+it('« bien enregistré » ne demande aucun accord', () => {
+  expect(demandeAccord('J’ai bien enregistré votre demande.')).toBe(false);
+  expect(demandeAccord('Puis-je enregistrer notre échange ?')).toBe(true);
+  expect(demandeAccord(ACCORD)).toBe(true);
 });
 
 describe('convenuATort', () => {

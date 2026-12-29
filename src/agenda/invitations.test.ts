@@ -40,9 +40,12 @@ describe('Les réponses des invités, reçues par mail', () => {
   const dans = <T>(fn: (tx: Tx) => Promise<T>) => withInstance(t.app.db, siege.id, fn);
   const passe = () => passer(t.app.db, siege, boite, minute(n++));
   function recevoir(cle: string, ics: string | null, plus: Partial<MessageLu> = {}, taille = 500) {
+    // Une réponse vient de celui qui la donne.
+    const qui = /METHOD:REPLY[^]*ATTENDEE[^:]*:mailto:(\S+)/.exec(ics ?? '')?.[1];
     boite.recevoir(
       messageFictif(cle, {
         recuLe: minute(n),
+        ...(qui ? { de: { nom: null, adresse: qui } } : {}),
         pieces: [{ cle: '2', nom: 'invite.ics', type: 'text/calendar', taille, cid: null }],
         ...plus,
       }),
@@ -80,10 +83,42 @@ describe('Les réponses des invités, reçues par mail', () => {
 
   it('la dernière réponse gagne, même si les mails arrivent dans le désordre', async () => {
     const le = (h: string) => [`DTSTAMP:20270104T${h}0000Z`];
-    recevoir('m1', reponse('claire@boreal.example', 'DECLINED', le('10')));
-    recevoir('m2', reponse('claire@boreal.example', 'ACCEPTED', le('09')));
+    recevoir('m1', reponse('claire@boreal.example', 'DECLINED', le('07')));
+    recevoir('m2', reponse('claire@boreal.example', 'ACCEPTED', le('06')));
     await passe();
     expect(await reponses()).toEqual(['non', 'attente']);
+  });
+
+  it('une réponse écrite au nom d’un autre ne compte pas, et se lit comme un mail', async () => {
+    recevoir('m1', reponse('claire@boreal.example', 'DECLINED'), {
+      de: { nom: 'Claire', adresse: 'pirate@ailleurs.example' },
+    });
+    await passe();
+    expect(await reponses()).toEqual(['attente', 'attente']);
+    const [c] = await dans((tx) => tx.select().from(mailConversations));
+    expect(c?.attendReponse).toBe(true);
+  });
+
+  it('une réponse datée du futur ne bloque pas les suivantes', async () => {
+    const futur = ['DTSTAMP:20991231T000000Z'];
+    recevoir('m1', reponse('claire@boreal.example', 'DECLINED', futur));
+    await passe();
+    recevoir('m2', reponse('claire@boreal.example', 'ACCEPTED'));
+    await passe();
+    expect(await reponses()).toEqual(['oui', 'attente']);
+  });
+
+  it('un fichier piégé n’arrête ni les mails ni les autres réponses, et ne revient pas', async () => {
+    const demande = reponse(MOI, 'NEEDS-ACTION').replace('METHOD:REPLY', 'METHOD:REQUEST');
+    const long = Array.from({ length: 6000 }, (_, i) => (i * 7919).toString(36)).join('');
+    recevoir('m1', demande.replace('UID:visio-1', 'UID:visio-1\r\nSUMMARY:Point\u0000reçu'));
+    recevoir('m2', demande.replace('UID:visio-1', `UID:${long}`));
+    recevoir('m3', demande.replace('20270107T080000Z', '99990107T080000Z'));
+    recevoir('m4', reponse('claire@boreal.example', 'ACCEPTED'));
+    expect(await passe()).toBeNull();
+    expect(await reponses()).toEqual(['oui', 'attente']);
+    expect(await passe()).toBeNull();
+    expect(boite.demandes).toHaveLength(4);
   });
 
   it('quelqu’un qui n’est pas invité n’ajoute personne', async () => {

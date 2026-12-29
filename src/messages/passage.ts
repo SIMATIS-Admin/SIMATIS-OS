@@ -17,7 +17,7 @@ import {
 } from './copie.js';
 import { filtrerArrivees } from './filtres.js';
 import { mailBoites, mailLibelles, mailMessages, mailRedactions, type Boite } from './schema.js';
-import { SourceIndisponible, type SourceMail } from './types.js';
+import { CopieEffacee, SourceIndisponible, type SourceMail } from './types.js';
 
 export { boiteDe };
 
@@ -38,7 +38,6 @@ const ATTENTES = [1, 2, 4, 8, 16, 30];
 // `curseur` : null avant la première page, puis la page suivante, puis ceci.
 export const FIN = 'fin';
 
-class CopieEffacee extends Error {}
 export class EspaceSansBoite extends Error {}
 export class AutreBoite extends Error {}
 export class PasEncorePartis extends Error {}
