@@ -237,7 +237,12 @@ describe('Agendas de Google', () => {
 });
 
 describe('Écrire dans Google Agenda', () => {
-  type Appel = { methode: string; url: URL; corps: Record<string, unknown>; siVersion: string | null };
+  type Appel = {
+    methode: string;
+    url: URL;
+    corps: Record<string, unknown>;
+    siVersion: string | null;
+  };
   // Répond à chaque demande par la suivante ; un nombre est un refus.
   function ecrivain(...suite: (object | number | null)[]) {
     const appels: Appel[] = [];
@@ -512,14 +517,22 @@ describe('Écrire dans Google Agenda', () => {
   it('refus de Google : la raison, en français', async () => {
     const { source } = ecrivain(evenement(), 403);
     await expect(source.modifier('p', cible(), 'tout', { titre: 'X' })).rejects.toThrow(
-      new GesteImpossible('Google n’autorise pas ce changement : seul l’organisateur peut le faire.'),
+      new GesteImpossible(
+        'Google n’autorise pas ce changement : seul l’organisateur peut le faire.',
+      ),
     );
   });
 
   it('autorisation d’écriture absente : à reconnecter, sans rien demander à Google', async () => {
     const appels: string[] = [];
     const source = sourceGoogle(
-      { ...ctx, secrets: { ...ctx.secrets, GOOGLE_SCOPE: 'https://www.googleapis.com/auth/calendar.readonly' } },
+      {
+        ...ctx,
+        secrets: {
+          ...ctx.secrets,
+          GOOGLE_SCOPE: 'https://www.googleapis.com/auth/calendar.readonly',
+        },
+      },
       {
         fetch: (url) => {
           appels.push(url);

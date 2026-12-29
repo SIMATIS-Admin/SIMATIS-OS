@@ -32,6 +32,16 @@ export function verifierInchange(vu: Cible, actuel: EvenementLu | undefined): vo
     throw new ModifieAilleurs();
 }
 
+// Déjà supprimé ailleurs : c'est ce que Marc voulait, et il n'y a plus rien à remettre.
+export const dejaParti = (uid: string, lecture: LectureAgenda): Fait => ({
+  uid,
+  lecture,
+  invitation: () => {
+    throw new ModifieAilleurs();
+  },
+  defaire: () => Promise.reject(new ModifieAilleurs()),
+});
+
 const range = (o: ObjetLu): LectureAgenda => ({
   objets: [o],
   presents: null,
@@ -107,15 +117,7 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
 
     async supprimer(_agenda, vu, portee) {
       const avant = await depot.lire(vu.cle);
-      if (!avant)
-        return {
-          uid: vu.uid,
-          lecture: parti(vu.cle),
-          invitation: () => {
-            throw new ModifieAilleurs();
-          },
-          defaire: () => Promise.reject(new ModifieAilleurs()),
-        };
+      if (!avant) return dejaParti(vu.uid, parti(vu.cle));
       verifier(vu, avant);
       const fait = { uid: vu.uid, invitation: inviter(avant.ics, portee) };
       if (portee === 'tout') {

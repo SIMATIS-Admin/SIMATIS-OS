@@ -216,7 +216,9 @@ describe('Agendas d’Infomaniak', () => {
         },
         { id: '0b9a5a8e-8a0e-4a51-9a51-0c6f7a1c2d3f', idOs: null, organisateur: null },
       ),
-    ).rejects.toThrow(new GesteImpossible('Cet agenda ne se modifie pas : il est en lecture seule.'));
+    ).rejects.toThrow(
+      new GesteImpossible('Cet agenda ne se modifie pas : il est en lecture seule.'),
+    );
   });
 
   describe('réponses inattendues', () => {

@@ -150,7 +150,7 @@ describe('Écrire un événement dans son fichier', () => {
 
   it('changé ailleurs, dans ce que Marc voyait : rien n’est écrit', async () => {
     const { ecrivain, vu, depot, fichiers } = await creer();
-    const [cible] = vu as [Cible];
+    const cible: Cible = vu[0]!;
     const ailleurs = fichiers
       .get(CLE)!
       .ics.replace('SUMMARY:Point fictif', 'SUMMARY:Changé au téléphone');
