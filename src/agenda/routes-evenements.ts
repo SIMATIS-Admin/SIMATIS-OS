@@ -10,6 +10,7 @@ import { lireEcran, lireFiche } from './ecran.js';
 import { creerGestes } from './gestes.js';
 import { repetitionDe } from './ical.js';
 import { vueInvitation } from './invitations.js';
+import { decrireInvites } from './invites.js';
 import { listerAgendas } from './lecture.js';
 import { PanneAgenda, raisonDe } from './panne.js';
 import type { AgendaDeps, SurInstance } from './routes.js';
@@ -112,6 +113,7 @@ const prevenirSchema = z
   .partial()
   .strict();
 
+const invitesSchema = z.object({ adresses: z.array(z.string().max(320)).max(100) }).strict();
 const repondreSchema = z.object({ reponse: z.enum(['oui', 'peut_etre', 'non']) }).strict();
 
 const LIBELLES: Record<string, string> = {
@@ -133,7 +135,7 @@ export function registerEvenementsRoutes(
   deps: AgendaDeps,
   surInstance: SurInstance,
 ): void {
-  const { db, realWrites = false, prenom = 'Marc' } = deps;
+  const { db, realWrites = false, prenom = 'Marc', hote = 'Simatis' } = deps;
   const acces = accesDe(deps);
   const gestes = creerGestes({ db, realWrites, ...acces });
 
@@ -257,6 +259,17 @@ export function registerEvenementsRoutes(
     }),
   );
 
+  app.post<SlugParams>(
+    '/api/i/:slug/agenda/invites',
+    surInstance<SlugParams>(async (i, request, reply) => {
+      const lu = invitesSchema.safeParse(request.body);
+      if (!lu.success) return reply.code(400).send({ error: 'Adresses invalides.' });
+      return withInstance(db, i.id, async (tx) => ({
+        hote,
+        ...(await decrireInvites(tx, lu.data.adresses)),
+      }));
+    }),
+  );
   // L'invitation d'un mail reçu.
   app.get<MessageParams>(
     '/api/i/:slug/agenda/invitations/:messageId',

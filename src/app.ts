@@ -148,6 +148,7 @@ export function buildApp({
     agendaServeur,
     realWrites,
     prenom: cockpitPrenom,
+    hote: visioNomHote,
     fetch: googleFetch,
   });
   registerBaseVivanteRoutes(app, { db, secretsDir, realWrites, googleFetch });

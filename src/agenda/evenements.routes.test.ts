@@ -120,6 +120,7 @@ describe('L’écran Agenda', () => {
       secretsDir: '/inexistant',
       realWrites: true,
       prenom: 'Marc',
+      hote: 'Pilote',
       ouvrir,
     });
   });
@@ -495,6 +496,16 @@ describe('L’écran Agenda', () => {
         expect((await creer(ID, mauvais)).code).toBe(400);
       // Un horaire se donne en entier.
       expect((await change({ saisie: { debut: le(1, 9).toISOString() } })).code).toBe(400);
+    });
+
+    it('les personnes à inviter, et le nom de celui qui invite', async () => {
+      expect(await appel('POST', 'agenda/invites', { adresses: [LEA] })).toMatchObject({
+        code: 200,
+        hote: 'Pilote',
+        gens: [{ adresse: LEA, prenom: 'Léa', entreprise: 'Acme Fictive' }],
+        themes: [],
+      });
+      expect((await appel('POST', 'agenda/invites', { adresses: 'x' })).code).toBe(400);
     });
   });
 });

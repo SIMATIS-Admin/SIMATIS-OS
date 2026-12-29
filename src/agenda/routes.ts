@@ -33,6 +33,8 @@ export type AgendaDeps = AccesAgenda & {
   realWrites?: boolean;
   // Le prénom de Marc dans les titres de ses créneaux (« B - Marc »).
   prenom?: string;
+  // Son entreprise, dans le nom des visios (« V - Client x Hôte »).
+  hote?: string;
 };
 
 type SlugParams = { Params: { slug: string }; Body: unknown };
