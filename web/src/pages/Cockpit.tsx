@@ -4,6 +4,7 @@ import { Icon } from '../icons.js';
 import { Enregistrements } from '../visio/Enregistrements.js';
 import { AideRelance } from './AideRelance.js';
 import { ActiviteRecente, Brief } from './Brief.js';
+import { Anciennes } from './cockpit/Anciennes.js';
 import { Aujourdhui } from './cockpit/Aujourdhui.js';
 import { Enchainer } from './cockpit/Enchainer.js';
 import { Onglets, type Onglet } from './cockpit/Onglets.js';
@@ -19,6 +20,8 @@ type Props = {
   propre?: boolean;
   // Lot de relances à dérouler (Mon activité).
   enchainer?: string | undefined;
+  // La page qui trie les tâches anciennes (Mon activité).
+  trier?: boolean;
 };
 
 const dateDuJour = () =>
@@ -31,7 +34,7 @@ const dateDuJour = () =>
 
 // Le poste de pilotage. Mon activité : ce qu'il y a à faire maintenant. Un mandat : son brief, son
 // état commercial et des onglets, avec le nombre d'entrées de son Inbox.
-export function Cockpit({ slug, propre = false, enchainer }: Props) {
+export function Cockpit({ slug, propre = false, enchainer, trier = false }: Props) {
   const { essentiel, boite, dansBoite } = useLibelles();
   const [aTraiter, setATraiter] = useState<number | null>(null);
   // Blocs de l'agenda que l'OS n'a pas su classer (Mon activité : le cockpit d'un mandat a sa tuile).
@@ -57,6 +60,8 @@ export function Cockpit({ slug, propre = false, enchainer }: Props) {
 
   if (enchainer)
     return <Enchainer key={enchainer} slug={slug} lot={enchainer} dansBoite={dansBoite} />;
+
+  if (trier) return <Anciennes slug={slug} />;
 
   const ouvrirInbox = () => {
     location.hash = adresseOnglet(slug, 'inbox');

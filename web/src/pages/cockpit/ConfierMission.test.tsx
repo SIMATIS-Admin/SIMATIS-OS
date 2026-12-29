@@ -45,7 +45,12 @@ const dans = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOS
 
 const jour = (elements: CandidatCockpit[], modif: Partial<JourCockpit> = {}): JourCockpit => ({
   programme: { espaceDuJour: 'simatis' },
-  attente: { inbox: { n: 0, natures: {}, proposees: 0 }, mails: { n: 0, noms: [] } },
+  attente: {
+    inbox: { n: 0, natures: {}, proposees: 0 },
+    mails: { n: 0, noms: [] },
+    campagnes: [],
+  },
+  anciennes: 0,
   selection: {
     candidats: elements,
     enCours: null,

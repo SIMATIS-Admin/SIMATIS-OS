@@ -41,6 +41,7 @@ import {
 } from './objectif.js';
 import { mandatDuJour, type Presence } from './presence.js';
 import { periodesDuTemps, repartirTemps, type TacheDuTemps, type TempsCockpit } from './temps.js';
+import { combien, trier } from './anciennes.js';
 import { trierCandidats, type Candidat, type TacheCandidate } from './selection.js';
 import {
   construireProgramme,
@@ -102,6 +103,8 @@ export type SelectionDuJour = {
 export type JourDuCockpit = {
   selection: SelectionDuJour;
   attente: AttenteCockpit;
+  // Tâches qui se trient en une fois, plutôt qu'une par une dans la liste du jour.
+  anciennes: number;
   programme: Programme;
   presence: Presence;
   agenda: 'ok' | 'non_configure' | 'erreur';
@@ -145,16 +148,17 @@ export function espaceDuJour(
   return presence.slug ?? propre.slug;
 }
 
-// Tâches ouvertes échues au plus tard ce jour (comme le Brief) et sujets à traiter de chaque espace
-// du périmètre. Chaque espace est lu dans son propre contexte d'instance (isolation par RLS).
+// Un mail de campagne rédigé, que le pilote n'a pas encore relu.
+const mailARelire = sql`${prospectionCampagnes.id} = ${prospectionBrouillons.campagneId}
+    and ${prospectionBrouillons.etat} in ('pret', 'a_verifier')
+    and ${prospectionCampagnes.statut} = 'relecture'`;
+
 // La campagne en relecture qui porte le mail de la tâche ; la plus récente s'il y en a deux.
 const campagneARelire = sql<string | null>`(
   select ${prospectionBrouillons.campagneId}
   from ${prospectionBrouillons}
-  join ${prospectionCampagnes} on ${prospectionCampagnes.id} = ${prospectionBrouillons.campagneId}
+  join ${prospectionCampagnes} on ${mailARelire}
   where ${prospectionBrouillons.tacheId} = ${taches.id}
-    and ${prospectionBrouillons.etat} in ('pret', 'a_verifier')
-    and ${prospectionCampagnes.statut} = 'relecture'
   order by ${prospectionBrouillons.createdAt} desc
   limit 1
 )`;
@@ -170,12 +174,15 @@ const devisEnBrouillon = sql<string | null>`(
   limit 1
 )`;
 
-async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string) {
+// Tâches ouvertes échues au plus tard ce jour (comme le Brief) et sujets à traiter de chaque espace
+// du périmètre. Chaque espace est lu dans son propre contexte d'instance (isolation par RLS).
+export async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string) {
   const debutJour = zoned(jour, '00:00', FUSEAU);
   const finJour = zoned(decaler(jour, 1), '00:00', FUSEAU);
   const lignesTaches: TacheCandidate[] = [];
   const lignesSujets: (EntreesProgramme['sujets'][number] & { echeance: Date | null })[] = [];
   const entrees: EntreeOuverte[] = [];
+  const campagnes: AttenteCockpit['campagnes'] = [];
   const faits: ElementFait[] = [];
   const relances: SelectionDuJour['relances'] = {};
   for (const instance of liste) {
@@ -188,6 +195,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
           titre: taches.titre,
           type: taches.type,
           echeance: taches.echeance,
+          creeeLe: taches.createdAt,
           dureeMinutes: taches.dureeMinutes,
           planActionId: taches.planActionId,
           missionIndicateurId: taches.missionIndicateurId,
@@ -228,6 +236,14 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
         .from(sujets)
         .where(and(eq(sujets.instanceId, currentInstance), aDecider));
       entrees.push(...s);
+      const aRelire = await tx
+        .select({ id: prospectionCampagnes.id, n: sql<number>`count(*)::int` })
+        .from(prospectionCampagnes)
+        .innerJoin(prospectionBrouillons, mailARelire)
+        .where(eq(prospectionCampagnes.instanceId, currentInstance))
+        .groupBy(prospectionCampagnes.id)
+        .orderBy(prospectionCampagnes.createdAt);
+      campagnes.push(...aRelire.map((c) => ({ ...c, espace: instance.slug })));
       const tachesFaites = await tx
         .select({ id: taches.id, titre: taches.titre, faitAt: taches.faitAt })
         .from(taches)
@@ -286,7 +302,7 @@ async function travailDuPerimetre(db: Executor, liste: Instance[], jour: string)
       );
     });
   }
-  return { taches: lignesTaches, sujets: lignesSujets, entrees, faits, relances };
+  return { taches: lignesTaches, sujets: lignesSujets, entrees, campagnes, faits, relances };
 }
 
 // Le temps prévu et réalisé de la semaine et du mois du jour, par espace du périmètre. Une seule
@@ -360,7 +376,7 @@ export async function lectureLocale(db: Executor, propre: Instance, jour: string
 }
 
 // L'agenda du jour, et au-delà pour connaître les jours off vers lesquels ne rien reporter.
-const lireAgenda = (
+export const lireAgenda = (
   db: Executor,
   propre: Instance,
   liste: Instance[],
@@ -454,6 +470,7 @@ async function assembler(
   const attente: AttenteCockpit = {
     inbox: compterEntrees(travail.entrees),
     mails: await withInstance(db, propre.id, (tx) => mailsARepondre(tx, maintenant)),
+    campagnes: travail.campagnes,
   };
   const entrees: EntreesProgramme = {
     jour,
@@ -537,6 +554,7 @@ async function assembler(
     entrees,
     selection,
     attente,
+    anciennes: combien(trier(travail.taches, travail.relances, jour)),
     mandatChoisi,
     presence,
     agenda: lecture.etat,
@@ -565,6 +583,7 @@ const reponse = (
 ): JourDuCockpit => ({
   selection: a.selection(ligne),
   attente: a.attente,
+  anciennes: a.anciennes,
   programme,
   presence: a.presence,
   agenda: a.agenda,
@@ -887,11 +906,11 @@ export async function mettreEnCours(
   return lu;
 }
 
-type TacheVisee = { slug: string; id: string };
+export type TacheVisee = { slug: string; id: string };
 
 // Change la date ou la durée de tâches du périmètre dans l'OS seul : c'est un choix de planning du
 // pilote, pas une décision du client. Tout ou rien.
-async function changerTaches(
+export async function changerTaches(
   db: Database,
   propre: Instance,
   deps: CockpitDeps,
@@ -930,8 +949,11 @@ const heureDe = (date: Date) =>
     hourCycle: 'h23',
   }).format(date);
 
-// Reporte des tâches au prochain jour travaillé, dans l'OS seul : à leur heure si le pilote en a fixé
-// une, sinon à midi. La date du CRM n'est pas touchée. Elles sortent du jour à la lecture suivante.
+// Une tâche déplacée garde son heure si le pilote en a fixé une, sinon elle est échue à midi.
+export const echeanceLe = (jour: string, t: { echeance: Date | null; avecHeure: boolean }) =>
+  zoned(jour, t.avecHeure && t.echeance ? heureDe(t.echeance) : '12:00', FUSEAU).toISOString();
+
+// Reporte des tâches au prochain jour travaillé, dans l'OS seul. La date du CRM n'est pas touchée. Elles sortent du jour à la lecture suivante.
 export async function reporterTaches(
   db: Database,
   propre: Instance,
@@ -954,30 +976,39 @@ export async function reporterTaches(
             .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, id))),
         )
       : [];
-    const heure = tache?.avecHeure && tache.echeance ? heureDe(tache.echeance) : '12:00';
-    lot.push({ slug, id, patch: { echeance: zoned(cible, heure, FUSEAU).toISOString() } });
+    const echeance = echeanceLe(cible, tache ?? { echeance: null, avecHeure: false });
+    lot.push({ slug, id, patch: { echeance } });
   }
   await changerTaches(db, propre, deps, lot);
   return jourDuCockpit(db, propre, deps, entree.jour, maintenant);
 }
 
-// Rend aux tâches reportées leur date d'avant, et à la synchro du CRM celles qu'elle suivait.
+// Rend aux tâches déplacées leur date d'avant, et à la synchro du CRM celles qu'elle suivait.
+export type DateDAvant = TacheVisee & { echeance: string; choisie: boolean };
+export const rendreDates = (
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
+  avant: DateDAvant[],
+) =>
+  changerTaches(
+    db,
+    propre,
+    deps,
+    avant.map(({ slug, id, echeance, choisie }) => ({
+      slug,
+      id,
+      patch: { echeance, echeanceChoisie: choisie },
+    })),
+  );
+
 export async function annulerReport(
   db: Database,
   propre: Instance,
   deps: CockpitDeps,
-  entree: { jour: string; taches: (TacheVisee & { echeance: string; choisie: boolean })[] },
+  entree: { jour: string; taches: DateDAvant[] },
   maintenant: Date,
 ): Promise<JourDuCockpit> {
-  await changerTaches(
-    db,
-    propre,
-    deps,
-    entree.taches.map((t) => ({
-      slug: t.slug,
-      id: t.id,
-      patch: { echeance: t.echeance, echeanceChoisie: t.choisie },
-    })),
-  );
+  await rendreDates(db, propre, deps, entree.taches);
   return jourDuCockpit(db, propre, deps, entree.jour, maintenant);
 }

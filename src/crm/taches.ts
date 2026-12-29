@@ -389,15 +389,15 @@ export async function updateTache(
     if (!tache) return null;
     if (patch.localSeul) {
       // Seules la date et la durée changent, et seulement ici : la synchro du CRM laissera la date
-      // telle quelle, et ne connaît pas la durée.
-      if (!patch.echeance && patch.dureeMinutes === undefined)
+      // telle quelle, et ne connaît pas la durée. Une date vide met la tâche de côté.
+      if (patch.echeance === undefined && patch.dureeMinutes === undefined)
         throw new TacheInvalide('Une date est nécessaire pour décaler la tâche.');
       await tx
         .update(taches)
         .set({
-          ...(patch.echeance
+          ...(patch.echeance !== undefined
             ? {
-                echeance: new Date(patch.echeance),
+                echeance: patch.echeance === null ? null : new Date(patch.echeance),
                 echeanceChoisie: patch.echeanceChoisie ?? true,
               }
             : {}),

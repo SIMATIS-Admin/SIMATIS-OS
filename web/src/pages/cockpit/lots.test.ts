@@ -27,6 +27,7 @@ const mail = (id: string, c: Partial<CandidatCockpit> = {}) =>
 const RIEN: AttenteCockpit = {
   inbox: { n: 0, natures: {}, proposees: 0 },
   mails: { n: 0, noms: [] },
+  campagnes: [],
 };
 const faireLots = (candidats: CandidatCockpit[], attente: Partial<AttenteCockpit> = {}) =>
   lots(
@@ -59,16 +60,16 @@ describe('lots', () => {
     expect(autres).toEqual([]);
   });
 
-  it('une ligne par campagne, qui mène à la campagne', () => {
-    const k = (campagne: string) => ({
-      mail: 'campagne' as const,
-      campagne,
-      ecran: `#/${campagne}`,
+  it('une ligne par campagne à relire, même sans tâche qui la rappelle', () => {
+    const r = faireLots([mail('a', { mail: 'campagne', campagne: 'k1', ecran: '#/k1' })], {
+      campagnes: [
+        { id: 'k1', espace: 'mandat', n: 12 },
+        { id: 'k2', espace: 'propre', n: 1 },
+      ],
     });
-    const r = faireLots([mail('a', k('k1')), mail('b', k('k2')), mail('c', k('k1'))]);
-    expect(r.map((l) => [l.titre, l.lien, l.minutes])).toEqual([
-      ['2 relances de campagne à relire', '#/k1', 10],
-      ['1 relance de campagne à relire', '#/k2', 5],
+    expect(r.map((l) => [l.titre, l.detail, l.lien, l.minutes])).toEqual([
+      ['12 mails de campagne à relire', 'Mandat Alpha', '#/mandat/prospection/ouvrir/k1', 24],
+      ['1 mail de campagne à relire', 'Mon activité', '#/propre/prospection/ouvrir/k2', 2],
     ]);
     expect(new Set(r.map((l) => l.id)).size).toBe(2);
   });
@@ -122,16 +123,11 @@ describe('lots', () => {
   it('respecte l’ordre, et tait ce qui est vide', () => {
     expect(faireLots([])).toEqual([]);
     expect(
-      faireLots(
-        [
-          mail('a', { mail: 'campagne', campagne: 'k', ecran: '#/k' }),
-          mail('b', { mail: 'prete' }),
-        ],
-        {
-          inbox: { n: 1, natures: { devis: 1 }, proposees: 0 },
-          mails: { n: 1, noms: ['Camille'] },
-        },
-      ).map((l) => l.genre),
+      faireLots([mail('b', { mail: 'prete' })], {
+        campagnes: [{ id: 'k', espace: 'propre', n: 1 }],
+        inbox: { n: 1, natures: { devis: 1 }, proposees: 0 },
+        mails: { n: 1, noms: ['Camille'] },
+      }).map((l) => l.genre),
     ).toEqual(['relances', 'campagne', 'mails', 'inbox']);
   });
 });

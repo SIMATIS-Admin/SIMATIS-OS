@@ -57,7 +57,12 @@ const jour = (
   modif: Partial<JourCockpit> = {},
 ): JourCockpit => ({
   programme: { espaceDuJour: 'simatis' },
-  attente: { inbox: { n: 0, natures: {}, proposees: 0 }, mails: { n: 0, noms: [] } },
+  attente: {
+    inbox: { n: 0, natures: {}, proposees: 0 },
+    mails: { n: 0, noms: [] },
+    campagnes: [],
+  },
+  anciennes: 0,
   selection: {
     candidats: [],
     enCours: null,
@@ -165,6 +170,7 @@ describe('Aujourdhui', () => {
     const attente = {
       inbox: { n: 2, natures: { linkedin: 2 }, proposees: 0 },
       mails: { n: 0, noms: [] },
+      campagnes: [],
     };
     await afficher(jour({ agenda: [RDV], candidats: [carte('1')] }, { attente }));
     expect(screen.getByRole('link', { name: 'Commencer' }).getAttribute('href')).toBe(
@@ -304,6 +310,7 @@ describe('Aujourdhui', () => {
     const attente = {
       inbox: { n: 3, natures: { compte_rendu: 2, linkedin: 1 }, proposees: 0 },
       mails: { n: 1, noms: ['Camille Exemple'] },
+      campagnes: [],
     };
     it('chaque lot mène là où il se traite', async () => {
       await afficher(jour({}, { attente }));
@@ -847,6 +854,7 @@ describe('Aujourdhui', () => {
         .map((l) => l.textContent),
     ).toEqual([
       'Planifier la semaine',
+      'Trier les tâches anciennes',
       'Relances',
       'Temps par espace',
       'Missions confiées',
@@ -935,19 +943,37 @@ describe('Aujourdhui', () => {
       expect(bouton('Reporter à jeudi : Traiter 2 mails, Mandat Alpha')).toBeTruthy();
     });
 
+    it('invite à trier à partir de cinq tâches anciennes ; « Plus » y mène toujours', async () => {
+      await afficher(jour({}, { anciennes: 4 }));
+      expect(within(aFaire()).queryByRole('link', { name: /Les trier/ })).toBeNull();
+      fireEvent.click(bouton('Plus'));
+      fireEvent.click(bouton('Trier les tâches anciennes'));
+      expect(location.hash).toBe('#/simatis/cockpit/trier/anciennes');
+      cleanup();
+      await afficher(jour({}, { anciennes: 5 }));
+      const lien = within(aFaire()).getByRole('link', { name: 'Les trier en une fois' });
+      expect(lien.parentElement?.textContent).toContain('5 tâches anciennes attendent encore.');
+      expect(lien.getAttribute('href')).toBe('#/simatis/cockpit/trier/anciennes');
+    });
+
     it('les mails déjà rédigés par une campagne s’ouvrent dans la campagne', async () => {
-      const mail = (id: string) =>
-        relance(id, {
-          mail: 'campagne',
-          campagne: 'k1',
-          ecran: '#/mandat-a/prospection/ouvrir/k1',
-          personne: undefined,
-        });
-      await afficher(jour({ candidats: [mail('m1'), mail('m2')] }));
+      const mail = relance('m1', {
+        mail: 'campagne',
+        campagne: 'k1',
+        ecran: '#/mandat-a/prospection/ouvrir/k1',
+        personne: undefined,
+      });
+      const { attente } = jour();
+      await afficher(
+        jour(
+          { candidats: [mail] },
+          { attente: { ...attente, campagnes: [{ id: 'k1', espace: 'mandat-a', n: 2 }] } },
+        ),
+      );
       expect(titres()).toEqual([]);
       expect(
         within(aValider())
-          .getByRole('link', { name: /^2 relances de campagne à relire/ })
+          .getByRole('link', { name: /^2 mails de campagne à relire/ })
           .getAttribute('href'),
       ).toBe('#/mandat-a/prospection/ouvrir/k1');
     });
