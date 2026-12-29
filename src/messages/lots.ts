@@ -6,29 +6,35 @@ const LOTS_MAX = 100;
 
 // `filtre` : créé par le même geste, il part avec lui.
 export type Lot = { avant: Avant; filtre?: string | undefined };
-export type Lots = {
-  garder: (instanceId: string, lot: Lot) => string;
+export type Lots<T = Lot> = {
+  garder: (instanceId: string, lot: T) => string;
   // Un lot ne s'annule qu'une fois, et dans son espace.
-  prendre: (instanceId: string, id: string) => Lot | null;
+  prendre: (instanceId: string, id: string) => T | null;
+  // Le même, sans le consommer.
+  voir: (instanceId: string, id: string) => T | null;
 };
 
 // De quoi annuler, le temps que l'écran le propose. Perdu au redémarrage : le geste, lui, reste.
-export function creerLots(): Lots {
-  const lots = new Map<string, Lot & { instanceId: string; jusqua: number }>();
+export function creerLots<T extends object = Lot>(): Lots<T> {
+  const lots = new Map<string, { lot: T; instanceId: string; jusqua: number }>();
+  const voir = (instanceId: string, id: string) => {
+    const garde = lots.get(id);
+    return garde?.instanceId === instanceId ? garde.lot : null;
+  };
   return {
     garder(instanceId, lot) {
       const maintenant = Date.now();
       for (const [cle, l] of lots)
         if (l.jusqua < maintenant || lots.size >= LOTS_MAX) lots.delete(cle);
       const id = randomUUID();
-      lots.set(id, { ...lot, instanceId, jusqua: maintenant + GARDER });
+      lots.set(id, { lot, instanceId, jusqua: maintenant + GARDER });
       return id;
     },
     prendre(instanceId, id) {
-      const lot = lots.get(id);
-      if (!lot || lot.instanceId !== instanceId) return null;
-      lots.delete(id);
+      const lot = voir(instanceId, id);
+      if (lot) lots.delete(id);
       return lot;
     },
+    voir,
   };
 }

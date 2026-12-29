@@ -17,7 +17,7 @@ import { PARIS } from './fuseau.js';
 import { sourceGoogle } from './google.js';
 import { PanneAgenda, raisonDe } from './panne.js';
 import { agendaEvenements, agendas } from './schema.js';
-import type { SourceAgenda } from './types.js';
+import type { AgendaOuvert } from './types.js';
 
 export const AGENDAS = ['google-agenda', 'infomaniak-agenda'];
 
@@ -29,7 +29,7 @@ const REESSAYER = MINUTE;
 const TROP_VIEILLE = 24 * 60 * MINUTE;
 const PATIENCE = 8_000;
 
-export type OuvrirAgenda = (instance: Instance, connexion: Connexion) => Promise<SourceAgenda>;
+export type OuvrirAgenda = (instance: Instance, connexion: Connexion) => Promise<AgendaOuvert>;
 export type AccesAgenda = {
   secretsDir: string;
   fetch?: FetchLike | undefined;
@@ -44,7 +44,7 @@ export type EtatAgenda =
 const calendriersDe = (c: Pick<Connexion, 'reglages'>): string[] =>
   Array.isArray(c.reglages.calendriers) ? (c.reglages.calendriers as string[]) : ['primary'];
 
-const ouvrirSelon =
+export const ouvrirSelon =
   ({ secretsDir, fetch }: AccesAgenda): OuvrirAgenda =>
   async (instance, c) => {
     const secrets = await loadInstanceSecrets(secretsDir, instance.slug);
@@ -65,7 +65,7 @@ const ouvrirSelon =
     });
   };
 
-async function connexionAgenda(tx: Tx): Promise<Connexion | null> {
+export async function connexionAgenda(tx: Tx): Promise<Connexion | null> {
   const [c] = await tx
     .select()
     .from(connexions)

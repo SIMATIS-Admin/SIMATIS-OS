@@ -1,4 +1,12 @@
-import type { AgendaLu, EvenementLu, LectureAgenda, SourceAgenda } from '../src/agenda/types.js';
+import { ecrivainIcs, type Depot } from '../src/agenda/ecriture.js';
+import {
+  ModifieAilleurs,
+  type AgendaLu,
+  type AgendaOuvert,
+  type EvenementLu,
+  type LectureAgenda,
+  type ObjetLu,
+} from '../src/agenda/types.js';
 
 export const evenementFictif = (cle: string, plus: Partial<EvenementLu> = {}): EvenementLu => {
   const debut = plus.debut ?? new Date('2027-01-12T09:00:00Z');
@@ -39,11 +47,30 @@ export const agendaFictif = (cle: string, plus: Partial<AgendaLu> = {}): AgendaL
 });
 
 // Un fournisseur dont l'essai change le contenu à la main.
-export function fausseSource(fournisseur: SourceAgenda['fournisseur'] = 'google') {
+export function fausseSource(fournisseur: AgendaOuvert['fournisseur'] = 'google') {
+  // Ce que l'OS y a écrit, ou ce que l'essai y pose comme si un téléphone l'avait fait.
+  const fichiers = new Map<string, ObjetLu>();
+  let version = 0;
+  const depot: Depot = {
+    lire: (cle) => Promise.resolve(fichiers.get(cle) ?? null),
+    poser(cle, ics, attendue) {
+      if ((fichiers.get(cle)?.version ?? null) !== attendue)
+        return Promise.reject(new ModifieAilleurs());
+      const o = { cle, ics, version: `v${(version += 1)}` };
+      fichiers.set(cle, o);
+      return Promise.resolve(o);
+    },
+    retirer(cle, attendue) {
+      if (fichiers.get(cle)?.version !== attendue) return Promise.reject(new ModifieAilleurs());
+      fichiers.delete(cle);
+      return Promise.resolve();
+    },
+  };
   const contenu = new Map<string, LectureAgenda | Error>();
   const demandes: { agenda: string; repere: string | null; connus: string[] }[] = [];
   const etat = { agendas: [] as AgendaLu[] };
-  const source: SourceAgenda = {
+  const source: AgendaOuvert = {
+    ...ecrivainIcs(depot),
     fournisseur,
     adresses: () => Promise.resolve(['moi@exemple.example']),
     agendas: () => Promise.resolve(etat.agendas),
@@ -53,5 +80,5 @@ export function fausseSource(fournisseur: SourceAgenda['fournisseur'] = 'google'
       return l instanceof Error ? Promise.reject(l) : Promise.resolve(l);
     },
   };
-  return { source, contenu, demandes, etat };
+  return { source, contenu, demandes, etat, fichiers };
 }
