@@ -83,6 +83,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.resetAllMocks();
+  sessionStorage.clear();
 });
 
 describe('Ma semaine', () => {
@@ -213,6 +214,74 @@ describe('Ma semaine', () => {
     );
   });
 
+  it('n’envoie pas ce qui est resté à sa date : elle a pu changer ailleurs entre-temps', async () => {
+    await afficher(
+      semaine([
+        tache('a', 'À sa place'),
+        tache('b', 'Glissée par l’OS', { jour: MARDI, prevue: LUNDI }),
+        action('c', 'Action placée'),
+        action('d', 'Action sans place', { jour: null }),
+      ]),
+    );
+    api.validerSemaine.mockResolvedValue(semaine([], VALIDEE));
+    fireEvent.click(bouton('Valider la semaine'));
+    await waitFor(() => expect(titre()).toBe('Votre semaine est fixée'));
+    expect(api.validerSemaine).toHaveBeenCalledWith('simatis', LUNDI, [
+      { id: 'b', jour: MARDI },
+      { id: 'c', jour: LUNDI },
+    ]);
+  });
+
+  it('un refus relit la semaine et garde les choix qui tiennent encore', async () => {
+    await afficher(semaine([tache('a', 'Première'), tache('b', 'Seconde', { jour: JEUDI })]));
+    choisir('Première', MERCREDI);
+    choisir('Seconde', LUNDI);
+    api.validerSemaine.mockRejectedValue(new Error('« Seconde » : ce jour est passé'));
+    // Page restée ouverte : le lundi est passé.
+    api.fetchSemaineCockpit.mockResolvedValue(
+      semaine(
+        [tache('a', 'Première', { jour: MARDI }), tache('b', 'Seconde', { jour: JEUDI })],
+        {},
+        [jour(LUNDI, { passe: true, libreMinutes: 0 })],
+      ),
+    );
+    fireEvent.click(bouton('Valider la semaine'));
+    expect(texte(await screen.findByRole('alert'))).toContain('« Seconde » : ce jour est passé');
+    await waitFor(() => expect(texte(colonne('Lundi 18'))).toContain('Passé'));
+    expect(within(colonne('Mercredi 20')).getByText('Première')).toBeTruthy();
+    expect(within(colonne('Jeudi 21')).getByText('Seconde')).toBeTruthy();
+  });
+
+  it('validée dans un autre onglet : l’écran passe à la semaine fixée', async () => {
+    await afficher(semaine([tache('a', 'Première')]));
+    api.validerSemaine.mockRejectedValue(new Error('Cette semaine est déjà validée'));
+    api.fetchSemaineCockpit.mockResolvedValue(semaine([tache('a', 'Première')], VALIDEE));
+    fireEvent.click(bouton('Valider la semaine'));
+    await waitFor(() => expect(titre()).toBe('Votre semaine est fixée'));
+    expect(screen.queryByRole('button', { name: 'Valider la semaine' })).toBeNull();
+  });
+
+  it('aller lire une fiche puis revenir garde les choix ; valider les oublie', async () => {
+    const s = semaine([tache('a', 'Première'), tache('b', 'Seconde')]);
+    await afficher(s);
+    choisir('Première', MERCREDI);
+    choisir('Seconde', '');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Durée : Première' }), {
+      target: { value: '180' },
+    });
+    cleanup();
+    await afficher(s);
+    expect(texte(colonne('Mercredi 20'))).toContain('3 h prévues');
+    expect(
+      within(screen.getByRole('region', { name: 'Pas cette semaine' })).getByText('Seconde'),
+    ).toBeTruthy();
+    api.validerSemaine.mockResolvedValue(semaine([tache('a', 'Première')], VALIDEE));
+    fireEvent.click(bouton('Valider la semaine'));
+    await waitFor(() => expect(titre()).toBe('Votre semaine est fixée'));
+    expect(within(colonne('Lundi 18')).getByText('Première')).toBeTruthy();
+    expect(sessionStorage.length).toBe(0);
+  });
+
   it('une erreur à la validation ne perd pas les choix', async () => {
     await afficher(semaine([tache('a', 'Première')]));
     choisir('Première', MERCREDI);
@@ -245,6 +314,48 @@ describe('Ma semaine', () => {
     await waitFor(() => expect(within(colonne('Lundi 18')).getByText('Première')).toBeTruthy());
     expect(api.annulerSemaine).toHaveBeenCalledWith('simatis', LUNDI, avant);
     expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
+  });
+
+  it('une annulation qui échoue se retente', async () => {
+    await afficher(semaine([tache('a', 'Première')], VALIDEE));
+    const avant = [{ slug: 'simatis', id: 'a', echeance: null, choisie: false }];
+    api.changerSemaine.mockResolvedValue({
+      semaine: semaine([tache('a', 'Première', { jour: JEUDI })], VALIDEE),
+      avant,
+    });
+    choisir('Première', JEUDI);
+    api.annulerSemaine.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }));
+    expect(texte(await screen.findByRole('alert'))).toContain("L'OS ne répond pas");
+    api.annulerSemaine.mockResolvedValue(semaine([tache('a', 'Première')], VALIDEE));
+    fireEvent.click(bouton('Annuler'));
+    await waitFor(() => expect(within(colonne('Lundi 18')).getByText('Première')).toBeTruthy());
+    expect(api.annulerSemaine).toHaveBeenLastCalledWith('simatis', LUNDI, avant);
+  });
+
+  it('le clavier reste sur la carte après un refus, sur le titre si la carte a changé', async () => {
+    const s = semaine([tache('a', 'Première'), action('b', 'Laissée', { jour: null })], VALIDEE);
+    await afficher(s);
+    api.changerSemaine.mockRejectedValueOnce(new Error('Réessayez'));
+    choisir('Première', JEUDI);
+    await screen.findByRole('alert');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('combobox', { name: 'Jour : Première' }),
+      ),
+    );
+    // L'action devient une tâche : sa carte porte un nouvel identifiant.
+    api.changerSemaine.mockResolvedValue({
+      semaine: semaine(
+        [tache('a', 'Première'), tache('n', '1.3 · Laissée', { jour: VENDREDI })],
+        VALIDEE,
+      ),
+      avant: [],
+    });
+    fireEvent.click(bouton('Remettre à vendredi : Laissée'));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2 })),
+    );
   });
 
   it('un déplacement refusé se dit, et la semaine se relit', async () => {

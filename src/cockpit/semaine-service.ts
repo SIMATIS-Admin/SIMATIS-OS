@@ -1,6 +1,6 @@
 // La semaine du cockpit : les tâches ouvertes de tous les espaces, lues en direct, et les actions des
 // plans que l'OS propose d'y ajouter. Marc valide, et seulement alors les dates et les tâches s'écrivent.
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, like } from 'drizzle-orm';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { taches } from '../crm/schema.js';
 import type { Database, Executor } from '../db.js';
@@ -42,6 +42,7 @@ import {
   type PilotageAPlanifier,
   type PropositionSemaine,
   type TacheProposee,
+  TITRE_POINT,
 } from './semaine.js';
 import {
   changerTaches,
@@ -221,14 +222,37 @@ export async function travailDesPlans(
           minutes: DUREE_TACHE_DEFAUT,
         });
       }
-      const pilotees = suivies.filter((l) => tenue(l.id) === 'pilote');
+      // Encore ouverts et datés, un point ou une mission ne se proposent pas une seconde fois. Seul un
+      // point prévu avant la semaine lue peut encore se tenir à temps : celui d'après se propose.
+      const datees = await tx
+        .select({
+          titre: taches.titre,
+          indicateurId: taches.missionIndicateurId,
+          echeance: taches.echeance,
+        })
+        .from(taches)
+        .where(
+          and(
+            eq(taches.instanceId, currentInstance),
+            eq(taches.interne, true),
+            isNull(taches.planActionId),
+            isNull(taches.faitAt),
+            isNotNull(taches.echeance),
+          ),
+        );
+      const missionsPrevues = new Set(datees.map((t) => t.indicateurId));
+      const pointPrevu = datees.some(({ titre, echeance }) => {
+        const jour = echeance && jourDe(echeance, FUSEAU);
+        return titre.startsWith(TITRE_POINT) && jour && (jour < aujourdhui || jour >= lundi);
+      });
+      const pilotees = pointPrevu ? [] : suivies.filter((l) => tenue(l.id) === 'pilote');
       const planIds = [...new Set(lignes.map((l) => l.planId))];
       const reculs = [];
       // Une mission déjà ouverte sur un indicateur (lot 3b) : pas de nouvelle tâche tant qu'elle n'est pas close.
       const enMission = await indicateursEnMission(tx);
       for (const planId of planIds)
         for (const ind of await indicateursDuPlan(tx, planId, aujourdhui))
-          if (ind.favorable === false && !enMission.has(ind.id))
+          if (ind.favorable === false && !enMission.has(ind.id) && !missionsPrevues.has(ind.id))
             reculs.push({ id: ind.id, libelle: ind.libelle });
       if (pilotees.length > 0 || reculs.length > 0)
         pilotages.push({
@@ -339,10 +363,12 @@ async function lire(
     }
     // Préparé par Claude ou dans une campagne, un mail ne demande qu'une relecture.
     const relu = t.relance !== null || t.campagneId !== null;
-    const duJour = mails.get(jour) ?? new Map<string, number>();
+    // Un congé ne demande rien : ses mails attendent le jour ouvert suivant.
+    const ouvert = jours.find((j) => j.jour >= jour && !j.off)?.jour ?? jour;
+    const duJour = mails.get(ouvert) ?? new Map<string, number>();
     const cle = `${t.slug}:${t.personneId ?? t.id}`;
     duJour.set(cle, Math.max(duJour.get(cle) ?? 0, relu ? DUREE_RELECTURE : minutesDe(t)));
-    mails.set(jour, duJour);
+    mails.set(ouvert, duJour);
   }
   for (const [jour, l] of mails) {
     const j = leJour.get(jour);
@@ -534,11 +560,12 @@ function changements({ semaine, proposition, ordinaires }: Lecture, choix: Choix
     const tache = ordinaires.get(id);
     const actuel = tache?.echeance ? jourDe(tache.echeance, FUSEAU) : null;
     const ferme = jour !== null && !ouverts.has(jour);
-    // Restée où l'écran la montrait, une tâche peut tomber un jour de congé : sa date ne change pas.
-    const inchange = jour === actuel || (ferme && jour === vue.jour);
+    // Restée où l'écran la montrait, une tâche garde sa date si elle tombe un jour de congé, ou si le
+    // pilote en a fixé l'heure (un samedi se lit au vendredi).
+    const inchange = jour === actuel || (jour === vue.jour && (ferme || vue.heure !== undefined));
     if (ferme && !inchange)
       throw new CockpitRefuse(
-        'Ce jour ne reçoit rien : il est passé, en congé ou hors de la semaine',
+        `« ${vue.titre} » : ce jour est passé, en congé ou hors de la semaine. Choisissez-en un autre`,
       );
     const action = actions.get(id);
     if (tache) {
@@ -678,46 +705,49 @@ export async function annulerSemaine(
 }
 
 // Une tâche de pilotage ou de mission n'est liée à aucune action : cocher le point de pilotage ne
-// fait pas avancer une action que l'équipe du client tient. Rejouable : une tâche ouverte de même
-// titre est reprise.
+// fait pas avancer une action que l'équipe du client tient. Mise de côté, donc sans date, elle est
+// reprise au jour choisi plutôt que doublée.
 async function tacheDePilotage(
   db: Executor,
   instance: Instance,
   t: { titre: string; echeance: string; dureeMinutes: number; indicateurId?: string },
 ): Promise<string> {
+  const valeurs = {
+    titre: t.titre,
+    echeance: new Date(t.echeance),
+    dureeMinutes: t.dureeMinutes,
+    // Une tâche de mission porte l'indicateur : le cockpit y met le bouton « Confier ».
+    ...(t.indicateurId ? { missionIndicateurId: t.indicateurId } : {}),
+  };
   return withInstance(db, instance.id, async (tx) => {
-    const [existante] = await tx
+    const [reprise] = await tx
       .select({ id: taches.id })
       .from(taches)
       .where(
         and(
           eq(taches.instanceId, currentInstance),
-          eq(taches.titre, t.titre),
+          t.indicateurId ? eq(taches.titre, t.titre) : like(taches.titre, `${TITRE_POINT}%`),
           eq(taches.interne, true),
           isNull(taches.planActionId),
           isNull(taches.faitAt),
+          isNull(taches.echeance),
         ),
       );
-    if (existante) {
-      if (t.indicateurId)
-        await tx
-          .update(taches)
-          .set({ missionIndicateurId: t.indicateurId })
-          .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, existante.id)));
-      return existante.id;
+    if (reprise) {
+      await tx
+        .update(taches)
+        .set({ ...valeurs, avecHeure: false, updatedAt: new Date() })
+        .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, reprise.id)));
+      return reprise.id;
     }
     const [ligne] = await tx
       .insert(taches)
       .values({
+        ...valeurs,
         instanceId: currentInstance,
-        titre: t.titre,
         canal: 'tache',
         type: 'tache',
-        echeance: new Date(t.echeance),
-        dureeMinutes: t.dureeMinutes,
         interne: true,
-        // Une tâche de mission porte l'indicateur : le cockpit y met le bouton « Confier ».
-        ...(t.indicateurId ? { missionIndicateurId: t.indicateurId } : {}),
       })
       .returning({ id: taches.id });
     if (!ligne) throw new Error('Tâche non créée');

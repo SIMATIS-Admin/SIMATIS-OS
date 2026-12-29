@@ -399,6 +399,11 @@ export async function updateTache(
             ? {
                 echeance: patch.echeance === null ? null : new Date(patch.echeance),
                 echeanceChoisie: patch.echeanceChoisie ?? true,
+                // Mise de côté, la tâche a perdu son heure : remise à un jour, elle n'en a plus.
+                // L'annulation, elle, précise `echeanceChoisie` et rend la date exacte.
+                ...(tache.echeance === null && patch.echeanceChoisie === undefined
+                  ? { avecHeure: false }
+                  : {}),
               }
             : {}),
           ...(patch.dureeMinutes !== undefined ? { dureeMinutes: patch.dureeMinutes } : {}),

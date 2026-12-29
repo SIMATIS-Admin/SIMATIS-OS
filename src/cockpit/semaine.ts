@@ -34,6 +34,9 @@ export type ActionAPlanifier = {
 // Ce que Marc pilote chez un mandat sans le mener : des actions tenues par l'équipe du client, et
 // les indicateurs du plan qui reculent. Il en sort un point de pilotage et, par indicateur, une
 // mission à confier.
+// Le début du titre reconnaît un point d'une semaine à l'autre : le compte des actions, lui, varie.
+export const TITRE_POINT = 'Point de pilotage';
+
 export type PilotageAPlanifier = {
   mandat: string;
   mandatNom: string;
@@ -183,7 +186,7 @@ export function proposerSemaine(e: {
         mandat: p.mandat,
         mandatNom: p.mandatNom,
         ref: 'Pilotage',
-        titre: `Point de pilotage : ${p.actions.length} ${p.actions.length > 1 ? 'actions tenues' : 'action tenue'} par l'équipe${enRetard > 0 ? ` (dont ${enRetard} en retard)` : ''}`,
+        titre: `${TITRE_POINT} : ${p.actions.length} ${p.actions.length > 1 ? 'actions tenues' : 'action tenue'} par l'équipe${enRetard > 0 ? ` (dont ${enRetard} en retard)` : ''}`,
         minutes: DUREE_POINT_PILOTAGE,
         jour: placer(p.mandat, DUREE_POINT_PILOTAGE),
         retard: enRetard > 0,

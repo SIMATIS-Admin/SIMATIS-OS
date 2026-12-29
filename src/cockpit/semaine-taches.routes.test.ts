@@ -229,6 +229,7 @@ describe('Semaine du cockpit : les tâches ordinaires, lues en direct', () => {
         ],
       });
       expect(r.status).toBe(400);
+      expect(r.body.error).toContain('« Seconde »');
     }
     expect((await enBase(propre, a)).echeance).toEqual(new Date(`${JEUDI}T09:00:00Z`));
     expect(await t.owner.db.select().from(cockpitSemaines)).toEqual([]);
@@ -277,6 +278,39 @@ describe('Semaine du cockpit : les tâches ordinaires, lues en direct', () => {
     });
     expect(jourDe(retour.body, 'À reprendre')).toBeNull();
     expect((await enBase(propre, a)).echeance).toBeNull();
+  });
+
+  it('une heure fixée un samedi reste au samedi tant que le pilote ne la déplace pas', async () => {
+    const a = await creer(propre, 'Appel du samedi', '2027-01-23', { avecHeure: true });
+    expect(jourDe(await lire(), 'Appel du samedi')).toBe(VENDREDI);
+    await api('POST', 'semaine/valider', { lundi: LUNDI, taches: [{ id: a, jour: VENDREDI }] });
+    expect(await enBase(propre, a)).toMatchObject({
+      echeance: new Date('2027-01-23T09:00:00Z'),
+      echeanceChoisie: false,
+    });
+    await api('POST', 'semaine/changer', { lundi: LUNDI, id: a, jour: JEUDI });
+    expect((await enBase(propre, a)).echeance).toEqual(new Date(`${JEUDI}T09:00:00Z`));
+  });
+
+  it('mise de côté, une heure fixée se perd ; l’annulation la rend', async () => {
+    const a = await creer(propre, 'À quatorze heures', MARDI, {
+      echeance: new Date(`${MARDI}T13:00:00Z`),
+      avecHeure: true,
+    });
+    await api('POST', 'semaine/valider', { lundi: LUNDI, taches: [] });
+    const versCote = { lundi: LUNDI, id: a, jour: null };
+    const { body } = await api('POST', 'semaine/changer', versCote);
+    await api('POST', 'semaine/annuler', { lundi: LUNDI, taches: body.avant });
+    expect(await enBase(propre, a)).toMatchObject({
+      echeance: new Date(`${MARDI}T13:00:00Z`),
+      avecHeure: true,
+    });
+    await api('POST', 'semaine/changer', versCote);
+    const remise = await api('POST', 'semaine/changer', { ...versCote, jour: VENDREDI });
+    // Midi n'est pas une heure que le pilote a choisie.
+    expect(remise.body.semaine.taches[0]).toMatchObject({ jour: VENDREDI });
+    expect(remise.body.semaine.taches[0]?.heure).toBeUndefined();
+    expect((await enBase(propre, a)).avecHeure).toBe(false);
   });
 
   it('change la durée d’une tâche de la semaine validée', async () => {

@@ -144,12 +144,23 @@ const charge = ({ off, passe, libreMinutes: libre }: JourSemaine, prevu: number)
   return `${off ? 'Congé, ' : ''}${duree(prevu)} prévue${pluriel(prevu)} sur ${libres}${trop}`;
 };
 
+// Les choix pas encore validés survivent à un aller-retour vers une fiche.
+type Brouillon = { choix: Record<string, string | null>; durees: Record<string, number> };
+const VIDE: Brouillon = { choix: {}, durees: {} };
+const cleDe = (slug: string, lundi: string) => `simatis.semaine.${slug}.${lundi}`;
+const lireBrouillon = (cle: string): Brouillon => {
+  try {
+    return (JSON.parse(sessionStorage.getItem(cle) ?? 'null') as Brouillon | null) ?? VIDE;
+  } catch {
+    return VIDE;
+  }
+};
+
 // La semaine en cinq colonnes. Avant la validation, déplacer ne change que l'écran ; ensuite, chaque
 // déplacement s'écrit et s'annule.
 export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
   const [semaine, setSemaine] = useState<SemaineCockpit | null>(null);
-  const [choix, setChoix] = useState<Record<string, string | null>>({});
-  const [durees, setDurees] = useState<Record<string, number>>({});
+  const [{ choix, durees }, setBrouillon] = useState(VIDE);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [message, setMessage] = useState<{
@@ -159,11 +170,22 @@ export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
   const page = useRef<HTMLElement>(null);
   const repere = useRef<HTMLHeadingElement>(null);
 
-  const recevoir = useCallback((lue: SemaineCockpit) => {
-    setSemaine(lue);
-    setChoix({});
-    setDurees({});
-  }, []);
+  const recevoir = useCallback(
+    (lue: SemaineCockpit) => {
+      const cle = cleDe(slug, lue.lundi);
+      if (lue.statut === 'validee') sessionStorage.removeItem(cle);
+      const garde = lireBrouillon(cle);
+      // Un choix ne tient que si son jour reçoit encore quelque chose.
+      const tenable = (jour: string | null) =>
+        jour === null || lue.jours.some((j) => j.jour === jour && !j.off && !j.passe);
+      setSemaine(lue);
+      setBrouillon({
+        choix: Object.fromEntries(Object.entries(garde.choix).filter(([, jour]) => tenable(jour))),
+        durees: garde.durees,
+      });
+    },
+    [slug],
+  );
   const charger = useCallback(() => {
     let actif = true;
     setErreur(null);
@@ -177,12 +199,12 @@ export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
   }, [slug, lundi, recevoir]);
   useEffect(charger, [charger]);
 
-  // La carte a changé de colonne : le clavier la suit.
+  // La carte a changé de colonne : le clavier la suit. Disparue, il revient en tête de page.
   const suivre = (id: string) =>
     setTimeout(() => {
       const cartes = page.current?.querySelectorAll<HTMLElement>('[data-tache]') ?? [];
       const carte = [...cartes].find((c) => c.dataset.tache === id);
-      carte?.querySelector<HTMLElement>('[data-jour]')?.focus();
+      (carte?.querySelector<HTMLElement>('[data-jour]') ?? repere.current)?.focus();
     }, 0);
 
   if (!semaine)
@@ -223,12 +245,21 @@ export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
   // Finie, une semaine n'a plus rien à dire.
   const enArriere = decaler(precedente, 6) >= jourParis(new Date().toISOString());
 
+  // Un refus vient souvent d'un écran dépassé (jour passé, tâche cochée ailleurs) : il se relit.
+  const refus = async (e: unknown) => {
+    setErreur(raisonDe(e));
+    await fetchSemaineCockpit(slug, semaine.lundi).then(recevoir, () => undefined);
+  };
   const changer = async (t: TacheSemaine, c: { jour?: string | null; minutes?: number }) => {
     setMessage(null);
     if (!validee) {
       const { jour, minutes } = c;
-      if (jour !== undefined) setChoix((avant) => ({ ...avant, [t.id]: jour }));
-      if (minutes !== undefined) setDurees((avant) => ({ ...avant, [t.id]: minutes }));
+      const suite = {
+        choix: jour === undefined ? choix : { ...choix, [t.id]: jour },
+        durees: minutes === undefined ? durees : { ...durees, [t.id]: minutes },
+      };
+      sessionStorage.setItem(cleDe(slug, semaine.lundi), JSON.stringify(suite));
+      setBrouillon(suite);
       if (jour !== undefined) suivre(t.id);
       return;
     }
@@ -246,9 +277,8 @@ export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
         });
       suivre(t.id);
     } catch (e) {
-      setErreur(raisonDe(e));
-      // La tâche a pu être cochée ailleurs : l'écran se remet à jour.
-      fetchSemaineCockpit(slug, semaine.lundi).then(recevoir, () => undefined);
+      await refus(e);
+      suivre(t.id);
     }
     setOccupe(false);
   };
@@ -262,6 +292,7 @@ export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
       recevoir(await retour());
     } catch (e) {
       setErreur(raisonDe(e));
+      setMessage(message);
     }
     setOccupe(false);
     repere.current?.focus({ preventScroll: true });
@@ -274,15 +305,18 @@ export function Semaine({ slug, lundi }: { slug: string; lundi?: string }) {
         await validerSemaine(
           slug,
           semaine.lundi,
-          taches.map(({ id, jour }) => {
-            const minutes = durees[id];
-            return { id, jour, ...(minutes === undefined ? {} : { minutes }) };
-          }),
+          // Une tâche restée à sa date ne part pas : elle a pu changer ailleurs depuis la lecture.
+          taches
+            .filter((t) => (t.plan ? t.jour !== null : t.prevue || t.id in choix || t.id in durees))
+            .map(({ id, jour }) => {
+              const minutes = durees[id];
+              return { id, jour, ...(minutes === undefined ? {} : { minutes }) };
+            }),
         ),
       );
       repere.current?.focus();
     } catch (e) {
-      setErreur(raisonDe(e));
+      await refus(e);
     }
     setOccupe(false);
   };

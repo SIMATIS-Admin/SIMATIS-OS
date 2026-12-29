@@ -229,6 +229,23 @@ describe('Semaine du cockpit : proposition et validation', () => {
     expect(body.taches.every((x) => x.jour === '2027-01-20')).toBe(true);
   });
 
+  it('les mails d’un jour de congé attendent le jour ouvert suivant', async () => {
+    await withInstance(t.owner.db, propre.id, (tx) =>
+      tx.insert(taches).values({
+        instanceId: propre.id,
+        titre: 'Relancer un contact fictif',
+        canal: 'email',
+        type: 'email',
+        echeance: new Date('2027-01-21T11:00:00Z'),
+      }),
+    );
+    const { body } = await api('GET', 'sem-propre', 'semaine');
+    expect(body.jours.map((j) => j.mails.n)).toEqual([0, 0, 0, 0, 1]);
+    await withInstance(t.owner.db, propre.id, (tx) =>
+      tx.delete(taches).where(eq(taches.instanceId, propre.id)),
+    );
+  });
+
   it('refuse une date qui n’est pas un lundi, et un espace qui n’est pas Mon activité', async () => {
     expect((await api('GET', 'sem-propre', 'semaine?lundi=2027-01-19')).status).toBe(400);
     expect(
