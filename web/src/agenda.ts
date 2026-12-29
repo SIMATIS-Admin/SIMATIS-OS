@@ -116,13 +116,31 @@ export const supprimerEvenement = (slug: string, id: string, demande: Vu) =>
   request<ResultatGeste>(evenement(slug, id), envoi('DELETE', demande));
 export const annulerGesteAgenda = (slug: string, jeton: string) =>
   request<object>(inst(slug, `agenda/gestes/${jeton}/annuler`), envoi('POST'));
-export const prevenirInvites = (slug: string, jeton: string) =>
+// Le mail que Marc a relu ; sans lui, l'OS écrit le sien.
+export type MailInvitation = { objet: string; texte: string; signatureId: string | null };
+export const prevenirInvites = (slug: string, jeton: string, mail?: MailInvitation) =>
   request<{ id: string; envoyerLe: string }>(
     inst(slug, `agenda/gestes/${jeton}/prevenir`),
-    envoi('POST'),
+    envoi('POST', mail && { mail }),
   );
 export const sansPrevenirInvites = (slug: string, jeton: string) =>
   request<object>(inst(slug, `agenda/gestes/${jeton}/sans-prevenir`), envoi('POST'));
+
+// Ce que l'OS sait des personnes à inviter (src/agenda/invites.ts).
+export type InvitesConnus = {
+  // L'entreprise de celui qui invite.
+  hote: string;
+  gens: {
+    adresse: string;
+    nom: string | null;
+    prenom: string | null;
+    entreprise: string | null;
+  }[];
+  // Les sujets en cours avec eux.
+  themes: string[];
+};
+export const fetchInvites = (slug: string, adresses: string[]) =>
+  request<InvitesConnus>(inst(slug, 'agenda/invites'), envoi('POST', { adresses }));
 
 // L'invitation reçue dans un mail (src/agenda/invitations.ts).
 export type MaReponse = 'oui' | 'peut_etre' | 'non';
