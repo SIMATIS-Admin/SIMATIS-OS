@@ -1536,7 +1536,11 @@ export type AgendaOs = {
   genre: 'simple' | 'salle' | 'feries';
   erreur: string | null;
 };
-export type AgendasReponse = { agendas: AgendaOs[] } & (
+export type AgendasReponse = {
+  agendas: AgendaOs[];
+  // Rendez-vous à venir de Google Agenda absents de chez Infomaniak.
+  manquants?: { n: number; premiers: { titre: string; debut: string }[] };
+} & (
   | { etat: 'non_configure' }
   | { etat: 'ok'; releveLe: string; erreur?: string }
   | { etat: 'erreur'; releveLe: string | null; erreur: string }

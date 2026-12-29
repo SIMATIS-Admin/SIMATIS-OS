@@ -20,6 +20,14 @@ const DROITS: Record<AgendaOs['droits'], string> = {
   occupe: 'heures prises seulement',
 };
 
+const jourCourt = (iso: string) =>
+  new Date(iso).toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'Europe/Paris',
+  });
+
 function BrancherAgendaInfomaniak({
   slug,
   enPlace,
@@ -223,6 +231,7 @@ export function AgendaConnexion({
       setIdentifiant('');
     });
   const agendas = lus?.agendas ?? [];
+  const { n: absents, premiers } = lus?.manquants ?? { n: 0, premiers: [] };
   const probleme = c.derniereErreur ?? (lus && 'erreur' in lus ? lus.erreur : null);
   return (
     <div className="panel-b stack">
@@ -319,6 +328,18 @@ export function AgendaConnexion({
       </div>
       {error && <Echec>{error}</Echec>}
       {probleme && probleme !== error && <Echec>Dernière lecture : {probleme}</Echec>}
+      {absents > 0 && (
+        <div className="alert amber">
+          <div>
+            {absents > 1
+              ? `${absents} rendez-vous à venir de Google Agenda ne sont pas chez Infomaniak`
+              : 'Un rendez-vous à venir de Google Agenda n’est pas chez Infomaniak'}{' '}
+            : {premiers.map((r) => `${r.titre || 'sans titre'} (${jourCourt(r.debut)})`).join(', ')}
+            {absents > premiers.length ? '…' : '.'} Recopiez votre agenda chez Infomaniak, ou
+            revenez à Google Agenda.
+          </div>
+        </div>
+      )}
       <Verrou>
         L’OS garde sa propre copie de ces agendas : il continue de marcher en cas de panne.
       </Verrou>

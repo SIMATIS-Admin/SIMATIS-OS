@@ -20,6 +20,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { mailBoites } from '../messages/schema.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
+import { anciens, heritage, reprendre, terminer, type Reprise } from './bascule.js';
 import { PARIS } from './fuseau.js';
 import { lireIcs } from './ical.js';
 import { agendaEvenements, agendaObjets, agendas, type Agenda } from './schema.js';
@@ -57,7 +58,15 @@ const colonnes = Object.entries(getTableColumns(agendaEvenements)).filter(
 );
 const nouvelle = (nom: string) => sql`excluded.${sql.identifier(nom)}`;
 
-async function ecrire(tx: Tx, agenda: Agenda, lus: EvenementLu[]): Promise<void> {
+const sansPersonne = (e: Pick<EvenementLu, 'organisateur' | 'invites' | 'maReponse'>) =>
+  !e.organisateur && e.invites.length === 0 && e.maReponse === null;
+
+async function ecrire(
+  tx: Tx,
+  agenda: Agenda,
+  lus: EvenementLu[],
+  { reprise }: Pick<Contexte, 'reprise'>,
+): Promise<void> {
   // Un fournisseur peut donner deux fois la même date : la dernière gagne.
   const uniques = [...new Map(lus.map((e) => [cleDe(e), e])).values()];
   for (const lot of lots(uniques)) {
@@ -67,6 +76,9 @@ async function ecrire(tx: Tx, agenda: Agenda, lus: EvenementLu[]): Promise<void>
         uid: agendaEvenements.uid,
         occurrence: agendaEvenements.occurrence,
         eventId: agendaEvenements.eventId,
+        organisateur: agendaEvenements.organisateur,
+        invites: agendaEvenements.invites,
+        maReponse: agendaEvenements.maReponse,
       })
       .from(agendaEvenements)
       .where(
@@ -79,20 +91,34 @@ async function ecrire(tx: Tx, agenda: Agenda, lus: EvenementLu[]): Promise<void>
         ),
       )
       .orderBy(agendaEvenements.createdAt);
-    const eventIds = new Map(connus.toReversed().map((c) => [cleDe(c), c.eventId]));
+    const dejaVus = Map.groupBy(connus, cleDe);
     await tx
       .insert(agendaEvenements)
       .values(
-        lot.map((e) => ({
-          ...e,
-          instanceId: agenda.instanceId,
-          agendaId: agenda.id,
-          supprimeLe: null,
-          eventId:
+        lot.map((e) => {
+          const siens = dejaVus.get(cleDe(e)) ?? [reprise(e)].filter((c) => c !== undefined);
+          const eventId =
             e.idOs ??
-            eventIds.get(cleDe(e)) ??
-            (agenda.fournisseur === 'google' ? e.cle : identifiant(e.uid, e.occurrence)),
-        })),
+            siens[0]?.eventId ??
+            (agenda.fournisseur === 'google' ? e.cle : identifiant(e.uid, e.occurrence));
+          // Un événement importé n'a plus ses invités : l'OS garde ceux qu'il connaissait.
+          const avec = sansPersonne(e) ? siens.find((c) => !sansPersonne(c)) : undefined;
+          return {
+            ...e,
+            ...(avec
+              ? {
+                  organisateur: avec.organisateur,
+                  invites: avec.invites,
+                  maReponse: avec.maReponse,
+                }
+              : {}),
+            instanceId: agenda.instanceId,
+            agendaId: agenda.id,
+            supprimeLe: null,
+            eventId,
+            idOs: eventId.startsWith('os:') ? eventId : null,
+          };
+        }),
       )
       .onConflictDoUpdate({
         target: [agendaEvenements.agendaId, agendaEvenements.uid, agendaEvenements.occurrence],
@@ -176,13 +202,14 @@ async function retirerObjets(
     );
 }
 
-type Contexte = { moi: string[]; maintenant: Date };
+// `reprise` : pendant un changement de fournisseur, le même événement chez l'ancien.
+export type Contexte = { moi: string[]; maintenant: Date; reprise: Reprise };
 
 async function deplier(
   tx: Tx,
   agenda: Agenda,
   objets: { cle: string; version: string; ics: string }[],
-  { moi, maintenant }: Contexte,
+  { moi, maintenant, reprise }: Contexte,
 ): Promise<void> {
   const periode = periodeDe(maintenant);
   for (const lot of lots(objets)) {
@@ -195,7 +222,7 @@ async function deplier(
       }
     });
     const evenements = lus.flatMap((l) => l.evenements);
-    await ecrire(tx, agenda, evenements);
+    await ecrire(tx, agenda, evenements, { reprise });
     await retirerAbsents(
       tx,
       agenda,
@@ -247,7 +274,7 @@ export async function ranger(
     return;
   }
   if ('evenements' in lecture) {
-    await ecrire(tx, agenda, lecture.evenements);
+    await ecrire(tx, agenda, lecture.evenements, contexte);
     if (lecture.partiel) return;
     await retirerAbsents(tx, agenda, lecture.evenements, periodeDe(maintenant), maintenant);
   } else {
@@ -295,7 +322,7 @@ async function rangerListe(
   instance: Instance,
   fournisseur: SourceAgenda['fournisseur'],
   lus: AgendaLu[],
-  { suivis, maintenant }: { suivis: string[]; maintenant: Date },
+  { suivis, avant, maintenant }: { suivis: string[]; avant: Agenda[]; maintenant: Date },
 ): Promise<Agenda[]> {
   const uniques = [...new Map(lus.map((a) => [a.cle, a])).values()];
   await tx
@@ -307,6 +334,7 @@ async function rangerListe(
         fournisseur,
         sorte: aMoi ? ('moi' as const) : ('relie' as const),
         suivi: estSuivi({ aMoi, ...a }, suivis),
+        ...heritage({ aMoi, ...a }, avant),
       })),
     )
     .onConflictDoUpdate({
@@ -371,7 +399,7 @@ async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
     );
   // Supprimé sur le téléphone : il n'aura pas lieu, sauf si son compte rendu dit le contraire. Une
   // seule fois, au passage qui le constate : Marc peut le reprendre.
-  const copie = alias(agendaEvenements, 'copie');
+  const [copie, sien] = [alias(agendaEvenements, 'copie'), alias(agendas, 'sien')];
   await tx
     .update(r)
     .set({ statut: 'ignore', tri: 'manuel', updatedAt: maintenant })
@@ -389,9 +417,11 @@ async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
           tx
             .select({ un: sql`1` })
             .from(copie)
+            .innerJoin(sien, eq(sien.id, copie.agendaId))
             .where(
               and(
                 eq(copie.instanceId, currentInstance),
+                isNull(sien.supprimeLe),
                 eq(copie.idOs, r.eventId),
                 isNull(copie.supprimeLe),
               ),
@@ -423,8 +453,11 @@ export async function passageAgenda(
 ): Promise<{ adresses: string[] }> {
   const [adresses, lus] = [await source.adresses(), await source.agendas()];
   if (lus.length === 0) throw new Error('Aucun agenda dans ce compte.');
-  const { liste, connus, boites } = await withInstance(db, instance.id, async (tx) => ({
-    liste: await rangerListe(tx, instance, source.fournisseur, lus, { suivis, maintenant }),
+  const { fournisseur } = source;
+  const avant = await withInstance(db, instance.id, (tx) => anciens(tx, fournisseur));
+  const { liste, reprise, connus, boites } = await withInstance(db, instance.id, async (tx) => ({
+    liste: await rangerListe(tx, instance, fournisseur, lus, { suivis, avant, maintenant }),
+    reprise: await reprendre(tx, avant),
     connus: await tx
       .select({
         agendaId: agendaObjets.agendaId,
@@ -440,7 +473,7 @@ export async function passageAgenda(
       .where(eq(mailBoites.instanceId, currentInstance)),
   }));
   const moi = [...adresses, ...boites.flatMap((b) => [b.adresse, ...b.alias])];
-  const contexte = { moi, maintenant };
+  const contexte = { moi, maintenant, reprise };
   const parAgenda = Map.groupBy(connus, (c) => c.agendaId);
   // L'espace d'un mandat ne garde que les agendas choisis pour lui : les autres ne le concernent pas.
   const aLire = instance.type === 'propre' ? liste : liste.filter((a) => a.suivi);
@@ -468,6 +501,9 @@ export async function passageAgenda(
     }
   }
   if (pannes.length > 0 && pannes.length === aLire.length) throw pannes[0];
-  await withInstance(db, instance.id, (tx) => suivreRdvOs(tx, maintenant));
+  await withInstance(db, instance.id, async (tx) => {
+    if (pannes.length === 0) await terminer(tx, fournisseur, avant, maintenant);
+    await suivreRdvOs(tx, maintenant);
+  });
   return { adresses: [...new Set(moi.map((a) => a.toLowerCase()))] };
 }

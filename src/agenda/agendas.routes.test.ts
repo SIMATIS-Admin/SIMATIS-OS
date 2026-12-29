@@ -12,7 +12,13 @@ import type { AgendaVue } from './lecture.js';
 import { registerAgendaRoutes } from './routes.js';
 import { agendaEvenements, agendas } from './schema.js';
 
-type Reponse = { etat: string; erreur?: string; agendas: AgendaVue[]; error?: string };
+type Reponse = {
+  etat: string;
+  erreur?: string;
+  agendas: AgendaVue[];
+  manquants: { n: number; premiers: { titre: string; debut: string }[] };
+  error?: string;
+};
 const MOI = 'moi@exemple.example';
 
 describe('Choisir les agendas qui comptent', () => {
@@ -129,6 +135,22 @@ describe('Choisir les agendas qui comptent', () => {
     // Déjà dans la liste, seulement décoché : le même geste le recoche.
     expect(suivis(await appel('POST', '', { identifiant: 'equipe' }))).toEqual(['Marc', 'Équipe']);
     expect((await appel('POST', '', { identifiant: ' ' })).statut).toBe(400);
+  });
+
+  it('passé chez Infomaniak : dit ce que Google avait en plus', async () => {
+    const debut = new Date(Date.now() + 86_400_000);
+    f.contenu.set(MOI, { evenements: [evenementFictif('un', { debut })] });
+    expect((await appel('GET', '')).manquants).toEqual({ n: 0, premiers: [] });
+    f = fausseSource('infomaniak');
+    f.etat.agendas = [agendaFictif('/calendars/AB1/un/', { nom: 'Marc', principal: true })];
+    await withInstance(t.app.db, propre.id, (tx) =>
+      configureConnexion(tx, { kind: 'agenda', fournisseur: 'infomaniak-agenda' }),
+    );
+    await t.owner.db.update(connexions).set({ derniereSynchro: null });
+    expect((await appel('GET', '')).manquants).toEqual({
+      n: 1,
+      premiers: [{ titre: 'Point un', debut: debut.toISOString() }],
+    });
   });
 
   it('chez Infomaniak, pas d’ajout par identifiant Google, et les réglages de Google restent', async () => {

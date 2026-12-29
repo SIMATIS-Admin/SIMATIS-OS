@@ -10,6 +10,7 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { agendaAJour, type AccesAgenda } from './acces.js';
+import { manquants } from './bascule.js';
 import { ajouterAgendaGoogle, ChoixRefuse, suivreAgenda } from './choix.js';
 import { listerAgendas } from './lecture.js';
 
@@ -29,6 +30,8 @@ const compteSchema = z.object({
 
 const ajoutSchema = z.object({ identifiant: z.string().trim().min(1).max(200) });
 const choixSchema = z.object({ suivi: z.boolean() }).strict();
+
+const AUCUN: Awaited<ReturnType<typeof manquants>> = { n: 0, premiers: [] };
 
 export function registerAgendaRoutes(
   app: FastifyInstance,
@@ -57,10 +60,12 @@ export function registerAgendaRoutes(
 
   const liste = async (i: Instance, force = false) => {
     const etat = await agendaAJour(db, i, acces, { force });
-    return {
+    if (etat.etat === 'non_configure') return { ...etat, agendas: [], manquants: AUCUN };
+    return withInstance(db, i.id, async (tx) => ({
       ...etat,
-      agendas: etat.etat === 'non_configure' ? [] : await withInstance(db, i.id, listerAgendas),
-    };
+      agendas: await listerAgendas(tx),
+      manquants: await manquants(tx, new Date()),
+    }));
   };
   const choisir = async (reply: FastifyReply, geste: () => Promise<unknown>) => {
     try {

@@ -157,6 +157,21 @@ describe('Paramètres > Connexions > Agenda', () => {
     await waitFor(() => expect(onChange).toHaveBeenCalled());
   });
 
+  it('dit quels rendez-vous à venir manquent chez Infomaniak', async () => {
+    const premiers = [{ titre: 'Point fictif', debut: '2027-01-12T09:00:00Z' }];
+    etat = { manquants: { n: 1, premiers } };
+    montrer({ fournisseur: 'infomaniak-agenda' });
+    expect(
+      await screen.findByText(
+        /Un rendez-vous à venir de Google Agenda n’est pas chez Infomaniak : Point fictif \(mardi 12 janvier\)\. Recopiez/,
+      ),
+    ).toBeTruthy();
+    cleanup();
+    etat = { manquants: { n: 7, premiers } };
+    montrer({ fournisseur: 'infomaniak-agenda' });
+    expect(await screen.findByText(/^7 rendez-vous à venir .* janvier\)… Recopiez/)).toBeTruthy();
+  });
+
   it('chez Infomaniak, accès refusé : le mot de passe se ressaisit ici', async () => {
     etat = { etat: 'erreur', releveLe: null, erreur: 'Infomaniak refuse.' };
     liste = [];

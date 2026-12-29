@@ -40,8 +40,8 @@ export async function lireEvenements(
   const vus = new Set<string>();
   return lignes.flatMap(({ e: l, cle, principal }) => {
     const meme = `${l.uid}\n${l.occurrence}`;
-    if (vus.has(meme)) return [];
-    vus.add(meme);
+    if (vus.has(meme) || vus.has(l.eventId)) return [];
+    vus.add(meme).add(l.eventId);
     return [
       {
         id: l.eventId,
