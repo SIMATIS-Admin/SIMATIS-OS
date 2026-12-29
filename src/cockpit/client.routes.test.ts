@@ -8,6 +8,7 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { fauxAgendaGoogle, oublierReleves } from '../../test/google-agenda.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
+import { getRendezVous } from '../conversion/rdv.js';
 import { contacts, rendezVous, taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -287,26 +288,25 @@ describe('Cockpit d’un client', () => {
     ]);
   });
 
-  it('un rendez-vous dont la fiche ne s’ouvrirait pas se lit sans lien', async () => {
-    const long = (id: string, summary: string, jour: string) => ({
-      ...evt(id, summary, jour, '09'),
-      end: { dateTime: `${jour}T12:30:00+01:00` },
-    });
-    await withInstance(t.owner.db, propre.id, (tx) =>
-      tx.insert(rendezVous).values({ instanceId: propre.id, eventId: 'f3', titre: 'Déjà connu' }),
-    );
+  it('mène à la fiche de chaque rendez-vous, même long ou lointain, et elle s’ouvre', async () => {
     evenements = [
-      long('f1', 'V - Alpha x Marc - Atelier', '2027-01-13'),
-      evt('f2', 'V - Alpha x Marc - Point', '2027-01-26', '09'),
-      long('f3', 'V - Alpha x Marc - Séminaire', '2027-01-27'),
-      evt('f4', 'V - Alpha x Marc - Restitution', '2027-02-04', '09'),
+      {
+        ...evt('f1', 'V - Alpha x Marc - Atelier', '2027-01-13', '09'),
+        end: { dateTime: '2027-01-13T12:30:00+01:00' },
+      },
+      evt('f2', 'V - Alpha x Marc - Restitution', '2027-02-04', '09'),
     ];
     expect((await lire()).dates.map((d) => d.lien)).toEqual([
-      null,
+      '#/cl-propre/fiche/rdv/f1',
       '#/cl-propre/fiche/rdv/f2',
-      '#/cl-propre/fiche/rdv/f3',
-      null,
     ]);
+    const deps = { secretsDir, realWrites: false };
+    expect(await getRendezVous(t.app.db, propre, 'f1', deps)).toMatchObject({
+      titre: 'V - Alpha x Marc - Atelier',
+    });
+    expect(await getRendezVous(t.app.db, propre, 'f2', deps)).toMatchObject({
+      titre: 'V - Alpha x Marc - Restitution',
+    });
   });
 
   it('voit le rendez-vous créé dans Mon activité que Google n’a pas reçu', async () => {

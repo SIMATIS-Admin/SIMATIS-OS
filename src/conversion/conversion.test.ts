@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { fauxAgendaGoogle, oublierReleves } from '../../test/google-agenda.js';
 import { buildApp } from '../app.js';
@@ -16,7 +16,13 @@ import { getInstanceBySlug } from '../instances/service.js';
 import { writeGoogleAppSecret, writeGoogleToken } from '../secrets.js';
 import { getFiche } from '../crm/fiches.js';
 import { transfererRendezVous } from '../crm/rdv-liens.js';
-import { compterATrier, creerRendezVousOs, listerRendezVous } from './rdv.js';
+import {
+  compterATrier,
+  creerRendezVousOs,
+  getRendezVous,
+  listerRendezVous,
+  RdvIndisponible,
+} from './rdv.js';
 
 type Row = Record<string, unknown>;
 
@@ -705,6 +711,116 @@ describe('Rendez-vous and Devis', () => {
     expect(list.etat).toBe('ok');
     expect(list).toHaveProperty('agendasIgnores', ['ancien@absent.example']);
     expect(list.rdv.map((r) => r.id)).toContain('evt-2');
+  });
+
+  describe('ouvrir la fiche d’un rendez-vous que la liste ne lit pas', () => {
+    const dans = (jours: number, heures: number) => {
+      const debut = new Date(Date.now() + jours * 864e5);
+      debut.setUTCHours(9, 0, 0, 0);
+      return {
+        start: { dateTime: debut.toISOString() },
+        end: { dateTime: new Date(debut.getTime() + heures * 36e5).toISOString() },
+      };
+    };
+    const invites = [{ email: 'moi@example.fr', self: true }, { email: 'qui@example.test' }];
+    let evenements: Row[];
+    const contexte = async () => {
+      const instance = await getInstanceBySlug(t.app.db, 'helioval');
+      if (!instance) throw new Error('no instance');
+      const deps = { secretsDir, realWrites: false, fetch: fauxAgendaGoogle(() => evenements) };
+      return { instance, deps };
+    };
+    const ouvrir = async (id: string) => {
+      const { instance, deps } = await contexte();
+      return getRendezVous(t.app.db, instance, id, deps);
+    };
+
+    beforeEach(async () => {
+      evenements = [
+        {
+          id: 'loin',
+          summary: 'Restitution',
+          location: 'Lyon',
+          attendees: invites,
+          ...dans(35, 1),
+        },
+        { id: 'long', summary: 'Atelier', attendees: invites, ...dans(3, 4) },
+        { id: 'proche', summary: 'Point', attendees: invites, ...dans(3, 1) },
+      ];
+      const { instance } = await contexte();
+      await withInstance(t.app.db, instance.id, (tx) =>
+        configureConnexion(tx, { kind: 'agenda', fournisseur: 'google-agenda', reglages: {} }),
+      );
+      await writeGoogleAppSecret(secretsDir, 'GOCSPX-fictif');
+      await writeFile(path.join(secretsDir, 'helioval.google.json'), '{"refresh_token":"r"}');
+      await oublierReleves(t.owner.db);
+      await t.owner.pool.query(
+        "delete from rendez_vous where event_id in ('loin', 'long', 'proche')",
+      );
+    });
+
+    it('au-delà de deux semaines, ou de plus de deux heures : elle s’ouvre, complète', async () => {
+      const loin = await ouvrir('loin');
+      expect(loin).toMatchObject({
+        id: 'loin',
+        titre: 'Restitution',
+        lieu: 'Lyon',
+        participants: [{ email: 'qui@example.test' }],
+      });
+      expect(loin.debut?.toISOString()).toBe(dans(35, 1).start.dateTime);
+      expect(await ouvrir('long')).toMatchObject({ id: 'long', titre: 'Atelier' });
+    });
+
+    it('déplacé dans l’agenda depuis la dernière ouverture : la fiche suit', async () => {
+      await ouvrir('loin');
+      evenements = [
+        { id: 'loin', summary: 'Restitution finale', attendees: invites, ...dans(40, 1) },
+      ];
+      await oublierReleves(t.owner.db);
+      const { instance, deps } = await contexte();
+      await listerRendezVous(t.app.db, instance, deps);
+      const deplace = await ouvrir('loin');
+      expect(deplace.titre).toBe('Restitution finale');
+      expect(deplace.debut?.toISOString()).toBe(dans(40, 1).start.dateTime);
+    });
+
+    it('rattaché avant d’être ouvert : la fiche a son titre et son heure', async () => {
+      const { instance, deps } = await contexte();
+      await listerRendezVous(t.app.db, instance, deps);
+      expect(
+        (await send('PATCH', '/api/i/helioval/rendez-vous/loin', { statut: 'rdv' })).status,
+      ).toBe(200);
+      const fiche = await ouvrir('loin');
+      expect(fiche).toMatchObject({ titre: 'Restitution', statut: 'rdv' });
+      expect(fiche.debut?.toISOString()).toBe(dans(35, 1).start.dateTime);
+    });
+
+    it('supprimé de l’agenda : la fiche déjà ouverte reste, sinon rien ne s’ouvre', async () => {
+      await ouvrir('loin');
+      evenements = [];
+      await oublierReleves(t.owner.db);
+      const { instance, deps } = await contexte();
+      await listerRendezVous(t.app.db, instance, deps);
+      expect(await ouvrir('loin')).toMatchObject({ id: 'loin', lieu: 'Lyon' });
+      await expect(ouvrir('long')).rejects.toThrow(RdvIndisponible);
+    });
+
+    it('un créneau ouvert ne gonfle pas les rendez-vous à confirmer', async () => {
+      const { instance } = await contexte();
+      const avant = await compterATrier(t.app.db, instance);
+      await ouvrir('long');
+      expect(await compterATrier(t.app.db, instance)).toBe(avant);
+      await ouvrir('proche');
+      expect(await compterATrier(t.app.db, instance)).toBe(avant + 1);
+    });
+
+    it('inconnu de l’agenda : introuvable, et rien n’est créé', async () => {
+      await expect(ouvrir('jamais-vu')).rejects.toThrow(RdvIndisponible);
+      const { rows } = await t.owner.pool.query(
+        "select 1 from rendez_vous where event_id = 'jamais-vu'",
+      );
+      expect(rows).toHaveLength(0);
+    });
   });
 
   it('reports an agenda that is not connected', async () => {

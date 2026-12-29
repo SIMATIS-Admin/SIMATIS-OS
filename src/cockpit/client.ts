@@ -5,13 +5,13 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import type { Evenement } from '../connecteurs/google/google.js';
 import { contactsParEmails } from '../crm/emails.js';
-import { contacts, rendezVous, taches } from '../crm/schema.js';
+import { contacts, taches } from '../crm/schema.js';
 import type { Database, Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
-import { decaler, estCreneau, jourDe } from '../pilotage/realisees.js';
+import { decaler, jourDe } from '../pilotage/realisees.js';
 import { indicateursDuPlan, type IndicateurVue } from '../plan-action/indicateurs.js';
 import { plansAction } from '../plan-action/schema.js';
 import { chargerPlan, planActionActif, type PlanComplet } from '../plan-action/service.js';
@@ -68,7 +68,7 @@ export type CockpitClient = {
   };
   attente: AttenteCockpit;
   // Ses rendez-vous du jour, passés compris.
-  rdv: { titre: string; debut: string; fin: string; lien: string | null }[];
+  rdv: { titre: string; debut: string; fin: string; lien: string }[];
   plan: PlanDuClient | null;
   // `date` : un instant pour un rendez-vous, un jour pour un jalon.
   dates: { genre: 'rdv' | 'jalon'; titre: string; date: string; lien: string | null }[];
@@ -96,25 +96,6 @@ function espaceNomme(titre: string, espaces: { slug: string; nom: string }[]): s
   return trouve?.slug ?? null;
 }
 
-// La liste des rendez-vous lit deux semaines : au-delà, la fiche n'existe pas encore.
-const JOURS_DES_FICHES = 15;
-
-const fichesConnues = async (db: Executor, source: Instance, ids: string[]) =>
-  new Set(
-    ids.length === 0
-      ? []
-      : (
-          await withInstance(db, source.id, (tx) =>
-            tx
-              .select({ id: rendezVous.eventId })
-              .from(rendezVous)
-              .where(
-                and(eq(rendezVous.instanceId, currentInstance), inArray(rendezVous.eventId, ids)),
-              ),
-          )
-        ).map((r) => r.id),
-  );
-
 // L'agenda du pilote porte tous ses rendez-vous : ceux du client y sont nommés, un de ses contacts y
 // est invité, ou ils ont été créés dans son espace. Un titre qui nomme un autre espace l'emporte sur
 // ses invités. Son propre agenda, s'il en a un, compte en entier.
@@ -129,7 +110,6 @@ async function agendaDuClient(
   const nommes = toutes
     .filter((i) => i.type !== 'propre')
     .map((i) => ({ slug: i.slug, nom: i.config.agenda?.nom ?? i.nom }));
-  const jour = jourDe(debut, FUSEAU);
   const lectures = [];
   for (const source of [...pilotes, client]) {
     // Un rendez-vous créé dans Mon activité peut manquer dans son agenda : il se lit dans l'OS.
@@ -147,9 +127,8 @@ async function agendaDuClient(
     ),
   );
   const partages = new Set(duPilote.map((e) => e.id));
-  const finDesFiches = zoned(decaler(jour, JOURS_DES_FICHES), '00:00', FUSEAU);
   const vus = new Set<string>();
-  const siens: { e: Evenement; lien: string | null }[] = [];
+  const siens: { e: Evenement; lien: string }[] = [];
   for (const { source, rdv, espaces } of lectures) {
     const retenus = rdv.filter((e) => {
       if (vus.has(e.id) || classerEvenement(e, prenomDuPilote(deps)).genre !== 'rdv') return false;
@@ -160,20 +139,11 @@ async function agendaDuClient(
         ? nomme === client.slug
         : e.participants.some((p) => invites.has(p.trim().toLowerCase()));
     });
-    const connus = await fichesConnues(
-      db,
-      source,
-      retenus.map((e) => e.id),
-    );
     for (const e of retenus) {
       vus.add(e.id);
-      const espace = espaces.get(e.id);
-      // Sans fiche connue, seule la liste des rendez-vous en crée une : ni au-delà de ce qu'elle lit,
-      // ni pour un créneau de plus de deux heures.
-      const ouvrable = espace ?? (connus.has(e.id) || (e.debut < finDesFiches && !estCreneau(e)));
       siens.push({
         e,
-        lien: ouvrable ? `#/${espace ?? source.slug}/fiche/rdv/${encodeURIComponent(e.id)}` : null,
+        lien: `#/${espaces.get(e.id) ?? source.slug}/fiche/rdv/${encodeURIComponent(e.id)}`,
       });
     }
   }

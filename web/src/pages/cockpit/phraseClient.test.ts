@@ -89,15 +89,6 @@ describe('la phrase du Cockpit d’un client', () => {
     });
   });
 
-  it('sans fiche à ouvrir, le rendez-vous se dit sans bouton', () => {
-    const atelier = { ...rdv('V - Alpha x Marc - Atelier'), lien: null };
-    expect(dire({ rdv: [atelier] })).toEqual({
-      titre: 'Atelier à 14 h',
-      sous: null,
-      bouton: null,
-    });
-  });
-
   it('un rendez-vous en cours dit sa fin, un rendez-vous fini se tait', () => {
     expect(dire({ rdv: [rdv('V - Alpha x Marc - Comité', '08')] }).titre).toBe(
       'Rien ne vous attend chez Mandat Alpha',
