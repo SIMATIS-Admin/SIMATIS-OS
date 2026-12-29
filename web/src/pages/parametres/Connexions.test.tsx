@@ -326,6 +326,7 @@ describe('Paramètres > Connexions', () => {
     render(<Connexions slug="simatis" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Brancher la boîte Infomaniak' }));
     expect(screen.getByText(/Rien n’est effacé chez Google/)).toBeTruthy();
+    expect(screen.getByText(/vos nouveaux mails n’arrivent plus dans l’OS/)).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText('prenom@exemple.fr'), {
       target: { value: 'marc@pilote.example' },
     });

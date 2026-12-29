@@ -552,7 +552,7 @@ function ChangerDeBoite({
         <p className="small" style={{ margin: 0 }}>
           Branchez la même adresse que chez Google. Rien n’est effacé chez Google, et vous pourrez
           revenir à Gmail tant que vous n’aurez pas cliqué sur « Passer sur Infomaniak » dans
-          Messages.
+          Messages. Enchaînez vite : entre les deux, vos nouveaux mails n’arrivent plus dans l’OS.
         </p>
         <BrancherInfomaniak slug={slug} onDone={onChange} />
       </div>
