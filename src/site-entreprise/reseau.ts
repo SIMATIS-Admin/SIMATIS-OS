@@ -17,6 +17,12 @@ export function adressePrivee(ip: string): boolean {
   const v6 = ip.toLowerCase();
   const mappee = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
   if (mappee?.[1]) return adressePrivee(mappee[1]);
+  // La même, telle qu'une URL la réécrit : ::ffff:127.0.0.1 y devient ::ffff:7f00:1.
+  const hexa = /^::ffff:([\da-f]{1,4}):([\da-f]{1,4})$/.exec(v6);
+  if (hexa) {
+    const [haut, bas] = [parseInt(hexa[1]!, 16), parseInt(hexa[2]!, 16)];
+    return adressePrivee([haut >> 8, haut & 255, bas >> 8, bas & 255].join('.'));
+  }
   if (isIP(ip) === 4) {
     const [a = 0, b = 0] = ip.split('.').map(Number);
     return (

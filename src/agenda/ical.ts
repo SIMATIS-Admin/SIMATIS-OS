@@ -94,6 +94,14 @@ function lireFichier(ics: string): ICAL.Component[] {
   return agendas;
 }
 
+// Le nom que l'agenda se donne. Lève si le fichier est illisible.
+export const nomDuFichier = (ics: string): string | null =>
+  lireFichier(ics)
+    .map((c) => texteDe(c, 'x-wr-calname') ?? texteDe(c, 'name'))
+    .find((n) => n?.trim())
+    ?.trim()
+    .slice(0, 100) ?? null;
+
 type Duree = { jours: number } | { ms: number };
 function dureeDe(e: ICAL.Component, debut: Moment): Duree {
   const fin = momentDe(e, 'dtend');

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   contacts,
   entreprises,
@@ -45,4 +45,49 @@ export async function ajouterLien(tx: Tx, rdvId: string, kind: CibleRdv, id: str
       .insert(rdvAffaires)
       .values({ ...base, opportuniteId: id })
       .onConflictDoNothing();
+}
+
+export type Ref = { id: string; nom: string };
+
+// What a meeting is linked to by hand, by meeting id.
+export async function liensDe(tx: Tx, rdvIds: string[]) {
+  const vide = {
+    contacts: new Map<string, Ref[]>(),
+    entreprises: new Map<string, Ref[]>(),
+    affaires: new Map<string, Ref[]>(),
+  };
+  if (rdvIds.length === 0) return vide;
+  const ranger = (m: Map<string, Ref[]>, rdv: string, ref: Ref) =>
+    m.set(rdv, [...(m.get(rdv) ?? []), ref]);
+  for (const l of await tx
+    .select({ rdv: rdvContacts.rendezVousId, id: contacts.id, nom: contacts.nom })
+    .from(rdvContacts)
+    .innerJoin(contacts, eq(contacts.id, rdvContacts.contactId))
+    .where(
+      and(eq(rdvContacts.instanceId, currentInstance), inArray(rdvContacts.rendezVousId, rdvIds)),
+    )
+    .orderBy(rdvContacts.createdAt))
+    ranger(vide.contacts, l.rdv, { id: l.id, nom: l.nom });
+  for (const l of await tx
+    .select({ rdv: rdvEntreprises.rendezVousId, id: entreprises.id, nom: entreprises.nom })
+    .from(rdvEntreprises)
+    .innerJoin(entreprises, eq(entreprises.id, rdvEntreprises.entrepriseId))
+    .where(
+      and(
+        eq(rdvEntreprises.instanceId, currentInstance),
+        inArray(rdvEntreprises.rendezVousId, rdvIds),
+      ),
+    )
+    .orderBy(rdvEntreprises.createdAt))
+    ranger(vide.entreprises, l.rdv, { id: l.id, nom: l.nom });
+  for (const l of await tx
+    .select({ rdv: rdvAffaires.rendezVousId, id: opportunites.id, nom: opportunites.titre })
+    .from(rdvAffaires)
+    .innerJoin(opportunites, eq(opportunites.id, rdvAffaires.opportuniteId))
+    .where(
+      and(eq(rdvAffaires.instanceId, currentInstance), inArray(rdvAffaires.rendezVousId, rdvIds)),
+    )
+    .orderBy(rdvAffaires.createdAt))
+    ranger(vide.affaires, l.rdv, { id: l.id, nom: l.nom });
+  return vide;
 }

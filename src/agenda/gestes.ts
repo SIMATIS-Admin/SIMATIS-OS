@@ -22,6 +22,7 @@ import {
 } from '../messages/redaction.js';
 import { canWriteReal } from '../propositions/service.js';
 import { agendaAJour } from './acces.js';
+import { DANS_L_OS } from './choix.js';
 import { periodeDe, ranger, suivreRdvOs } from './copie.js';
 import { pendantEcriture } from './ecritures.js';
 import {
@@ -76,7 +77,6 @@ export type GestesDeps = EcrireDeps & { lots?: Lots<Geste> };
 export type Gestes = ReturnType<typeof creerGestes>;
 
 const TROP_TARD = 'Il est trop tard pour annuler ce changement ici.';
-const DANS_L_OS = 'dans-l-os';
 
 type Visible = Pick<LigneEvenement, 'titre' | 'debut' | 'fin' | 'journee' | 'lieu' | 'description'>;
 // Ce que Marc a sous les yeux. Une réponse d'invité, elle, ne gêne pas un geste.

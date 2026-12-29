@@ -37,7 +37,7 @@ import { decaler, estCreneau, jourDe } from '../pilotage/realisees.js';
 import '../pilotage/types-propositions.js';
 import { canWriteReal, decide, propose, PropositionRefusee } from '../propositions/service.js';
 import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
-import { ajouterLien, verifierCible, type CibleRdv } from './liens-rdv.js';
+import { ajouterLien, liensDe, verifierCible, type CibleRdv } from './liens-rdv.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { reunionsWispr, sujets } from '../inbox/schema.js';
 import { classerEvenement } from './classement-rdv.js';
@@ -291,7 +291,6 @@ export async function creerRendezVousDansTx(
 }
 
 export type StatutRdv = 'a_trier' | 'rdv' | 'ignore';
-type Ref = { id: string; nom: string };
 
 // Keeps a copy of the calendar blocks (title and times) so each one can be sorted, linked and
 // opened later. The pilot's decision (statut) and links are never touched by the refresh.
@@ -353,49 +352,6 @@ async function memoriser(tx: Tx, liste: Evenement[], emailsConnus: ReadonlySet<s
       .where(and(eq(rendezVous.instanceId, currentInstance), inArray(rendezVous.id, ids)));
   }
   return lignes;
-}
-
-// What a meeting is linked to by hand, by meeting id.
-async function liensDe(tx: Tx, rdvIds: string[]) {
-  const vide = {
-    contacts: new Map<string, Ref[]>(),
-    entreprises: new Map<string, Ref[]>(),
-    affaires: new Map<string, Ref[]>(),
-  };
-  if (rdvIds.length === 0) return vide;
-  const ranger = (m: Map<string, Ref[]>, rdv: string, ref: Ref) =>
-    m.set(rdv, [...(m.get(rdv) ?? []), ref]);
-  for (const l of await tx
-    .select({ rdv: rdvContacts.rendezVousId, id: contacts.id, nom: contacts.nom })
-    .from(rdvContacts)
-    .innerJoin(contacts, eq(contacts.id, rdvContacts.contactId))
-    .where(
-      and(eq(rdvContacts.instanceId, currentInstance), inArray(rdvContacts.rendezVousId, rdvIds)),
-    )
-    .orderBy(rdvContacts.createdAt))
-    ranger(vide.contacts, l.rdv, { id: l.id, nom: l.nom });
-  for (const l of await tx
-    .select({ rdv: rdvEntreprises.rendezVousId, id: entreprises.id, nom: entreprises.nom })
-    .from(rdvEntreprises)
-    .innerJoin(entreprises, eq(entreprises.id, rdvEntreprises.entrepriseId))
-    .where(
-      and(
-        eq(rdvEntreprises.instanceId, currentInstance),
-        inArray(rdvEntreprises.rendezVousId, rdvIds),
-      ),
-    )
-    .orderBy(rdvEntreprises.createdAt))
-    ranger(vide.entreprises, l.rdv, { id: l.id, nom: l.nom });
-  for (const l of await tx
-    .select({ rdv: rdvAffaires.rendezVousId, id: opportunites.id, nom: opportunites.titre })
-    .from(rdvAffaires)
-    .innerJoin(opportunites, eq(opportunites.id, rdvAffaires.opportuniteId))
-    .where(
-      and(eq(rdvAffaires.instanceId, currentInstance), inArray(rdvAffaires.rendezVousId, rdvIds)),
-    )
-    .orderBy(rdvAffaires.createdAt))
-    ranger(vide.affaires, l.rdv, { id: l.id, nom: l.nom });
-  return vide;
 }
 
 // Réunions Wispr Flow encore à traiter dans l'Inbox qui tombent à l'heure d'un rendez-vous passé

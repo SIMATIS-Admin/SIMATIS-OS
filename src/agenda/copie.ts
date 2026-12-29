@@ -507,6 +507,8 @@ async function fraicheur(
         eq(agendas.instanceId, currentInstance),
         isNull(agendas.supprimeLe),
         eq(agendas.suivi, true),
+        // Les agendas de l'OS et ceux par lien ne dépendent pas de ce compte.
+        inArray(agendas.fournisseur, ['google', 'infomaniak']),
       ),
     )
     .orderBy(desc(agendas.principal), agendas.nom);

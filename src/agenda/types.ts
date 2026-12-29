@@ -108,6 +108,8 @@ export type SourceAgenda = {
     depuis: { repere: string | null; connus: Map<string, string> },
     periode: Periode,
   ): Promise<LectureAgenda>;
+  // La règle d'une série, quand ses dates ne la portent pas (Google).
+  regle?(agenda: string, cle: string): Promise<string | null>;
 };
 
 // L'événement à changer, tel que Marc l'a sous les yeux.

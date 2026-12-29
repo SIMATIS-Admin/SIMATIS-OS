@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { titreVisio } from './nomenclature.js';
+import { lireTitre, titreVisio } from './nomenclature.js';
 
 describe('titreVisio', () => {
   const base = { entreprise: 'Atelier Fictif', hote: 'Simatis' };
@@ -26,4 +26,24 @@ describe('titreVisio', () => {
   it('refuse une entreprise vide', () => {
     expect(() => titreVisio({ ...base, entreprise: '   ' })).toThrow();
   });
+});
+
+describe('Lire un titre d’agenda', () => {
+  it.each([
+    ['V - Acme x Marc - Point d’étape', { client: 'Acme', motif: 'Point d’étape' }],
+    ['P - Bois Fictif x SIMATIS', { client: 'Bois Fictif', motif: null }],
+    ['v -  Acme & Fils  X Marc -  Un - deux ', { client: 'Acme & Fils', motif: 'Un - deux' }],
+    [
+      titreVisio({ entreprise: 'Acme', hote: 'Marc', motif: null }),
+      { client: 'Acme', motif: null },
+    ],
+  ])('%s', (titre, lu) => {
+    expect(lireTitre(titre)).toEqual(lu);
+  });
+  it.each(['Dentiste', 'B - Marc', 'V - Marc', 'Rexel - Point', 'V - x Marc'])(
+    '%s : pas un rendez-vous client',
+    (titre) => {
+      expect(lireTitre(titre)).toBeNull();
+    },
+  );
 });

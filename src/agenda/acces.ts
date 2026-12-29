@@ -15,6 +15,7 @@ import { DavError } from './dav.js';
 import { rendezVous } from '../crm/schema.js';
 import { PARIS } from './fuseau.js';
 import { sourceGoogle } from './google.js';
+import { releverLocaux, type Telecharger } from './lien.js';
 import { PanneAgenda, raisonDe } from './panne.js';
 import { agendaEvenements, agendas } from './schema.js';
 import type { AgendaOuvert } from './types.js';
@@ -34,7 +35,14 @@ export type AccesAgenda = {
   secretsDir: string;
   fetch?: FetchLike | undefined;
   ouvrir?: OuvrirAgenda;
+  telecharger?: Telecharger | undefined;
 };
+export const accesDe = ({ secretsDir, fetch, ouvrir, telecharger }: AccesAgenda): AccesAgenda => ({
+  secretsDir,
+  fetch,
+  telecharger,
+  ...(ouvrir ? { ouvrir } : {}),
+});
 // `erreur` à côté de « ok » : le dernier relevé a échoué, mais la copie est assez récente pour servir.
 export type EtatAgenda =
   | { etat: 'non_configure' }
@@ -262,6 +270,11 @@ export async function tournerAgendas(
   maintenant = new Date(),
 ): Promise<void> {
   for (const instance of await listInstances(db)) {
+    try {
+      await releverLocaux(db, instance, { telecharger: deps.telecharger, maintenant });
+    } catch (erreur) {
+      signaler(erreur, instance.slug);
+    }
     try {
       const c = await withInstance(db, instance.id, connexionAgenda);
       if (c && age(c.derniereSynchro, maintenant) > RYTHME - MINUTE / 2)

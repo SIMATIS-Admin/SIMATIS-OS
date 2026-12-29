@@ -28,6 +28,8 @@ describe('adresses privées', () => {
       'fd12:3456::1',
       '::ffff:127.0.0.1',
       '::ffff:10.0.0.1',
+      '::ffff:7f00:1',
+      '::ffff:a9fe:a9fe',
     ])
       expect(adressePrivee(ip), ip).toBe(true);
     for (const ip of [
@@ -36,6 +38,7 @@ describe('adresses privées', () => {
       '172.32.0.1',
       '2606:2800:220:1::1',
       '::ffff:8.8.8.8',
+      '::ffff:808:808',
     ])
       expect(adressePrivee(ip), ip).toBe(false);
   });
