@@ -5257,6 +5257,54 @@ export const annulerSemaine = (slug: string, lundi: string, taches: DateDAvant[]
   sendJson<SemaineCockpit>('POST', cockpitSemaine(slug, '/annuler'), { lundi, taches });
 // --- Fin du bloc Cockpit : semaine à planifier ---
 
+// --- Cockpit d'un client (src/cockpit/client.ts) ---
+export type ActionDuPlan = {
+  id: string;
+  ref: string;
+  titre: string;
+  fin: string | null;
+  // Jours de retard, 0 si elle est à l'heure.
+  retard: number;
+  bloquee: boolean;
+  // Qui la tient ; `prenom` seulement s'il a une fiche.
+  qui: { nom: string; prenom: string | null; camp: 'pilote' | 'client' | 'autre' } | null;
+};
+export type CockpitClient = {
+  agenda: JourCockpit['agenda'];
+  selection: Pick<SelectionCockpit, 'candidats' | 'relances' | 'reporterAu'> & { enCours: null };
+  attente: AttenteCockpit;
+  // Sans lien, la fiche n'existe pas encore dans l'OS.
+  rdv: { titre: string; debut: string; fin: string; lien: string | null }[];
+  // Le plan d'action validé, s'il y en a un.
+  plan: {
+    id: string;
+    faites: number;
+    total: number;
+    retards: number;
+    actions: ActionDuPlan[];
+    indicateurs: {
+      id: string;
+      libelle: string;
+      valeur: number;
+      unite: UniteIndicateur;
+      cible: number | null;
+      progression: number | null;
+    }[];
+  } | null;
+  // `date` : un instant pour un rendez-vous, un jour pour un jalon.
+  dates: { genre: 'rdv' | 'jalon'; titre: string; date: string; lien: string | null }[];
+};
+const cockpitClient = (slug: string, suite = '') => inst(slug, `cockpit/client${suite}`);
+export const fetchCockpitClient = (slug: string) => getJson<CockpitClient>(cockpitClient(slug));
+// Les trois suivantes ne changent que l'OS, jamais le CRM.
+export const reporterChezClient = (slug: string, au: string, taches: string[]) =>
+  sendJson('POST', cockpitClient(slug, '/reporter'), { au, taches });
+export const annulerReportChezClient = (slug: string, taches: DateDAvant[]) =>
+  sendJson('POST', cockpitClient(slug, '/reporter/annuler'), { taches });
+export const changerDureeChezClient = (slug: string, id: string, minutes: number) =>
+  sendJson('POST', cockpitClient(slug, '/duree'), { id, minutes });
+// --- Fin du bloc Cockpit d'un client ---
+
 // --- Cockpit : réglages de l'objectif (routes de src/cockpit/routes.ts) ---
 // Miroir de ObjectifActivite (src/cockpit/objectif.ts). Les taux sont des fractions (0,2 = 20 %).
 export type ObjectifCockpit = {

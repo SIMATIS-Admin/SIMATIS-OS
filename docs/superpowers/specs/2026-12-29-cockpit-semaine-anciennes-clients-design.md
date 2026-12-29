@@ -58,7 +58,7 @@ Même en-tête, une phrase et un bouton, à la place de l'ancien écran, pour un
 
 **À gauche**
 
-- « Plan d'action », s'il y en a un de validé : les actions en retard d'abord, puis celles en cours ou à venir dans le mois, cinq au plus. Chacune dit qui la tient et sa date, ou ses jours de retard. « Relancer <prénom> » si elle est tenue par quelqu'un du client, « Ouvrir » sinon. « Voir le plan » mène au plan.
+- « Plan d'action », s'il y en a un de validé : les actions en retard d'abord, puis celles en cours ou à venir dans le mois, cinq au plus. Chacune dit qui la tient et sa date, ou ses jours de retard. « Relancer <prénom> » si elle est tenue par quelqu'un du client et qu'elle est en retard ou bloquée, « Ouvrir » sinon. « Voir le plan » mène au plan.
 - « À valider » : les lots de cet espace, par la même règle que dans Mon activité.
 - « À faire vous-même » : les tâches de cet espace, avec leur case et leur lien.
 
@@ -67,7 +67,9 @@ Même en-tête, une phrase et un bouton, à la place de l'ancien écran, pour un
 - « Depuis le début du mandat » : actions terminées, et jusqu'à trois indicateurs du plan avec leur jauge.
 - « Prochaines dates » : rendez-vous et jalons, quatre au plus.
 
-« Plus » garde tout ce qu'offrait l'écran : État commercial, Relances, Activité récente, Prospection du jour, Enregistrements.
+« Plus » garde tout ce qu'offrait l'écran : État commercial, Relances, Activité récente, Prospection du jour, Enregistrements, et les contacts qui ont répondu. Les relances du client se déroulent une à une dans son espace, comme dans Mon activité.
+
+Ses rendez-vous viennent de l'agenda du pilote : son nom y figure, un de ses contacts y est invité, ou ils ont été créés dans son espace. Un titre qui nomme un autre client l'emporte sur ses invités, et un nom plus long (« Alpha Conseil ») n'est pas « Alpha ». Un rendez-vous dont l'OS n'a pas encore la fiche (au-delà de deux semaines, ou plus de deux heures) se lit sans lien. Une démonstration ne voit que son propre agenda.
 
 **« Relancer <prénom> »** ouvre un message prêt, écrit par l'OS et modifiable, à copier. L'OS n'envoie rien.
 

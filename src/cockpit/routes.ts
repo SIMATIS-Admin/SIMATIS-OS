@@ -7,6 +7,7 @@ import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug, perimetre } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { annulerAnciennes, deciderAnciennes, tachesAnciennes } from './anciennes-service.js';
+import { cockpitDuClient, reporterChezLeClient } from './client.js';
 import { brouillonMission, confierMission, missionsDuPerimetre } from './mission.js';
 import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
 import {
@@ -19,6 +20,7 @@ import {
 import {
   annulerReport,
   changerDuree,
+  changerTaches,
   choisirMandat,
   CLES_SEANCE,
   CockpitRefuse,
@@ -28,6 +30,7 @@ import {
   lireObjectif,
   marquerSeance,
   mettreEnCours,
+  rendreDates,
   reorganiser,
   reporterTaches,
   type CockpitDeps,
@@ -250,6 +253,60 @@ export function registerCockpitRoutes(
         instance,
         p.data.jour,
         annulerReport(db, instance, cockpitDeps, p.data, horloge()),
+      );
+    }),
+  );
+
+  // Le Cockpit d'un client. Ses gestes ne changent que l'OS, et que cet espace.
+  const surClient =
+    (action: (instance: Instance, request: FastifyRequest<Rt>, reply: FastifyReply) => unknown) =>
+    async (request: FastifyRequest<Rt>, reply: FastifyReply) => {
+      const instance = await getInstanceBySlug(db, request.params.slug);
+      if (!instance || instance.type === 'propre')
+        return reply.code(404).send({ error: 'Instance inconnue' });
+      try {
+        return await Promise.resolve(action(instance, request, reply));
+      } catch (e) {
+        if (e instanceof CockpitRefuse) return reply.code(400).send({ error: e.message });
+        throw e;
+      }
+    };
+  const fait = async (ecriture: Promise<void>) => {
+    await ecriture;
+    return { ok: true };
+  };
+  app.get<Rt>(
+    '/api/i/:slug/cockpit/client',
+    surClient((client) => cockpitDuClient(db, client, cockpitDeps, horloge())),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/client/reporter',
+    surClient((client, request, reply) => {
+      const p = z
+        .object({ au: zJour, taches: z.array(z.uuid()).min(1).max(500) })
+        .safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return fait(reporterChezLeClient(db, client, cockpitDeps, p.data));
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/client/reporter/annuler',
+    surClient((client, request, reply) => {
+      const p = z.object({ taches: zAvant }).safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return fait(rendreDates(db, client, cockpitDeps, p.data.taches));
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/client/duree',
+    surClient((client, request, reply) => {
+      const p = z.object({ id: z.uuid(), minutes: zMinutes }).safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      const { id, minutes } = p.data;
+      return fait(
+        changerTaches(db, client, cockpitDeps, [
+          { slug: client.slug, id, patch: { dureeMinutes: minutes } },
+        ]),
       );
     }),
   );

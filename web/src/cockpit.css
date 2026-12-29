@@ -63,159 +63,6 @@
 .side .later-btn {
   color: #b5cbe2;
 }
-.brief-focus {
-  max-width: 1180px;
-  margin: 0 auto;
-}
-.brief-bonjour {
-  margin: 14px 0 26px;
-}
-.brief-bonjour h2 {
-  font-size: clamp(25px, 3vw, 36px);
-  letter-spacing: -0.04em;
-  margin: 8px 0;
-  line-height: 1.2;
-}
-.brief-bonjour p {
-  color: var(--ink-2);
-}
-.brief-bonjour .brief-date {
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  font-size: 12px;
-}
-.brief-date {
-  margin: 8px 0 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.brief-priorite {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 12px 24px;
-  background: #e5f3ef;
-  border-radius: 16px;
-  padding: 24px 28px;
-}
-.brief-eyebrow {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: #236554;
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  font-weight: 600;
-}
-.brief-eyebrow svg {
-  width: 18px;
-  height: 18px;
-}
-.brief-priorite h2 {
-  font-size: clamp(20px, 2vw, 24px);
-  letter-spacing: -0.02em;
-  margin: 0 0 8px;
-}
-.brief-priorite p {
-  color: #365a50;
-  max-width: 660px;
-  margin: 0;
-}
-.brief-priorite .btn {
-  padding: 10px 16px;
-  white-space: normal;
-  text-decoration: none;
-}
-.brief-avancee {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 24px;
-  padding: 24px 0;
-}
-.brief-avancee h2 {
-  font-size: 17px;
-  margin-bottom: 5px;
-}
-.brief-avancee p {
-  color: var(--ink-2);
-  font-size: 14px;
-  margin: 0;
-}
-.brief-progression {
-  grid-column: 1 / -1;
-  width: 100%;
-  display: grid;
-  gap: 5px;
-  font-size: 13px;
-}
-.brief-progression small {
-  color: var(--ink-2);
-  font-size: 11px;
-}
-.brief-progression progress {
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  border: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #dce8e4;
-  accent-color: #26816c;
-}
-.brief-progression progress::-webkit-progress-bar {
-  background: #dce8e4;
-}
-.brief-progression progress::-webkit-progress-value {
-  background: #26816c;
-  border-radius: 8px;
-}
-.brief-progression progress::-moz-progress-bar {
-  background: #26816c;
-}
-.brief-reperes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin-top: 16px;
-}
-.brief-reperes .kpi .l {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.brief-reperes .kpi .l svg {
-  width: 17px;
-  height: 17px;
-  color: var(--teal);
-}
-.brief-reperes .kpi {
-  display: flex;
-  flex-direction: column;
-  min-height: 132px;
-  padding: 18px;
-  box-shadow: none;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
-}
-.brief-reperes .kpi:hover {
-  border-color: #9fc9c2;
-  background: var(--surface-hover);
-}
-.brief-reperes .kpi .v {
-  margin-top: auto;
-  font-size: 28px;
-  line-height: 1.1;
-}
-.brief-details {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
-}
 .brief-historique summary {
   cursor: pointer;
   padding: 15px 18px;
@@ -238,9 +85,6 @@
 }
 .brief-historique .activ-row {
   border-bottom: 0;
-}
-.brief-erreur {
-  color: var(--red);
 }
 .inbox-sereine {
   padding: 24px 12px;
@@ -273,31 +117,8 @@
   }
 }
 @media (max-width: 820px) {
-  .brief-priorite {
-    padding: 24px;
-  }
   .brief-historique .activ {
     grid-template-columns: 1fr;
-  }
-}
-@media (max-width: 540px) {
-  .brief-avancee {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-  }
-  .brief-progression {
-    width: 100%;
-  }
-  .brief-reperes {
-    grid-template-columns: 1fr;
-  }
-  .brief-priorite {
-    grid-template-columns: 1fr;
-    padding: 18px;
-  }
-  .brief-bonjour {
-    margin-top: 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -345,13 +166,6 @@
   gap: 8px;
   padding: 2px 0 4px;
 }
-.cockpit-date {
-  margin: 0;
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.035em;
-}
 .cockpit-intro p {
   margin: 0;
   color: var(--ink-2);
@@ -397,147 +211,12 @@
   min-width: 76px;
   background: var(--surface-raised);
 }
-.cockpit .brief-focus {
-  max-width: none;
-}
-.cockpit .brief-priorite {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 0;
-  padding: 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--white);
-  color: var(--ink);
-}
-.brief-agenda-icone {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--blue-bg);
-  color: var(--navy);
-}
-.brief-agenda-icone svg {
-  width: 16px;
-  height: 16px;
-}
-.cockpit .brief-priorite p {
-  margin: 0;
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.cockpit .brief-priorite .small {
-  display: block;
-  margin-top: 2px;
-  color: var(--ink-2);
-}
-.main .cockpit .brief-priorite .btn {
-  background: var(--navy);
-  border-color: var(--navy);
-  color: var(--white);
-  white-space: normal;
-}
-.main .cockpit .brief-priorite .btn:hover {
-  background: var(--navy-3);
-  border-color: var(--navy-3);
-}
-.cockpit .brief-reperes-titre {
-  margin: 12px 0 8px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.cockpit .brief-reperes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 0;
-  margin: 0;
-  padding: 8px 0;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--white);
-}
-.brief-repere {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  min-width: 0;
-  padding: 10px 20px;
-  color: var(--navy);
-  text-decoration: none;
-  transition: background 160ms ease;
-}
-.brief-repere + .brief-repere {
-  border-left: 1px solid var(--line-2);
-}
-.brief-repere:hover {
-  background: var(--surface-hover);
-}
-.brief-repere .v {
-  font: 600 22px/1.1 var(--f-body);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.035em;
-}
-.brief-repere .l {
-  color: var(--ink-2);
-  font-size: 13px;
-}
-.brief-repere.alerte .v {
-  color: var(--amber);
-}
 .cockpit .brief-intermede {
   display: grid;
   gap: 16px;
   margin-top: 16px;
 }
-/* Blocs du cockpit : en-tête du brief d'un mandat, cap du mois, temps par espace. */
-.cockpit-jour {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  width: 100%;
-  max-width: 1240px;
-  margin-inline: auto;
-}
-.cockpit-jour .alert {
-  margin: 0;
-  font-size: 14px;
-}
-.cockpit-jour-entete {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
-}
-.cockpit-jour-titre {
-  flex: 1 1 280px;
-  min-width: 0;
-}
-.cockpit-jour-titre .cockpit-date {
-  font-size: 24px;
-  line-height: 1.15;
-}
-.cockpit-jour-titre .cockpit-date::first-letter {
-  text-transform: uppercase;
-}
-.cockpit-jour-titre p {
-  margin: 2px 0 0;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-.cockpit-jour-entete label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink-2);
-  font-size: 13px;
-}
+/* Blocs du cockpit : cap du mois, temps par espace. */
 .cockpit-jour-bilan {
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -551,9 +230,6 @@
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-}
-.cockpit-jour .nowrap {
-  white-space: nowrap;
 }
 .cockpit-jour-etiquettes {
   display: flex;
@@ -966,14 +642,6 @@
   background: var(--surface-raised);
   font-size: 13px;
 }
-.cockpit .brief-details {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
-}
-.cockpit .brief-intermede + .brief-details {
-  margin-top: 24px;
-}
 .cockpit .brief-historique summary {
   display: flex;
   align-items: center;
@@ -1010,20 +678,9 @@
     grid-row: 2;
   }
 }
-@media (max-width: 820px) {
-  .cockpit-date {
-    font-size: 27px;
-  }
-  .cockpit .brief-priorite {
-    padding: 22px;
-  }
-}
 @media (max-width: 620px) {
   .cockpit {
     gap: 18px;
-  }
-  .cockpit-date {
-    font-size: 25px;
   }
   .cockpit-raccourcis,
   .cockpit-commercial-surface {
@@ -1033,41 +690,6 @@
   .cockpit-raccourcis .cockpit-bandeau {
     padding: 14px 16px;
     min-height: 78px;
-  }
-  .cockpit .brief-priorite {
-    grid-template-columns: 38px minmax(0, 1fr);
-    padding: 20px;
-    gap: 16px 12px;
-  }
-  .brief-agenda-icone {
-    width: 38px;
-    height: 38px;
-  }
-  .cockpit .brief-priorite p {
-    font-size: 18px;
-  }
-  .cockpit .brief-priorite .btn {
-    grid-column: 1 / -1;
-    justify-self: stretch;
-  }
-  .cockpit .brief-reperes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 0;
-  }
-  .brief-repere {
-    padding: 20px;
-  }
-  .brief-repere .v {
-    font-size: 28px;
-  }
-  .brief-repere:nth-child(odd) {
-    border-left: 0;
-  }
-  .brief-repere:nth-child(n + 3) {
-    border-top: 1px solid var(--line-2);
-  }
-  .brief-repere .l {
-    font-size: 13px;
   }
   .cockpit-commercial-indicateur,
   .main .cockpit .aide-relance > .panel-b {
@@ -1099,7 +721,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .brief-repere,
   .cockpit-commercial-indicateur {
     transition: none;
   }
@@ -1133,51 +754,6 @@
 .cockpit-mission-formulaire textarea {
   resize: vertical;
 }
-/* Cockpit d'un mandat : les signaux de l'en-tête et les onglets du bas. */
-.cockpit-signaux {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.cockpit-signaux:empty {
-  display: none;
-}
-.main .cockpit-signal {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 6px 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--white);
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  text-decoration: none;
-  cursor: pointer;
-  transition: border-color 0.15s ease;
-}
-.cockpit-signal svg {
-  width: 16px;
-  height: 16px;
-  color: var(--ink-2);
-}
-.main .cockpit-signal:hover {
-  border-color: var(--ink-3);
-}
-.main .cockpit-signal.attention {
-  background: var(--amber-bg);
-  border-color: #f0d9a8;
-  color: #6b4705;
-}
-.cockpit-signal.attention svg {
-  color: currentColor;
-}
-.cockpit-signal strong {
-  font-weight: 600;
-}
 .cockpit-jour-replie.debord summary {
   color: var(--amber);
 }
@@ -1209,79 +785,4 @@
 .cockpit-cap-vide-titre {
   font-size: 15px;
   font-weight: 600;
-}
-.cockpit-onglets {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--white);
-  min-width: 0;
-}
-.cockpit-onglets-liste {
-  display: flex;
-  gap: 4px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-}
-.main .cockpit-onglets-liste button {
-  margin-bottom: -1px;
-  padding: 15px 12px 13px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.main .cockpit-onglets-liste button[aria-selected='true'] {
-  color: var(--ink);
-  border-bottom-color: var(--teal);
-}
-.main .cockpit-onglets-liste button:hover {
-  color: var(--ink);
-}
-.cockpit-onglets-liste button:focus-visible,
-.cockpit-onglets-panneau:focus-visible {
-  outline: 2px solid var(--navy-3);
-  outline-offset: -2px;
-}
-.cockpit-onglets-panneau {
-  padding: 18px;
-  min-width: 0;
-}
-.cockpit-onglets-panneau > .cockpit-jour-temps-tete,
-.cockpit-onglets-panneau .panel-h {
-  margin-top: 0;
-}
-.cockpit-onglets-panneau .aide-relance {
-  border: 0;
-}
-.cockpit-onglets-panneau .brief-historique .panel-h {
-  padding: 0 0 12px;
-}
-.cockpit-onglets-panneau .brief-historique .panel-b {
-  padding: 0;
-}
-@media (max-width: 620px) {
-  .cockpit-jour-entete {
-    align-items: flex-start;
-  }
-  .cockpit-signaux {
-    justify-content: flex-start;
-  }
-  .cockpit-onglets-panneau {
-    padding: 14px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cockpit-signal {
-    transition: none;
-  }
-}
-/* Cockpit d'un mandat : le brief prend toute la largeur (ses marges auto le rétréciraient). */
-.cockpit-jour > .brief-focus {
-  width: 100%;
 }

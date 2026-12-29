@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ActiviteRecente, Brief } from './Brief.js';
+import { ActiviteRecente } from './Brief.js';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
@@ -46,28 +46,6 @@ describe('pilot screens', () => {
     vi.unstubAllGlobals();
   });
 
-  it('brief: counters only, linking to the tasks screen, with today meetings', async () => {
-    const { container } = render(<Brief slug="simatis" />);
-    const retard = (await screen.findByText('En retard')).closest('a');
-    expect(retard?.getAttribute('href')).toBe('#/simatis/taches');
-    expect(retard?.textContent).toContain('4');
-    const jour = screen.getByText('Tâches du jour').closest('a');
-    expect(jour?.getAttribute('href')).toBe('#/simatis/taches');
-    expect(jour?.textContent).toContain('6');
-    expect(screen.getByText('Rendez-vous').closest('a')?.textContent).toContain('1');
-    // No task list nor "mark done" any more: that is the Tâches screen's job.
-    expect(screen.queryByText('Marquer fait')).toBeNull();
-    expect(container.querySelectorAll('.vq-filter')).toHaveLength(0);
-  });
-
-  it('brief: leaves overdue tasks to the action sequence and shows no duplicate progress', async () => {
-    render(<Brief slug="simatis" />);
-    const appointment = await screen.findByRole('region', { name: 'Prochain rendez-vous' });
-    expect(within(appointment).queryByText(/tâches/)).toBeNull();
-    expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(calls.every((c) => c.method === 'GET')).toBe(true);
-  });
-
   it('brief: activity with tasks done and meetings held per period', async () => {
     render(<ActiviteRecente slug="simatis" />);
     await screen.findByText('30 derniers jours');
@@ -76,78 +54,5 @@ describe('pilot screens', () => {
     expect(screen.getByText('Dernier jour ouvré').closest('.activ-row')?.textContent).toContain(
       '1 RDV tenu',
     );
-  });
-
-  it('brief: no meetings-held count when the agenda is not connected', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({ ...brief, rdv: [], rdvEtat: 'non_configure', rdvTenus: null }),
-          ),
-        ),
-      ),
-    );
-    render(<Brief slug="simatis" />);
-    expect(await screen.findByText('Agenda non connecté')).toBeTruthy();
-    expect(screen.queryByText(/RDV tenu/)).toBeNull();
-  });
-  it('brief: offers the next timed meeting, ignoring holidays and finished events', async () => {
-    const now = Date.now();
-    const meeting = (titre: string, offset: number, journee = false) => ({
-      titre,
-      debut: new Date(now + offset).toISOString(),
-      fin: new Date(now + offset + 1000).toISOString(),
-      journee,
-      lieu: null,
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({
-              ...brief,
-              aFaire: { retard: 0, jour: compte(0) },
-              rdv: [
-                meeting('Congé', 5000, true),
-                meeting('Terminé', -5000),
-                meeting('Plus tard', 90000),
-                meeting('Prochain échange', 60000),
-              ],
-            }),
-          ),
-        ),
-      ),
-    );
-    render(<Brief slug="simatis" />);
-    const appointment = await screen.findByRole('region', { name: 'Prochain rendez-vous' });
-    expect(within(appointment).getByText(/Prochain échange/)).toBeTruthy();
-    expect(within(appointment).queryByText(/Congé|Terminé|Plus tard/)).toBeNull();
-    expect(screen.queryByRole('progressbar')).toBeNull();
-  });
-
-  it('brief: keeps the agenda entry point when the calendar is not connected', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({
-              ...brief,
-              aFaire: { retard: 0, jour: compte(0) },
-              rdv: [],
-              rdvEtat: 'non_configure',
-            }),
-          ),
-        ),
-      ),
-    );
-    render(<Brief slug="simatis" />);
-    expect(
-      (await screen.findByRole('link', { name: 'Ouvrir mon agenda' })).getAttribute('href'),
-    ).toBe('#/simatis/agenda');
-    expect(screen.getByText('Agenda non connecté')).toBeTruthy();
   });
 });

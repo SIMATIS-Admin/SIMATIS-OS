@@ -235,10 +235,7 @@ export function App() {
   const current = instances.find((i) => i.slug === route.slug) ?? instances[0];
   if (!current) return null;
   const view = route.view;
-  const enchainer =
-    view === 'cockpit' && current.type === 'propre' && route.kind === 'enchainer'
-      ? route.id
-      : undefined;
+  const enchainer = view === 'cockpit' && route.kind === 'enchainer' ? route.id : undefined;
   const conversation = view === 'messages' && route.kind === 'mail' ? route.id : undefined;
   const entree = view === 'messages' && route.kind === 'entree' ? route.id : undefined;
   const ongletMessages = conversation
@@ -276,6 +273,7 @@ export function App() {
           <Cockpit
             key={current.slug}
             slug={current.slug}
+            nom={current.nom}
             propre={current.type === 'propre'}
             enchainer={enchainer}
             trier={current.type === 'propre' && route.kind === 'trier'}

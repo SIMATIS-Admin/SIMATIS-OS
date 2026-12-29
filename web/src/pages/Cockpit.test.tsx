@@ -1,322 +1,99 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Aujourdhui } from './cockpit/Aujourdhui.js';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Client } from './cockpit/Client.js';
+import type { Enchainer } from './cockpit/Enchainer.js';
 
 const api = vi.hoisted(() => ({
-  fetchCompteurInbox: vi.fn(),
+  fetchCockpitClient: vi.fn(),
   fetchCompteurRdv: vi.fn(),
+  fetchJourCockpit: vi.fn(),
   fetchPipeline: vi.fn(),
-  fetchIndicateursSalesnav: vi.fn(),
 }));
 vi.mock('../api.js', () => api);
-vi.mock('../visio/Enregistrements.js', () => ({
-  Enregistrements: ({ slug }: { slug: string }) => <p>Enregistrements de {slug}</p>,
-}));
-// L'écran factice rend ce que le cockpit lui confie.
+// Les écrans factices rendent ce que le cockpit leur confie.
+type Confie = Omit<Parameters<typeof Client>[0], 'nom'>;
+const confie = ({ dansBoite, aConfirmer, rubriques }: Confie) => (
+  <>
+    <p>3 entrées {dansBoite}</p>
+    <p>{aConfirmer} à confirmer</p>
+    <ul aria-label="Rubriques">
+      {rubriques.map((r) => (
+        <li key={r.id}>{r.titre}</li>
+      ))}
+    </ul>
+  </>
+);
 vi.mock('./cockpit/Aujourdhui.js', () => ({
-  Aujourdhui: ({ slug, dansBoite, aConfirmer, rubriques }: Parameters<typeof Aujourdhui>[0]) => (
+  Aujourdhui: (p: Confie) => (
     <>
-      <p>Aujourd’hui de {slug}</p>
-      <p>3 entrées {dansBoite}</p>
-      <p>{aConfirmer} à confirmer</p>
-      <ul aria-label="Rubriques">
-        {rubriques.map((r) => (
-          <li key={r.id}>{r.titre}</li>
-        ))}
-      </ul>
+      <p>Aujourd’hui de {p.slug}</p>
+      {confie(p)}
     </>
   ),
 }));
-vi.mock('./AideRelance.js', () => ({
-  AideRelance: ({ slug }: { slug: string }) => <p>Aide à la relance de {slug}</p>,
+vi.mock('./cockpit/Client.js', () => ({
+  Client: ({ nom, ...p }: Parameters<typeof Client>[0]) => (
+    <>
+      <p>
+        Cockpit de {nom} ({p.slug})
+      </p>
+      {confie(p)}
+    </>
+  ),
 }));
-vi.mock('./Brief.js', () => ({
-  Brief: ({ slug }: { slug: string }) => <p>Brief de {slug}</p>,
-  ActiviteRecente: ({ slug }: { slug: string }) => <p>Activité de {slug}</p>,
-}));
-vi.mock('./Prospection.js', () => ({
-  PanneauProspection: ({ slug }: { slug: string }) => <p>Prospection de {slug}</p>,
+vi.mock('./cockpit/Enchainer.js', () => ({
+  Enchainer: ({ slug, lot, lire }: Parameters<typeof Enchainer>[0]) => {
+    void lire(slug, '2027-01-12');
+    return (
+      <p>
+        Relances {lot} de {slug}
+      </p>
+    );
+  },
 }));
 
-import { EssentielContext } from '../shell/essentiel.js';
 import { Cockpit } from './Cockpit.js';
 
-const essentiel = () =>
-  render(
-    <EssentielContext.Provider value>
-      <Cockpit slug="demo" />
-    </EssentielContext.Provider>,
-  );
-const compteurs = (demandes = 0) => ({
-  demande_envoyee: demandes,
-  demande_recue: 0,
-  message_envoye: 0,
-  reponse_recue: 0,
-});
-const indicateurs = (jour = 0, semaine = 0) => ({
-  jour: compteurs(jour),
-  semaine: compteurs(semaine),
-  quotaJour: 8,
-  restantAujourdhui: 8,
-  pause: false,
-});
-const ligne = () => screen.findByRole('link', { name: 'Activité Prospection du jour' });
-const pastilleInbox = (nom: RegExp | string = /Inbox/) =>
-  screen.findByRole('button', { name: nom });
+const RUBRIQUES = [
+  'État commercial',
+  'Relances',
+  'Activité récente',
+  'Prospection du jour',
+  'Enregistrements',
+];
 
 describe('Cockpit', () => {
-  beforeEach(() => {
-    location.hash = '';
-    api.fetchCompteurRdv.mockResolvedValue(0);
-    api.fetchIndicateursSalesnav.mockRejectedValue(new Error('indisponible'));
-    api.fetchPipeline.mockResolvedValue({
-      etapes: [
-        { id: 'detection', label: 'Détection' },
-        { id: 'prospection', label: 'Prospection' },
-        { id: 'qualification', label: 'Qualification' },
-      ],
-      inactiviteJours: 14,
-      opportunites: [],
-    });
-  });
   afterEach(() => {
     cleanup();
     vi.resetAllMocks();
   });
 
-  it("résume l'Inbox en une pastille, sans l'afficher", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(3);
-    render(<Cockpit slug="simatis" />);
-    expect((await pastilleInbox('Inbox 3 à traiter')).classList.contains('attention')).toBe(true);
-  });
+  it.each([
+    ['Mon activité', { slug: 'simatis', propre: true }, 'Aujourd’hui de simatis'],
+    ['un client', { slug: 'mandat-a', nom: 'Mandat Alpha' }, 'Cockpit de Mandat Alpha (mandat-a)'],
+  ])(
+    'confie à l’écran de %s les rendez-vous à confirmer et les cinq rubriques',
+    async (_, props, titre) => {
+      api.fetchCompteurRdv.mockResolvedValue(2);
+      render(<Cockpit {...props} />);
+      expect(await screen.findByText('2 à confirmer')).toBeTruthy();
+      expect(screen.getByText(titre)).toBeTruthy();
+      expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(RUBRIQUES);
+      expect(screen.getByText('3 entrées dans l’Inbox')).toBeTruthy();
+      // Rien de tout cela ne se charge avant d'être ouvert.
+      expect(api.fetchPipeline).not.toHaveBeenCalled();
+    },
+  );
 
-  it("annonce le compteur de l'Inbox aux lecteurs d'écran avec son nom, d'un seul bloc", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(3);
-    render(<Cockpit slug="simatis" />);
-    await screen.findByText('3 à traiter');
-    const annonce = screen.getByRole('status');
-    expect(annonce.getAttribute('aria-atomic')).toBe('true');
-    expect(annonce.textContent).toContain('Inbox');
-    expect(annonce.textContent).toContain('3 à traiter');
-  });
-
-  it("confie à l'écran de Mon activité les rendez-vous à confirmer et les rubriques", async () => {
-    api.fetchCompteurRdv.mockResolvedValue(2);
-    render(<Cockpit slug="simatis" propre />);
-    expect(await screen.findByText('2 à confirmer')).toBeTruthy();
-    expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual([
-      'Relances',
-      'Activité récente',
-      'Prospection du jour',
-      'Enregistrements',
-      'État commercial',
-    ]);
-    // Rien de tout cela ne se charge avant d'être ouvert.
-    expect(screen.queryByRole('tablist')).toBeNull();
-    expect(api.fetchPipeline).not.toHaveBeenCalled();
-    // Son Inbox se lit avec le jour : un second compte pourrait dire autre chose.
-    expect(screen.getByText('3 entrées dans l’Inbox')).toBeTruthy();
-    expect(api.fetchCompteurInbox).not.toHaveBeenCalled();
-  });
-
-  it("un mandat ouvre son Inbox d'un clic", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(3);
-    render(<Cockpit slug="mandat-a" />);
-    fireEvent.click(await pastilleInbox('Inbox 3 à traiter'));
-    expect(location.hash).toBe('#/mandat-a/messages/onglet/inbox');
-  });
-
-  it('un mandat ne compte pas les rendez-vous à confirmer et ne planifie pas la semaine', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    render(<Cockpit slug="mandat-a" />);
-    await pastilleInbox();
-    expect(api.fetchCompteurRdv).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Planifier la semaine' })).toBeNull();
-  });
-
-  it("garde le cockpit d'un mandat sans programme du jour, avec son brief et ses onglets", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    render(<Cockpit slug="mandat-a" />);
-    expect(screen.queryByText(/Journée de/)).toBeNull();
-    expect(screen.getByText('Brief de mandat-a')).toBeTruthy();
-    expect(screen.getAllByRole('tab')).toHaveLength(4);
-    await pastilleInbox();
-  });
-
-  it("n'ouvre qu'un onglet à la fois, et change d'onglet aux flèches", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    render(<Cockpit slug="simatis" />);
-    expect(screen.getByText('Aide à la relance de simatis')).toBeTruthy();
-    expect(screen.queryByText('Enregistrements de simatis')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Enregistrements' }));
-    expect(screen.getByText('Enregistrements de simatis')).toBeTruthy();
-    expect(screen.queryByText('Aide à la relance de simatis')).toBeNull();
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Enregistrements' }), { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'Relances' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Relances' }));
-    await pastilleInbox();
-  });
-
-  it("mène à l'onglet Inbox de Messages, sans fenêtre", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(3);
-    render(<Cockpit slug="demo" />);
-    fireEvent.click(await pastilleInbox('Inbox 3 à traiter'));
-    expect(location.hash).toBe('#/demo/messages/onglet/inbox');
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it("reste discrète quand l'Inbox est vide", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    render(<Cockpit slug="simatis" />);
-    const pastille = await pastilleInbox('Inbox rien à traiter');
-    expect(pastille.classList.contains('attention')).toBe(false);
-  });
-
-  it('reste utilisable quand le compteur est indisponible', async () => {
-    api.fetchCompteurInbox.mockRejectedValue(new Error('hors ligne'));
-    render(<Cockpit slug="simatis" />);
-    fireEvent.click(await pastilleInbox());
-    expect(location.hash).toBe('#/simatis/messages/onglet/inbox');
-  });
-
-  it("affiche l'état du Radar et du Pipeline avec les alertes utiles", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    api.fetchPipeline.mockResolvedValue({
-      etapes: [
-        { id: 'detection', label: 'Détection' },
-        { id: 'prospection', label: 'Prospection' },
-        { id: 'qualification', label: 'Qualification' },
-      ],
-      inactiviteJours: 14,
-      opportunites: [
-        {
-          id: 'r1',
-          etape: 'detection',
-          clos: null,
-          tentatives: 3,
-          radar: 'sans_reponse',
-          radarEtapeManuelle: null,
-        },
-        {
-          id: 'r2',
-          etape: 'prospection',
-          clos: null,
-          tentatives: 1,
-          radar: 'repondu',
-          radarEtapeManuelle: null,
-        },
-        {
-          id: 'p1',
-          etape: 'qualification',
-          clos: null,
-          joursInactif: 18,
-          prochaine: { echeance: '2026-11-19', enRetard: true },
-        },
-      ],
-    });
-    render(<Cockpit slug="simatis" />);
-    const etat = await screen.findByRole('region', { name: 'État du Radar et du Pipeline' });
-    // Le cadre s'affiche avant ses liens, qui attendent le pipeline.
-    const lien = (ecran: string) =>
-      waitFor(() => {
-        const a = etat.querySelector(`a[href="#/simatis/${ecran}"]`);
-        if (!a) throw new Error(`lien ${ecran} absent`);
-        return a;
-      });
-    const radar = await lien('radar');
-    const pipeline = await lien('pipeline');
-    expect(radar.textContent).toMatch(/Radaraffaires actives2à relancer1a répondu1/);
-    expect(pipeline.textContent).toMatch(/Pipelineaffaire ouverte1inactive1action en retard1/);
-  });
-
-  it("met la date du jour tout en haut, avant l'Inbox", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    render(<Cockpit slug="simatis" />);
-    const date = new Date().toLocaleDateString('fr-FR', {
-      timeZone: 'Europe/Paris',
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    });
-    const titre = screen.getByRole('heading', { name: date });
-    const inbox = await pastilleInbox();
-    expect(titre.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('Aide à la relance de simatis')).toBeTruthy();
-  });
-
-  it("affiche sous l'état commercial la barre SalesNav avec les quatre chiffres du jour", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    api.fetchIndicateursSalesnav.mockResolvedValue({
-      jour: { demande_envoyee: 5, demande_recue: 2, message_envoye: 3, reponse_recue: 1 },
-      semaine: { demande_envoyee: 20, demande_recue: 7, message_envoye: 11, reponse_recue: 4 },
-      quotaJour: 8,
-      restantAujourdhui: 3,
-      pause: false,
-    });
-    render(<Cockpit slug="simatis" />);
-    const barre = await screen.findByRole('link', { name: 'Activité SalesNav du jour' });
-    expect(barre.getAttribute('href')).toBe('#/simatis/radar/ouvrir/salesnav');
-    expect(barre.textContent).toContain('demandes envoyées');
-    expect(barre.textContent).toContain('demandes reçues');
-    expect(barre.textContent).toContain('messages envoyés');
-    expect(barre.textContent).toContain('réponses reçues');
-    expect(barre.textContent).toContain('20 sur 7 jours');
-    expect(barre.textContent).toContain('5 / 8 par jour');
-  });
-
-  it("n'affiche pas la barre SalesNav quand les chiffres ne sont pas disponibles", async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    render(<Cockpit slug="simatis" />);
-    await screen.findByRole('region', { name: 'État du Radar et du Pipeline' });
-    await waitFor(() => expect(api.fetchIndicateursSalesnav).toHaveBeenCalled());
-    expect(screen.queryByRole('link', { name: 'Activité SalesNav du jour' })).toBeNull();
-  });
-
-  it('essentiel : nomme la pastille « À traiter »', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(3);
-    essentiel();
-    expect(await pastilleInbox('À traiter 3 en attente')).toBeTruthy();
-  });
-
-  it('essentiel : dit qu’il n’y a rien en attente', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    essentiel();
-    expect(await screen.findByText('rien en attente')).toBeTruthy();
-  });
-
-  it('essentiel : prospection pas encore connectée quand les chiffres manquent', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    essentiel();
-    expect((await ligne()).textContent).toContain('pas encore connectée');
-  });
-
-  it('essentiel : prospection pas encore connectée sans aucune activité sur 7 jours', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    api.fetchIndicateursSalesnav.mockResolvedValue(indicateurs(0, 0));
-    essentiel();
-    const barre = await ligne();
-    expect(barre.textContent).toContain('pas encore connectée');
-    expect(barre.textContent).not.toContain('par jour');
-  });
-
-  it('essentiel : montre les chiffres dès qu’il y a eu une activité dans la semaine', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    api.fetchIndicateursSalesnav.mockResolvedValue(indicateurs(0, 4));
-    essentiel();
-    const barre = await ligne();
-    expect(barre.textContent).toContain('4 sur 7 jours');
-    expect(barre.textContent).not.toContain('pas encore connectée');
-    expect(barre.textContent).not.toContain('SalesNav');
-  });
-
-  it('essentiel : n’annonce rien tant que les chiffres se chargent', async () => {
-    api.fetchCompteurInbox.mockResolvedValue(0);
-    api.fetchIndicateursSalesnav.mockReturnValue(new Promise(() => undefined));
-    essentiel();
-    await waitFor(() => expect(api.fetchIndicateursSalesnav).toHaveBeenCalled());
-    expect(screen.queryByRole('link', { name: 'Activité Prospection du jour' })).toBeNull();
+  it('déroule les relances d’un client à partir de son propre jour', () => {
+    api.fetchCompteurRdv.mockRejectedValue(new Error('hors ligne'));
+    render(<Cockpit slug="mandat-a" enchainer="relances" />);
+    expect(screen.getByText('Relances relances de mandat-a')).toBeTruthy();
+    expect(api.fetchCockpitClient).toHaveBeenCalledWith('mandat-a');
+    expect(api.fetchJourCockpit).not.toHaveBeenCalled();
+    cleanup();
+    render(<Cockpit slug="simatis" propre enchainer="relances" />);
+    expect(api.fetchJourCockpit).toHaveBeenCalledWith('simatis', '2027-01-12');
   });
 });
