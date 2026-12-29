@@ -284,7 +284,8 @@ async function decrire(
       reserve:
         aMoi &&
         !e.journee &&
-        (genre === 'reserve' || (long && e.invites.length === 0 && !e.lienVisio)),
+        // Sans personne, un événement qui laisse libre est du temps pour travailler.
+        (genre === 'reserve' || ((long || !e.occupe) && e.invites.length === 0 && !e.lienVisio)),
       statut: !agenda || agenda.suivi ? (statuts.get(l.rdvId) ?? null) : null,
       maReponse: aMoi ? e.maReponse : null,
       invites:

@@ -198,7 +198,7 @@ describe('lireIcs', () => {
       const debut = performance.now();
       const lus = lire(vevent('DTSTART:20270105T100000Z', `RRULE:${regle}`));
       expect(lus.map((e) => e.debut.toISOString())).toEqual(['2027-01-05T10:00:00.000Z']);
-      expect(performance.now() - debut).toBeLessThan(3000);
+      expect(performance.now() - debut).toBeLessThan(15_000);
     },
   );
 

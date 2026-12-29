@@ -54,7 +54,12 @@ export type Demande = {
   saisie: SaisieEvenement;
   liens?: Liens | undefined;
 };
-type Vu = { version: string; portee: 'une' | 'tout' };
+type Vu = {
+  version: string;
+  portee: 'une' | 'tout';
+  // Le geste précédent sur ce rendez-vous, quand les invités n'en savent encore rien.
+  suiteDe?: string | undefined;
+};
 export type Resultat = {
   id: string | null;
   jeton: string;
@@ -288,6 +293,22 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
     };
   }
 
+  // Ce que les invités connaissent du rendez-vous ; null s'ils ne savent même pas qu'il existe.
+  const connuDesInvites = (
+    instance: Instance,
+    agenda: Agenda,
+    avant: LigneEvenement,
+    suiteDe: string | undefined,
+  ): (Horaire & { invites: Personne[]; organisateur?: string | null }) | null => {
+    const g = suiteDe ? lots.voir(instance.id, suiteDe) : null;
+    if (!g?.annonce || g.mail || g.agenda?.id !== agenda.id || g.fait?.uid !== avant.uid)
+      return avant;
+    const { changement, a, tous } = g.annonce;
+    if (changement.avant) return { ...changement.avant, invites: tous };
+    // Un invité ajouté depuis : les autres, eux, sont au courant.
+    return a.length === tous.length ? null : avant;
+  };
+
   const rendre = (instance: Instance, geste: Geste, id: string | null, dansLOs = false) => ({
     id,
     jeton: lots.garder(instance.id, geste),
@@ -440,7 +461,7 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
     async modifier(
       instance: Instance,
       id: string,
-      { version, portee, saisie: voulue }: Vu & { saisie: Partial<SaisieEvenement> },
+      { version, portee, suiteDe, saisie: voulue }: Vu & { saisie: Partial<SaisieEvenement> },
     ): Promise<Resultat> {
       const saisie = voulue.invites
         ? {
@@ -453,7 +474,12 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
       if (id.startsWith('os:')) {
         const { fiche, copie } = await regardeFiche(instance, id, version);
         if (copie)
-          return this.modifier(instance, copie.id, { version: empreinte(copie), portee, saisie });
+          return this.modifier(instance, copie.id, {
+            version: empreinte(copie),
+            portee,
+            suiteDe,
+            saisie,
+          });
         const { debut, fin, titre, lieu, lienVisio } = visibleDe(fiche);
         return creerDans(
           instance,
@@ -504,16 +530,22 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
               );
           await noter(tx, 'Rendez-vous modifié dans l’OS', id);
           const serie = portee === 'tout' && avant.occurrence !== '';
-          const annonce = apres && (await annoncer(tx, avant, apres, serie));
+          const connu = connuDesInvites(instance, agenda, avant, suiteDe);
+          const annonce = apres && (await annoncer(tx, connu, apres, serie));
           return rendre(instance, { agenda, fait, fiche, annonce }, apres?.id ?? null);
         },
       );
     },
 
-    async supprimer(instance: Instance, id: string, { version, portee }: Vu): Promise<Resultat> {
+    async supprimer(
+      instance: Instance,
+      id: string,
+      { version, portee, suiteDe }: Vu,
+    ): Promise<Resultat> {
       if (id.startsWith('os:')) {
         const { fiche, copie } = await regardeFiche(instance, id, version);
-        if (copie) return this.supprimer(instance, copie.id, { version: empreinte(copie), portee });
+        if (copie)
+          return this.supprimer(instance, copie.id, { version: empreinte(copie), portee, suiteDe });
         return dans(instance, async (tx) => {
           await tx
             .update(rendezVous)
@@ -535,7 +567,8 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
         async (tx) => {
           await noter(tx, 'Rendez-vous supprimé dans l’OS', id);
           const serie = portee === 'tout' && avant.occurrence !== '';
-          const annonce = await annoncer(tx, avant, null, serie);
+          const connu = connuDesInvites(instance, agenda, avant, suiteDe);
+          const annonce = connu && (await annoncer(tx, connu, null, serie));
           return rendre(instance, { agenda, fait, fiche, annonce }, null);
         },
       );

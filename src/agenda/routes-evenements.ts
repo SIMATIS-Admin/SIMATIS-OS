@@ -83,7 +83,11 @@ const creerSchema = z
       .optional(),
   })
   .strict();
-const vu = { version: z.string().max(100), portee: z.enum(['une', 'tout']) };
+const vu = {
+  version: z.string().max(100),
+  portee: z.enum(['une', 'tout']),
+  suiteDe: z.uuid().optional(),
+};
 const modifierSchema = z
   .object({ ...vu, saisie: z.object(champs).partial().strict().refine(horaireTenable, FIN_AVANT) })
   .strict();

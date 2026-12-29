@@ -395,6 +395,38 @@ describe('Gestes sur l’agenda', () => {
       expect((await lignes())[0]!.debut).toEqual(DEBUT);
     });
 
+    it('déplacé deux fois avant de prévenir : le mail part de l’horaire que l’invité connaît', async () => {
+      const suite = async (id: string, suiteDe: string, plus: Partial<SaisieEvenement>) =>
+        g.modifier(siege, id, {
+          version: await version(id),
+          portee: 'une',
+          saisie: plus,
+          suiteDe,
+        });
+      const { id, jeton: creation } = await creer({ invites: [LEA] });
+      // Jamais annoncé : il l'est à son dernier horaire, comme un nouveau.
+      const r = await suite(id, creation, a(2));
+      expect((await g.prevenir(siege, r.jeton)).corps).toContain('Je vous confirme');
+      const un = await deplacer(id, a(24));
+      const deux = await suite(id, un.jeton, a(48));
+      const { corps } = await g.prevenir(siege, deux.jeton);
+      const heure = (d: Date) =>
+        d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' });
+      const jours = [dans(2), dans(48)].map((d) => heure(d).replace(/^1 /, '1er '));
+      expect(corps).toContain(jours[0]);
+      expect(corps).toContain(jours[1]);
+      // Revenu à l'horaire connu, ou supprimé avant d'avoir été annoncé : rien à dire.
+      const trois = await deplacer(id, a(72));
+      expect((await suite(id, trois.jeton, a(48))).prevenir).toBeNull();
+      const neuf = await creer({ invites: [LEA] });
+      const s = await g.supprimer(siege, neuf.id, {
+        version: await version(neuf.id),
+        portee: 'tout',
+        suiteDe: neuf.jeton,
+      });
+      expect(s.prevenir).toBeNull();
+    });
+
     it('mail déjà parti : l’annulation est refusée, et l’explique', async () => {
       const { id } = await creer({ invites: [LEA] });
       const { jeton } = await g.supprimer(siege, id, {

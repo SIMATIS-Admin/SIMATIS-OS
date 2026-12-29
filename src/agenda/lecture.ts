@@ -126,7 +126,8 @@ export async function listerAgendas(tx: Tx): Promise<AgendaVue[]> {
       sorte: a.sorte,
       nom: a.nomChoisi ?? a.nom,
       nomOrigine: a.nomChoisi ? a.nom : null,
-      couleur: a.couleurChoisie ?? a.couleur,
+      // L'agenda principal garde la couleur de l'OS tant que Marc n'en choisit pas une.
+      couleur: a.couleurChoisie ?? (a.principal ? null : a.couleur),
       droits: a.droits,
       principal: a.principal,
       affiche: a.affiche,
