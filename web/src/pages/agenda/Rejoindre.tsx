@@ -3,10 +3,21 @@ import { ouvrirVisio } from '../../visio/onglet.js';
 import { adresseVolet } from '../../visio/volet.js';
 
 // La visio s'ouvre dans son onglet ; l'OS montre pendant ce temps le volet de Marc.
-export function Rejoindre({ slug, rdvId, lien }: { slug: string; rdvId: string; lien: string }) {
+export function Rejoindre({
+  slug,
+  rdvId,
+  lien,
+  discret,
+}: {
+  slug: string;
+  rdvId: string;
+  lien: string;
+  // Un simple lien, dans une ligne de texte.
+  discret?: boolean;
+}) {
   return (
     <a
-      className="btn primary"
+      className={discret ? undefined : 'btn primary'}
       href={lien}
       target="_blank"
       rel="noreferrer"
@@ -16,8 +27,14 @@ export function Rejoindre({ slug, rdvId, lien }: { slug: string; rdvId: string; 
         location.hash = adresseVolet(slug, rdvId);
       }}
     >
-      <Icon name="camera" />
-      Rejoindre
+      {discret ? (
+        'Rejoindre la visio'
+      ) : (
+        <>
+          <Icon name="camera" />
+          Rejoindre
+        </>
+      )}
     </a>
   );
 }

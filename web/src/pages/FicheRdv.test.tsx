@@ -7,6 +7,7 @@ type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let compteRendu: { texte: string; at: string; nonRelu?: boolean } | null;
 let statut: 'a_trier' | 'rdv' | 'ignore';
+let lienVisio: string | null;
 
 const rdv = () => ({
   id: 'evt-1',
@@ -14,6 +15,7 @@ const rdv = () => ({
   debut: '2026-10-12T12:00:00.000Z',
   fin: '2026-10-12T13:00:00.000Z',
   lieu: 'Visio',
+  lienVisio,
   statut,
   contacts: [{ id: 'c1', nom: 'Claire Exemple', detail: 'Société Fictive' }],
   entreprises: [{ id: 'e1', nom: 'Société Fictive' }],
@@ -45,11 +47,13 @@ describe('FicheRdv', () => {
     calls = [];
     compteRendu = null;
     statut = 'a_trier';
+    lienVisio = null;
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
   });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    location.hash = '';
   });
 
   it('shows the meeting with its links to the company and the contact', async () => {
@@ -64,6 +68,19 @@ describe('FicheRdv', () => {
       expect(a.getAttribute('href')).toBe('#/simatis/fiche/contact/c1');
     }
     expect(screen.getByText('À trier')).toBeTruthy();
+  });
+
+  it('ouvre la visio avec les notes de Marc à côté, comme depuis l’agenda', async () => {
+    lienVisio = 'https://visio.exemple.test/abc';
+    const onglet = { opener: {}, location: { href: '' }, closed: false };
+    vi.stubGlobal(
+      'open',
+      vi.fn(() => onglet),
+    );
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    fireEvent.click(await screen.findByRole('link', { name: 'Rejoindre la visio' }));
+    expect(onglet.location.href).toBe(lienVisio);
+    expect(location.hash).toBe('#/simatis/agenda/visio/evt-1');
   });
 
   it('marks the block as not being a meeting, and puts it back', async () => {

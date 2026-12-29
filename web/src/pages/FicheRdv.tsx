@@ -13,6 +13,7 @@ import {
 import { Icon } from '../icons.js';
 import { EnregistrementVisio } from '../visio/EnregistrementVisio.js';
 import { PastilleInstance } from './transfert/PastilleInstance.js';
+import { Rejoindre } from './agenda/Rejoindre.js';
 import { NouveauContact } from './Contacts.js';
 import { NouvelleEntreprise } from './Entreprises.js';
 import { LierExistant } from './liens/CarteLiens.js';
@@ -364,11 +365,7 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
             />
             {rdv.debut && <span>{quand(rdv.debut)}</span>}
             {rdv.lieu && <span>{rdv.lieu}</span>}
-            {rdv.lienVisio && (
-              <a href={rdv.lienVisio} target="_blank" rel="noreferrer">
-                Lien de la visio
-              </a>
-            )}
+            {rdv.lienVisio && <Rejoindre discret slug={slug} rdvId={id} lien={rdv.lienVisio} />}
             {rdv.compteRendu?.nonRelu ? (
               <span className="badge amber">Compte rendu à relire</span>
             ) : rdv.compteRendu ? (
