@@ -9,6 +9,7 @@ import { createInstance } from '../instances/service.js';
 import { rangerMessages, recalculer } from './copie.js';
 import { conversation, pageMails, sansReponse } from './lecture.js';
 import { boiteDe, creerBoite } from './passage.js';
+import { confirmationDe, type MailLu } from './rdv-confirme.js';
 import { mailConversations, mailRedactions } from './schema.js';
 import type { MessageLu } from './types.js';
 
@@ -214,5 +215,58 @@ describe('Une heure confirmée dans une conversation', () => {
     await poser({ ...avecElle, organisateur: INES.adresse });
     expect(await vue()).toBeNull();
     expect(await aCreer()).toBeNull();
+  });
+});
+
+describe('La confirmation, d’un mail à l’autre', () => {
+  const mail = (texte: string | null, heure: number, plus: Partial<MailLu> = {}): MailLu => ({
+    de: INES,
+    recuLe: new Date(Date.UTC(2027, 0, 4, heure)),
+    deMoi: false,
+    automatique: false,
+    texte,
+    html: null,
+    ...plus,
+  });
+  const moi = (texte: string) => mail(texte, 8, { deMoi: true });
+  const lue = (...mails: MailLu[]) => confirmationDe(mails)?.debut.toISOString() ?? null;
+  const PROPOSE = 'Bonjour Inès,\r\n\r\nJeudi 7 janvier à 10 h\r\n\r\nMarc';
+  const CITE = `\r\n\r\nInès\r\n\r\nDe : Moi <${MOI}>\r\nEnvoyé : lundi 4 janvier 2027 09:00\r\nÀ : Inès\r\n\r\n${PROPOSE}`;
+
+  it.each([
+    'Merci, je regarde et je reviens vers vous.',
+    'Désolée, je ne suis pas disponible jeudi.',
+    'Vendredi à 11 h serait mieux.',
+  ])('la proposition de Marc citée par Outlook n’est pas une réponse : « %s »', (texte) =>
+    expect(lue(moi(PROPOSE), mail(texte + CITE, 10))).toBeNull(),
+  );
+  it('l’accord au-dessus de la citation, lui, compte', () =>
+    expect(lue(moi(PROPOSE), mail(`Jeudi me convient.${CITE}`, 10))).toBe(JEUDI));
+
+  const oui = mail('Jeudi 7 janvier à 10 h me convient.', 10);
+  it.each([
+    'J’ai un imprévu, on peut déplacer ?',
+    'En fait plutôt vendredi, à 14 h ou 15 h ?',
+    'Changement de programme : vendredi matin ?',
+    'Je ne serai pas disponible jeudi',
+    'Oubliez jeudi, je vous rappelle.',
+    'Jeudi ne va plus, désolée.',
+    'Jeudi ce n’est plus bon pour moi.',
+    'Vendredi 8 à 11 h serait mieux.',
+    'Je ne pourrai être présente.',
+    'Paul préfère qu’on trouve une autre date.',
+    'Plutôt 11 h ?',
+  ])('elle est revenue dessus : « %s »', (texte) => expect(lue(oui, mail(texte, 15))).toBeNull());
+  it.each([
+    'Voici aussi le document.',
+    'Merci, à jeudi !',
+    'N’oubliez pas le plan.',
+    'À jeudi 10 h.\n\nInès\nDu lundi au vendredi de 9h à 18h',
+  ])('elle n’y est pas revenue : « %s »', (texte) => expect(lue(oui, mail(texte, 15))).toBe(JEUDI));
+
+  it('un mail fabriqué pour ralentir l’OS se lit aussi vite qu’un autre', () => {
+    const debut = performance.now();
+    expect(lue(mail(null, 10, { html: '<a '.repeat(150_000) }))).toBeNull();
+    expect(performance.now() - debut).toBeLessThan(2_000);
   });
 });

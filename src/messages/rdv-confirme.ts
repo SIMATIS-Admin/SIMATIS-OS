@@ -8,7 +8,7 @@ import { creneauxCites } from '../mail/creneaux-cites.js';
 import { htmlEnTexte } from '../mail/en-texte.js';
 import { boiteDe } from './boite.js';
 import { estVisible } from './copie.js';
-import { heureConfirmee, seRetracte } from './heure-confirmee.js';
+import { heureConfirmee, revientDessus } from './heure-confirmee.js';
 import { mailMessages } from './schema.js';
 import { ecritDe } from './texte-cite.js';
 import type { Adresse } from './types.js';
@@ -43,8 +43,9 @@ const JOUR = 86_400_000;
 const UNE_HEURE = 3_600_000;
 // Une réponse se lit au début : la suite est une signature ou un vieux fil.
 const DEBUT_DU_MAIL = 5_000;
+// Bornée : sinon, un mail plein de « < » occuperait l'OS des minutes entières.
 const HTML_CITE =
-  /<blockquote|<[^>]+(?:gmail_quote|yahoo_quoted|divRplyFwdMsg|appendonsend|moz-cite-prefix)/i;
+  /<blockquote|<[^<>]{1,300}(?:gmail_quote|yahoo_quoted|divRplyFwdMsg|appendonsend|moz-cite-prefix)/i;
 
 function motsDe({ texte, html }: MailLu): string {
   const mots = texte?.trim() ? texte : htmlEnTexte((html ?? '').split(HTML_CITE)[0]!);
@@ -61,12 +62,20 @@ export function confirmationDe(messages: MailLu[]): Confirmation | null {
     .filter((m) => m.deMoi)
     .flatMap((m) => creneauxCites(m.texte?.trim() ? m.texte : (m.html ?? ''), m.recuLe))
     .map((c) => c.debut);
+  const apres: string[] = [];
   for (const message of messages.slice(debut, fin).toReversed()) {
     if (message.automatique || !message.de) continue;
     const mots = motsDe(message);
     const confirmee = heureConfirmee(mots, { ecritLe: message.recuLe, proposes });
-    if (confirmee) return { message, adresse: message.de.adresse.toLowerCase(), debut: confirmee };
-    if (seRetracte(mots)) return null;
+    if (!confirmee) {
+      apres.push(mots);
+      continue;
+    }
+    // Sa signature, avec ses horaires, revient dans chaque mail.
+    const deja = new Set(mots.split('\n').map((l) => l.trim()));
+    const neuf = (m: string) => m.split('\n').filter((l) => !deja.has(l.trim()));
+    if (apres.some((m) => revientDessus(neuf(m).join('\n'), confirmee))) return null;
+    return { message, adresse: message.de.adresse.toLowerCase(), debut: confirmee };
   }
   return null;
 }
