@@ -30,6 +30,11 @@ vi.mock('./pages/messages/inbox/Entrees.js', () => ({
 }));
 vi.mock('./messages.js', () => ({
   fetchEtatBoite: vi.fn().mockResolvedValue({ etat: 'a_copier', adresse: null }),
+  fetchFilMail: vi.fn((_slug: string, cle: string) =>
+    cle === 'f/1'
+      ? Promise.resolve({ id: 'c1' })
+      : Promise.reject(new Error('Ce mail n’est plus dans votre boîte.')),
+  ),
 }));
 vi.mock('./pages/messages/Mails.js', () => ({
   Mails: ({ vue, q, conversation }: { vue: string; q: string; conversation?: string }) => (
@@ -120,5 +125,25 @@ describe('Section Messages', () => {
     naviguer('#/demo/messages/mail/c1');
     expect(await screen.findByText('Mails : boite / / c1')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Mails' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('mène l’adresse d’un fil à sa conversation, sans laisser d’étape derrière elle', async () => {
+    history.replaceState(null, '', '#/demo/messages/fil/f%2F1');
+    const etapes = history.length;
+    render(<App />);
+    expect(await screen.findByText('Mails : boite / / c1')).toBeTruthy();
+    expect(location.hash).toBe('#/demo/messages/mail/c1');
+    expect(history.length).toBe(etapes);
+  });
+
+  it('dit qu’un mail n’est plus là, et ramène aux mails', async () => {
+    history.replaceState(null, '', '#/demo/messages/fil/parti');
+    render(<App />);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Ce mail n’est plus dans votre boîte.',
+    );
+    expect(screen.getByRole('link', { name: 'Voir mes mails' }).getAttribute('href')).toBe(
+      '#/demo/messages/onglet/mails',
+    );
   });
 });

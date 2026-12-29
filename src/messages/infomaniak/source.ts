@@ -10,6 +10,7 @@ import { enTexte } from '../../mail/en-texte.js';
 import { decoderEnTete, lireAdresses } from '../en-tetes.js';
 import {
   corpsDe,
+  decoder,
   decoderTexte,
   nettoyerExtrait,
   piecesDe,
@@ -17,60 +18,18 @@ import {
   textesDe,
   type Partie,
 } from '../mime.js';
+import { relierTardifs, retrouver } from '../bascule.js';
 import { boiteDe } from '../passage.js';
 import { mailDossiers, mailExemplaires, type Boite } from '../schema.js';
-import {
-  SourceIndisponible,
-  type Emplacement,
-  type EtatLu,
-  type MessageLu,
-  type SourceMail,
-  type UsageDossier,
-} from '../types.js';
-import { dateDe, relever, type Dans } from './miroir.js';
+import { SourceIndisponible, type EtatLu, type MessageLu, type SourceMail } from '../types.js';
+import { etatDe, type Exemplaire } from './etat.js';
+import { cleDe, dateDe, relever, type Dans } from './miroir.js';
 import { pousser } from './pousser.js';
 
 const PAR_PAGE = 100;
 const DEBUT = 'debut';
 // Un corps plus long est coupé, et l'écran le dit.
 const MAX_TEXTE = 2 * 1024 * 1024;
-
-type Exemplaire = {
-  uid: number;
-  chemin: string;
-  usage: UsageDossier;
-  cle: string;
-  lu: boolean;
-  suivi: boolean;
-  version: number;
-  disparu: boolean;
-};
-
-const EMPLACEMENTS: Emplacement[] = ['boite', 'envoyes', 'brouillons'];
-
-// Ce que disent ensemble tous les exemplaires d'un mail.
-export function etatDe(cle: string, tous: Exemplaire[]): EtatLu {
-  const la = tous.filter((e) => !e.disparu);
-  const partout = (usage: Emplacement) => la.length > 0 && la.every((e) => e.usage === usage);
-  const derniere = Math.max(...la.map((e) => e.version));
-  // Lu sur le téléphone, un seul exemplaire change : le dernier à avoir bougé a raison.
-  const recents = la.filter((e) => e.version === derniere);
-  const libelles = (liste: Exemplaire[]) => [
-    ...new Set(liste.filter((e) => e.usage === 'libelle').map((e) => e.chemin)),
-  ];
-  const portes = libelles(la);
-  return {
-    cle,
-    lu: recents.some((e) => e.lu),
-    suivi: recents.some((e) => e.suivi),
-    emplacements: [
-      ...EMPLACEMENTS.filter((x) => la.some((e) => e.usage === x)),
-      ...(['spam', 'corbeille'] as const).filter(partout),
-    ],
-    libelles: portes,
-    libellesQuittes: libelles(tous.filter((e) => e.disparu)).filter((l) => !portes.includes(l)),
-  };
-}
 
 // La forme d'un mail telle que le serveur la décrit, sans rien télécharger.
 const partie = (n: MessageStructureObject): Partie => {
@@ -96,19 +55,6 @@ const feuilles = (n: MessageStructureObject): MessageStructureObject[] => [
   n,
   ...(n.childNodes ?? []).flatMap(feuilles),
 ];
-
-function decoder(octets: Buffer, encodage: string | undefined): Buffer {
-  const nom = encodage?.toLowerCase();
-  if (nom === 'base64') return Buffer.from(octets.toString('latin1'), 'base64');
-  if (nom !== 'quoted-printable') return octets;
-  return Buffer.from(
-    octets
-      .toString('latin1')
-      .replace(/=[ \t]*\r?\n/g, '')
-      .replace(/=([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))),
-    'latin1',
-  );
-}
 
 // Le contenu de plusieurs parties en une seule demande, décodé d'après ce que le serveur en a dit.
 async function contenusDe(
@@ -219,6 +165,7 @@ export function sourceInfomaniak(
     if (!boite) throw new SourceIndisponible('Votre boîte n’est pas encore copiée.', false);
     return boite;
   };
+  const adresse = (ctx.secrets.IMAP_USER ?? '').toLowerCase();
   // Le relevé de ce passage est-il allé au bout ?
   let complet: boolean | null = null;
 
@@ -256,9 +203,16 @@ export function sourceInfomaniak(
     client: ImapFlow,
     voulus: Exemplaire[],
     faire: (exemplaires: Exemplaire[]) => Promise<void>,
+    { passerLesRefus = false } = {},
   ): Promise<void> {
     for (const [chemin, liste] of Map.groupBy(voulus, (e) => e.chemin)) {
-      const verrou = await client.getMailboxLock(chemin, { readOnly: true });
+      const verrou = await client
+        .getMailboxLock(chemin, { readOnly: true })
+        .catch((erreur: unknown) => {
+          if (!passerLesRefus || !client.usable) throw erreur;
+          return null;
+        });
+      if (!verrou) continue;
       try {
         await faire(liste);
       } finally {
@@ -268,25 +222,28 @@ export function sourceInfomaniak(
   }
 
   const releverUneFois = async () => {
-    complet ??= await avec(async (client) =>
-      relever(client, {
-        boite: await maBoite(),
-        dans,
-        maintenant: maintenant(),
-        maximum,
-        paquet,
-      }),
+    if (complet !== null) return complet;
+    const boite = await maBoite();
+    const releve = await avec((client) =>
+      relever(client, { boite, dans, maintenant: maintenant(), maximum, paquet }),
     );
-    return complet;
+    const [refuse] = releve.refuses;
+    // Relier les mails sans connaître un dossier en ferait des doublons, ou les rangerait de travers.
+    if (releve.complet && refuse && boite.basculeAt)
+      throw new SourceIndisponible(`Infomaniak n’ouvre pas le dossier « ${refuse} ».`, false);
+    // Avant tout le reste : sinon, les mails déjà copiés de Gmail passeraient pour nouveaux.
+    if (releve.complet && !refuse)
+      await dans((tx) => (boite.basculeAt ? retrouver : relierTardifs)(tx, boite, maintenant()));
+    return (complet = releve.complet);
   };
 
   return {
     fournisseur: 'infomaniak',
+    adresse,
     // Aucune limite par minute ici : seul compte le temps que prend un passage.
     lot: 200,
 
     async profil() {
-      const adresse = (ctx.secrets.IMAP_USER ?? '').toLowerCase();
       const boite = await dans(boiteDe);
       if (!boite) return avec(() => Promise.resolve({ adresse, total: 0, repere: '0' }));
       await releverUneFois();
@@ -445,6 +402,38 @@ export function sourceInfomaniak(
         }),
       );
       return contenus;
+    },
+
+    async lireOriginaux(cles, garder) {
+      const trouves = await exemplaires(await maBoite(), cles);
+      const voulus = cles.flatMap(
+        (cle) => (trouves.get(cle) ?? []).find((e) => !e.disparu && e.uid > 0) ?? [],
+      );
+      if (voulus.length > 0)
+        await avec((client) =>
+          parDossier(
+            client,
+            voulus,
+            async (liste) => {
+              for (const e of liste) {
+                const m = await client
+                  .fetchOne(
+                    String(e.uid),
+                    { uid: true, source: true, envelope: true, size: true },
+                    { uid: true },
+                  )
+                  .catch((erreur: unknown) => {
+                    // Refusé, celui-là seulement : les autres se gardent quand même.
+                    if (!client.usable) throw erreur;
+                    return false as const;
+                  });
+                // Le dossier a pu être renuméroté depuis le relevé : ce serait le mail d'un autre.
+                if (m && m.source && cleDe(m) === e.cle) await garder(e.cle, m.source);
+              }
+            },
+            { passerLesRefus: true },
+          ),
+        );
     },
   };
 }

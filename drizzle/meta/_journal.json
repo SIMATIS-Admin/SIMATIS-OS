@@ -1100,6 +1100,13 @@
       "when": 1798481329856,
       "tag": "0156_whole_firelord",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1798483534674,
+      "tag": "0157_sudden_giant_girl",
+      "breakpoints": true
     }
   ]
 }

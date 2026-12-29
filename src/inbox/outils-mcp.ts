@@ -1,12 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { compteAgenda, evenements } from '../connecteurs/google/google.js';
-import { messagerieDe } from '../connecteurs/messagerie.js';
 import { contactEmails, contacts, entreprises } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
 import { estCreneau } from '../pilotage/realisees.js';
-import { connexion, google } from '../routines/outils-mcp.js';
+import { connexion, google, messagerie } from '../routines/outils-mcp.js';
 import {
   brouillonsAnciens,
   domaineDe,
@@ -64,7 +63,13 @@ registerTool({
       .describe(
         'Clé stable : identifiant du fil de messagerie, chemin de la fiche suivi d’un repère…',
       ),
-    lien: z.string().max(2000).optional().describe('Adresse web (http ou https) de la source'),
+    lien: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe(
+        'Adresse web (http ou https) de la source, ou lien « #/… » rendu par un outil de l’OS',
+      ),
     echeance: z.iso.datetime({ offset: true }).optional(),
     contactId: z.uuid().optional(),
     entrepriseId: z.uuid().optional(),
@@ -263,7 +268,7 @@ registerTool({
   handler: async (ctx, { jours }) => {
     const c = await connexion(ctx, 'messagerie');
     if (c.fournisseur === 'fake') return [];
-    const m = messagerieDe(c.fournisseur, await google(ctx));
+    const m = await messagerie(ctx, c.fournisseur);
     return mailsARepondre(
       await m.filsRecents(jours),
       await m.compte(),
@@ -284,7 +289,7 @@ registerTool({
     const c = await connexion(ctx, 'messagerie');
     if (c.fournisseur === 'fake') return [];
     return brouillonsAnciens(
-      await messagerieDe(c.fournisseur, await google(ctx)).brouillons(),
+      await (await messagerie(ctx, c.fournisseur)).brouillons(),
       jours,
       new Date(),
     );

@@ -6,6 +6,8 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
+import { notificationsLinkedin } from '../messages/linkedin.js';
+import { copieUtilisable } from '../messages/messagerie.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { paramsOf } from '../routines/params.js';
 import { DejaEnCours, demanderExecution, getRoutine } from '../routines/service.js';
@@ -48,8 +50,8 @@ export function passageDu(maintenant: Date): string | null {
   return atteint === undefined ? null : `${p.year}-${p.month}-${p.day}@${atteint}`;
 }
 
-// Reads the label of LinkedIn notifications in the instance's Gmail and files what is new in its
-// Inbox. Only the pilot's own instance, and only a Gmail mailbox: the filter lives there.
+// Reads the LinkedIn notifications in the copy of the mailbox, or under their Gmail label as long as
+// there is no copy, and files what is new in the Inbox. Only the pilot's own instance.
 export async function lireLinkedin(
   db: Database,
   instance: Instance,
@@ -59,14 +61,23 @@ export async function lireLinkedin(
   if (instance.type !== 'propre') {
     throw new LinkedinIndisponible('Les messages LinkedIn ne sont lus que dans Mon activité.');
   }
-  const [c] = await withInstance(db, instance.id, (tx) =>
-    tx
+  const { c, copie } = await withInstance(db, instance.id, async (tx) => {
+    const [connexion] = await tx
       .select()
       .from(connexions)
-      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie'))),
-  );
-  if (!c || c.fournisseur !== 'gmail' || c.etat === 'non_configuree') {
-    throw new LinkedinIndisponible("Aucune boîte Gmail n'est branchée.");
+      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
+    return { c: connexion, copie: await copieUtilisable(tx) };
+  });
+  if (!c || c.etat === 'non_configuree') {
+    throw new LinkedinIndisponible('Aucune boîte mail n’est branchée.');
+  }
+  if (copie?.fournisseur === c.fournisseur) {
+    return withInstance(db, instance.id, (tx) =>
+      actualiserLinkedin(tx, () => notificationsLinkedin(tx, JOURS_LINKEDIN)),
+    );
+  }
+  if (c.fournisseur !== 'gmail') {
+    throw new LinkedinIndisponible('Copiez d’abord votre boîte dans Messages.');
   }
   // The network read first: no transaction stays open while Google answers.
   const notifications = await messagesDuLibelle(

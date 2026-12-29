@@ -409,6 +409,26 @@ describe('Envoi des mails', () => {
     expect((await lire(id))?.erreur).toContain('Devis.pdf');
   });
 
+  it('pendant le passage chez Infomaniak, un mail dont une pièce ou une image manque attend', async () => {
+    await recevoir(
+      messageFictif('m1', {
+        pieces: [
+          { cle: '1', nom: 'Devis.pdf', type: 'application/pdf', taille: 7, cid: null },
+          { cle: '2', nom: 'logo.png', type: 'image/png', taille: 4, cid: 'logo@x' },
+        ],
+      }),
+    );
+    const id = await preparer('transferer', 'm1');
+    await dans((tx) => modifierRedaction(tx, id, { citation: '<img src="cid:logo@x">' }));
+    await demander(id);
+    await t.owner.pool.query('update mail_boites set bascule_at = now()');
+    source = { pieces: () => Promise.resolve(new Map([['1', Buffer.from('un devis')]])) };
+    await tourner(plus(1));
+    expect(partis).toEqual([]);
+    expect(await lire(id)).toMatchObject({ etat: 'a_envoyer' });
+    expect((await lire(id))?.erreur).toContain('Infomaniak');
+  });
+
   it('répond dans le fil de la conversation, au nom que le pilote porte déjà', async () => {
     await recevoir(
       messageFictif('e1', {

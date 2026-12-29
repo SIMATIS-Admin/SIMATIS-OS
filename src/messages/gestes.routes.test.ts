@@ -100,6 +100,36 @@ describe('Gestes : routes et report', () => {
     expect((await poster('gestes/annuler', { lot })).statusCode).toBe(410);
   });
 
+  it('propose des filtres dans cet espace seulement', async () => {
+    const { id } = (await poster('libelles', { nom: 'Presse' })).json<{ id: string }>();
+    await dans(async (tx) => {
+      const b = (await boiteDe(tx))!;
+      const { rows } = await t.owner.pool.query<{ cle: string }>(
+        'select cle from mail_libelles where id = $1',
+        [id],
+      );
+      const lus = [1, 2, 3, 4, 5].map((n) =>
+        messageFictif(`p${n}`, {
+          recuLe: new Date(),
+          de: { nom: null, adresse: 'zoe@lettre.example' },
+          libelles: [rows[0]!.cle],
+        }),
+      );
+      await rangerMessages(tx, b, lus, new Date());
+    });
+    const lireProposes = async (slug: string) =>
+      (await app.inject(`/api/i/${slug}/mails/filtres/proposes`)).json<object[]>();
+    expect(await lireProposes('siege')).toEqual([
+      {
+        de: 'zoe@lettre.example',
+        libelle: { id, nom: 'Presse' },
+        horsBoite: false,
+        mails: 5,
+      },
+    ]);
+    expect(await lireProposes('autre')).toEqual([]);
+  });
+
   it('ne laisse pas un autre espace classer ni annuler', async () => {
     const tous = await ids();
     expect((await poster('gestes', { ids: tous, geste: 'archiver' }, 'autre')).statusCode).toBe(

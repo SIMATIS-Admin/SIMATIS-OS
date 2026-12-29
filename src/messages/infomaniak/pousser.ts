@@ -182,11 +182,17 @@ export async function pousser(
 const separateurDe = (client: ImapFlow) => client.namespace?.delimiter || '/';
 
 // Le chemin d'un libellé sur ce serveur, qui sépare peut-être ses dossiers autrement que l'OS.
-function cheminDe(client: ImapFlow, nom: string): string {
-  const separateur = separateurDe(client);
-  const parties = nom.split('/').map((p) => p.replaceAll(separateur, '-'));
-  return (client.namespace?.prefix ?? '') + parties.join(separateur);
+// Le second n'est là que si le serveur refuse le point du premier.
+export function cheminsPour(nom: string, separateur: string, prefixe = ''): string[] {
+  const chemin = nom
+    .split('/')
+    .map((p) => p.replaceAll(separateur, '-'))
+    .join(separateur);
+  const sansPoint = separateur === '.' ? chemin : chemin.replaceAll('.', '_');
+  return [...new Set([chemin, sansPoint])].map((c) => prefixe + c);
 }
+const cheminsDe = (client: ImapFlow, nom: string) =>
+  cheminsPour(nom, separateurDe(client), client.namespace?.prefix);
 
 // Les parents d'abord : le serveur déplace avec eux les dossiers qu'ils contiennent.
 const libellesRenommes = (tx: Tx, boite: Boite, avant: Date) =>
@@ -221,15 +227,17 @@ async function renommer(
         )
         .where(eq(mailLibelles.id, id)),
     );
-    const vers = cheminDe(client, nom);
-    if (dossier && dossier.chemin !== vers) {
-      const fait = await client.mailboxRename(dossier.chemin, vers).catch((erreur: unknown) => {
+    for (const vers of dossier ? cheminsDe(client, nom) : []) {
+      if (dossier!.chemin === vers) break;
+      const fait = await client.mailboxRename(dossier!.chemin, vers).catch((erreur: unknown) => {
         // Refusé, sans doute parce qu'un dossier porte déjà ce nom : l'OS garde le sien.
         if (!client.usable) throw erreur;
         return null;
       });
-      if (fait) await dans((tx) => suivreRenommage(tx, client, boite, dossier.chemin, vers));
-      if (fait) await client.mailboxSubscribe(vers).catch(() => undefined);
+      if (!fait) continue;
+      await dans((tx) => suivreRenommage(tx, client, boite, dossier!.chemin, vers));
+      await client.mailboxSubscribe(vers).catch(() => undefined);
+      break;
     }
     // Renommé encore entre-temps : ce sera au tour suivant.
     await dans((tx) =>
@@ -445,9 +453,9 @@ async function creerPourLibelle(
       .where(and(eq(mailLibelles.instanceId, currentInstance), eq(mailLibelles.id, id))),
   );
   if (!libelle) return null;
-  const cree = await client
-    .mailboxCreate(cheminDe(client, libelle.nom))
-    .catch((erreur: unknown) => {
+  let cree: Awaited<ReturnType<ImapFlow['mailboxCreate']>> | null = null;
+  for (const chemin of cheminsDe(client, libelle.nom))
+    cree ??= await client.mailboxCreate(chemin).catch((erreur: unknown) => {
       if (!client.usable) throw erreur;
       return null;
     });

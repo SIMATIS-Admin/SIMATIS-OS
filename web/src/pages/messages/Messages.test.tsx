@@ -174,6 +174,35 @@ describe('Messages', () => {
       expect(liste()).not.toContain('non copié');
     });
 
+    it('dit combien de pièces jointes restent à garder dans l’OS', async () => {
+      const liste = () => document.querySelector('.aj-plus-liste')?.textContent;
+      copiee({ sansOriginal: 1200 });
+      const { unmount } = render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^À jour/));
+      expect(liste()).toMatch(
+        /1\s200 mails restent à garder en entier, pièces jointes comprises\./,
+      );
+      unmount();
+      for (const sansOriginal of [0, null]) {
+        copiee({ sansOriginal });
+        const { unmount: fermer } = render(ecran({ onglet: 'mails' }));
+        fireEvent.click(await menu(/^À jour/));
+        expect(liste()).not.toContain('pièces jointes');
+        fermer();
+      }
+    });
+
+    it('prévient que des mails n’existent que dans l’OS avant de les effacer', async () => {
+      copiee({ seulIci: 2 });
+      render(ecran({ onglet: 'mails' }));
+      fireEvent.click(await menu(/^À jour/));
+      fireEvent.click(screen.getByRole('button', { name: 'Arrêter et effacer la copie' }));
+      const fenetre = await screen.findByRole('dialog', { name: 'Effacer la copie ?' });
+      expect(fenetre.textContent).toContain(
+        '2 mails ne sont pas chez Infomaniak : l’OS n’en gardera rien.',
+      );
+    });
+
     it('ne se montre ni sur l’Inbox, ni sans copie', async () => {
       copiee();
       const { unmount } = render(ecran());

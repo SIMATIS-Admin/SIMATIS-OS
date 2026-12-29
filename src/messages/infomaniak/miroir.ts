@@ -34,6 +34,14 @@ const DE_GMAIL: [RegExp, UsageDossier][] = [
   [/brouillon|draft/i, 'brouillons'],
 ];
 
+// Les dossiers qu'Infomaniak tient lui-même : où il trie les publicités et les réseaux sociaux dès leur
+// arrivée, et ceux de sa propre messagerie.
+const D_INFOMANIAK: [RegExp, UsageDossier][] = [
+  [/^(promotions|socialnetworks)$/i, 'boite'],
+  [/^\.ik\/ScheduledDrafts$/i, 'brouillons'],
+  [/^\.ik(\/|$)/i, 'aucun'],
+];
+
 export function lireDossier(d: Pick<ListResponse, 'path' | 'delimiter' | 'specialUse'>): {
   nom: string;
   usage: UsageDossier;
@@ -43,6 +51,8 @@ export function lireDossier(d: Pick<ListResponse, 'path' | 'delimiter' | 'specia
     .join('/')
     .trim();
   if (/^inbox$/i.test(d.path)) return { nom, usage: 'boite' };
+  const tenu = D_INFOMANIAK.find(([chemin]) => chemin.test(d.path));
+  if (tenu) return { nom, usage: tenu[1] };
   if (/^\[(gmail|google mail)\]/i.test(d.path))
     return {
       nom,
@@ -94,7 +104,7 @@ async function releverDossier(
   version: number,
   compte: { reste: number },
   { boite, dans, maintenant, paquet }: Releve,
-): Promise<boolean> {
+): Promise<'fini' | 'a_suivre' | 'refuse'> {
   const duDossier = and(
     eq(mailExemplaires.dossierId, dossier.id),
     eq(mailExemplaires.disparu, false),
@@ -105,8 +115,7 @@ async function releverDossier(
       if (!client.usable) throw erreur;
       return null;
     });
-  // Un dossier que le serveur refuse d'ouvrir ne retient pas les autres.
-  if (!verrou) return true;
+  if (!verrou) return 'refuse';
   try {
     const presents = await numeros(client, {});
     const nonLus = await numeros(client, { seen: false });
@@ -140,7 +149,7 @@ async function releverDossier(
     // Les plus récents d'abord : ce sont eux que Marc attend.
     const nouveaux = presents.filter((uid) => !connus.has(uid)).sort((a, b) => b - a);
     while (nouveaux.length > 0) {
-      if (compte.reste <= 0) return false;
+      if (compte.reste <= 0) return 'a_suivre';
       const lot = nouveaux.splice(0, Math.min(paquet, compte.reste));
       compte.reste -= lot.length;
       const lus = await client.fetchAll(
@@ -154,6 +163,8 @@ async function releverDossier(
         dossierId: dossier.id,
         uid: m.uid,
         cle: cleDe(m),
+        messageId: m.envelope?.messageId?.replaceAll('\u0000', '').slice(0, 1000) || null,
+        ecritLe: valide(m.envelope?.date),
         lu: m.flags?.has('\\Seen') ?? false,
         suivi: m.flags?.has('\\Flagged') ?? false,
         recuLe: dateDe(m) ?? maintenant,
@@ -197,7 +208,7 @@ async function releverDossier(
         .set({ etat, releveAt: maintenant, updatedAt: maintenant })
         .where(eq(mailDossiers.id, dossier.id));
     });
-    return true;
+    return 'fini';
   } finally {
     verrou.release();
   }
@@ -206,16 +217,19 @@ async function releverDossier(
 // Un seul paramètre, quel que soit le nombre de mails.
 const entiers = (liste: number[]) => sql`${`{${liste.join(',')}}`}::int[]`;
 
-export const dateDe = (m: FetchMessageObject): Date | null => {
-  for (const d of [m.internalDate, m.envelope?.date]) {
-    const date = d ? new Date(d) : null;
-    if (date && !Number.isNaN(date.getTime())) return date;
-  }
-  return null;
+const valide = (d: Date | string | undefined): Date | null => {
+  const date = d ? new Date(d) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
 };
+export const dateDe = (m: FetchMessageObject): Date | null =>
+  valide(m.internalDate) ?? valide(m.envelope?.date);
 
-// Compare chaque dossier à ce que l'OS en sait. Rend false s'il en reste à relever.
-export async function relever(client: ImapFlow, releve: Releve): Promise<boolean> {
+// Compare chaque dossier à ce que l'OS en sait. `complet` : il n'en reste pas à relever. Un dossier que le
+// serveur refuse ne retient pas les autres ; à l'appelant de voir s'il peut s'en passer.
+export async function relever(
+  client: ImapFlow,
+  releve: Releve,
+): Promise<{ complet: boolean; refuses: string[] }> {
   const { boite, dans, maintenant } = releve;
   const compte = { reste: releve.maximum };
   const liste = (
@@ -280,17 +294,30 @@ export async function relever(client: ImapFlow, releve: Releve): Promise<boolean
   const ordre = (d: ListResponse) =>
     ['boite', 'envoyes'].indexOf(dossiers.get(d.path)?.usage ?? '') + 1 || 3;
   let complet = true;
+  const refuses: string[] = [];
   for (const d of [...liste].sort((a, b) => ordre(a) - ordre(b))) {
     const dossier = dossiers.get(d.path);
     const s = d.status;
-    if (!dossier || s?.uidValidity === undefined) continue;
+    if (!dossier) continue;
+    if (s?.uidValidity === undefined) {
+      refuses.push(d.path);
+      continue;
+    }
     const etat = [s.messages, s.uidNext, s.unseen].join('/');
     const uidValidite = String(s.uidValidity);
     const pareil = dossier.etat === etat && dossier.uidValidite === uidValidite;
     const recent = maintenant.getTime() - (dossier.releveAt?.getTime() ?? 0) < REVOIR;
     if (pareil && recent && dossier.usage !== 'boite') continue;
-    if (!(await releverDossier(client, dossier, { etat, uidValidite }, version, compte, releve)))
-      complet = false;
+    const suite = await releverDossier(
+      client,
+      dossier,
+      { etat, uidValidite },
+      version,
+      compte,
+      releve,
+    );
+    if (suite === 'a_suivre') complet = false;
+    if (suite === 'refuse') refuses.push(d.path);
   }
-  return complet;
+  return { complet, refuses };
 }

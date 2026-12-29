@@ -2,7 +2,6 @@ import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { creneauxLibres, zoned, type CreneauxOptions } from '../connecteurs/google/creneaux.js';
 import { freeBusy } from '../connecteurs/google/google.js';
-import { messagerieDe } from '../connecteurs/messagerie.js';
 import { connexions, type Kind } from '../connexions/schema.js';
 import { ETAPES_TAUX, SOURCE_TAUX_MAX } from '../cockpit/objectif.js';
 import { contexteObjectif, proposerTauxEstimes } from '../cockpit/service.js';
@@ -12,6 +11,7 @@ import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { libelleCreneau, refusCreneauPasse } from '../mail/creneaux-cites.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
+import { messagerieDeLecture } from '../messages/messagerie.js';
 import { refusCloture } from '../pilotage/brief.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { relanceEcartee } from '../pilotage/types-propositions.js';
@@ -59,6 +59,10 @@ export const google = async (ctx: ToolCtx) => ({
   instance: ctx.instance,
   secrets: await loadInstanceSecrets(ctx.deps.secretsDir, ctx.instance.slug),
 });
+
+// La messagerie de l'instance en lecture : sa copie dans l'OS si elle est à jour, la boîte sinon.
+export const messagerie = async (ctx: ToolCtx, fournisseur: string) =>
+  messagerieDeLecture({ lire: (fn) => fn(ctx.tx), fournisseur, ...(await google(ctx)) });
 
 const PLAGES: Record<string, [string, string][]> = {
   '9h30-12h00 et 14h00-17h00': [
@@ -198,7 +202,7 @@ registerTool({
       .from(contacts)
       .where(and(eq(contacts.instanceId, currentInstance), eq(contacts.id, contactId)));
     if (!contact?.email || c.fournisseur === 'fake') return [];
-    return messagerieDe(c.fournisseur, await google(ctx)).historique(contact.email, {
+    return (await messagerie(ctx, c.fournisseur)).historique(contact.email, {
       mois: typeof c.reglages.historiqueMois === 'number' ? c.reglages.historiqueMois : 12,
       complet: c.reglages.contenu === 'complet',
     });

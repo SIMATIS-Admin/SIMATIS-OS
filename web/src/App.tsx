@@ -68,6 +68,9 @@ const Gestion = lazy(() => import('./pages/Gestion.js').then((m) => ({ default: 
 const Messages = lazy(() =>
   import('./pages/messages/Messages.js').then((m) => ({ default: m.Messages })),
 );
+const VersFil = lazy(() =>
+  import('./pages/messages/VersFil.js').then((m) => ({ default: m.VersFil })),
+);
 const Parametres = lazy(() =>
   import('./pages/Parametres.js').then((m) => ({ default: m.Parametres })),
 );
@@ -279,6 +282,8 @@ export function App() {
           />
         );
       case 'messages':
+        if (route.kind === 'fil' && route.id)
+          return <VersFil key={route.id} slug={current.slug} cle={route.id} />;
         return (
           <Messages
             key={current.slug}
