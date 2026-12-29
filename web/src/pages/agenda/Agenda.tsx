@@ -28,7 +28,7 @@ import { dansCombien, heureDe, motifDe, nomDe, prochaineVisio } from './evenemen
 import { Fiche } from './Fiche.js';
 import { Formulaire } from './Formulaire.js';
 import { DUREE_TACHE, Grille } from './Grille.js';
-import { occupations, premierLibre, unAgendaCache, type Creneau } from './libre.js';
+import { type Creneau, douteSur, occupations, premierLibre, unAgendaCache } from './libre.js';
 import { Invitation } from './Invitation.js';
 import { Mois } from './Mois.js';
 import { Prevenir } from './Prevenir.js';
@@ -159,9 +159,14 @@ export function Agenda({ slug, depart }: { slug: string; depart?: string | undef
     { titre: 'Sans date', taches: filtrees.sansDate },
   ];
   // Rien n'est libre tant que rien n'a été lu.
-  const libre = (duree: number): Creneau | null =>
+  const libre = (duree: number, dans = 0): Creneau | null =>
     lu &&
-    premierLibre(jours, duree, (j) => occupations(j, evenements, agendas, placees), maintenant);
+    premierLibre(
+      jours,
+      duree,
+      (j) => occupations(j, evenements, agendas, placees),
+      new Date(maintenant.getTime() + dans * 60_000),
+    );
   const placer = async (t: TacheVue, { jour: j, de }: Creneau, duree?: number) => {
     const dureeMinutes = duree ?? t.dureeMinutes ?? DUREE_TACHE;
     const patch = { echeance: instantDe(j, de), avecHeure: true, dureeMinutes };
@@ -212,8 +217,9 @@ export function Agenda({ slug, depart }: { slug: string; depart?: string | undef
 
   const nouveau = (genre: Saisie['genre'] = 'rdv', depart: Partial<Depart> = {}) => {
     setOuvert(null);
-    const heure = depart.jour === undefined ? libre(60) : null;
-    saisies.nouveau(genre, { jour, de: 9 * 60, ...heure, ...depart });
+    const propose = depart.jour === undefined;
+    const heure = propose ? libre(60, genre === 'rdv' ? 60 : 0) : null;
+    saisies.nouveau(genre, { jour, de: 9 * 60, propose, ...heure, ...depart });
   };
   const supprimer = async (e: EvenementVu, portee: Portee) => {
     setOuvert(null);
@@ -425,7 +431,11 @@ export function Agenda({ slug, depart }: { slug: string; depart?: string | undef
     reprise: edition.reprise,
     agendas,
     jours: lu ? lus : [],
-    lue: { evenements, taches: lu?.taches ? placees : null },
+    lue: {
+      evenements,
+      taches: lu?.taches ? placees : null,
+      doute: lu && douteSur(lu.agenda, echec),
+    },
     visible,
     maintenant,
     onVider: saisies.vider,

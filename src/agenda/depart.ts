@@ -1,4 +1,5 @@
 import { and, desc, eq } from 'drizzle-orm';
+import type { CibleRdv } from '../conversion/liens-rdv.js';
 import { contactEmails, contacts } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -7,6 +8,7 @@ import { estVisible } from '../messages/copie.js';
 import { confirmeesDe } from '../messages/rdv-confirme.js';
 import { destinataires, objetDe } from '../messages/redaction.js';
 import { mailMessages } from '../messages/schema.js';
+import { liensDuClient } from './gestes.js';
 import type { Personne } from './types.js';
 
 // Ce que la fenêtre d'invitation sait déjà quand on l'ouvre depuis un mail ou une fiche.
@@ -16,8 +18,8 @@ export type Depart = {
   confirme: string | null;
   // Le mail auquel l'invitation répond.
   reponse: { messageId: string; objet: string } | null;
-  // Le nom d'une fiche où aucun mail ne peut partir.
-  sansAdresse?: string;
+  // Une fiche où aucun mail ne peut partir : rien d'autre ne lui rattacherait le rendez-vous.
+  fiche: { nom: string; liens: Partial<Record<CibleRdv, string>> } | null;
 };
 
 export async function departDuFil(tx: Tx, id: string, maintenant: Date): Promise<Depart | null> {
@@ -35,6 +37,7 @@ export async function departDuFil(tx: Tx, id: string, maintenant: Date): Promise
     invites: destinataires('repondre', dernier, boite).a,
     confirme: c && !c.evenement ? c.debut.toISOString() : null,
     reponse: { messageId: dernier.id, objet: objetDe('repondre', dernier.objet) },
+    fiche: null,
   };
 }
 
@@ -51,7 +54,8 @@ export async function departDuContact(tx: Tx, id: string): Promise<Depart | null
     .orderBy(desc(contactEmails.principal), contactEmails.createdAt)
     .limit(1);
   const depart = { confirme: null, reponse: null };
-  return adresse
-    ? { ...depart, invites: [{ adresse: adresse.email, nom: fiche.nom }] }
-    : { ...depart, invites: [], sansAdresse: fiche.nom };
+  if (adresse)
+    return { ...depart, invites: [{ adresse: adresse.email, nom: fiche.nom }], fiche: null };
+  const liens = Object.fromEntries(await liensDuClient(tx, {}, [id]));
+  return { ...depart, invites: [], fiche: { nom: fiche.nom, liens } };
 }

@@ -86,10 +86,18 @@ export const objet = (i: Invitation): string => {
   return theme ? `${nom} : ${theme}` : `${nom} du ${jourDit(i.quand.jour)}`;
 };
 
-export const demandeAccord = (texte: string) => /enregistr/i.test(texte);
+// « J’ai bien enregistré votre demande » n'en est pas une.
+export const demandeAccord = (texte: string) => /enregistr(?!é)/i.test(texte);
 
-const remplacer = (texte: string, avant: string, apres: string) =>
-  avant === '' || avant === apres ? texte : texte.replace(avant, () => apres);
+// « à 10 h » n'est que le début de « à 10 h 30 » et de « à 10 heures » : c'est une autre heure, à Marc.
+const SUITE = /^(?:eures?(?!\p{L})|\s*\d)/u;
+function remplacer(texte: string, avant: string, apres: string): string {
+  if (avant === '' || avant === apres) return texte;
+  const ou = texte.indexOf(avant);
+  if (ou === -1) return texte;
+  const reste = texte.slice(ou + avant.length);
+  return SUITE.test(reste) ? texte : texte.slice(0, ou) + apres + reste;
+}
 const remplacerDernier = (texte: string, avant: string, apres: string) => {
   const ou = texte.lastIndexOf(avant);
   return ou === -1 ? texte : texte.slice(0, ou) + apres + texte.slice(ou + avant.length);
@@ -120,30 +128,48 @@ export function suivre(texte: string, avant: Invitation, apres: Invitation): str
   return suivi;
 }
 
+// Un objet retouché garde ses mots : le jour et le thème suivent.
+export function suivreObjet(sien: string, avant: Invitation, apres: Invitation): string {
+  if (sien === objet(avant)) return objet(apres);
+  const jour = remplacer(sien, jourDit(avant.quand.jour), jourDit(apres.quand.jour));
+  return remplacer(jour, themeDit(avant.theme), themeDit(apres.theme));
+}
+
 const JOURS = 'lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche';
 const MOIS = 'janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre';
+// « 9 h », « 9h30 », « 9 heures 30 », « 9:30 ».
+const HEURE = '(\\d{1,2})\\s*(?:h(?:eures?)?(?:\\s*(\\d{2}))?|:(\\d{2}))(?![\\p{L}\\d])';
 const DATE = new RegExp(
-  `(?<!\\p{L})(${JOURS})(?:\\s+(\\d{1,2})(?:er)?(?!\\d|\\s*h))?(?:\\s+(${MOIS}))?(?:\\s*(?:à|,)?\\s+(\\d{1,2})\\s*h(?:\\s*(\\d{2}))?)?`,
+  `(?<![\\p{L}\\d])(?:(?<jour>${JOURS})(?:\\s+(?<quantieme>\\d{1,2})(?:er)?(?!\\d|\\s*[h:]))?|(?<seul>\\d{1,2})(?:er)?(?=\\s+(?:${MOIS})))` +
+    `(?:\\s+(?<mois>${MOIS})(?:\\s+(?<annee>20\\d{2})(?!\\d))?)?` +
+    `(?<a>,?\\s+(?:(?:à|de|dès|vers)\\s+)?${HEURE}(?:\\s*(?:à|-|–)\\s*${HEURE})?)?`,
   'giu',
 );
 const FIN = new RegExp(`(?<!\\p{L})À (${JOURS}),`, 'u');
 
+type Lu = Partial<Record<'jour' | 'quantieme' | 'seul' | 'mois' | 'annee' | 'a', string>>;
+// Où commence l'heure parmi ce que DATE retient, après les six morceaux nommés.
+const DEBUT_HEURE = 7;
+
 // Ce que le mail dit et ce qu'il devrait dire, quand une date écrite à la main contredit le créneau.
 export function dateFausse(texte: string, i: Invitation): { lu: string; juste: string } | null {
-  const colle = (lu: RegExpMatchArray, q: Quand) => {
-    const [, jour, quantieme, mois, heure, minute] = lu;
-    return (
-      jour!.toLowerCase() === semaine(q.jour) &&
-      (!quantieme || Number(quantieme) === Number(q.jour.slice(8))) &&
-      (!mois || mois.toLowerCase() === dire(q.jour, { month: 'long' })) &&
-      (!heure || q.journee || Number(heure) * 60 + Number(minute ?? 0) === q.de)
-    );
-  };
-  for (const lu of texte.matchAll(DATE)) {
-    // « mardi dernier » ne parle pas du rendez-vous.
-    if (!lu[2] && !lu[4]) continue;
-    if (colle(lu, i.quand) || (i.confirme && colle(lu, i.confirme))) continue;
-    return { lu: lu[0], juste: lu[4] ? quandDit(i.quand) : jourDit(i.quand.jour) };
+  const colle = ({ jour, quantieme, seul, mois, annee }: Lu, minutes: number | null, q: Quand) =>
+    (!jour || jour.toLowerCase() === semaine(q.jour)) &&
+    (!(quantieme ?? seul) || Number(quantieme ?? seul) === Number(q.jour.slice(8))) &&
+    (!mois || mois.toLowerCase() === dire(q.jour, { month: 'long' })) &&
+    (!annee || annee === q.jour.slice(0, 4)) &&
+    (minutes === null || q.journee || minutes === q.de);
+  for (const trouve of texte.matchAll(DATE)) {
+    const lu = trouve.groups as Lu;
+    const [heure, h, deuxPoints] = trouve.slice(DEBUT_HEURE);
+    const minutes = heure ? Number(heure) * 60 + Number(h ?? deuxPoints ?? 0) : null;
+    // « mardi dernier », « notre échange du 3 janvier » ne parlent pas du rendez-vous.
+    if (minutes === null && !lu.quantieme) continue;
+    if (colle(lu, minutes, i.quand) || (i.confirme && colle(lu, minutes, i.confirme))) continue;
+    return {
+      lu: trouve[0],
+      juste: minutes === null ? jourDit(i.quand.jour) : quandDit(i.quand),
+    };
   }
   const fin = FIN.exec(texte);
   if (fin && fin[1] !== semaine(i.quand.jour))
@@ -153,3 +179,6 @@ export function dateFausse(texte: string, i: Invitation): { lu: string; juste: s
 
 export const convenuATort = (texte: string, i: Invitation) =>
   !estConvenu(i) && /comme (convenu|prévu)/i.test(texte);
+
+export const visioATort = (texte: string, i: Invitation) =>
+  i.nature === 'rdv' && /(?<!\p{L})(?:visio|lien)(?!\p{L})/iu.test(texte);

@@ -417,7 +417,7 @@ describe('L’écran Agenda', () => {
         expect(await prevenir({ ...mail, ...faute })).toMatchObject({ code: 400, error });
       const { rows } = await t.owner.pool.query('select 1 from mail_redactions');
       expect(rows).toEqual([]);
-      const { code, id } = await prevenir(mail);
+      const { code, id } = await prevenir({ objet: mail.objet, texte: mail.texte });
       expect(code).toBe(200);
       const { rows: partis } = await t.owner.pool.query(
         'select objet, corps from mail_redactions where id = $1',

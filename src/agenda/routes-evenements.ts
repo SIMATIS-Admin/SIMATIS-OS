@@ -111,7 +111,7 @@ const prevenirSchema = z
           .trim()
           .min(1, 'Écrivez le message de ce mail.')
           .max(20_000, 'Ce message est trop long.'),
-        signatureId: z.uuid().nullable(),
+        signatureId: z.uuid().nullable().optional(),
         enReponseA: z.uuid().optional(),
       })
       .strict(),
@@ -259,10 +259,12 @@ export function registerEvenementsRoutes(
   );
   app.post<JetonParams>(
     '/api/i/:slug/agenda/gestes/:jeton/sans-prevenir',
-    surInstance<JetonParams>((i, request) => {
-      gestes.sansPrevenir(i, request.params.jeton);
-      return Promise.resolve({ ok: true });
-    }),
+    surInstance<JetonParams>((i, request, reply) =>
+      tenter(reply, async () => {
+        await gestes.sansPrevenir(i, request.params.jeton);
+        return { ok: true };
+      }),
+    ),
   );
 
   app.post<SlugParams>(

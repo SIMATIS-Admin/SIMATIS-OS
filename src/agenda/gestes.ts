@@ -108,7 +108,8 @@ export type Repondu = Pick<Resultat, 'id' | 'jeton' | 'dansLOs'> & { mail: Redac
 export type MailDuPilote = {
   objet: string;
   texte: string;
-  signatureId: string | null;
+  // Absente : celle par défaut.
+  signatureId?: string | null | undefined;
   enReponseA?: string | undefined;
 };
 export type Question = {
@@ -205,7 +206,7 @@ const nommer = (invites: Personne[], qui: Map<string, Contact>): Personne[] =>
 
 // Les fiches du client : celles choisies, sinon celles des invités. Une affaire n'est reprise que
 // s'il n'y en a qu'une d'ouverte.
-async function liensDuClient(tx: Tx, choisis: Liens, contactIds: string[]) {
+export async function liensDuClient(tx: Tx, choisis: Liens, contactIds: string[]) {
   const liens: [CibleRdv, string][] = [];
   const cles: CibleRdv[] = ['contact', 'entreprise', 'affaire'];
   for (const cle of cles) {
@@ -243,6 +244,14 @@ const horaireChange = (a: Horaire, b: Horaire) =>
   a.debut.getTime() !== b.debut.getTime() ||
   a.fin.getTime() !== b.fin.getTime() ||
   a.journee !== b.journee;
+
+const DEJA_PARTI = 'Ce mail est déjà parti.';
+async function retirerMail(tx: Tx, mail: string, refus: string): Promise<void> {
+  const etat = await annulerEnvoi(tx, mail);
+  // Sans rédaction, il est déjà rangé parmi les messages envoyés.
+  if (etat === 'partie' || etat === null) throw new GesteImpossible(refus);
+  await supprimerRedaction(tx, mail);
+}
 
 // Les actions sur un même geste attendent leur tour : deux clics à la fois ne font qu'un mail.
 const files = new WeakMap<Geste, Promise<unknown>>();
@@ -718,13 +727,13 @@ export function creerGestes({
         const { agenda, fait, mail } = geste;
         if (mail)
           await dans(instance, async (tx) => {
-            if ((await annulerEnvoi(tx, mail)) === 'partie')
-              throw new GesteImpossible(
-                geste.repondu
-                  ? 'Votre réponse est déjà partie. Choisissez-en une autre pour prévenir l’organisateur.'
-                  : 'Le mail est déjà parti : ce changement ne s’annule plus. Déplacez à nouveau le rendez-vous si besoin.',
-              );
-            await supprimerRedaction(tx, mail);
+            await retirerMail(
+              tx,
+              mail,
+              geste.repondu
+                ? 'Votre réponse est déjà partie. Choisissez-en une autre pour prévenir l’organisateur.'
+                : 'Le mail est déjà parti : ce changement ne s’annule plus. Déplacez à nouveau le rendez-vous si besoin.',
+            );
             if (geste.repondu)
               await noterReponse(tx, geste.repondu.invitationId, geste.repondu.avant);
             delete geste.mail;
@@ -779,9 +788,18 @@ export function creerGestes({
         };
       }),
 
-    sansPrevenir(instance: Instance, jeton: string): void {
-      const geste = lots.voir(instance.id, jeton);
-      if (geste) geste.clos = true;
+    async sansPrevenir(instance: Instance, jeton: string): Promise<void> {
+      const garde = lots.voir(instance.id, jeton);
+      if (!garde) return;
+      await aSonTour(garde, async () => {
+        const geste = lots.voir(instance.id, jeton);
+        if (!geste) return;
+        const { mail } = geste;
+        // Sa réponse s'est perdue : l'écran ne sait pas que ce mail attend de partir.
+        if (mail) await dans(instance, (tx) => retirerMail(tx, mail, `${DEJA_PARTI} Voyez Mails.`));
+        delete geste.mail;
+        geste.clos = true;
+      });
     },
 
     // Le mail part par la file de l'OS, dix secondes plus tard, avec l'invitation jointe.
@@ -799,6 +817,7 @@ export function creerGestes({
         const mail = await dans(instance, async (tx) => {
           const deja = geste.mail ? await lireRedaction(tx, geste.mail) : null;
           if (deja) return deja;
+          if (geste.mail) throw new GesteImpossible(`${DEJA_PARTI} Voyez Mails.`);
           if (reste && !(await encoreLa(tx, reste))) {
             geste.clos = true;
             throw new GesteImpossible(

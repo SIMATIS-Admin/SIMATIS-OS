@@ -451,7 +451,7 @@ export function Fiche({
     );
   }, [slug, kind, id]);
   useEffect(load, [load]);
-  const visio = useInviter(slug, load);
+  const visio = useInviter(slug, load, id);
   useEffect(() => {
     setMails('chargement');
     let actuel = true;
@@ -565,7 +565,7 @@ export function Fiche({
             onClick={() => visio.inviter({ contact: id })}
           >
             <Icon name="camera" />
-            Visio
+            {visio.enCours ? 'Ouverture…' : 'Visio'}
           </button>
         )}
         {devisAutorise && kind === 'affaire' && universAffaire === 'Pipeline' && !f.clos && (

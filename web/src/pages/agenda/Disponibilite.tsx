@@ -6,6 +6,7 @@ import { estAutrui } from './evenements.js';
 import {
   chevauche,
   creneauxLibres,
+  douteSur,
   heuresDe,
   occupations,
   unAgendaCache,
@@ -29,7 +30,12 @@ const quoi = (gene: Occupation[]) => {
 };
 
 // Ce que l'OS sait d'une journée. Tâches nulles : elles n'ont pas pu être lues.
-export type Journee = { evenements: EvenementVu[]; taches: TacheVue[] | null };
+export type Journee = {
+  evenements: EvenementVu[];
+  taches: TacheVue[] | null;
+  // Pourquoi l'OS ne peut pas affirmer qu'une heure est libre.
+  doute: string | null;
+};
 type Props = {
   slug: string;
   saisie: Pick<Saisie, 'jour' | 'de' | 'duree'>;
@@ -63,11 +69,12 @@ export function Disponibilite(p: Props) {
       return {
         evenements: agenda.value.evenements,
         taches: t && [...t.taches, ...t.enRetard].filter(visible),
+        doute: douteSur(agenda.value),
       };
     },
     !connue && jour !== '',
   );
-  const { evenements = null, taches = null } = (connue ? p.lue : lu) ?? {};
+  const { evenements = null, taches = null, doute = null } = (connue ? p.lue : lu) ?? {};
   // Marc va dans une salle : il doit être libre, elle aussi. L'agenda d'un collègue se suffit.
   const salle = autre?.genre === 'salle';
   const { siennes, lautre, occupees } = useMemo(() => {
@@ -96,10 +103,11 @@ export function Disponibilite(p: Props) {
     const [moi, lui] = [siennes, lautre].map((l) => chevauche(l, de, de + duree, sauf));
     const reserve = unAgendaCache(agendas) ? ', d’après les agendas affichés' : '';
     const oubli = taches ? '' : ' Vos tâches n’ont pas pu être lues.';
-    if (!autre)
-      return moi!.length > 0
-        ? `En même temps que ${quoi(moi!)}.`
-        : `Vous êtes libre ${quand}${reserve}.${oubli}`;
+    if (!autre) {
+      if (moi!.length > 0) return `En même temps que ${quoi(moi!)}.`;
+      return doute ?? `Vous êtes libre ${quand}${reserve}.${oubli}`;
+    }
+    if (doute && lui!.length === 0) return doute;
     const phrase =
       lui!.length > 0
         ? `${autre.nom} est déjà pris : ${quoi(lui!)}.`
@@ -127,7 +135,7 @@ export function Disponibilite(p: Props) {
         {dispo()}
         {passe && ' Cette heure est passée.'}
       </p>
-      {occupees && libres.length > 0 && (
+      {occupees && !doute && libres.length > 0 && (
         <p className="agenda-aussi">
           {gene ? 'Libre :' : 'Aussi libre :'}
           {libres.map((h) => (

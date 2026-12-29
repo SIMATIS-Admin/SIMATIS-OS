@@ -834,7 +834,8 @@ a {
   white-space: nowrap;
   border: 0;
 }
-.btn[disabled] {
+.btn[disabled],
+.btn[aria-disabled='true'] {
   opacity: 0.45;
   cursor: not-allowed;
 }

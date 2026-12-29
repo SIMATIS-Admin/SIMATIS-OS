@@ -188,7 +188,7 @@ describe('Lecture d’une conversation', () => {
       expect(onInviter).toHaveBeenCalledOnce();
       rerender(ecran({ onInviter, invite: true }));
       // `disabled` lui ferait perdre le focus, que la fenêtre rend en se fermant.
-      const bouton = screen.getByRole<HTMLButtonElement>('button', { name: 'Visio' });
+      const bouton = screen.getByRole<HTMLButtonElement>('button', { name: 'Ouverture…' });
       expect([bouton.disabled, bouton.ariaDisabled]).toEqual([false, 'true']);
     });
 

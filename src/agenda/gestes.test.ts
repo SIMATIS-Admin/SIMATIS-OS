@@ -559,7 +559,7 @@ describe('Gestes sur l’agenda', () => {
 
     it('le mail part dans dix secondes, avec l’invitation ; annuler retire les deux', async () => {
       const { id, jeton: creation } = await creer({ invites: [LEA] });
-      g.sansPrevenir(siege, creation);
+      await g.sansPrevenir(siege, creation);
       const { jeton } = await deplacer(id, a(48));
       const mail = await g.prevenir(siege, jeton);
       expect(mail).toMatchObject({
@@ -620,6 +620,10 @@ describe('Gestes sur l’agenda', () => {
         // « Sans signature » l'emporte sur celle par défaut.
         const autre = await inviter();
         expect((await g.prevenir(siege, autre.jeton, mail())).signature).toBeNull();
+        // L'écran n'a pas pu lire les signatures : celle par défaut.
+        const { jeton: tiers } = await inviter();
+        const { objet, texte } = mail();
+        expect((await g.prevenir(siege, tiers, { objet, texte })).signature).toBe(defaut.id);
         await t.owner.pool.query('delete from prospection_signatures where id = any($1)', [
           [s.id, defaut.id],
         ]);
@@ -713,7 +717,7 @@ describe('Gestes sur l’agenda', () => {
 
     it('mail déjà parti : l’annulation est refusée, et l’explique', async () => {
       const { id, jeton: creation } = await creer({ invites: [LEA] });
-      g.sansPrevenir(siege, creation);
+      await g.sansPrevenir(siege, creation);
       const { jeton } = await g.supprimer(siege, id, {
         version: await version(id),
         portee: 'tout',
@@ -723,6 +727,24 @@ describe('Gestes sur l’agenda', () => {
       await tx((x) => x.update(mailRedactions).set({ etat: 'envoye' }));
       await expect(g.annuler(siege, jeton)).rejects.toThrow('Le mail est déjà parti');
       expect(await lignes()).toEqual([]);
+    });
+
+    it('« ne pas envoyer » retire le mail dont l’écran n’a pas eu la réponse, sauf s’il est parti', async () => {
+      const { id, jeton } = await creer({ invites: [LEA] });
+      await g.prevenir(siege, jeton);
+      await g.sansPrevenir(siege, jeton);
+      expect(await tx((x) => x.$count(mailRedactions))).toBe(0);
+      expect(await lignes()).toHaveLength(1);
+
+      const { jeton: autre } = await deplacer(id, a(48));
+      await g.prevenir(siege, autre);
+      await tx((x) => x.update(mailRedactions).set({ etat: 'envoye' }));
+      await expect(g.sansPrevenir(siege, autre)).rejects.toThrow('déjà parti');
+      // Retrouvé parmi les messages envoyés, il n'a plus de rédaction : il ne repart pas pour autant.
+      await tx((x) => x.delete(mailRedactions));
+      await expect(g.prevenir(siege, autre)).rejects.toThrow('déjà parti');
+      await expect(g.annuler(siege, autre)).rejects.toThrow('déjà parti');
+      expect((await lignes())[0]!.debut).toEqual(dans(48));
     });
 
     it('deux clics à la fois : un seul mail ; annuler en même temps : aucun', async () => {
@@ -772,7 +794,7 @@ describe('Gestes sur l’agenda', () => {
       ]);
       const un = await deplacer(id, a(24));
       expect(g.questions(siege).map((q) => q.jeton)).toEqual([un.jeton]);
-      g.sansPrevenir(siege, un.jeton);
+      await g.sansPrevenir(siege, un.jeton);
       expect(g.questions(siege)).toEqual([]);
       const deux = await deplacer(id, a(48));
       await g.prevenir(siege, deux.jeton);

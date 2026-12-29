@@ -56,6 +56,7 @@ export type SaisieEvenement = {
   occupe: boolean;
   lienVisio: string | null;
 };
+export type LiensRdv = { contact?: string; entreprise?: string; affaire?: string };
 export type Portee = 'une' | 'tout';
 type Vu = { version: string; portee: Portee };
 export type ResultatGeste = {
@@ -105,7 +106,7 @@ export const fetchEvenement = (slug: string, id: string) =>
   request<FicheEvenement>(evenement(slug, id));
 export const creerEvenement = (
   slug: string,
-  demande: { id: string; agendaId?: string; saisie: SaisieEvenement },
+  demande: { id: string; agendaId?: string; saisie: SaisieEvenement; liens?: LiensRdv },
 ) => request<ResultatGeste>(inst(slug, 'agenda/evenements'), envoi('POST', demande));
 export const modifierEvenement = (
   slug: string,
@@ -120,7 +121,8 @@ export const annulerGesteAgenda = (slug: string, jeton: string) =>
 export type MailInvitation = {
   objet: string;
   texte: string;
-  signatureId: string | null;
+  // Absente : la signature par défaut.
+  signatureId?: string | null;
   // Le mail reçu auquel l'invitation répond.
   enReponseA?: string;
 };
@@ -155,8 +157,8 @@ export type DepartInvitation = {
   // L'heure donnée dans le dernier mail.
   confirme: string | null;
   reponse: { messageId: string; objet: string } | null;
-  // Le nom d'une fiche où aucun mail ne peut partir.
-  sansAdresse?: string;
+  // Une fiche où aucun mail ne peut partir, et ce qui s'y rattache.
+  fiche: { nom: string; liens: LiensRdv } | null;
 };
 export const fetchDepart = (slug: string, source: SourceInvitation) =>
   request<DepartInvitation>(inst(slug, `agenda/depart?${new URLSearchParams(source).toString()}`));

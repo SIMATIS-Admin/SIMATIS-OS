@@ -565,7 +565,7 @@ export function Lecture({
                       onClick={onInviter}
                     >
                       <Icon name="camera" />
-                      Visio
+                      {invite ? 'Ouverture…' : 'Visio'}
                     </button>
                   )}
                 </>
