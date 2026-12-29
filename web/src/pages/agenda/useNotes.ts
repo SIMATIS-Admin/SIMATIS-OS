@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { reunirNotes } from '../../../../src/visio/reunir.js';
 import { ApiError } from '../../api.js';
 import { noterVolet, type NotesVisio, type Volet } from '../../visio/volet.js';
 
 const PAUSE = 800;
 const ENCORE = 4_000;
 
-// Ce que le serveur n'a pas encore. Le navigateur le garde aussi : une visio dure, et ni une coupure
-// ni une page rechargée ne doivent faire perdre ce qui y a été noté.
+// Ce que le serveur n'a pas encore, envoi en route compris. Le navigateur le garde aussi : une visio
+// dure, et ni une coupure ni une page rechargée ne doivent faire perdre ce qui y a été noté.
 type Reserve = NotesVisio & {
-  // Les notes du serveur quand celles-ci ont été commencées.
+  // Les dernières notes lues sur le serveur, et celles envoyées sans savoir si elles sont arrivées.
   base: string;
+  incertains?: string[];
 };
+const INCERTAINS_MAX = 5;
 const PREFIXE = 'visio.notes:';
 const enMemoire = new Map<string, Reserve>();
 const cleDe = (slug: string, rdvId: string) => `${PREFIXE}${slug}:${rdvId}`;
@@ -49,29 +52,60 @@ export type EtatNotes = 'intact' | 'en_cours' | 'garde' | 'echec' | { refus: str
 
 const pointsDe = (volet: Volet) => volet.aborder.filter((p) => p.fait).map((p) => p.id);
 
+// Un instant de la page. Une lecture partie avant la dernière frappe ne sait rien d'elle.
+let horloge = 0;
+export const instant = () => ++horloge;
+
 // Les notes et les points cochés, gardés au fil de la frappe et en quittant l'écran.
 export function useNotes(slug: string, volet: Volet) {
   const cle = cleDe(slug, volet.id);
   const [reprise] = useState(() => lireReserve(cle));
-  const [notes, setNotes] = useState(() => {
-    if (reprise?.notes === undefined) return volet.notes;
-    const { notes: ecrites, base } = reprise;
-    return volet.notes === base || volet.notes === ecrites || !volet.notes
-      ? ecrites
-      : `${volet.notes}\n\n${ecrites}`;
-  });
+  const [notes, setNotes] = useState(() =>
+    reprise?.notes === undefined
+      ? volet.notes
+      : reunirNotes([reprise.base, ...(reprise.incertains ?? [])], volet.notes, reprise.notes),
+  );
   const [points, setPoints] = useState(() => reprise?.points ?? pointsDe(volet));
   const [etat, setEtat] = useState<EtatNotes>(reprise ? 'echec' : 'intact');
-  const base = useRef(volet.notes);
+  // Ce que le serveur a, et le texte qui lui correspondait à l'écran : ils diffèrent quand un autre
+  // appareil a écrit pendant une frappe.
+  const commun = useRef({ serveur: volet.notes, ecran: volet.notes });
+  const incertains = useRef<string[]>([]);
   const attend = useRef<NotesVisio | null>(
     reprise && {
       ...(reprise.notes === undefined ? {} : { notes }),
       ...(reprise.points === undefined ? {} : { points: reprise.points }),
     },
   );
+  const enRoute = useRef<NotesVisio | null>(null);
+  const dernier = useRef(0);
   const envoi = useRef<Promise<boolean> | null>(null);
   const minuteur = useRef(0);
+  const affichage = useRef(0);
   const moi = useRef(Symbol(cle));
+
+  const pourServeur = useCallback((quoi: NotesVisio): NotesVisio => {
+    const { serveur, ecran } = commun.current;
+    return quoi.notes === undefined
+      ? quoi
+      : { ...quoi, notes: reunirNotes([ecran], serveur, quoi.notes) };
+  }, []);
+  const mettreEnReserve = useCallback(() => {
+    const reste = { ...enRoute.current, ...(attend.current && pourServeur(attend.current)) };
+    reserver(
+      cle,
+      enRoute.current || attend.current
+        ? { ...reste, base: commun.current.serveur, incertains: incertains.current }
+        : null,
+    );
+  }, [cle, pourServeur]);
+
+  const montrer = useCallback(() => {
+    const { serveur, ecran } = commun.current;
+    if (serveur === ecran || attend.current?.notes !== undefined) return;
+    commun.current = { serveur, ecran: serveur };
+    setNotes(serveur);
+  }, []);
 
   // Vrai quand le serveur a tout.
   const garder = useCallback(async (): Promise<boolean> => {
@@ -81,25 +115,42 @@ export function useNotes(slug: string, volet: Volet) {
     const quoi = attend.current;
     if (!quoi) return true;
     if (tenues.get(cle) !== undefined && tenues.get(cle) !== moi.current) return false;
+    const envoye = pourServeur(quoi);
+    const connues = [commun.current.serveur, ...incertains.current];
     attend.current = null;
-    const essai = noterVolet(slug, volet.id, quoi).then(
-      () => {
-        base.current = quoi.notes ?? base.current;
-        if (attend.current) reserver(cle, { ...attend.current, base: base.current });
-        else {
-          reserver(cle, null);
-          setEtat('garde');
+    enRoute.current = envoye;
+    if (envoye.notes !== undefined)
+      incertains.current = [envoye.notes, ...incertains.current].slice(0, INCERTAINS_MAX);
+    mettreEnReserve();
+    const essai = noterVolet(slug, volet.id, {
+      ...envoye,
+      ...(envoye.notes === undefined ? {} : { connues }),
+    }).then(
+      (garde) => {
+        dernier.current = instant();
+        enRoute.current = null;
+        if (quoi.notes !== undefined) {
+          incertains.current = [];
+          commun.current = { serveur: garde.notes, ecran: quoi.notes };
+          // Complété par un autre appareil : montré à la première pause, jamais sous les doigts.
+          affichage.current = window.setTimeout(montrer, PAUSE);
         }
+        mettreEnReserve();
+        if (!attend.current) setEtat('garde');
         return true;
       },
       (e: unknown) => {
         // Une frappe plus récente l'emporte.
         attend.current = { ...quoi, ...attend.current };
-        if (refuse(e)) setEtat({ refus: (e as ApiError).message });
-        else {
+        enRoute.current = null;
+        if (refuse(e)) {
+          if (quoi.notes !== undefined) incertains.current = incertains.current.slice(1);
+          setEtat({ refus: (e as ApiError).message });
+        } else {
           setEtat('echec');
           minuteur.current = window.setTimeout(() => void garder(), ENCORE);
         }
+        mettreEnReserve();
         return false;
       },
     );
@@ -107,11 +158,13 @@ export function useNotes(slug: string, volet: Volet) {
     const fait = await essai;
     if (envoi.current === essai) envoi.current = null;
     return fait && attend.current ? garder() : fait;
-  }, [slug, volet.id, cle]);
+  }, [slug, volet.id, cle, pourServeur, mettreEnReserve, montrer]);
 
   const changer = (quoi: NotesVisio, dans: number) => {
+    dernier.current = instant();
+    window.clearTimeout(affichage.current);
     attend.current = { ...attend.current, ...quoi };
-    reserver(cle, { ...attend.current, base: base.current });
+    mettreEnReserve();
     setEtat((e) => (e === 'echec' ? e : 'en_cours'));
     window.clearTimeout(minuteur.current);
     minuteur.current = window.setTimeout(() => void garder(), dans);
@@ -144,10 +197,10 @@ export function useNotes(slug: string, volet: Volet) {
       setPoints(suite);
       changer({ points: suite }, 0);
     },
-    // Écrit depuis un autre appareil : repris si rien n'attend ici.
-    reprendre: useCallback((relu: Volet) => {
-      if (attend.current || envoi.current) return;
-      base.current = relu.notes;
+    // Écrit depuis un autre appareil : repris si rien n'a bougé ici depuis le départ de la lecture.
+    reprendre: useCallback((relu: Volet, partie: number) => {
+      if (attend.current || envoi.current || partie < dernier.current) return;
+      commun.current = { serveur: relu.notes, ecran: relu.notes };
       setNotes(relu.notes);
       setPoints(pointsDe(relu));
     }, []),

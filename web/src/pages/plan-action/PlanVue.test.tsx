@@ -151,8 +151,10 @@ describe("Plan d'action : plan ouvert", () => {
   });
 
   it('renommer le plan l’enregistre et relit le plan', async () => {
-    rendre();
+    const { onTitre } = rendre();
     const champ = await screen.findByDisplayValue('Plan fictif');
+    // Un effet pose la valeur du champ après l'affichage : saisir avant lui, c'est la perdre.
+    await waitFor(() => expect(onTitre).toHaveBeenCalled());
     fireEvent.change(champ, { target: { value: 'Nouveau titre' } });
     fireEvent.blur(champ);
     await waitFor(() =>

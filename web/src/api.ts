@@ -1163,7 +1163,13 @@ export type SujetVue = {
     prepareeLe: string;
   } | null;
   // Compte rendu rédigé par la routine pour une entrée « compte rendu », à relire.
-  compteRenduPrepare: { texte: string; prepareeLe: string; dossier?: DossierRdv } | null;
+  compteRenduPrepare: {
+    texte: string;
+    prepareeLe: string;
+    dossier?: DossierRdv;
+    // Écrit ou corrigé par Marc.
+    deMarc?: boolean;
+  } | null;
   // Réunion Wispr Flow ; dejaRelie : elle s'est reliée à un compte rendu déjà à faire.
   reunion: {
     critique: boolean;
@@ -1350,6 +1356,8 @@ export type CorpsAcquittement = {
   texte?: string;
   cerveau: boolean;
   contactId: string | null;
+  // La date du texte à l'écran : complété depuis, il est à relire.
+  vu?: string;
   suite?: {
     diagnostic?: { nom: string };
     rdv?: { titre: string; debut: string };
@@ -1365,11 +1373,8 @@ export type CandidatRdv = {
 };
 export const fetchCandidatsRdv = (slug: string, id: string) =>
   getJson<CandidatRdv[]>(sujet(slug, id, 'rendez-vous'));
-export const compteRenduSujet = (
-  slug: string,
-  id: string,
-  corps: { eventId?: string; texte?: string; cerveau?: boolean; contactId?: string | null },
-) => sendJson<SujetVue>('POST', sujet(slug, id, 'compte-rendu'), corps);
+export const compteRenduSujet = (slug: string, id: string, corps: Partial<CorpsAcquittement>) =>
+  sendJson<SujetVue>('POST', sujet(slug, id, 'compte-rendu'), corps);
 export type ResultatLot = { faits: string[]; refuses: { id: string; raison: string }[] };
 export type DecisionTri = 'classer' | 'tache' | 'repondre' | 'doublon' | 'a_voir';
 export const lancerTri = (slug: string) =>
@@ -1682,7 +1687,12 @@ export type RdvFiche = {
   entreprises: { id: string; nom: string }[];
   affaires: { id: string; nom: string }[];
   participants: { email: string; contact: { id: string; nom: string } | null }[];
-  compteRendu: { texte: string; at: string | null; nonRelu?: boolean } | null;
+  // `version` change avec le texte : renvoyée, elle dit lequel Marc avait sous les yeux.
+  compteRendu: { texte: string; at: string | null; nonRelu?: boolean; version: string } | null;
+  // Claude écrit, ou va écrire, le compte rendu d'un enregistrement.
+  enRedaction: boolean;
+  // Prises pendant la visio.
+  notes: string | null;
   transcript: { texte: string; at: string | null } | null;
 };
 export const fetchRdv = (slug: string, id: string) =>
@@ -1706,18 +1716,18 @@ export const enregistrerCompteRenduRdv = (
   slug: string,
   rdv: { id: string; titre: string },
   texte: string,
-  options: { proposerTache: boolean; versCerveau: boolean },
+  options: { proposerTache: boolean; versCerveau: boolean; vu?: string | null },
 ) =>
   sendJson<unknown>('POST', inst(slug, `rendez-vous/${encodeURIComponent(rdv.id)}/compte-rendu`), {
     titre: rdv.titre,
     texte,
     ...options,
   });
-export const marquerCompteRenduRelu = (slug: string, id: string) =>
+export const marquerCompteRenduRelu = (slug: string, id: string, vu: string) =>
   sendJson<{ ok: true }>(
     'POST',
     inst(slug, `rendez-vous/${encodeURIComponent(id)}/compte-rendu/relu`),
-    {},
+    { vu },
   );
 export const envoyerCompteRendu = (slug: string, rdv: RendezVous, texte: string) =>
   sendJson<{ id: string; statut: string }>(
@@ -1728,6 +1738,8 @@ export const envoyerCompteRendu = (slug: string, rdv: RendezVous, texte: string)
       texte,
       contactId: rdv.contact?.id ?? null,
       opportuniteId: rdv.opportunite?.id ?? null,
+      // La liste ne propose d'écrire que là où rien ne l'est.
+      vu: null,
     },
   );
 

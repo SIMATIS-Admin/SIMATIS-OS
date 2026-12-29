@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { rendezVous } from '../crm/schema.js';
 import { proposerResumeAuSujet } from '../inbox/sujet-rdv.js';
@@ -37,7 +37,9 @@ export type MorceauRecu = {
   texte?: string;
 };
 
-// Une session en cours par rendez-vous : une capture relancée reprend la même.
+// Une session ouverte dont rien n'est venu : Autis n'a pas reçu la réponse et redemande la même.
+// Dès qu'elle a servi, c'est un autre enregistrement (Autis relancé après une panne) : ses morceaux
+// porteraient les mêmes rangs, et ceux d'un des deux se perdraient.
 export async function ouvrirSession(tx: Tx, rendezVousId: string): Promise<{ id: string }> {
   const [existante] = await tx
     .select({ id: enregistrementsVisio.id })
@@ -47,6 +49,13 @@ export async function ouvrirSession(tx: Tx, rendezVousId: string): Promise<{ id:
         eq(enregistrementsVisio.instanceId, currentInstance),
         eq(enregistrementsVisio.rendezVousId, rendezVousId),
         eq(enregistrementsVisio.statut, 'en_cours'),
+        isNull(enregistrementsVisio.signeAt),
+        notExists(
+          tx
+            .select({ id: morceauxVisio.id })
+            .from(morceauxVisio)
+            .where(eq(morceauxVisio.enregistrementId, enregistrementsVisio.id)),
+        ),
       ),
     );
   if (existante) return existante;
@@ -167,9 +176,13 @@ export async function finaliser(tx: Tx, id: string, relire = false): Promise<boo
   const session = await lireSession(tx, id);
   if (!session || session.statut !== 'clos') return false;
   if (session.morceaux.some((m) => m.texte === null)) return false;
+  // Envoyé d'un coup après une coupure, l'enregistrement a duré au moins jusqu'à son dernier morceau,
+  // quoi qu'en disent le dernier signe d'Autis et les heures d'ouverture et de fin.
+  const certaines = Math.floor(Math.max(0, ...session.morceaux.map((m) => m.debutMs)) / 1000);
   await tx
     .update(enregistrementsVisio)
     .set({
+      ...(certaines > (mesurees(session) ?? 0) ? { secondes: certaines } : {}),
       statut: 'transcrit',
       transcript: assemblerTranscript(session.morceaux),
       transcriptBrut: assemblerTranscript(session.morceaux),
@@ -237,9 +250,35 @@ export async function finaliserCloses(tx: Tx, relire = false): Promise<string[]>
 // Autis lancé puis arrêté aussitôt : il n'y a pas de quoi écrire un compte rendu. Un ancien Autis ne
 // dit pas combien de temps il a enregistré : l'heure de fin en tient lieu.
 export const DUREE_MIN_S = 60;
-export const tropCourt = (s: { secondes: number | null; debutAt: Date; finAt: Date | null }) =>
-  (s.secondes ?? (s.finAt ? (s.finAt.getTime() - s.debutAt.getTime()) / 1000 : DUREE_MIN_S)) <
-  DUREE_MIN_S;
+// Au-delà, le compte rendu qu'on attendait ne viendra sans doute plus.
+const REDACTION_MAX_MS = 3 * 3_600_000;
+// Claude écrit, ou va écrire, le compte rendu d'un enregistrement de ce rendez-vous.
+export async function enRedaction(tx: Tx, rendezVousId: string): Promise<boolean> {
+  const attendus = await tx
+    .select()
+    .from(enregistrementsVisio)
+    .where(
+      and(
+        eq(enregistrementsVisio.instanceId, currentInstance),
+        eq(enregistrementsVisio.rendezVousId, rendezVousId),
+        isNull(enregistrementsVisio.resume),
+        gte(
+          sql`coalesce(${enregistrementsVisio.finAt}, ${enregistrementsVisio.dernierMorceauAt})`,
+          new Date(Date.now() - REDACTION_MAX_MS).toISOString(),
+        ),
+      ),
+    );
+  return attendus.some((s) =>
+    s.statut === 'transcrit'
+      ? Boolean(s.transcript?.trim()) && !tropCourt(s)
+      : s.statut === 'clos' || (s.statut === 'en_cours' && s.commande === 'arreter'),
+  );
+}
+
+type Duree = { secondes: number | null; debutAt: Date; finAt: Date | null };
+const mesurees = (s: Duree) =>
+  s.secondes ?? (s.finAt ? (s.finAt.getTime() - s.debutAt.getTime()) / 1000 : null);
+export const tropCourt = (s: Duree) => (mesurees(s) ?? DUREE_MIN_S) < DUREE_MIN_S;
 
 const dateParis = (d: Date) =>
   new Intl.DateTimeFormat('fr-FR', {

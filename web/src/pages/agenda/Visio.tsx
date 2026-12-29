@@ -16,12 +16,14 @@ import { jourParis } from '../taches/creneaux.js';
 import { Autis, surMac } from './Autis.js';
 import { plage } from './evenements.js';
 import { useDirect } from './useDirect.js';
-import { useNotes, type EtatNotes } from './useNotes.js';
+import { instant, useNotes, type EtatNotes } from './useNotes.js';
 import { raison } from './useRelu.js';
 import '../messages/messages.css';
 import './agenda.css';
 
 const CONTINUE = 'arrêtez-le depuis Autis, dans la barre de menus.';
+const MUET =
+  'Autis ne répond plus : vérifiez qu’il n’enregistre plus, dans la barre de menus de votre Mac.';
 
 // Ce que Marc a sous les yeux pendant une visio, qui se tient dans son propre onglet : ce qu'il
 // reste à demander, ses notes, et le texte qui s'écrit.
@@ -36,13 +38,13 @@ export function Visio({
   lancer: (adresse: string) => void;
   onQuitter: (fait: Fait) => void;
 }) {
-  const [volet, setVolet] = useState<Volet | null>(null);
+  const [lu, setLu] = useState<{ volet: Volet; partie: number } | null>(null);
   const [echec, setEchec] = useState<{ texte: string; absent: boolean } | null>(null);
   const lire = useCallback(
-    () =>
+    (partie = instant()) =>
       fetchVolet(slug, rdvId).then(
-        (v) => {
-          setVolet(v);
+        (volet) => {
+          setLu({ volet, partie });
           setEchec(null);
         },
         (e: unknown) =>
@@ -59,10 +61,8 @@ export function Visio({
     return () => document.removeEventListener('visibilitychange', visible);
   }, [lire]);
 
-  if (volet)
-    return (
-      <Contenu key={volet.id} slug={slug} volet={volet} lancer={lancer} onQuitter={onQuitter} />
-    );
+  if (lu)
+    return <Contenu key={lu.volet.id} slug={slug} {...lu} lancer={lancer} onQuitter={onQuitter} />;
   return (
     <section className="visio">
       {echec ? (
@@ -90,11 +90,14 @@ export function Visio({
 function Contenu({
   slug,
   volet,
+  partie,
   lancer,
   onQuitter,
 }: {
   slug: string;
   volet: Volet;
+  // L'instant où sa lecture est partie.
+  partie: number;
   lancer: (adresse: string) => void;
   onQuitter: (fait: Fait) => void;
 }) {
@@ -104,24 +107,45 @@ function Contenu({
   const { direct, tourne } = suivi;
   const [question, setQuestion] = useState(false);
   const [sortie, setSortie] = useState<'part' | { erreur: string } | null>(null);
-  useEffect(() => reprendre(volet), [volet, reprendre]);
+  useEffect(() => reprendre(volet, partie), [volet, partie, reprendre]);
+  const affiche = useRef(true);
+  useEffect(() => {
+    affiche.current = true;
+    return () => {
+      affiche.current = false;
+    };
+  }, []);
+  const arret = direct?.commande === 'arreter';
 
   const quitter = async () => {
     if (sortie === 'part') return;
     setQuestion(false);
     setSortie('part');
     try {
-      await garder();
+      if (!(await garder())) {
+        setSortie({
+          erreur: 'Vos notes ne sont pas encore gardées. Attendez un instant avant de quitter.',
+        });
+        return;
+      }
       const s = await quitterVisio(slug, id);
-      const ferme = await fermerVisio();
+      const ferme = lien !== null && (await fermerVisio(lien));
+      const deja = {
+        notes: notes.trim() !== '',
+        ferme: ferme || !lien,
+        ecrit: volet.compteRendu,
+        muet: direct?.muetDepuis != null,
+      };
       onQuitter(
-        annonceDe(s, { notes: notes.trim() !== '', ferme: ferme || !lien }, () => {
+        annonceDe(s, deja, () => {
           // D'abord l'onglet : le navigateur ne le laisse s'ouvrir que dans le geste lui-même.
           if (ferme && lien) ouvrirVisio(lien);
           location.hash = adresseVolet(slug, id);
           return revenirEnVisio(slug, id).then(() => undefined);
         }),
       );
+      // Parti ailleurs entre-temps : il y reste.
+      if (!affiche.current) return;
       const jour = jourParis(volet.debut);
       location.hash =
         jour === jourParis(new Date().toISOString())
@@ -162,7 +186,7 @@ function Contenu({
             type="button"
             className="btn visio-quitter"
             aria-disabled={sortie === 'part'}
-            onClick={() => (tourne ? setQuestion(true) : void quitter())}
+            onClick={() => (tourne && !arret ? setQuestion(true) : void quitter())}
           >
             {sortie === 'part' ? 'Fermeture…' : 'Quitter'}
           </button>
@@ -175,8 +199,8 @@ function Contenu({
       )}
       <p className="visio-seul">
         <Icon name="lock" />
-        Vous seul voyez cette page. Pour montrer quelque chose, partagez une fenêtre : tout l’écran
-        la montrerait aussi.
+        Vous seul voyez cette page. Pour montrer quelque chose, partagez un seul onglet, ou une
+        autre fenêtre que celle-ci.
       </p>
       <div className="visio-corps">
         <section className="visio-aborder">
@@ -235,15 +259,23 @@ function Contenu({
                 Rester
               </button>
               <button type="button" className="btn primary" onClick={() => void quitter()}>
-                {direct?.pilotable ? 'Quitter et rédiger' : 'Quitter'}
+                {direct?.pilotable && direct.redige ? 'Quitter et rédiger' : 'Quitter'}
               </button>
             </div>
           }
         >
           <p>
-            {direct?.pilotable
-              ? `L’enregistrement s’arrête. Claude écrit le compte rendu${client ? ` de votre échange avec ${client}` : ''}.`
-              : `L’enregistrement continue : ${CONTINUE}`}
+            {!direct?.pilotable
+              ? direct?.muetDepuis != null
+                ? MUET
+                : `L’enregistrement continue : ${CONTINUE}`
+              : `L’enregistrement s’arrête. ${
+                  direct.redige
+                    ? `Claude écrit le compte rendu${client ? ` de votre échange avec ${client}` : ''}.`
+                    : volet.compteRendu
+                      ? 'Votre compte rendu est déjà écrit, il reste tel quel.'
+                      : 'Il est trop court pour que Claude en tire un compte rendu.'
+                }`}
           </p>
         </Fenetre>
       )}
@@ -313,13 +345,17 @@ function TexteEnDirect({ texte, tourne }: { texte: string | null; tourne: boolea
 }
 
 function annonceDe(
-  { aRediger, enregistrement }: Sortie,
-  { notes, ferme }: { notes: boolean; ferme: boolean },
+  { aRediger, enregistrement, redige }: Sortie,
+  { notes, ferme, ecrit, muet }: { notes: boolean; ferme: boolean; ecrit: boolean; muet: boolean },
   revenir: () => Promise<Fait | void>,
 ): Fait {
   const suite =
     enregistrement === 'arrete'
-      ? 'Claude écrit le compte rendu.'
+      ? redige
+        ? 'Claude écrit le compte rendu.'
+        : ecrit
+          ? ''
+          : 'Enregistrement trop court : le compte rendu reste à écrire.'
       : aRediger
         ? `Compte rendu à écrire${notes ? ', vos notes sont gardées' : ''}.`
         : '';
@@ -330,7 +366,9 @@ function annonceDe(
   ];
   return {
     texte: texte.filter(Boolean).join(' '),
-    ...(enregistrement === 'continue' ? { refus: `L’enregistrement continue : ${CONTINUE}` } : {}),
+    ...(enregistrement === 'continue'
+      ? { refus: muet ? MUET : `L’enregistrement continue : ${CONTINUE}` }
+      : {}),
     annuler: revenir,
     mot: 'Revenir',
   };

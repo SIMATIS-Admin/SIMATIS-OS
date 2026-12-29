@@ -7,6 +7,7 @@ import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { deposerSujet } from '../inbox/depot.js';
 import { sujets, type DossierRdv } from '../inbox/schema.js';
+import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
 import { clos } from '../inbox/service.js';
 import type { Instance } from '../instances/schema.js';
 import {
@@ -59,7 +60,10 @@ async function dejaCommence(tx: Tx, eventId: string, notes: string | null): Prom
 }
 
 // Marc a corrigé le compte rendu d'un premier enregistrement : celui-ci en est la suite.
-async function suitUnAutre(tx: Tx, s: typeof enregistrementsVisio.$inferSelect): Promise<boolean> {
+export async function suitUnAutre(
+  tx: Tx,
+  s: Pick<typeof enregistrementsVisio.$inferSelect, 'id' | 'rendezVousId' | 'texteRange'>,
+): Promise<boolean> {
   if (s.texteRange !== null) return false;
   const [autre] = await tx
     .select({ id: enregistrementsVisio.id })
@@ -76,7 +80,14 @@ async function suitUnAutre(tx: Tx, s: typeof enregistrementsVisio.$inferSelect):
   return autre !== undefined;
 }
 
-export type Range = { rdvId: string; eventId: string; titre: string; texte: string };
+export type Range = {
+  rdvId: string;
+  eventId: string;
+  titre: string;
+  texte: string;
+  // Marc a écrit ce texte : celui de Claude n'a pas été rangé.
+  deMarc: boolean;
+};
 
 // Le résumé de Claude devient le compte rendu du rendez-vous, sans attendre Marc. Un texte de Marc
 // n'est jamais touché ; un second enregistrement s'ajoute dessous. Null quand c'est à Marc de
@@ -96,18 +107,27 @@ export async function rangerResume(
         eq(enregistrementsVisio.instanceId, currentInstance),
         eq(enregistrementsVisio.id, sessionId),
       ),
-    );
+    )
+    // Marc écrit peut-être le sien en ce moment.
+    .for('update', { of: rendezVous });
   if (!lu || lu.r.source === SOURCE_RDV_LIBRE) return null;
   const { s, r } = lu;
   const avant = net(r.compteRendu);
-  const range = { rdvId: r.id, eventId: r.eventId, titre: r.titre || 'Rendez-vous' };
+  const range = {
+    rdvId: r.id,
+    eventId: r.eventId,
+    titre: r.titre || 'Rendez-vous',
+    deMarc: false,
+  };
   if (avant && r.compteRenduOrigine !== 'claude' && !(await suitUnAutre(tx, s)))
-    return { ...range, texte: avant };
+    return { ...range, texte: avant, deMarc: true };
   if (await dejaCommence(tx, r.eventId, r.notes)) return null;
-  if (avant && s.texteRange === resume) return { ...range, texte: avant };
+  // Déjà rangé tel quel, ou retouché depuis par Marc.
+  if (avant && s.texteRange && (s.texteRange === resume || !avant.includes(s.texteRange)))
+    return { ...range, texte: avant };
   const texte = !avant
     ? resume
-    : s.texteRange && avant.includes(s.texteRange)
+    : s.texteRange
       ? avant.replace(s.texteRange, () => resume)
       : `${avant}\n\n${enteteEnregistrement(s.debutAt)}\n${resume}`;
 
@@ -148,7 +168,8 @@ export async function rienADecider(tx: Tx, instance: Instance, range: Range): Pr
     .update(sujets)
     .set({ statut: 'traite', issue: 'compte_rendu', ...clos('os') })
     .where(entreeIntacte(range.eventId, r?.notes ?? null));
-  if (r?.origine === 'claude')
+  // Une entrée ouverte sur ce rendez-vous porte déjà la note parmi ses cases.
+  if (r?.origine === 'claude' && !(await sujetAvecDossierOuvert(tx, range.eventId)))
     await proposerNote(
       tx,
       { instance, realWrites: false },

@@ -10,7 +10,7 @@ import { sujets } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
-import { lireFiches } from '../partenaires/crm-profil.js';
+import { ecrireChamps, lireFiches } from '../partenaires/crm-profil.js';
 import { VOIT_DEFAUT } from '../partenaires/schema.js';
 import { propositions } from '../propositions/schema.js';
 import { enregistrementsVisio } from './schema.js';
@@ -110,13 +110,14 @@ describe('Le compte rendu d’une visio se range tout seul', () => {
     );
   const fiche = async (eventId: string) =>
     (await appel('GET', `rendez-vous/${encodeURIComponent(eventId)}`)).json<{
-      compteRendu: { texte: string; nonRelu: boolean } | null;
+      compteRendu: { texte: string; nonRelu: boolean; version: string } | null;
     }>();
-  const ecrire = (eventId: string, texte: string) =>
+  const ecrire = (eventId: string, texte: string, vu?: string | null) =>
     appel('POST', `rendez-vous/${encodeURIComponent(eventId)}/compte-rendu`, {
       titre: 'Visio',
       texte,
       proposerTache: false,
+      ...(vu === undefined ? {} : { vu }),
     });
 
   beforeAll(async () => {
@@ -321,6 +322,29 @@ describe('Le compte rendu d’une visio se range tout seul', () => {
     expect(await notes(`Visio ${v.n}`)).toHaveLength(1);
   });
 
+  it('deux enregistrements dont un seul a des suites : la note ne se demande qu’une fois', async () => {
+    const plus = { debutAt: new Date('2027-01-06T10:40:00Z') };
+    const avant = await visio();
+    await rendre(avant.session, 'Première partie.', { relance: RELANCE });
+    await rendre(await enregistrer(avant.id, plus), 'Seconde partie.');
+    expect(await notes(`Visio ${avant.n}`)).toEqual([]);
+
+    const apres = await visio();
+    await rendre(apres.session, 'Première partie.');
+    expect(await notes(`Visio ${apres.n}`)).toMatchObject([{ statut: 'proposee' }]);
+    const seconde = await enregistrer(apres.id, plus);
+    await rendre(seconde, 'Seconde partie.', { relance: RELANCE });
+    expect(await notes(`Visio ${apres.n}`)).toMatchObject([{ statut: 'ecartee' }]);
+    const [entree] = await entrees(seconde, apres.eventId);
+    await appel('POST', `sujets/${entree!.id}/compte-rendu`, {
+      eventId: apres.eventId,
+      contactId: apres.contact,
+      cerveau: true,
+    });
+    const demandees = (await notes(`Visio ${apres.n}`)).filter((n) => n.statut !== 'ecartee');
+    expect(demandees).toHaveLength(1);
+  });
+
   it('une suite déjà dans l’agenda ne demande rien', async () => {
     const debut = '2031-03-04T14:00:00.000Z';
     await tx((x) =>
@@ -405,5 +429,267 @@ describe('Le compte rendu d’une visio se range tout seul', () => {
         .where(and(eq(activites.source, 'rdv'), eq(activites.sourceId, v.eventId))),
     );
     expect(ligne?.resume?.endsWith('Corrigé.')).toBe(true);
+  });
+
+  // L'OS injoignable pendant la visio : Autis envoie tout à la fin, en quelques secondes.
+  it.each([
+    ['sans aucun signe', null],
+    ['après un seul signe', 28],
+  ])('une longue visio envoyée d’un coup se résume (%s)', async (_, secondes) => {
+    const v = await visio(
+      {},
+      { statut: 'en_cours', transcript: null, secondes, debutAt: new Date() },
+    );
+    for (const [rang, debutMs] of [0, 2_670_000].entries())
+      await app.inject({
+        method: 'PUT',
+        url: `/api/i/rang-a/visio/sessions/${v.session}/morceaux/moi/${rang}`,
+        payload: { texte: 'Phrase fictive.', debutMs },
+      });
+    await appel('POST', `visio/sessions/${v.session}/fin`);
+    expect(await entrees(v.session, v.eventId)).toEqual([]);
+    const attente = (await exec('GET', '/api/runner/resumes')).json<{ id: string }[]>();
+    expect(attente.some((x) => x.id === v.session)).toBe(true);
+    await tx((x) => x.delete(enregistrementsVisio).where(eq(enregistrementsVisio.id, v.session)));
+  });
+
+  it('la fiche montre les notes de Marc, et dit qu’un compte rendu arrive', async () => {
+    const v = await visio({ notes: 'Mes notes fictives.' });
+    const lue = async () =>
+      (await appel('GET', `rendez-vous/${encodeURIComponent(v.eventId)}`)).json<{
+        notes: string | null;
+        enRedaction: boolean;
+      }>();
+    expect(await lue()).toMatchObject({ notes: 'Mes notes fictives.', enRedaction: true });
+    await rendre(v.session, 'Compte rendu fictif.');
+    expect(await lue()).toMatchObject({ enRedaction: false });
+    // Trop court, vide, ou abandonné depuis longtemps : rien n'arrivera.
+    for (const session of [
+      { secondes: 20 },
+      { transcript: '' },
+      { statut: 'erreur' as const },
+      { finAt: new Date(Date.now() - 5 * 3_600_000) },
+    ]) {
+      const autre = await visio({}, session);
+      expect(
+        (await appel('GET', `rendez-vous/${encodeURIComponent(autre.eventId)}`)).json(),
+      ).toMatchObject({ notes: null, enRedaction: false });
+    }
+    const arrete = await visio({}, { statut: 'en_cours', commande: 'arreter', transcript: null });
+    expect(
+      (await appel('GET', `rendez-vous/${encodeURIComponent(arrete.eventId)}`)).json(),
+    ).toMatchObject({ enRedaction: true });
+  });
+
+  it('l’Inbox sait de qui est le compte rendu, et complète celui que Marc corrige', async () => {
+    const v = await visio();
+    await rendre(v.session, 'Première partie.', { relance: RELANCE });
+    const [entree] = await entrees(v.session, v.eventId);
+    expect(entree?.compteRenduPrepare).toMatchObject({ deMarc: false });
+    await tx((x) =>
+      x.update(sujets).set({ brouillon: 'Première, corrigée.' }).where(eq(sujets.id, entree!.id)),
+    );
+    await rendre(await enregistrer(v.id), 'Seconde partie.');
+    const [apres] = await entrees(v.session, v.eventId);
+    expect(apres?.brouillon).toMatch(
+      /^Première, corrigée\.\n\n— Enregistrement .*—\nSeconde partie\.$/,
+    );
+    await ecrire(v.eventId, 'Écrit par Marc.');
+    expect((await entrees(v.session, v.eventId))[0]?.compteRenduPrepare).toMatchObject({
+      texte: 'Écrit par Marc.',
+      deMarc: true,
+    });
+    const sien = await visio({ compteRendu: 'Écrit par Marc avant.' });
+    await rendre(sien.session, 'Texte de Claude.', { relance: RELANCE });
+    expect((await entrees(sien.session, sien.eventId))[0]?.compteRenduPrepare).toMatchObject({
+      deMarc: true,
+    });
+  });
+
+  describe('Deux enregistrements du même rendez-vous', () => {
+    const SUITE = '\n\n— Enregistrement du 06/01/2027 à 11h40 —\nSeconde partie.';
+    const deux = async (suite?: object) => {
+      const v = await visio();
+      await rendre(v.session, 'Première partie.', { relance: RELANCE });
+      const [premiere] = await entrees(v.session, v.eventId);
+      const seconde = await enregistrer(v.id, { debutAt: new Date('2027-01-06T10:40:00Z') });
+      await rendre(seconde, 'Seconde partie.', suite);
+      return { ...v, seconde, premiere: premiere! };
+    };
+    const valider = (id: string, payload: object) =>
+      appel('POST', `sujets/${id}/compte-rendu`, payload);
+
+    it('l’entrée du premier montre le compte rendu entier', async () => {
+      const v = await deux();
+      expect(await entrees(v.session, v.eventId)).toMatchObject([
+        {
+          statut: 'a_traiter',
+          compteRenduPrepare: {
+            texte: `Première partie.${SUITE}`,
+            dossier: { suite: [{ genre: 'relance' }] },
+          },
+        },
+      ]);
+    });
+
+    it('une entrée ouverte avant l’arrivée du second ne se valide pas sans relire', async () => {
+      const v = await deux();
+      const { prepareeLe: vu } = v.premiere.compteRenduPrepare!;
+      const refus = await valider(v.premiere.id, { contactId: v.contact, cerveau: true, vu });
+      expect(refus.statusCode).toBe(409);
+      expect(refus.json<{ error: string }>().error).toContain('Relisez');
+      const retouche = { contactId: v.contact, texte: 'Première, retouchée.', vu };
+      expect((await valider(v.premiere.id, retouche)).statusCode).toBe(409);
+      expect((await rdvDe(v.eventId)).compteRendu).toBe(`Première partie.${SUITE}`);
+      const [relue] = await entrees(v.session, v.eventId);
+      const corps = {
+        contactId: v.contact,
+        cerveau: false,
+        vu: relue!.compteRenduPrepare!.prepareeLe,
+      };
+      expect((await valider(v.premiere.id, corps)).statusCode).toBe(200);
+    });
+
+    it('les suites du second se valident aussi, dans leur entrée', async () => {
+      const rdv = { titre: 'Point fictif', debut: '2031-04-02T09:00:00Z', certain: true };
+      const v = await deux({ rdv });
+      expect(await entrees(v.session, v.eventId)).toHaveLength(1);
+      expect(await entrees(v.seconde, 'aucun')).toMatchObject([
+        {
+          statut: 'a_traiter',
+          compteRenduPrepare: {
+            texte: `Première partie.${SUITE}`,
+            dossier: { suite: [{ genre: 'rdv', titre: 'Point fictif' }] },
+          },
+        },
+      ]);
+    });
+
+    it('la fiche ouverte avant l’arrivée du second ne l’efface pas et ne le dit pas lu', async () => {
+      const v = await visio();
+      await rendre(v.session, 'Première partie.');
+      const { version: vu } = (await fiche(v.eventId)).compteRendu!;
+      const seconde = await enregistrer(v.id, { debutAt: new Date('2027-01-06T10:40:00Z') });
+      await rendre(seconde, 'Seconde partie.');
+      const relu = (corps: object) =>
+        appel('POST', `rendez-vous/${v.eventId}/compte-rendu/relu`, corps);
+      expect((await relu({ vu })).statusCode).toBe(409);
+      expect((await ecrire(v.eventId, 'Première, retouchée.', vu)).statusCode).toBe(409);
+      expect(await rdvDe(v.eventId)).toMatchObject({
+        compteRendu: `Première partie.${SUITE}`,
+        compteRenduReluAt: null,
+      });
+      const { version } = (await fiche(v.eventId)).compteRendu!;
+      expect((await relu({ vu: version })).statusCode).toBe(200);
+      expect((await ecrire(v.eventId, 'Tout, relu.', version)).statusCode).toBe(200);
+    });
+
+    it('un texte écrit sur une page vide n’efface pas celui que Claude vient de ranger', async () => {
+      const v = await visio();
+      await rendre(v.session, 'Texte de Claude.');
+      expect((await ecrire(v.eventId, 'Écrit à l’aveugle.', null)).statusCode).toBe(409);
+      expect((await rdvDe(v.eventId)).compteRendu).toBe('Texte de Claude.');
+    });
+
+    it('le premier, corrigé puis redemandé à Claude, ne s’ajoute pas une fois de plus', async () => {
+      const v = await deux();
+      await ecrire(v.eventId, 'Première, corrigée.');
+      const troisieme = await enregistrer(v.id, { debutAt: new Date('2027-01-06T10:50:00Z') });
+      await rendre(troisieme, 'Troisième partie.');
+      const avant = (await rdvDe(v.eventId)).compteRendu;
+      await rendre(v.session, 'Première partie, autrement.');
+      expect((await rdvDe(v.eventId)).compteRendu).toBe(avant);
+    });
+  });
+
+  describe('Rattaché à un autre rendez-vous', () => {
+    const rattacher = (session: string, rdvId: string) =>
+      app.inject({
+        method: 'PATCH',
+        url: `/api/i/rang-a/visio/sessions/${session}`,
+        payload: { rdvId },
+      });
+
+    it('le compte rendu suit l’enregistrement', async () => {
+      const [v, w] = [await visio(), await visio()];
+      await tx((x) => x.delete(enregistrementsVisio).where(eq(enregistrementsVisio.id, w.session)));
+      await rendre(v.session, 'Texte de Claude.');
+      expect((await rattacher(v.session, w.eventId)).statusCode).toBe(200);
+      expect(await rdvDe(v.eventId)).toMatchObject({ compteRendu: null, compteRenduOrigine: null });
+      expect(await historique(v.eventId)).toEqual([]);
+      expect(await rdvDe(w.eventId)).toMatchObject({
+        compteRendu: 'Texte de Claude.',
+        compteRenduOrigine: 'claude',
+      });
+      expect(await historique(w.eventId)).toMatchObject([{ contactId: w.contact }]);
+      // La note qui attendait parlait du mauvais client.
+      expect(await notes(`Visio ${v.n}`)).toMatchObject([{ statut: 'ecartee' }]);
+      expect(await notes(`Visio ${w.n}`)).toMatchObject([{ contenu: { contactId: w.contact } }]);
+    });
+
+    it('emporte la suite à valider', async () => {
+      const [v, w] = [await visio(), await visio()];
+      await tx((x) => x.delete(enregistrementsVisio).where(eq(enregistrementsVisio.id, w.session)));
+      await rendre(v.session, 'Texte de Claude.', { relance: RELANCE });
+      await rattacher(v.session, w.eventId);
+      expect((await rdvDe(w.eventId)).compteRendu).toBe('Texte de Claude.');
+      const [entree, ...autres] = (
+        await tx((x) => x.select().from(sujets).where(eq(sujets.statut, 'a_traiter')))
+      ).filter((s) => s.compteRenduPrepare?.dossier?.sessionVisioId === v.session);
+      expect(autres).toEqual([]);
+      expect(entree?.compteRenduPrepare?.dossier).toMatchObject({
+        sourceRdvEventId: w.eventId,
+        suite: [{ genre: 'relance' }],
+      });
+    });
+
+    it('laisse ce que Marc a corrigé, et la partie d’un autre enregistrement', async () => {
+      const [v, w, z] = [await visio(), await visio(), await visio()];
+      await rendre(v.session, 'Texte de Claude.');
+      await ecrire(v.eventId, 'Corrigé par Marc.');
+      await rattacher(v.session, z.eventId);
+      expect((await rdvDe(v.eventId)).compteRendu).toBe('Corrigé par Marc.');
+      await rendre(w.session, 'Première partie.');
+      const seconde = await enregistrer(w.id, { debutAt: new Date('2027-01-06T10:40:00Z') });
+      await rendre(seconde, 'Seconde partie.');
+      await rattacher(seconde, v.eventId);
+      expect((await rdvDe(w.eventId)).compteRendu).toBe('Première partie.');
+      expect((await historique(w.eventId))[0]!.resume).toBe('Première partie.');
+      // Le compte rendu de Marc n'est pas touché non plus à l'arrivée.
+      expect((await rdvDe(v.eventId)).compteRendu).toBe('Corrigé par Marc.');
+    });
+  });
+
+  it('le texte du client remplace aussi celui de Claude dans l’historique', async () => {
+    const v = await visio();
+    await rendre(v.session, 'Texte de Claude.');
+    await tx((x) => ecrireChamps(x, 'rendez_vous', v.id, { compte_rendu: 'Écrit par le client.' }));
+    expect(await historique(v.eventId)).toMatchObject([{ resume: 'Écrit par le client.' }]);
+    const partis = await tx((x) => lireFiches(x, 'activite', VOIT_DEFAUT));
+    const [ligne] = await historique(v.eventId);
+    expect(partis.find((f) => f.id === ligne!.id)?.champs.resume).toBe('Écrit par le client.');
+    await tx((x) => ecrireChamps(x, 'rendez_vous', v.id, { compte_rendu: null }));
+    expect(await historique(v.eventId)).toEqual([]);
+  });
+
+  it('ce que Marc écrit pendant que Claude rend son texte n’est jamais perdu', async () => {
+    for (let i = 0; i < 12; i++) {
+      const v = await visio();
+      await Promise.all([ecrire(v.eventId, 'Écrit par Marc.'), rendre(v.session, 'De Claude.')]);
+      expect((await rdvDe(v.eventId)).compteRendu).toContain('Écrit par Marc.');
+    }
+  });
+
+  it('l’historique suit l’interlocuteur choisi dans l’Inbox', async () => {
+    const [v, autre] = [await visio({ participants: [] }), await visio()];
+    await rendre(v.session, 'Texte de Claude.', { relance: RELANCE });
+    const [e] = await entrees(v.session, v.eventId);
+    await appel('POST', `sujets/${e!.id}/compte-rendu`, {
+      contactId: autre.contact,
+      cerveau: false,
+    });
+    expect(await historique(v.eventId)).toMatchObject([
+      { contactId: autre.contact, entrepriseId: autre.entreprise },
+    ]);
   });
 });

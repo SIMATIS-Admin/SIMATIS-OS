@@ -6,7 +6,7 @@ import { rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { cloturerAbandonnees } from './enregistrement.js';
+import { cloturerAbandonnees, lireSession } from './enregistrement.js';
 import type { Direct } from './pilotage.js';
 import { enregistrementsVisio } from './schema.js';
 
@@ -88,6 +88,8 @@ describe('Piloter Autis depuis l’OS', () => {
       enPause: false,
       pilotable: true,
       commande: null,
+      muetDepuis: null,
+      redige: true,
       secondes: 65,
       texte: 'Autres : Le quatorze nous irait bien.',
     });
@@ -134,13 +136,76 @@ describe('Piloter Autis depuis l’OS', () => {
     expect(await direct(muet.id)).toMatchObject({ pilotable: false });
   });
 
+  it('dit depuis quand Autis ne donne plus signe', async () => {
+    const depuis = (s: number) => new Date(Date.now() - s * 1000);
+    const { id, session } = await enCours();
+    await modifier(session, { signeAt: depuis(20) });
+    expect(await direct(id)).toMatchObject({ statut: 'en_cours', muetDepuis: null });
+    await modifier(session, { signeAt: depuis(95) });
+    expect((await direct(id))!.muetDepuis).toBeGreaterThanOrEqual(95);
+    // Un ancien Autis n'envoie que son son, toutes les trente secondes.
+    const ancien = await enCours(false);
+    await modifier(ancien.session, { dernierMorceauAt: depuis(60) });
+    expect(await direct(ancien.id)).toMatchObject({ muetDepuis: null });
+    await modifier(ancien.session, { dernierMorceauAt: depuis(150) });
+    expect((await direct(ancien.id))!.muetDepuis).toBeGreaterThanOrEqual(150);
+    // Arrêté, il ne donne plus signe : il finit d'envoyer le son.
+    await commander(id, 'arreter');
+    expect(await direct(id)).toMatchObject({ commande: 'arreter', muetDepuis: null });
+  });
+
+  it('relancé sur le même rendez-vous, Autis ouvre un enregistrement à part', async () => {
+    const { id, session } = await enCours();
+    const morceau = (s: string, texte: string) =>
+      appel('PUT', `sessions/${s}/morceaux/moi/0`, { texte, debutMs: 0 });
+    await morceau(session, 'Avant la panne.');
+    await commander(id, 'arreter');
+    const { corps } = await appel<{ id: string }>('POST', 'sessions', { rdvId: id });
+    expect(corps.id).not.toBe(session);
+    expect(await direct(id)).toMatchObject({ id: corps.id, commande: null });
+    await morceau(corps.id, 'Après la panne.');
+    const texte = async (s: string) =>
+      (await tx((x) => lireSession(x, s)))!.morceaux.map((m) => m.texte);
+    expect(await texte(session)).toEqual(['Avant la panne.']);
+    expect(await texte(corps.id)).toEqual(['Après la panne.']);
+  });
+
   it('quitter arrête l’enregistrement, ou dit qu’il continue', async () => {
     const { id, session } = await enCours();
     const quitter = async (rdvId: string) => (await appel('POST', rdv(rdvId, 'quitter'))).corps;
-    expect(await quitter(id)).toEqual({ aRediger: false, enregistrement: 'arrete' });
+    await signe(session, false, 600);
+    expect(await quitter(id)).toEqual({
+      aRediger: false,
+      enregistrement: 'arrete',
+      redige: true,
+    });
     expect((await signe(session, false)).commande).toBe('arreter');
     const ancien = await enCours(false);
-    expect(await quitter(ancien.id)).toEqual({ aRediger: false, enregistrement: 'continue' });
+    expect(await quitter(ancien.id)).toMatchObject({ enregistrement: 'continue' });
+    // Arrêté juste avant, Autis envoie la fin du son sans plus donner signe.
+    const envoie = await enCours();
+    await commander(envoie.id, 'arreter');
+    await modifier(envoie.session, { signeAt: new Date(Date.now() - 40_000) });
+    expect(await quitter(envoie.id)).toMatchObject({ enregistrement: 'arrete' });
+  });
+
+  it('ne promet un compte rendu que si Claude va l’écrire', async () => {
+    const court = await enCours();
+    expect(await direct(court.id)).toMatchObject({ secondes: 12, redige: false });
+    const { id, session } = await enCours();
+    await signe(session, false, 600);
+    const texteDe = (origine: 'claude' | 'pilote') =>
+      tx((x) =>
+        x
+          .update(rendezVous)
+          .set({ compteRendu: 'Texte fictif.', compteRenduOrigine: origine })
+          .where(eq(rendezVous.eventId, id)),
+      );
+    expect(await direct(id)).toMatchObject({ redige: true });
+    await texteDe('claude');
+    expect(await direct(id)).toMatchObject({ redige: true });
+    await texteDe('pilote');
+    expect(await direct(id)).toMatchObject({ redige: false });
   });
 
   it('en pause, l’enregistrement n’est pas clos d’office tant qu’Autis donne signe', async () => {

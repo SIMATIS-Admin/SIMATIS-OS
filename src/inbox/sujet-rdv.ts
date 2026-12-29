@@ -3,6 +3,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { reunirNotes } from '../visio/reunir.js';
 import { sujets, type DossierRdv } from './schema.js';
 
 const sqlCle = (eventId: PgColumn) => sql`'agenda:' || ${eventId}`;
@@ -33,27 +34,71 @@ export async function sujetCompteRenduOuvert(tx: Tx, rdvId: string): Promise<str
 }
 
 // Range le résumé d'une visio dans l'entrée ouverte du rendez-vous : elle le propose à Marc dans le
-// champ du compte rendu, sans écraser une proposition déjà là. Faux si le rendez-vous n'a pas d'entrée.
+// champ du compte rendu, sans écraser une proposition déjà là. Faux si le rendez-vous n'a pas d'entrée,
+// ou si elle porte la suite d'un autre enregistrement.
 export async function proposerResumeAuSujet(
   tx: Tx,
   rdvId: string,
   resume: string,
   dossier?: DossierRdv,
+  deMarc = false,
 ): Promise<boolean> {
   const id = await sujetCompteRenduOuvert(tx, rdvId);
   if (!id) return false;
-  await tx
+  const [ecrite] = await tx
     .update(sujets)
     .set({
       compteRenduPrepare: {
         texte: resume,
         prepareeLe: new Date().toISOString(),
-        ...(dossier ? { dossier } : {}),
+        ...(dossier ? { dossier, deMarc } : {}),
       },
       updatedAt: new Date(),
     })
-    .where(and(eq(sujets.id, id), sql`${sujets.compteRenduPrepare} is null`));
-  return true;
+    .where(and(eq(sujets.id, id), sql`${sujets.compteRenduPrepare} is null`))
+    .returning({ id: sujets.id });
+  if (ecrite) return true;
+  const [entree] = await tx
+    .select({ prepare: sujets.compteRenduPrepare })
+    .from(sujets)
+    .where(eq(sujets.id, id));
+  const deja = entree?.prepare?.dossier;
+  return !deja?.range || deja.sessionVisioId === dossier?.sessionVisioId;
+}
+
+// Le compte rendu rangé a changé : les entrées qui attendent Marc le montrent en entier. La date
+// change avec lui, et une entrée déjà ouverte à l'écran devra être relue.
+export async function suivreCompteRendu(
+  tx: Tx,
+  eventId: string,
+  texte: string,
+  deMarc: boolean,
+): Promise<void> {
+  const maintenant = new Date();
+  const ouvertes = await tx
+    .select({ id: sujets.id, prepare: sujets.compteRenduPrepare, brouillon: sujets.brouillon })
+    .from(sujets)
+    .where(
+      and(
+        eq(sujets.instanceId, currentInstance),
+        eq(sujets.type, 'compte_rendu'),
+        eq(sujets.statut, 'a_traiter'),
+        sql`${sujets.compteRenduPrepare}->'dossier'->>'range' = 'true'`,
+        sql`${sujets.compteRenduPrepare}->'dossier'->>'sourceRdvEventId' = ${eventId}`,
+      ),
+    );
+  for (const { id, prepare, brouillon } of ouvertes)
+    await tx
+      .update(sujets)
+      .set({
+        compteRenduPrepare: { ...prepare!, texte, deMarc, prepareeLe: maintenant.toISOString() },
+        // La correction que Marc avait commencée reçoit la suite que Claude vient d'ajouter.
+        ...(brouillon && !deMarc
+          ? { brouillon: reunirNotes([prepare!.texte], texte, brouillon) }
+          : {}),
+        updatedAt: maintenant,
+      })
+      .where(eq(sujets.id, id));
 }
 
 // L'entrée « compte rendu » ouverte dont le dossier porte ce rendez-vous (celui de la visio ou celui

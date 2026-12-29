@@ -23,13 +23,20 @@ export type Direct = {
   // Faux : un ancien Autis, ou un Autis qui ne répond plus.
   pilotable: boolean;
   commande: CommandeAutis | null;
+  // Secondes sans nouvelles d'Autis, quand elles durent.
+  muetDepuis: number | null;
+  // Arrêté maintenant, l'enregistrement donnera un compte rendu écrit par Claude.
+  redige: boolean;
   secondes: number;
   texte: string | null;
 };
 export type NotesVisio = { notes?: string; points?: string[] };
+// `connues` : les textes que cet écran sait avoir été sur le serveur (src/visio/reunir.ts).
+type EnvoiNotes = NotesVisio & { connues?: string[] };
 export type Sortie = {
   aRediger: boolean;
   enregistrement: 'arrete' | 'continue' | null;
+  redige: boolean;
 };
 
 const visio = (slug: string, rdvId: string, suite: string) =>
@@ -40,16 +47,26 @@ const envoi = (method: string, corps: object = {}): RequestInit => ({
   body: JSON.stringify(corps),
 });
 
+// Une lecture sans réponse n'arrête pas le suivi : la suivante repart.
+const DIRECT_MAX = 10_000;
+
 export const adresseVolet = (slug: string, rdvId: string) =>
   `#/${slug}/agenda/visio/${encodeURIComponent(rdvId)}`;
 
 export const fetchVolet = (slug: string, rdvId: string) =>
   request<Volet>(visio(slug, rdvId, 'volet'));
-// `keepalive` : l'envoi se termine même si la page se ferme.
-export const noterVolet = (slug: string, rdvId: string, notes: NotesVisio) =>
-  request<object>(visio(slug, rdvId, 'volet'), { ...envoi('PATCH', notes), keepalive: true });
+// `keepalive` : l'envoi se termine même si la page se ferme. Rend les notes telles que gardées.
+export const noterVolet = (slug: string, rdvId: string, notes: EnvoiNotes) =>
+  request<{ notes: string }>(visio(slug, rdvId, 'volet'), {
+    ...envoi('PATCH', notes),
+    keepalive: true,
+  });
 export const fetchDirect = async (slug: string, rdvId: string) =>
-  (await request<{ direct: Direct | null }>(visio(slug, rdvId, 'direct'))).direct;
+  (
+    await request<{ direct: Direct | null }>(visio(slug, rdvId, 'direct'), {
+      signal: AbortSignal.timeout(DIRECT_MAX),
+    })
+  ).direct;
 export const commanderAutis = async (slug: string, rdvId: string, commande: CommandeAutis) =>
   (
     await request<{ direct: Direct | null }>(

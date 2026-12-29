@@ -24,7 +24,6 @@ import {
   lireSession,
   ouvrirSession,
   poserTexte,
-  rattacherSession,
   recevoirMorceau,
   SessionCloseErreur,
   visiosCandidates,
@@ -32,6 +31,7 @@ import {
 } from './enregistrement.js';
 import { finirCloses, finirSession } from './rangement.js';
 import { recevoirSigne } from './pilotage.js';
+import { rattacher } from './rattachement.js';
 import { RESUME_MAX } from './resume.js';
 import { enregistrementsVisio, morceauxVisio, PISTES } from './schema.js';
 
@@ -274,7 +274,7 @@ export function registerEnregistrementRoutes(
       const { rdvId, ...modifs } = parsed.data;
       const rattache = await withInstance(db, instance.id, async (tx) => {
         if (rdvId === undefined) return undefined;
-        return rattacherSession(tx, request.params.id, rdvId);
+        return rattacher(tx, instance, request.params.id, rdvId);
       });
       if (rattache === null) {
         return reply.code(404).send({ error: 'Session ou rendez-vous introuvable' });

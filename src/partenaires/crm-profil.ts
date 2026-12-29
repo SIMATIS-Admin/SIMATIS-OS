@@ -605,6 +605,8 @@ export async function ecrireChamps(
       .update(t)
       .set({ ...set, updatedAt: new Date() })
       .where(and(eq(t.instanceId, currentInstance), eq(t.id, id)));
+  if (objet === 'rendez_vous' && 'compteRendu' in set)
+    await suivreDansHistorique(tx, id, set.compteRendu as string | null);
   if (objet === 'contact' && Object.hasOwn(champs, 'emails')) {
     const voulues = [
       ...new Set(
@@ -630,6 +632,24 @@ export async function ecrireChamps(
         .values({ instanceId: currentInstance, contactId: id, email })
         .onConflictDoNothing();
   }
+}
+
+// L'historique des fiches portait le texte de Claude : resté là, il partirait chez le client.
+async function suivreDansHistorique(tx: Tx, rdvId: string, texte: string | null): Promise<void> {
+  const [r] = await tx
+    .select({ eventId: rendezVous.eventId })
+    .from(rendezVous)
+    .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.id, rdvId)));
+  if (!r) return;
+  const sienne = and(
+    eq(activites.instanceId, currentInstance),
+    eq(activites.type, 'compte_rendu'),
+    eq(activites.source, 'rdv'),
+    eq(activites.sourceId, r.eventId),
+  );
+  if (texte?.trim())
+    await tx.update(activites).set({ resume: texte, updatedAt: new Date() }).where(sienne);
+  else await tx.delete(activites).where(sienne);
 }
 
 type LienMultiple = {
