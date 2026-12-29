@@ -1,11 +1,11 @@
-import { and, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, between, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { lireFicheDuRdv } from '../agenda/ecran.js';
 import { assurerRdv, poserCompteRendu, proposerNote } from '../conversion/rdv.js';
 import { liensDe } from '../conversion/liens-rdv.js';
 import { contacts, rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
-import { deposerSujet } from '../inbox/depot.js';
+import { deposerSujet, lendemainOuvre } from '../inbox/depot.js';
 import { sujets, type DossierRdv } from '../inbox/schema.js';
 import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
 import { clos } from '../inbox/service.js';
@@ -187,6 +187,38 @@ export async function rienADecider(tx: Tx, instance: Instance, range: Range): Pr
 const utile = (s: typeof enregistrementsVisio.$inferSelect) =>
   s.statut !== 'erreur' && !(s.statut === 'transcrit' && (!net(s.transcript) || tropCourt(s)));
 
+// Parmi ces rendez-vous, ceux que l'OS a enregistrés : leur compte rendu arrive tout seul.
+export async function evenementsEnregistres(tx: Tx, eventIds: string[]): Promise<Set<string>> {
+  if (eventIds.length === 0) return new Set();
+  const lignes = await tx
+    .select({ s: enregistrementsVisio, eventId: rendezVous.eventId })
+    .from(enregistrementsVisio)
+    .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
+    .where(
+      and(
+        eq(enregistrementsVisio.instanceId, currentInstance),
+        inArray(rendezVous.eventId, eventIds),
+      ),
+    );
+  return new Set(lignes.filter((l) => utile(l.s)).map((l) => l.eventId));
+}
+
+// L'OS a enregistré une réunion commencée vers cette heure.
+export async function enregistreVers(tx: Tx, debut: Date, ecartMs: number): Promise<boolean> {
+  const [du, au] = [-ecartMs, ecartMs].map((ms) => new Date(debut.getTime() + ms)) as [Date, Date];
+  const lignes = await tx
+    .select({ s: enregistrementsVisio })
+    .from(enregistrementsVisio)
+    .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
+    .where(
+      and(
+        eq(enregistrementsVisio.instanceId, currentInstance),
+        or(between(enregistrementsVisio.debutAt, du, au), between(rendezVous.debut, du, au)),
+      ),
+    );
+  return lignes.some((l) => utile(l.s));
+}
+
 // Personne n'écrira ce compte rendu à la place de Marc : l'Inbox le lui demande, avec ses notes.
 // Null si le rendez-vous n'est plus dans l'agenda ; faux s'il n'y a rien à demander.
 export async function rendreLaMain(
@@ -195,6 +227,8 @@ export async function rendreLaMain(
   eventId: string,
   prenom: string,
   raison: string,
+  // Quelqu'un d'extérieur y était, que l'espace le connaisse ou non.
+  avec: { contactId: string | null; entrepriseId: string | null } | null = null,
 ): Promise<boolean | null> {
   const lue = await lireFicheDuRdv(tx, instance, eventId, prenom);
   if (!lue) return null;
@@ -214,7 +248,8 @@ export async function rendreLaMain(
           ),
         )
     : [];
-  const avecQuelquUn = liens.contacts.length + liens.entreprises.length + liens.affaires.length > 0;
+  const avecQuelquUn =
+    avec !== null || liens.contacts.length + liens.entreprises.length + liens.affaires.length > 0;
   if (enregistrements.some(utile) || garde?.compteRendu != null || (!avecQuelquUn && !garde?.notes))
     return false;
   await assurerRdv(tx, eventId);
@@ -226,8 +261,9 @@ export async function rendreLaMain(
     origine: 'os',
     source: 'routine',
     sourceId: cleDe(eventId),
-    contactId: liens.contacts[0]?.id ?? null,
-    entrepriseId: liens.entreprises[0]?.id ?? null,
+    echeance: lendemainOuvre(new Date(lue.fiche.fin)),
+    contactId: liens.contacts[0]?.id ?? avec?.contactId ?? null,
+    entrepriseId: liens.entreprises[0]?.id ?? avec?.entrepriseId ?? null,
   });
   await tx
     .update(sujets)

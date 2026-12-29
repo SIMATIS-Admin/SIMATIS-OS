@@ -1,11 +1,13 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { contacts, rendezVous } from '../crm/schema.js';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { messageFictif } from '../../test/message-fictif.js';
 import { buildApp } from '../app.js';
+import { agendaEvenements, agendas } from '../agenda/schema.js';
+import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
@@ -15,6 +17,7 @@ import { createToken } from '../mcp/tokens.js';
 import { rangerMessages, recalculer } from '../messages/copie.js';
 import { boiteDe, creerBoite } from '../messages/passage.js';
 import { demanderExecution, getExecution } from '../routines/service.js';
+import { enregistrementsVisio } from '../visio/schema.js';
 import { deposerSujet } from './depot.js';
 import { attribuerReunion, deposerReunion } from './reunions.js';
 import type { SujetTraite } from './report.js';
@@ -467,6 +470,110 @@ describe('Inbox : outils MCP', () => {
         transcript: 'x',
       });
       expect(r.isError).toBe(true);
+    });
+
+    describe('un rendez-vous que l’OS a enregistré', () => {
+      const debut = new Date('2026-11-04T09:00:00Z');
+      const vers = (minutes: number) => new Date(debut.getTime() + minutes * 60_000).toISOString();
+      const enregistre = (instance: Instance, transcript = 'Un échange fictif.') =>
+        withInstance(t.app.db, instance.id, async (tx) => {
+          const [r] = await tx
+            .insert(rendezVous)
+            .values({
+              instanceId: instance.id,
+              eventId: 'enregistre-1',
+              titre: 'Point fictif',
+              debut,
+              fin: new Date(vers(60)),
+              statut: 'rdv',
+            })
+            .returning();
+          await tx.insert(enregistrementsVisio).values({
+            instanceId: instance.id,
+            rendezVousId: r!.id,
+            statut: 'transcrit',
+            debutAt: debut,
+            finAt: new Date(vers(60)),
+            transcript,
+            secondes: 3600,
+          });
+        });
+      beforeEach(async () => {
+        await t.owner.db.delete(enregistrementsVisio);
+        await t.owner.pool.query("delete from rendez_vous where event_id = 'enregistre-1'");
+      });
+      const deposer = async (id: string, minutes: number, avec?: Client) =>
+        (await call('deposer_reunion_wispr', reunion(id, { debutAt: vers(minutes) }), avec)).json<{
+          statut: string;
+        }>().statut;
+
+      it('sa réunion Wispr Flow n’ouvre pas de seconde entrée, à un quart d’heure près', async () => {
+        await enregistre(helioval);
+        expect(await deposer('mcp-w-os-1', 15)).toBe('ignore');
+        expect(await deposer('mcp-w-os-2', -15)).toBe('ignore');
+        expect(await deposer('mcp-w-os-3', 16)).toBe('cree');
+      });
+
+      it('même enregistré dans un autre espace', async () => {
+        await enregistre(helioval);
+        expect(await deposer('mcp-w-os-4', 0, await clientDe('simatis'))).toBe('ignore');
+      });
+
+      it('un enregistrement vide ne remplace pas la réunion', async () => {
+        await enregistre(helioval, '');
+        expect(await deposer('mcp-w-os-5', 0)).toBe('cree');
+      });
+
+      it('son compte rendu ne se demande pas, dans aucun espace', async () => {
+        await enregistre(helioval);
+        const demande = sujet('agenda:enregistre-1', { type: 'compte_rendu', origine: 'agenda' });
+        for (const avec of [client, await clientDe('simatis')])
+          expect((await call('deposer_sujet', demande, avec)).json()).toMatchObject({
+            statut: 'ignore',
+          });
+      });
+
+      it('il ne figure pas parmi les rendez-vous passés à documenter', async () => {
+        const maintenant = new Date();
+        await withInstance(t.app.db, helioval.id, async (tx) => {
+          await configureConnexion(tx, {
+            kind: 'agenda',
+            fournisseur: 'google-agenda',
+            reglages: { adresses: ['moi@exemple.example'] },
+          });
+          await tx.update(connexions).set({ derniereSynchro: maintenant, etat: 'ok' });
+          const [a] = await tx
+            .insert(agendas)
+            .values({
+              instanceId: helioval.id,
+              fournisseur: 'google',
+              cle: 'primary',
+              nom: 'Marc',
+              sorte: 'moi',
+              droits: 'modification',
+              principal: true,
+              suivi: true,
+              releveLe: maintenant,
+            })
+            .returning();
+          for (const eventId of ['enregistre-1', 'sans-trace'])
+            await tx.insert(agendaEvenements).values({
+              instanceId: helioval.id,
+              agendaId: a!.id,
+              eventId,
+              cle: eventId,
+              uid: eventId,
+              titre: 'Point fictif',
+              debut: new Date(maintenant.getTime() - 3 * 3_600_000),
+              fin: new Date(maintenant.getTime() - 2 * 3_600_000),
+              invites: [{ adresse: 'dupont.fictif@exemple.fr', nom: null, reponse: 'oui' }],
+              version: '1',
+            });
+        });
+        await enregistre(helioval);
+        const r = await call('rendez_vous_passes');
+        expect(r.json<{ eventId: string }[]>().map((x) => x.eventId)).toEqual(['sans-trace']);
+      });
     });
   });
 });

@@ -21,6 +21,22 @@ export async function evenementsClos(tx: Tx, eventIds: string[]): Promise<Set<st
   return new Set(lignes.map((l) => l.eventId));
 }
 
+// Ceux dont le compte rendu est écrit : ils ne se demandent plus, dans aucun espace.
+export async function evenementsRediges(tx: Tx, eventIds: string[]): Promise<Set<string>> {
+  if (eventIds.length === 0) return new Set();
+  const lignes = await tx
+    .select({ eventId: rendezVous.eventId })
+    .from(rendezVous)
+    .where(
+      and(
+        eq(rendezVous.instanceId, currentInstance),
+        inArray(rendezVous.eventId, eventIds),
+        isNotNull(rendezVous.compteRendu),
+      ),
+    );
+  return new Set(lignes.map((l) => l.eventId));
+}
+
 export async function sansRendezVousClos(
   tx: Tx,
   rdvs: RendezVousPasse[],

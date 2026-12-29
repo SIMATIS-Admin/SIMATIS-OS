@@ -1,10 +1,7 @@
-import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agendaAJour } from '../agenda/acces.js';
 import { adresseDuPilote, lireEvenements } from '../agenda/lecture.js';
-import { contactEmails, contacts, entreprises } from '../crm/schema.js';
-import { currentInstance } from '../db/columns.js';
-import { registerTool, type ToolCtx } from '../mcp/tools.js';
+import { registerTool } from '../mcp/tools.js';
 import { estCreneau } from '../pilotage/realisees.js';
 import { connexion, messagerie } from '../routines/outils-mcp.js';
 import {
@@ -13,13 +10,14 @@ import {
   mailsARepondre,
   rattacher,
   rendezVousExternes,
-  type Annuaire,
 } from './lecture.js';
+import { lireAnnuaire } from './annuaire.js';
 import { cleDejaDansUnAutreEspace } from './cle-unique.js';
 import { boiteLisible, deposerMail } from './dans-mails.js';
 import { garderContenu, lecteurDeFil } from './contenu.js';
 import { deposerSujet } from './depot.js';
 import { creneauxDefinisRdv, evenementsClos, sansRendezVousClos } from './rdv-clos.js';
+import { dejaDocumentes, dejaEnregistree } from './rdv-passes.js';
 import { brouillonSchema, repondreClaude } from './echanges.js';
 import { preparerCompteRendu } from './compte-rendu-prepare.js';
 import { questionsEnAttente } from './questions-partenaire.js';
@@ -81,10 +79,14 @@ registerTool({
   handler: async ({ tx, instance, deps }, input) => {
     // Un événement d'agenda écarté, ou dont le compte rendu est déjà dans l'OS, n'est plus à faire.
     const evenement = /^agenda:(.+)$/.exec(input.cle)?.[1];
-    if (evenement && (await evenementsClos(tx, [evenement])).size > 0)
+    if (
+      evenement &&
+      ((await evenementsClos(tx, [evenement])).size > 0 ||
+        (await dejaDocumentes(deps.db, tx, instance, [evenement])).size > 0)
+    )
       return {
         statut: 'ignore' as const,
-        raison: 'rendez-vous écarté ou compte rendu déjà enregistré',
+        raison: 'rendez-vous écarté, enregistré par l’OS, ou compte rendu déjà rangé',
       };
     // Mails montre déjà ce mail dans « À répondre » : la réponse à préparer ira dans sa conversation.
     const dansMails = input.type === 'mail_a_repondre' ? await deposerMail(tx, input.cle) : null;
@@ -241,30 +243,6 @@ registerTool({
   },
 });
 
-// The instance's people, to keep only mails and meetings with someone the CRM knows.
-async function annuaire(ctx: ToolCtx): Promise<Annuaire> {
-  const principaux = await ctx.tx
-    .select({ id: contacts.id, email: contacts.email, entrepriseId: contacts.entrepriseId })
-    .from(contacts)
-    .where(eq(contacts.instanceId, currentInstance));
-  // A mail from a secondary address still comes from a known person.
-  const secondaires = await ctx.tx
-    .select({ id: contactEmails.contactId, email: contactEmails.email })
-    .from(contactEmails)
-    .where(and(eq(contactEmails.instanceId, currentInstance), eq(contactEmails.principal, false)));
-  const entrepriseDe = new Map(principaux.map((c) => [c.id, c.entrepriseId]));
-  return {
-    contacts: [
-      ...principaux,
-      ...secondaires.map((c) => ({ ...c, entrepriseId: entrepriseDe.get(c.id) ?? null })),
-    ],
-    entreprises: await ctx.tx
-      .select({ id: entreprises.id, domaine: entreprises.domaine })
-      .from(entreprises)
-      .where(eq(entreprises.instanceId, currentInstance)),
-  };
-}
-
 // Read-only tools: a missing connection fails the tool, never the whole run (no executionId).
 registerTool({
   name: 'mails_sans_reponse',
@@ -279,7 +257,7 @@ registerTool({
     return mailsARepondre(
       await m.filsRecents(jours),
       await m.compte(),
-      await annuaire(ctx),
+      await lireAnnuaire(ctx.tx),
       new Date(),
       m.lienFil,
     );
@@ -322,13 +300,13 @@ registerTool({
       au: maintenant,
       agendas: 'suivis',
     });
-    // Sans ceux déjà écartés ou documentés dans l'OS : la routine ne les propose plus jamais.
-    return sansRendezVousClos(
+    // Sans ceux déjà écartés, enregistrés ou documentés dans l'OS : la routine ne les propose plus.
+    const ouverts = await sansRendezVousClos(
       ctx.tx,
       rendezVousExternes(
         liste,
         domaineDe(await adresseDuPilote(ctx.tx)),
-        await annuaire(ctx),
+        await lireAnnuaire(ctx.tx),
         maintenant,
         await creneauxDefinisRdv(
           ctx.tx,
@@ -336,6 +314,13 @@ registerTool({
         ),
       ),
     );
+    const faits = await dejaDocumentes(
+      ctx.deps.db,
+      ctx.tx,
+      ctx.instance,
+      ouverts.map((r) => r.eventId),
+    );
+    return ouverts.filter((r) => !faits.has(r.eventId));
   },
 });
 
@@ -363,13 +348,16 @@ registerTool({
   handler: async (ctx, input) => {
     // Wispr Flow est le même pour tous les mandats : un mandat ne reçoit que les réunions où
     // figure quelqu'un qu'il connaît ; Mon activité (instance propre) reçoit tout.
-    const a = await annuaire(ctx);
+    const a = await lireAnnuaire(ctx.tx);
     const lien = input.participants.map((p) => rattacher(p.toLowerCase(), a)).find(Boolean) ?? null;
     if (!lien && ctx.instance.type !== 'propre') return { statut: 'ignore' as const };
+    const debut = new Date(input.debutAt);
+    if (await dejaEnregistree(ctx.deps.db, ctx.tx, ctx.instance, debut))
+      return { statut: 'ignore' as const };
     return deposerReunion(ctx.tx, {
       wisprId: input.wisprId,
       titre: input.titre,
-      debutAt: new Date(input.debutAt),
+      debutAt: debut,
       participants: input.participants,
       resume: input.resume ?? null,
       contactId: input.contactId ?? lien?.contactId ?? null,
