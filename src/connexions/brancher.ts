@@ -16,6 +16,7 @@ import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { boiteDe } from '../messages/boite.js';
 import {
   loadInstanceSecrets,
   removeInstanceSecret,
@@ -83,6 +84,23 @@ export async function brancherHubspot(
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+async function choisirMessagerie(tx: Tx, fournisseur: 'gmail' | 'infomaniak') {
+  const [actuelle] = await tx
+    .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
+  const c = await configureConnexion(tx, {
+    kind: 'messagerie',
+    fournisseur,
+    reglages:
+      actuelle && MESSAGERIES.includes(actuelle.fournisseur)
+        ? actuelle.reglages
+        : { frequence: 'manuel', historiqueMois: 12, contenu: 'extraits' },
+  });
+  // Un refus passé ne dit rien de l'autre boîte, ni du nouveau mot de passe.
+  await tx.update(connexions).set({ derniereErreur: null }).where(eq(connexions.id, c.id));
+}
+
 // Checks the address and its device password with the mailbox, saves them, and makes this
 // mailbox the instance's messaging. The agenda is left as it is. `serveur` is only for a mailbox
 // hosted elsewhere than Infomaniak.
@@ -110,19 +128,33 @@ export async function brancherInfomaniak(
     throw new BranchementRefuse(error instanceof Error ? error.message : String(error));
   }
   await writeImapAccount(secretsDir, instance.slug, c);
+  await withInstance(db, instance.id, (tx) => choisirMessagerie(tx, 'infomaniak'));
+}
+
+// La copie des mails suit la boîte d'Infomaniak depuis « Passer sur Infomaniak », sans retour.
+const mailsPasses = async (tx: Tx) => (await boiteDe(tx))?.fournisseur === 'infomaniak';
+
+export const retourGmailPossible = async (
+  tx: Tx,
+  secrets: Record<string, string>,
+  messagerie: string | undefined,
+): Promise<boolean> =>
+  messagerie === 'infomaniak' && !!secrets.GOOGLE_REFRESH_TOKEN && !(await mailsPasses(tx));
+
+export async function revenirGmail(
+  db: Database,
+  instance: Instance,
+  secretsDir: string,
+): Promise<void> {
+  const secrets = await loadInstanceSecrets(secretsDir, instance.slug);
+  if (!secrets.GOOGLE_REFRESH_TOKEN)
+    throw new BranchementRefuse('Connectez d’abord le compte Google.');
   await withInstance(db, instance.id, async (tx) => {
-    const [actuelle] = await tx
-      .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
-      .from(connexions)
-      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
-    await configureConnexion(tx, {
-      kind: 'messagerie',
-      fournisseur: 'infomaniak',
-      reglages:
-        actuelle && MESSAGERIES.includes(actuelle.fournisseur)
-          ? actuelle.reglages
-          : { frequence: 'manuel', historiqueMois: 12, contenu: 'extraits' },
-    });
+    if (await mailsPasses(tx))
+      throw new BranchementRefuse(
+        'Vos mails sont déjà passés sur Infomaniak : le retour à Gmail n’est plus possible.',
+      );
+    await choisirMessagerie(tx, 'gmail');
   });
 }
 

@@ -401,5 +401,11 @@ describe('Passages de la copie', () => {
     expect(await cles()).toEqual(['m000', 'm001']);
     expect(await boite()).toMatchObject({ aReconnecter: true });
     expect((await boite()).erreur).toMatch(/autre fournisseur/);
+
+    // La première messagerie est rebranchée : la copie reprend où elle en était.
+    source.recevoir(messageFictif('neuf'));
+    await passe();
+    expect(await cles()).toContain('neuf');
+    expect(await boite()).toMatchObject({ aReconnecter: false, erreur: null });
   });
 });
