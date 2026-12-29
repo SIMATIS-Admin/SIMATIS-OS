@@ -258,6 +258,10 @@ describe('Tâches', () => {
       [id],
     );
     expect(rows[0]?.echeance_choisie).toBe(true);
+    // Mise de côté : plus de date, et la synchro du CRM ne la rend pas.
+    const cote = await updateTache(t.app.db, a, id, { echeance: null, localSeul: true }, off());
+    expect(cote).toMatchObject({ echeance: null, fait: false });
+    expect(portal.calls).toHaveLength(0);
     // Les essais suivants lisent cette tâche à sa date d'origine.
     await t.owner.pool.query(
       'update taches set echeance = $2, echeance_choisie = false where id = $1',

@@ -1,5 +1,5 @@
-// Ce qui attend une décision ailleurs que dans les tâches : les entrées de l'Inbox du périmètre et
-// les mails à répondre de la boîte du pilote. Mêmes règles que leurs écrans, donc mêmes nombres.
+// Ce qui attend une décision ailleurs que dans les tâches : les entrées de l'Inbox du périmètre, les
+// mails à répondre de la boîte du pilote et ceux des campagnes à relire. Mêmes règles que leurs écrans, donc mêmes nombres.
 import type { OrigineSujet, TypeSujet } from '../inbox/schema.js';
 
 export type NatureEntree = 'visio' | 'linkedin' | 'test' | TypeSujet;
@@ -11,6 +11,8 @@ export type AttenteCockpit = {
     proposees: number;
   };
   mails: { n: number; noms: string[] };
+  // Campagnes en relecture : une relance rendue à sa campagne n'a plus de tâche qui la rappelle.
+  campagnes: { id: string; espace: string; n: number }[];
 };
 export type EntreeOuverte = { type: TypeSujet; origine: OrigineSujet; proposee: boolean };
 

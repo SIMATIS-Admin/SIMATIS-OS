@@ -6,6 +6,7 @@ import type { Database } from '../db.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug, perimetre } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
+import { annulerAnciennes, deciderAnciennes, tachesAnciennes } from './anciennes-service.js';
 import { brouillonMission, confierMission, missionsDuPerimetre } from './mission.js';
 import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
 import { lundiProchain } from './semaine.js';
@@ -103,13 +104,15 @@ const validationSchema = z.object({
 const mandatSchema = z.object({ jour: zJour, slug: z.string().max(80).nullable() });
 const zTache = z.object({ slug: z.string().max(80), id: z.uuid() });
 const reportSchema = z.object({ jour: zJour, taches: z.array(zTache).min(1).max(500) });
-const annulationSchema = z.object({
-  jour: zJour,
-  taches: z
-    .array(zTache.extend({ echeance: z.iso.datetime({ offset: true }), choisie: z.boolean() }))
-    .min(1)
-    .max(500),
-});
+const zAvant = z
+  .array(zTache.extend({ echeance: z.iso.datetime({ offset: true }), choisie: z.boolean() }))
+  .min(1)
+  .max(500);
+const annulationSchema = z.object({ jour: zJour, taches: zAvant });
+const decisionSchema = z.discriminatedUnion('decision', [
+  z.object({ decision: z.enum(['campagne', 'etaler']) }),
+  z.object({ decision: z.enum(['garder', 'cote']), tache: zTache }),
+]);
 const enCoursSchema = z.object({ jour: zJour, id: z.string().max(200).nullable() });
 const dureeSchema = zTache.extend({ jour: zJour, minutes: z.number().int().min(5).max(480) });
 const seanceSchema = z.object({ jour: zJour, fait: z.boolean() });
@@ -235,6 +238,30 @@ export function registerCockpitRoutes(
         p.data.jour,
         annulerReport(db, instance, cockpitDeps, p.data, horloge()),
       );
+    }),
+  );
+
+  // Les tâches anciennes, triées en une fois.
+  app.get<Rt>(
+    '/api/i/:slug/cockpit/anciennes',
+    surPropre((instance) => tachesAnciennes(db, instance, cockpitDeps, horloge())),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/anciennes',
+    surPropre((instance, request, reply) => {
+      const p = decisionSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return deciderAnciennes(db, instance, cockpitDeps, p.data, horloge());
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/anciennes/annuler',
+    surPropre((instance, request, reply) => {
+      const p = z.object({ taches: zAvant }).safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return annulerAnciennes(db, instance, cockpitDeps, p.data.taches, horloge());
     }),
   );
 

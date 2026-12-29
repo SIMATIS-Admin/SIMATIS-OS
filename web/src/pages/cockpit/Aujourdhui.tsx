@@ -22,6 +22,7 @@ import { Icon } from '../../icons.js';
 import { Fenetre } from '../Fenetre.js';
 import { adresseOnglet } from '../messages/onglets.js';
 import { parisVersIso } from '../taches/creneaux.js';
+import { InvitationTri, ouvrirTri } from './Anciennes.js';
 import { AlerteRouge, Alertes, type Alerte } from './Alertes.js';
 import { AValider, Preparation } from './AValider.js';
 import { Carte, CarteMails } from './Carte.js';
@@ -33,7 +34,7 @@ import { adresseDe, aFaire, aPreparer, lots, lotsFinis, type LigneCockpit } from
 import { Cap, MaJournee } from './MaJournee.js';
 import { MenuPlus } from './MenuPlus.js';
 import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
-import { estCleSeance, heureLisible } from './outils.js';
+import { estCleSeance, heureLisible, jourEnLettres, simulee, verifier } from './outils.js';
 import { phrase, type Geste } from './phrase.js';
 import { Semaine } from './Semaine.js';
 import { useJour } from './useJour.js';
@@ -46,10 +47,6 @@ const MON_ACTIVITE = 'mon-activite';
 // Option qui annule un choix forcé : l'agenda redécide (`slug: null` côté serveur).
 const SELON_AGENDA = '';
 
-const jourEnLettres = (jour: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(`${jour}T12:00:00Z`)
-    .toLocaleDateString('fr-FR', { timeZone: 'UTC', ...options })
-    .replace(/(^| )1 /, '$11er ');
 const dateLongue = (jour: string) => {
   const texte = jourEnLettres(jour, { weekday: 'long', day: 'numeric', month: 'long' });
   return texte.charAt(0).toUpperCase() + texte.slice(1);
@@ -64,14 +61,6 @@ const dateDeReport = (vers: string, jour: string) => {
         quand: `au ${jourEnLettres(vers, { weekday: 'long', day: 'numeric', month: 'long' })}`,
         court: `au ${jourEnLettres(vers, { day: 'numeric', month: 'short' })}`,
       };
-};
-
-// Écriture HubSpot non autorisée. La case « fait » répond aussi `simulation: false`, d'où la valeur.
-const simulee = (r: unknown): r is { message?: string } =>
-  typeof r === 'object' && r !== null && 'simulation' in r && r.simulation === true;
-// Modifier ou créer une tâche en simulation n'a rien changé : cela se signale comme un refus.
-const verifier = (r: unknown) => {
-  if (simulee(r)) throw new Error(r.message ?? "Simulation : rien n'a été modifié.");
 };
 
 // Jour de congé où le pilote travaille quand même : il quitte l'écran à chaque tâche, et y revient.
@@ -440,6 +429,7 @@ export function Aujourdhui({
   };
   const menu = [
     { titre: 'Planifier la semaine', agir: () => setSemaine('') },
+    { titre: 'Trier les tâches anciennes', agir: () => ouvrirTri(slug) },
     ...['relances', 'commercial', 'activite', 'temps', 'prospection', 'missions'].flatMap(entree),
     ...['enregistrements', 'mandat'].flatMap(entree),
   ];
@@ -587,6 +577,7 @@ export function Aujourdhui({
                   )}
                 </form>
               </div>
+              <InvitationTri slug={slug} n={d.anciennes} />
               {plusTard.length > 0 && (
                 <Depliant titre={`Plus tard (${plusTard.length})`}>
                   {plusTard.map((l) => ligne(l, true))}

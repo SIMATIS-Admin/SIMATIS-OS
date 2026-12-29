@@ -8,6 +8,7 @@ const tache = (id: string, t: Partial<TacheCandidate> = {}): TacheCandidate => (
   titre: `Tâche ${id}`,
   type: 'tache',
   echeance: le(JOUR),
+  creeeLe: le(JOUR),
   dureeMinutes: null,
   slug: 'propre',
   avecHeure: false,
