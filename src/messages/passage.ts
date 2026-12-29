@@ -1,4 +1,5 @@
 import { and, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
+import { lireInvitationsRecues } from '../agenda/invitations.js';
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -317,6 +318,7 @@ async function unPassage(
       aReconnecter: false,
     });
   });
+  await lireInvitationsRecues(ecrire, source, maintenant);
 }
 
 const enCours = new Map<string, Promise<string | null>>();

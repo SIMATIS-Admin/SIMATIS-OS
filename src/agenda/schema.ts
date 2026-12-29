@@ -10,6 +10,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { instanceIsolation, metierColumns } from '../db/columns.js';
+import { mailMessages } from '../messages/schema.js';
 import type { Invite } from './types.js';
 
 const date = (nom: string) => timestamp(nom, { withTimezone: true });
@@ -115,3 +116,31 @@ export const agendaEvenements = pgTable(
   ],
 );
 export type LigneEvenement = typeof agendaEvenements.$inferSelect;
+
+// Les fichiers d'invitation reçus par mail, lus une fois chacun. Une réponse d'invité n'existe qu'ici :
+// l'agenda, lui, ne la connaît pas.
+export const agendaInvitations = pgTable(
+  'agenda_invitations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    // Vide quand la copie des mails a été effacée.
+    messageId: uuid('message_id').references(() => mailMessages.id, { onDelete: 'set null' }),
+    // Vide : le fichier ne disait rien d'utile.
+    methode: text('methode', { enum: ['REQUEST', 'REPLY', 'CANCEL'] }),
+    uid: text('uid').notNull().default(''),
+    occurrence: text('occurrence').notNull().default(''),
+    debut: date('debut'),
+    // Une invitation : le fichier tel que reçu.
+    ics: text('ics'),
+    // Une réponse : qui, quoi, quand.
+    adresse: text('adresse'),
+    reponse: text('reponse', { enum: ['oui', 'non', 'peut_etre', 'attente'] }),
+    le: date('le').notNull(),
+  },
+  (t) => [
+    uniqueIndex('agenda_invitations_message_idx').on(t.messageId),
+    index('agenda_invitations_uid_idx').on(t.instanceId, t.uid),
+    instanceIsolation('agenda_invitations'),
+  ],
+);
