@@ -477,7 +477,7 @@ export async function compterATrier(db: Executor, instance: Instance, maintenant
 
 // The meeting's row, created on the spot when the calendar block was never listed (a link from the
 // Agenda, a compte rendu): its title and times come from the OS's copy of the agenda.
-async function assurerRdv(tx: Tx, eventId: string) {
+export async function assurerRdv(tx: Tx, eventId: string) {
   // An `os:` id only exists once created: an invented one must not make a ghost meeting.
   if (eventId.startsWith('os:')) {
     const [existe] = await tx
@@ -753,19 +753,37 @@ export async function preparer(db: Executor, instance: Instance, opportuniteId: 
       )
       .where(and(eq(opportunites.instanceId, currentInstance), eq(opportunites.id, opportuniteId)));
     if (!o) throw new RdvIndisponible('Opportunité introuvable dans cette instance');
-    const questions = (instance.config as { questions?: Questions }).questions ?? {};
     const q = o.qualification;
     const score = q ? CRITERES.reduce((a, c) => a + q[c.id], 0) : null;
     return {
       ...o,
       score,
-      aCreuser: CRITERES.filter((c) => !q || q[c.id] < 3).map((c) => ({
-        critere: c.nom,
-        note: q ? q[c.id] : null,
-        question: questions[c.id] ?? null,
+      aCreuser: resteACreuser(instance, q).map(({ critere, note, question }) => ({
+        critere,
+        note,
+        question,
       })),
     };
   });
+}
+
+function resteACreuser(instance: Instance, q: Qualification | null) {
+  const questions = (instance.config as { questions?: Questions }).questions ?? {};
+  return CRITERES.filter((c) => !q || q[c.id] < 3).map((c) => ({
+    id: c.id,
+    critere: c.nom,
+    note: q ? q[c.id] : null,
+    question: questions[c.id] ?? null,
+  }));
+}
+
+// Les seuls critères encore à éclaircir d'une affaire.
+export async function aCreuser(tx: Tx, instance: Instance, opportuniteId: string) {
+  const [o] = await tx
+    .select({ qualification: opportunites.qualification })
+    .from(opportunites)
+    .where(and(eq(opportunites.instanceId, currentInstance), eq(opportunites.id, opportuniteId)));
+  return o ? resteACreuser(instance, o.qualification) : [];
 }
 
 export const compteRenduSchema = z.object({

@@ -306,6 +306,12 @@ export const rendezVous = pgTable(
     // Transcript d'un enregistrement, gardé dans le rendez-vous à la demande de Marc.
     transcript: text('transcript'),
     transcriptAt: timestamp('transcript_at', { withTimezone: true }),
+    // Pris pendant la visio, pour Marc seul : ne part jamais chez le client.
+    notes: text('notes'),
+    // Les points à aborder déjà cochés.
+    points: jsonb('points').$type<string[]>().notNull().default([]),
+    // L'invitation a demandé l'accord pour l'enregistrement.
+    accordDemande: boolean('accord_demande').notNull().default(false),
   },
   (t) => [
     uniqueIndex('rendez_vous_event_idx').on(t.instanceId, t.eventId),

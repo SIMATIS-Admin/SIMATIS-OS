@@ -1,4 +1,18 @@
-import { and, eq, gt, inArray, isNotNull, isNull, like, lt, ne, notExists, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { classerEvenement } from '../cockpit/agenda.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { statutsAgenda } from '../conversion/classement-rdv.js';
@@ -505,4 +519,24 @@ export async function lireFiche(
       compteRendu: Boolean(rdv?.compteRendu),
     },
   };
+}
+
+// La même fiche, par son identifiant dans les Rendez-vous.
+export async function lireFicheDuRdv(tx: Tx, instance: Instance, rdvId: string, prenom: string) {
+  const [l] = await tx
+    .select({ id: agendaEvenements.id })
+    .from(agendaEvenements)
+    .innerJoin(agendas, eq(agendas.id, agendaEvenements.agendaId))
+    .where(
+      and(
+        eq(agendaEvenements.instanceId, currentInstance),
+        or(eq(agendaEvenements.idOs, rdvId), eq(agendaEvenements.eventId, rdvId)),
+        isNull(agendaEvenements.supprimeLe),
+        isNull(agendas.supprimeLe),
+      ),
+    )
+    .orderBy(desc(agendas.principal))
+    .limit(1);
+  if (!l && !rdvId.startsWith('os:')) return null;
+  return lireFiche(tx, instance, l?.id ?? rdvId, prenom);
 }
