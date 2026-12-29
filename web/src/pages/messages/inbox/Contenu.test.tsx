@@ -393,7 +393,9 @@ describe('Inbox : ce que montre chaque nature', () => {
     }));
     act(revenir);
     await screen.findByText(/vient d’être complété/);
-    expect(texte('Compte rendu').value).toBe('Première, corrigée.\n\nSeconde.');
+    await waitFor(() =>
+      expect(texte('Compte rendu').value).toBe('Première, corrigée.\n\nSeconde.'),
+    );
     fireEvent.click(principal());
     expect(await partie(s, '/compte-rendu')).toMatchObject({
       texte: 'Première, corrigée.\n\nSeconde.',
