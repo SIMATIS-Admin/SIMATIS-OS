@@ -42,7 +42,8 @@ async function session() {
     await recevoirMorceau(tx, id, {
       piste: 'moi',
       rang: 0,
-      debutMs: 0,
+      // Trop court, un enregistrement ne donne pas de compte rendu.
+      debutMs: 120_000,
       mime: 'audio/webm',
       audio: Buffer.from('son fictif'),
       texte: 'Un plandétapes fictif.',
