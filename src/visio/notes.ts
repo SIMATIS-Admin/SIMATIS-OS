@@ -7,6 +7,7 @@ import { currentInstance } from '../db/columns.js';
 import { deposerSujet } from '../inbox/depot.js';
 import { sujets } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
+import { commander, lireDirect } from './pilotage.js';
 import { enregistrementsVisio } from './schema.js';
 
 // Celle d'un compte rendu : les notes doivent pouvoir en devenir un.
@@ -118,15 +119,26 @@ export async function noterVisio(
     .where(entreeIntacte(eventId, avant?.notes ?? null));
 }
 
+export type Sortie = {
+  aRediger: boolean;
+  // `continue` : Autis ne se pilote pas d'ici, Marc doit l'arrêter lui-même.
+  enregistrement: 'arrete' | 'continue' | null;
+};
+
 // Marc a quitté la visio. Sans enregistrement, personne n'écrira le compte rendu à sa place.
 export async function quitterVisio(
   tx: Tx,
   instance: Instance,
   eventId: string,
   prenom: string,
-): Promise<{ aRediger: boolean } | null> {
+): Promise<Sortie | null> {
   const lue = await lireFicheDuRdv(tx, instance, eventId, prenom);
   if (!lue) return null;
+  const direct = await lireDirect(tx, eventId);
+  if (direct?.statut === 'en_cours') {
+    if (direct.pilotable) await commander(tx, eventId, 'arreter');
+    return { aRediger: false, enregistrement: direct.pilotable ? 'arrete' : 'continue' };
+  }
   const { client, motif, titre, liens } = lue.fiche;
   const garde = await gardeDe(tx, eventId);
   const [enregistre] = garde
@@ -143,7 +155,7 @@ export async function quitterVisio(
     : [];
   const avecQuelquUn = liens.contacts.length + liens.entreprises.length + liens.affaires.length > 0;
   if (enregistre || garde?.compteRendu != null || (!avecQuelquUn && !garde?.notes))
-    return { aRediger: false };
+    return { aRediger: false, enregistrement: null };
   await assurerRdv(tx, eventId);
   const nom = client ? [client.nom, motif].filter(Boolean).join(', ') : titre;
   const depot = await deposerSujet(tx, {
@@ -164,7 +176,7 @@ export async function quitterVisio(
     .select({ statut: sujets.statut })
     .from(sujets)
     .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, depot.id)));
-  return { aRediger: entree?.statut === 'a_traiter' };
+  return { aRediger: entree?.statut === 'a_traiter', enregistrement: null };
 }
 
 export async function revenirEnVisio(tx: Tx, eventId: string): Promise<void> {

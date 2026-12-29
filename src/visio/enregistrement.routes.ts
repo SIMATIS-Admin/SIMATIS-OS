@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, isNotNull, isNull, lte, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { lireEvenement } from '../agenda/lecture.js';
+import { assurerRdv } from '../conversion/rdv.js';
 import { rendezVous } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import type { Database } from '../db.js';
@@ -29,6 +31,7 @@ import {
   SessionCloseErreur,
   visiosCandidates,
 } from './enregistrement.js';
+import { recevoirSigne } from './pilotage.js';
 import { RESUME_MAX } from './resume.js';
 import { enregistrementsVisio, morceauxVisio, PISTES } from './schema.js';
 
@@ -115,7 +118,11 @@ export function registerEnregistrementRoutes(
               eq(rendezVous.eventId, parsed.data.rdvId),
             ),
           );
-        return r ? ouvrirSession(tx, r.id) : null;
+        if (r) return ouvrirSession(tx, r.id);
+        // Refusé, l'enregistrement resterait sur le Mac : sa fiche se crée ici.
+        return (await lireEvenement(tx, parsed.data.rdvId))
+          ? ouvrirSession(tx, await assurerRdv(tx, parsed.data.rdvId))
+          : null;
       });
       if (!session) return reply.code(404).send({ error: 'Rendez-vous introuvable' });
       return reply.code(201).send(session);
@@ -166,6 +173,24 @@ export function registerEnregistrementRoutes(
         throw e;
       }
       return reply.code(204).send();
+    },
+  );
+
+  const signeSchema = z.object({
+    enPause: z.boolean(),
+    secondes: z.number().int().min(0).max(864_000),
+  });
+  app.post<{ Params: SessionParams; Body: unknown }>(
+    '/api/i/:slug/visio/sessions/:id/signe',
+    async (request, reply) => {
+      const instance = await instanceDe(request.params.slug, reply);
+      if (!instance) return reply;
+      const signe = signeSchema.safeParse(request.body);
+      if (!signe.success) return reply.code(400).send({ error: 'Signe invalide' });
+      const recu = await withInstance(db, instance.id, (tx) =>
+        recevoirSigne(tx, request.params.id, signe.data),
+      );
+      return recu ?? reply.code(404).send({ error: 'Session introuvable' });
     },
   );
 

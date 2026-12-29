@@ -6,6 +6,8 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
 import { lireVolet, NOTES_MAX, noterVisio, quitterVisio, revenirEnVisio } from './notes.js';
+import { commander, lireDirect } from './pilotage.js';
+import { COMMANDES_AUTIS } from './schema.js';
 
 type Params = { Params: { slug: string; rdvId: string }; Body: unknown };
 const ABSENT = { error: 'Ce rendez-vous n’est plus dans l’agenda.' };
@@ -53,6 +55,17 @@ export function registerNotesVisioRoutes(
       await noterVisio(tx, params.rdvId, lu.data);
       return { ok: true };
     });
+  });
+  // Relu toutes les quelques secondes : l'enregistrement en cours, et ce qui s'en écrit.
+  app.get<Params>(`${base}/direct`, ({ params }, reply) =>
+    sur(params, reply, async (tx) => ({ direct: await lireDirect(tx, params.rdvId) })),
+  );
+  app.post<Params>(`${base}/commande`, ({ params, body }, reply) => {
+    const lu = z.object({ commande: z.enum(COMMANDES_AUTIS) }).safeParse(body);
+    if (!lu.success) return reply.code(400).send({ error: 'Commande inconnue.' });
+    return sur(params, reply, async (tx) => ({
+      direct: await commander(tx, params.rdvId, lu.data.commande),
+    }));
   });
   app.post<Params>(`${base}/quitter`, ({ params }, reply) =>
     sur(params, reply, (tx, i) => quitterVisio(tx, i, params.rdvId, prenom)),

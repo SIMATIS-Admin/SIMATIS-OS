@@ -1,4 +1,5 @@
 import {
+  boolean,
   customType,
   index,
   integer,
@@ -18,6 +19,8 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 
 export const STATUTS_ENREGISTREMENT = ['en_cours', 'clos', 'transcrit', 'erreur'] as const;
 export type StatutEnregistrement = (typeof STATUTS_ENREGISTREMENT)[number];
+export const COMMANDES_AUTIS = ['pause', 'reprendre', 'arreter'] as const;
+export type CommandeAutis = (typeof COMMANDES_AUTIS)[number];
 export const PISTES = ['moi', 'autres'] as const;
 export type Piste = (typeof PISTES)[number];
 
@@ -47,6 +50,12 @@ export const enregistrementsVisio = pgTable(
     resumeAt: timestamp('resume_at', { withTimezone: true }),
     // Marc l'a vu : il quitte les enregistrements à revoir du cockpit pour l'archive.
     vuAt: timestamp('vu_at', { withTimezone: true }),
+    // Ce qu'Autis dit de lui pendant qu'il enregistre, et ce que l'OS lui demande. Un ancien Autis ne
+    // donne jamais signe : il ne se pilote pas d'ici.
+    signeAt: timestamp('signe_at', { withTimezone: true }),
+    enPause: boolean('en_pause').notNull().default(false),
+    secondes: integer('secondes'),
+    commande: text('commande', { enum: COMMANDES_AUTIS }),
   },
   (t) => [
     index('enregistrements_visio_rdv_idx').on(t.rendezVousId),

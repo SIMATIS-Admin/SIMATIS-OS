@@ -103,13 +103,14 @@ describe('Le volet d’une visio', () => {
     const invites = [{ adresse: LEA, nom: 'Léa Dupont', reponse: 'oui' as const }];
     f.contenu.set('moi', {
       evenements: [
-        ...['lu', 'note', 'quitte', 'revenu', 'enregistre', 'ecrit', 'retouche'].map((cle) =>
-          evenementFictif(cle, {
-            titre: 'V - Acme Fictive x Siège - Point d’étape',
-            debut,
-            lienVisio: LIEN,
-            invites,
-          }),
+        ...['lu', 'note', 'quitte', 'revenu', 'enregistre', 'ecrit', 'retouche', 'sans-fiche'].map(
+          (cle) =>
+            evenementFictif(cle, {
+              titre: 'V - Acme Fictive x Siège - Point d’étape',
+              debut,
+              lienVisio: LIEN,
+              invites,
+            }),
         ),
         evenementFictif('interne', { titre: 'V - Point interne', debut, lienVisio: LIEN }),
       ],
@@ -178,8 +179,8 @@ describe('Le volet d’une visio', () => {
 
   it('quittée sans enregistrement, laisse le compte rendu à écrire, avec les notes', async () => {
     await noter('quitte', { notes: 'Rappeler jeudi.' });
-    expect(await quitter('quitte')).toEqual({ aRediger: true });
-    expect(await quitter('quitte')).toEqual({ aRediger: true });
+    expect(await quitter('quitte')).toMatchObject({ aRediger: true });
+    expect(await quitter('quitte')).toMatchObject({ aRediger: true });
     const [e, ...reste] = await entrees();
     expect(reste).toHaveLength(0);
     // La clé de la routine : elle ne déposera pas la même réunion une seconde fois.
@@ -197,9 +198,9 @@ describe('Le volet d’une visio', () => {
   });
 
   it('ne dit pas « à écrire » d’une entrée que Marc a déjà réglée', async () => {
-    expect(await quitter('quitte')).toEqual({ aRediger: true });
+    expect(await quitter('quitte')).toMatchObject({ aRediger: true });
     await tx((x) => x.update(sujets).set({ statut: 'traite' }).where(isNotNull(sujets.id)));
-    expect(await quitter('quitte')).toEqual({ aRediger: false });
+    expect(await quitter('quitte')).toMatchObject({ aRediger: false });
     expect(await entrees()).toHaveLength(1);
   });
 
@@ -219,7 +220,7 @@ describe('Le volet d’une visio', () => {
     expect(await entrees()).toHaveLength(1);
     expect((await revenir('revenu')).code).toBe(200);
     expect(await entrees()).toHaveLength(0);
-    expect(await quitter('revenu')).toEqual({ aRediger: true });
+    expect(await quitter('revenu')).toMatchObject({ aRediger: true });
     await tx((x) => x.update(sujets).set({ statut: 'traite' }));
     await revenir('revenu');
     expect(await entrees()).toHaveLength(1);
@@ -227,7 +228,7 @@ describe('Le volet d’une visio', () => {
 
   it('ne demande rien quand Autis a enregistré, quand c’est écrit, ou sans client ni notes', async () => {
     await enregistrer('enregistre');
-    expect(await quitter('enregistre')).toEqual({ aRediger: false });
+    expect(await quitter('enregistre')).toMatchObject({ aRediger: false });
     await noter('ecrit', { notes: 'Déjà rangé.' });
     await tx((x) =>
       x
@@ -235,12 +236,12 @@ describe('Le volet d’une visio', () => {
         .set({ compteRendu: 'Fait.' })
         .where(and(eq(rendezVous.instanceId, siege.id), eq(rendezVous.eventId, 'ecrit'))),
     );
-    expect(await quitter('ecrit')).toEqual({ aRediger: false });
+    expect(await quitter('ecrit')).toMatchObject({ aRediger: false });
     expect((await lire('ecrit')).compteRendu).toBe(true);
-    expect(await quitter('interne')).toEqual({ aRediger: false });
+    expect(await quitter('interne')).toMatchObject({ aRediger: false });
     expect(await entrees()).toHaveLength(0);
     await noter('interne', { notes: 'À transmettre.' });
-    expect(await quitter('interne')).toEqual({ aRediger: true });
+    expect(await quitter('interne')).toMatchObject({ aRediger: true });
   });
 
   it('se retrouve aussi par l’identifiant du rendez-vous dans l’OS', async () => {
@@ -254,5 +255,14 @@ describe('Le volet d’une visio', () => {
       x.insert(rendezVous).values({ instanceId: siege.id, eventId: 'os:fictif', titre: 'Acme' }),
     );
     expect((await lire('os:fictif')).lien).toBe(LIEN);
+  });
+
+  it('Autis peut enregistrer un rendez-vous de l’agenda qui n’a pas encore de fiche', async () => {
+    const ouvrir = (rdvId: string) =>
+      app.inject({ method: 'POST', url: '/api/i/siege/visio/sessions', payload: { rdvId } });
+    expect((await ouvrir('sans-fiche')).statusCode).toBe(201);
+    // Un identifiant inventé ne crée rien.
+    expect((await ouvrir('inconnu')).statusCode).toBe(404);
+    expect((await ouvrir('os:inconnu')).statusCode).toBe(404);
   });
 });

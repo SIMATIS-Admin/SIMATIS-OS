@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { rendezVous } from '../crm/schema.js';
 import { proposerResumeAuSujet } from '../inbox/sujet-rdv.js';
@@ -126,7 +126,9 @@ export async function clore(tx: Tx, id: string, maintenant = new Date()): Promis
 }
 
 // Navigateur fermé en cours de route : la session muette est close, et ce qui est arrivé est transcrit.
+// En pause, Autis n'envoie plus de son, mais il donne signe.
 export async function cloturerAbandonnees(tx: Tx, maintenant: Date): Promise<number> {
+  const limite = new Date(maintenant.getTime() - INACTIVITE_MAX_MS);
   const rows = await tx
     .update(enregistrementsVisio)
     .set({ statut: 'clos', finAt: maintenant })
@@ -134,10 +136,8 @@ export async function cloturerAbandonnees(tx: Tx, maintenant: Date): Promise<num
       and(
         eq(enregistrementsVisio.instanceId, currentInstance),
         eq(enregistrementsVisio.statut, 'en_cours'),
-        lt(
-          enregistrementsVisio.dernierMorceauAt,
-          new Date(maintenant.getTime() - INACTIVITE_MAX_MS),
-        ),
+        lt(enregistrementsVisio.dernierMorceauAt, limite),
+        or(isNull(enregistrementsVisio.signeAt), lt(enregistrementsVisio.signeAt, limite)),
       ),
     )
     .returning({ id: enregistrementsVisio.id });
