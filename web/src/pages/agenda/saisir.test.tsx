@@ -14,6 +14,7 @@ import {
   pave,
   ranger,
   touche,
+  type Appel,
 } from './banc.js';
 import { Agenda } from './Agenda.js';
 import { agendaFictif, BOREAL, evenement, MARC, PIERRE, semaineTaches, tache } from './essais.js';
@@ -31,6 +32,7 @@ const modifier = async (id = 'boreal') => {
   await waitFor(() => expect(bouton().disabled).toBe(false));
   fireEvent.click(bouton());
 };
+const estCreation = (a: Appel) => a.methode === 'POST' && a.chemin === 'agenda/evenements';
 const promis = () => {
   let tenir!: () => void;
   const p = new Promise<void>((r) => (tenir = r));
@@ -40,10 +42,10 @@ const promis = () => {
 /* ---------- Enregistrer ---------- */
 it('une réponse perdue puis un nouvel essai ne créent pas deux rendez-vous', async () => {
   let n = 0;
-  banc.couper = (a) => a.methode === 'POST' && n++ === 0;
+  banc.couper = (a) => estCreation(a) && n++ === 0;
   await ouvrir();
   touche('c');
-  ecrire('Titre', 'Point fictif');
+  ecrire('Nom dans l’agenda', 'Point fictif');
   cliquer('Enregistrer');
   expect((await screen.findByRole('alert')).textContent).toMatch(/ne sera pas créé deux fois/);
   cliquer('Enregistrer');
@@ -51,7 +53,7 @@ it('une réponse perdue puis un nouvel essai ne créent pas deux rendez-vous', a
   const [un, deux] = envoyes('POST').map((a) => a.corps.id);
   expect(deux).toBe(un);
   touche('c');
-  ecrire('Titre', 'Un autre');
+  ecrire('Nom dans l’agenda', 'Un autre');
   cliquer('Enregistrer');
   await waitFor(() => expect(envoyes('POST')).toHaveLength(3));
   expect(envoyes('POST')[2]!.corps.id).not.toBe(un);
@@ -59,12 +61,12 @@ it('une réponse perdue puis un nouvel essai ne créent pas deux rendez-vous', a
 
 it('formulaire fermé pendant l’envoi, puis refus : c’est dit, et la saisie revient', async () => {
   const { p, tenir } = promis();
-  banc.couper = (a) => a.methode === 'POST' && p;
+  banc.couper = (a) => estCreation(a) && p;
   banc.repondre = (a) =>
     a.methode === 'POST' ? { statut: 502, corps: { error: 'Google ne répond pas.' } } : undefined;
   await ouvrir();
   touche('c');
-  ecrire('Titre', 'Point fictif');
+  ecrire('Nom dans l’agenda', 'Point fictif');
   cliquer('Enregistrer');
   fermer();
   tenir();
@@ -72,27 +74,27 @@ it('formulaire fermé pendant l’envoi, puis refus : c’est dit, et la saisie 
     /« Point fictif » n’est pas enregistré\. Google ne répond pas\./,
   );
   touche('c');
-  expect(champ('Titre').value).toBe('Point fictif');
+  expect(champ('Nom dans l’agenda').value).toBe('Point fictif');
 });
 
 it('un envoi qui aboutit ne ferme pas le formulaire commencé depuis', async () => {
   const { p, tenir } = promis();
-  banc.couper = (a) => a.methode === 'POST' && p;
+  banc.couper = (a) => estCreation(a) && p;
   await ouvrir();
   touche('c');
-  ecrire('Titre', 'Premier');
+  ecrire('Nom dans l’agenda', 'Premier');
   cliquer('Enregistrer');
   fermer();
   fireEvent.click(colonne('2027-01-08'), { clientY: 600 });
   // Ce qui est en train de partir n'est pas une saisie laissée en plan.
-  expect(champ('Titre').value).toBe('');
-  ecrire('Titre', 'Deuxième');
+  expect(champ('Nom dans l’agenda').value).toBe('');
+  ecrire('Nom dans l’agenda', 'Deuxième');
   tenir();
   await screen.findByText(/^Premier, /);
-  expect(champ('Titre').value).toBe('Deuxième');
+  expect(champ('Nom dans l’agenda').value).toBe('Deuxième');
   fermer();
   fireEvent.click(colonne('2027-01-08'), { clientY: 600 });
-  expect(champ('Titre').value).toBe('Deuxième');
+  expect(champ('Nom dans l’agenda').value).toBe('Deuxième');
 });
 
 it('une modification fermée sans enregistrer revient, sur ce rendez-vous seulement', async () => {

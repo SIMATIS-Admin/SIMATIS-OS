@@ -266,6 +266,7 @@ describe('Lecture des mails', () => {
       spam: false,
       corbeille: false,
       attente: null,
+      aCreer: null,
       pieces: false,
       libelles: libelles.map((l) => l.id),
     });

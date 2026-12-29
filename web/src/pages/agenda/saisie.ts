@@ -2,6 +2,7 @@ import type { FicheEvenement, Repetition, SaisieEvenement } from '../../agenda.j
 import type { AgendaOs } from '../../api.js';
 import { plusJours } from '../taches/commun.js';
 import { jourParis } from '../taches/creneaux.js';
+import { nouveauCourrier, RAPPEL, titreAuto, type Courrier, type Nature } from './courrier.js';
 import { instantDe, minutesDe } from './temps.js';
 
 // Ce que le formulaire tient, à l'horloge de Paris.
@@ -21,8 +22,23 @@ export type Saisie = {
   lienVisio: string;
   description: string;
   rappelMin: number | null;
+  // Le mail d'un nouveau rendez-vous. Null pour un créneau réservé et pour une modification.
+  courrier: Courrier | null;
 };
-export const RAPPEL = 30;
+export type Depart = {
+  jour: string;
+  de: number;
+  duree?: number | undefined;
+  agendaId?: string | undefined;
+  nature?: Nature | undefined;
+  // Ce qu'un mail ou une fiche apprend déjà.
+  invites?: Saisie['invites'] | undefined;
+  confirme?: Courrier['confirme'];
+  reponse?: Courrier['reponse'];
+  fiche?: Courrier['fiche'];
+  // L'heure vient de l'OS : personne ne l'a encore choisie.
+  propose?: boolean | undefined;
+};
 
 const BALISE = /<\/?[a-z][^>]*>/i;
 // Google rend la description en HTML ; elle s'affiche et se retouche en texte simple.
@@ -39,14 +55,11 @@ export const agendasPossibles = (agendas: AgendaOs[]) =>
     .filter((a) => a.droits === 'modification' && a.genre !== 'feries' && !a.attente)
     .sort((x, y) => Number(y.principal) - Number(x.principal));
 
-export const nouvelleSaisie = (
-  genre: Saisie['genre'],
-  depart: { jour: string; de: number; duree?: number | undefined; agendaId?: string | undefined },
-): Saisie => ({
+export const nouvelleSaisie = (genre: Saisie['genre'], depart: Depart): Saisie => ({
   genre,
   agendaId: depart.agendaId ?? null,
   titre: '',
-  invites: [],
+  invites: depart.invites ?? [],
   jour: depart.jour,
   de: depart.de,
   duree: depart.duree ?? 60,
@@ -57,6 +70,7 @@ export const nouvelleSaisie = (
   lienVisio: '',
   description: '',
   rappelMin: genre === 'creneau' ? null : RAPPEL,
+  courrier: genre === 'creneau' ? null : nouveauCourrier(depart.nature ?? 'rdv', depart),
 });
 
 export function saisieDe(f: FicheEvenement): Saisie {
@@ -76,14 +90,24 @@ export function saisieDe(f: FicheEvenement): Saisie {
     lienVisio: f.lienVisio ?? '',
     description: texteDe(f.description),
     rappelMin: f.rappelMin,
+    courrier: null,
   };
 }
 
 const vide = (s: string) => s.trim() || null;
+const sansNom = (s: Saisie) => {
+  if (s.genre === 'creneau') return 'Créneau réservé';
+  return s.courrier?.nature === 'visio' ? 'Visio' : 'Rendez-vous';
+};
+// Un champ que la nature du rendez-vous cache ne compte pas.
+const lienDe = (s: Saisie) => {
+  if (s.courrier?.nature === 'rdv') return null;
+  return vide(s.lienVisio) ?? s.courrier?.salle ?? null;
+};
 export const versEvenement = (s: Saisie): SaisieEvenement => ({
-  titre: s.titre.trim() || (s.genre === 'creneau' ? 'Créneau réservé' : 'Rendez-vous'),
+  titre: s.titre.trim() || titreAuto(s) || sansNom(s),
   description: vide(s.description),
-  lieu: vide(s.lieu),
+  lieu: s.courrier?.nature === 'visio' ? null : vide(s.lieu),
   ...(s.journee
     ? { debut: s.jour, fin: plusJours(s.jourFin < s.jour ? s.jour : s.jourFin, 1) }
     : { debut: instantDe(s.jour, s.de), fin: finDe(s) }),
@@ -92,7 +116,7 @@ export const versEvenement = (s: Saisie): SaisieEvenement => ({
   invites: s.invites,
   rappelMin: s.rappelMin,
   occupe: s.genre === 'rdv',
-  lienVisio: vide(s.lienVisio),
+  lienVisio: lienDe(s),
 });
 // Une durée se compte en vraies minutes : la nuit du changement d'heure n'en ajoute pas.
 const finDe = (s: Saisie) =>
@@ -120,5 +144,8 @@ export const retouches = (avant: Saisie, apres: Saisie): Partial<Saisie> =>
     ),
   );
 export const estCommencee = (s: Saisie) =>
-  Boolean(s.titre.trim() || s.lieu.trim() || s.description.trim() || s.lienVisio.trim()) ||
-  s.invites.length > 0;
+  [s.titre, s.lieu, s.description, s.lienVisio, s.courrier?.theme, s.courrier?.objet].some((x) =>
+    x?.trim(),
+  ) ||
+  s.invites.length > 0 ||
+  typeof s.courrier?.texte === 'string';

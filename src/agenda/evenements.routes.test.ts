@@ -120,6 +120,7 @@ describe('L’écran Agenda', () => {
       secretsDir: '/inexistant',
       realWrites: true,
       prenom: 'Marc',
+      hote: 'Pilote',
       ouvrir,
     });
   });
@@ -400,6 +401,36 @@ describe('L’écran Agenda', () => {
       expect((await semaine()).evenements).toEqual([]);
     });
 
+    it('prévenir avec le mail écrit par Marc : ce qui manque est dit, sans rien envoyer', async () => {
+      await poser({});
+      const { jeton } = await creer(ID, { invites: [{ adresse: LEA, nom: null }] });
+      const prevenir = (mail: object) =>
+        appel<{ id: string; error?: string }>('POST', `agenda/gestes/${jeton}/prevenir`, { mail });
+      const mail = { objet: 'Notre visio', texte: 'Bonjour Léa,', signatureId: null };
+      for (const [faute, error] of [
+        [{ objet: '  ' }, 'Donnez un objet à ce mail.'],
+        [{ texte: '\n ' }, 'Écrivez le message de ce mail.'],
+        [{ texte: 'a'.repeat(20_001) }, 'Ce message est trop long.'],
+        [{ signatureId: 'x' }, 'Mail incomplet ou invalide.'],
+        [{ surprise: 1 }, 'Mail incomplet ou invalide.'],
+      ] as const)
+        expect(await prevenir({ ...mail, ...faute })).toMatchObject({ code: 400, error });
+      const { rows } = await t.owner.pool.query('select 1 from mail_redactions');
+      expect(rows).toEqual([]);
+      const { code, id } = await prevenir({ objet: mail.objet, texte: mail.texte });
+      expect(code).toBe(200);
+      const { rows: partis } = await t.owner.pool.query(
+        'select objet, corps from mail_redactions where id = $1',
+        [id],
+      );
+      expect(partis).toEqual([
+        {
+          objet: 'Notre visio',
+          corps: expect.stringMatching(/^<p>Bonjour Léa,<\/p>/) as string,
+        },
+      ]);
+    });
+
     it('la question sans réponse revient avec l’écran, jusqu’à ce que Marc réponde', async () => {
       await poser({});
       const { jeton, id } = await creer(ID, { invites: [{ adresse: LEA, nom: null }] });
@@ -465,6 +496,30 @@ describe('L’écran Agenda', () => {
         expect((await creer(ID, mauvais)).code).toBe(400);
       // Un horaire se donne en entier.
       expect((await change({ saisie: { debut: le(1, 9).toISOString() } })).code).toBe(400);
+    });
+
+    it('les personnes à inviter, et le nom de celui qui invite', async () => {
+      expect(await appel('POST', 'agenda/invites', { adresses: [LEA] })).toMatchObject({
+        code: 200,
+        hote: 'Pilote',
+        gens: [{ adresse: LEA, prenom: 'Léa', entreprise: 'Acme Fictive' }],
+        themes: [],
+      });
+      expect((await appel('POST', 'agenda/invites', { adresses: 'x' })).code).toBe(400);
+    });
+
+    it('dit d’où part une invitation, et refuse une demande qui ne mène nulle part', async () => {
+      const inconnu = '00000000-0000-4000-8000-000000000001';
+      expect(await appel('GET', `agenda/depart?fil=${inconnu}`)).toMatchObject({
+        code: 404,
+        error: 'Cette conversation n’existe plus.',
+      });
+      expect(await appel('GET', `agenda/depart?contact=${inconnu}`)).toMatchObject({
+        code: 404,
+        error: 'Cette fiche n’existe plus.',
+      });
+      for (const q of ['', '?fil=x', `?fil=${inconnu}&contact=${inconnu}`])
+        expect((await appel('GET', `agenda/depart${q}`)).code).toBe(400);
     });
   });
 });

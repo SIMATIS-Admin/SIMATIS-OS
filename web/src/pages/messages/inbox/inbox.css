@@ -193,6 +193,11 @@
   display: grid;
   gap: 8px;
 }
+.mails-annonces.fixe {
+  position: fixed;
+  z-index: 60;
+  width: min(340px, calc(100% - 32px));
+}
 .mails-annonces > .mails-annonce {
   position: static;
   width: auto;

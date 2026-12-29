@@ -18,7 +18,6 @@ import { loadInstanceSecrets } from '../../secrets.js';
 import {
   copierFichier,
   creerDossier,
-  creerEvenement,
   createDraft,
   envoyerEnDoc,
   exporterDocx,
@@ -643,96 +642,6 @@ describe('Gmail and Calendar', () => {
       }),
     ]);
     expect(messages[0]).not.toHaveProperty('corps');
-  });
-
-  it('creates a meeting in the agenda, tagged with its OS id, and nothing at all in simulation', async () => {
-    const google = fakeGoogle();
-    const rdv = {
-      osId: 'os:abc',
-      titre: 'Point fictif',
-      debut: new Date('2026-10-20T08:00:00Z'),
-      fin: new Date('2026-10-20T09:00:00Z'),
-      lieu: 'Annecy',
-    };
-    expect(await ctx(false, (c) => creerEvenement(c, rdv, google))).toEqual({
-      evenement: null,
-      simulation: true,
-    });
-    expect(google.calls.filter((c) => c.url.includes('/calendars/'))).toHaveLength(0);
-
-    const cree = await ctx(true, (c) => creerEvenement(c, rdv, google));
-    expect(cree).toEqual({
-      evenement: { id: 'ev-os-1', lien: 'https://calendar.google.com/event?eid=ev-os-1' },
-      simulation: false,
-    });
-    const appel = google.calls.find((c) => c.url.includes('/calendars/primary/events'));
-    expect(appel?.method).toBe('POST');
-    expect(JSON.parse(appel?.body ?? '{}')).toMatchObject({
-      summary: 'Point fictif',
-      location: 'Annecy',
-      start: { dateTime: '2026-10-20T08:00:00.000Z' },
-      end: { dateTime: '2026-10-20T09:00:00.000Z' },
-      extendedProperties: { private: { simatisOs: 'os:abc' } },
-    });
-  });
-
-  describe('visio Google Meet et invités', () => {
-    const rdv = {
-      osId: 'os:visio',
-      titre: 'V - Atelier Fictif x Simatis',
-      debut: new Date('2026-10-20T08:00:00Z'),
-      fin: new Date('2026-10-20T09:00:00Z'),
-      visio: true,
-      invites: ['client@exemple.test'],
-    };
-    const appelCreation = (google: ReturnType<typeof fakeGoogle>) =>
-      google.calls.find((c) => c.url.includes('/calendars/primary/events'));
-
-    it('ne touche pas à l’agenda en simulation, même avec visio et invités', async () => {
-      const google = fakeGoogle();
-      const res = await ctx(false, (c) => creerEvenement(c, rdv, google));
-      expect(res).toEqual({ evenement: null, simulation: true });
-      expect(appelCreation(google)).toBeUndefined();
-    });
-
-    it('demande le lien Meet et envoie les invitations en réel', async () => {
-      const google = fakeGoogle();
-      await ctx(true, (c) => creerEvenement(c, rdv, google));
-      const appel = appelCreation(google);
-      const url = new URL(appel?.url ?? 'https://invalide.test');
-      expect(url.searchParams.get('conferenceDataVersion')).toBe('1');
-      expect(url.searchParams.get('sendUpdates')).toBe('all');
-      const corps = JSON.parse(appel?.body ?? '{}') as {
-        attendees?: unknown;
-        conferenceData?: {
-          createRequest: { requestId: string; conferenceSolutionKey: { type: string } };
-        };
-      };
-      expect(corps.attendees).toEqual([{ email: 'client@exemple.test' }]);
-      expect(corps.conferenceData?.createRequest.requestId).toBe('os:visio');
-      expect(corps.conferenceData?.createRequest.conferenceSolutionKey.type).toBe('hangoutsMeet');
-    });
-
-    it('rend le lien de la visio créée', async () => {
-      const cree = await ctx(true, (c) => creerEvenement(c, rdv, fakeGoogle()));
-      expect(cree.evenement?.lienVisio).toBe('https://meet.google.com/aaa-bbbb-ccc');
-    });
-
-    it('envoie un événement identique à l’ancien sans visio ni invités', async () => {
-      const google = fakeGoogle();
-      await ctx(true, (c) => creerEvenement(c, { ...rdv, visio: false, invites: [] }, google));
-      const appel = appelCreation(google);
-      expect(appel?.url.includes('conferenceDataVersion')).toBe(false);
-      expect(appel?.url.includes('sendUpdates')).toBe(false);
-      const corps = JSON.parse(appel?.body ?? '{}') as {
-        attendees?: unknown;
-        conferenceData?: {
-          createRequest: { requestId: string; conferenceSolutionKey: { type: string } };
-        };
-      };
-      expect(corps.attendees).toBeUndefined();
-      expect(corps.conferenceData).toBeUndefined();
-    });
   });
 
   it('checks the authorization on sync, and reports a revoked one on the connection', async () => {

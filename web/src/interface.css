@@ -164,7 +164,8 @@
 .main .btn.carre {
   padding: 0;
 }
-.main .btn:disabled {
+.main .btn:disabled,
+.main .btn[aria-disabled='true'] {
   opacity: 0.48;
   cursor: not-allowed;
 }

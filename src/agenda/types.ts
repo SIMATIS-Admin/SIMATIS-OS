@@ -1,4 +1,5 @@
-export type Reponse = 'oui' | 'non' | 'peut_etre' | 'attente';
+export type MaReponse = 'oui' | 'non' | 'peut_etre';
+export type Reponse = MaReponse | 'attente';
 export type Invite = { adresse: string; nom: string | null; reponse: Reponse };
 
 // Une occurrence telle que le fournisseur la donne. Un événement répété en a une par date.
@@ -147,5 +148,11 @@ export type EcrivainAgenda = {
     saisie: Partial<SaisieEvenement>,
   ): Promise<Fait>;
   supprimer(agenda: string, cible: Cible, portee: Portee): Promise<Fait>;
+  // Garde l'événement d'un autre organisateur, avec la réponse de Marc. `ics` : l'invitation reçue ;
+  // `cle` : l'événement, si l'agenda l'a déjà ; `id` : le nom à lui donner sinon.
+  repondre(
+    agenda: string,
+    o: { ics: string; cle: string | null; id: string; moi: string[]; reponse: MaReponse },
+  ): Promise<Fait>;
 };
 export type AgendaOuvert = SourceAgenda & EcrivainAgenda;

@@ -917,6 +917,304 @@
   padding: 2px 0;
 }
 
+/* ---------- Inviter ---------- */
+.modal:has(> * > .inviter) {
+  top: 3dvh;
+  width: min(1040px, calc(100% - 32px));
+  max-height: 94dvh;
+}
+/* « Ce qui se passe ensuite » s'ouvre par-dessus la fenêtre. */
+.modal:has(.inviter) ~ .scrim {
+  z-index: 42;
+}
+.inviter {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 32px;
+}
+.inviter > :is(.agenda-reprise, .agenda-refus, .inviter-choix, footer) {
+  grid-column: 1 / -1;
+}
+.inviter-details {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+.inviter-mail {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.inviter :is(.inviter-details, .inviter-mail)[hidden] {
+  display: none;
+}
+.modal:has(> * > .inviter) > .panel-h {
+  padding-block: 12px;
+}
+.inviter .field {
+  margin-bottom: 0;
+}
+.inviter .field > span small {
+  font-weight: 400;
+}
+.inviter .check {
+  padding: 2px 0;
+  font-size: 15px;
+}
+/* Son nom au-dessus, comme les autres champs. */
+.inviter .mails-dest {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.inviter .mails-dest > label {
+  display: block;
+  width: auto;
+  margin-bottom: 4px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.inviter .mails-dest-champ {
+  min-height: 44px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+}
+.inviter .mails-dest-champ:focus-within {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px var(--teal);
+}
+.inviter-choix {
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--line-2);
+}
+.main .inviter-choix button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--ink-2);
+  font: 500 14px/1.3 var(--f-body);
+  cursor: pointer;
+}
+.main .inviter-choix button:hover {
+  color: var(--ink);
+}
+.main .inviter-choix button[aria-pressed='true'] {
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgb(9 25 50 / 0.16);
+}
+.inviter-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.main .inviter-themes .btn {
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 12px;
+  overflow: hidden;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inviter-nom:has(select) {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+}
+.inviter-nom:not(:has(select)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.inviter-plus summary {
+  width: fit-content;
+  padding: 6px 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.inviter-plus > .field {
+  margin-top: 12px;
+}
+.inviter-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  min-height: 42px;
+}
+.inviter-tete h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.main .inviter-tete .lien {
+  min-height: 32px;
+  color: #1f6f61;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.inviter-creneau {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.inviter-confirme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.inviter-confirme > span {
+  flex: 1 1 200px;
+}
+.inviter-alerte {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--amber-bg);
+  color: #6b4700;
+  font-size: 14px;
+}
+.inviter-alerte p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.inviter-alerte p + p {
+  margin-top: 10px;
+}
+.inviter-alerte p > span {
+  flex: 1 1 200px;
+}
+.inviter-alerte svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.main .inviter-alerte .btn {
+  min-height: 34px;
+}
+.inviter-feuille {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.inviter-feuille .inviter-objet {
+  width: 100%;
+  margin: 0 -7px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 650 16px/1.4 var(--f-body);
+}
+.inviter-feuille .inviter-objet:hover {
+  border-color: var(--line);
+}
+.inviter-a {
+  margin: 2px 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.inviter-texte {
+  position: relative;
+}
+.inviter-texte textarea {
+  display: block;
+  field-sizing: content;
+  min-height: 220px;
+  padding: 12px 14px 32px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.inviter-texte small {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-2);
+  font-size: 12px;
+  pointer-events: none;
+}
+.inviter-texte small svg {
+  width: 14px;
+  height: 14px;
+}
+.inviter-lien {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 14px 0;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.inviter-lien b {
+  padding: 11px 18px;
+  border-radius: 8px;
+  background: var(--navy);
+  color: var(--white);
+  font-weight: 650;
+}
+.agenda-form.inviter footer {
+  justify-content: flex-start;
+}
+.inviter-ensuite {
+  display: grid;
+  gap: 16px;
+  margin: 0 0 20px;
+  padding: 0;
+  counter-reset: etape;
+  list-style: none;
+}
+.inviter-ensuite li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 14px;
+  counter-increment: etape;
+}
+.inviter-ensuite li::before {
+  content: counter(etape);
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #e2f3ee;
+  color: #1f6f61;
+  font-size: 14px;
+  font-weight: 650;
+}
+.inviter-ensuite span {
+  color: var(--ink-2);
+}
+
 /* ---------- Mois ---------- */
 .agenda-mois {
   display: flex;
@@ -1283,6 +1581,29 @@
   }
   .agenda-quand > .field:first-child {
     grid-column: 1 / -1;
+  }
+  .modal:has(> * > .inviter) {
+    top: 0;
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+  .inviter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inviter-nom:has(select) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agenda-form footer {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+  .main .inviter-choix button {
+    min-height: 40px;
+  }
+  .inviter-feuille {
+    padding: 14px;
   }
   .agenda-deux {
     grid-template-columns: minmax(0, 1fr);

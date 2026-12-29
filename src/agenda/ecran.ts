@@ -13,10 +13,12 @@ import { mailLibelles } from '../messages/schema.js';
 import { decaler, estCreneau, jourDe } from '../pilotage/realisees.js';
 import { lireTitre } from '../visio/nomenclature.js';
 import { mesAdresses } from './ecrivain.js';
+import { avecReponses } from './invitations.js';
 import { estAlsaceMoselle } from './choix.js';
 import { feriesEntre } from './feries.js';
 import { PARIS } from './fuseau.js';
-import { empreinte, visibleDe } from './gestes.js';
+import { empreinte } from './empreinte.js';
+import { visibleDe } from './gestes.js';
 import { repetitionDe } from './ical.js';
 import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 import type { Invite, Repetition, Reponse } from './types.js';
@@ -391,7 +393,13 @@ export async function lireEcran(
   const rang = (a: Agenda) => (a.sorte === 'relie' ? 2 : a.principal ? 0 : 1);
   const vus = new Map<string, Ligne>();
   const lignes: Ligne[] = [];
-  for (const { e, agenda } of copie.sort((x, y) => rang(x.agenda) - rang(y.agenda))) {
+  copie.sort((x, y) => rang(x.agenda) - rang(y.agenda));
+  const lus = await avecReponses(
+    tx,
+    copie.map((c) => c.e),
+  );
+  for (const [n, { agenda }] of copie.entries()) {
+    const e = lus[n]!;
     // Déclinée, elle ne prend plus de place chez Marc ; elle peut rester dans l'agenda d'un autre.
     if (agenda.sorte !== 'relie' && e.maReponse === 'non') continue;
     const cles = [`${e.uid}\n${e.occurrence}`, e.eventId];
@@ -444,7 +452,7 @@ export async function lireFiche(
           isNull(agendas.supprimeLe),
         ),
       );
-    if (l) [ligne, source] = [l.e, deLaCopie(l.e, l.agenda)];
+    if (l) [ligne, source] = [l.e, deLaCopie((await avecReponses(tx, [l.e]))[0]!, l.agenda)];
   }
   if (!source) return null;
   const [d] = await decrire(tx, instance, [source], prenom);

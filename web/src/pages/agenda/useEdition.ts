@@ -5,8 +5,10 @@ import {
   modifierEvenement,
   nouvelId,
   type FicheEvenement,
+  type MailInvitation,
   type Portee,
 } from '../../agenda.js';
+import { regler } from './courrier.js';
 import {
   changements,
   estCommencee,
@@ -14,12 +16,15 @@ import {
   retouches,
   saisieDe,
   versEvenement,
+  type Depart,
   type Saisie,
 } from './saisie.js';
 import { jourDit, quandDit } from './temps.js';
 import type { useGestes } from './useGestes.js';
 
 export type Edition = {
+  // Ce qui retrouve une saisie laissée en plan : le rendez-vous modifié, ou d'où vient la création.
+  cle: string;
   // Celui du formulaire, et du rendez-vous qu'il crée : l'envoyer deux fois n'en crée qu'un.
   id: string;
   // Ce dont le formulaire part, et ce qu'il montre en s'ouvrant.
@@ -31,50 +36,97 @@ export type Edition = {
 };
 // `ferme` : ce qui se dit quand le formulaire n'est plus là pour montrer le refus.
 type Echec = { texte: string; ferme?: string };
-type Depart = Parameters<typeof nouvelleSaisie>[1];
-const cleDe = ({ modifie, base }: Edition) => modifie?.id ?? base.genre;
+// Rien n'a bougé depuis l'ouverture : il n'y a rien à garder.
+const sansConnus = (s: Saisie) =>
+  JSON.stringify({ ...s, courrier: s.courrier && { ...s.courrier, connus: null } });
+
+// Les saisies laissées en plan, par espace : changer d'écran ne les perd pas.
+const laissees = new Map<string, Map<string, Partial<Saisie>>>();
+function laisseesDe(slug: string) {
+  const siennes = laissees.get(slug) ?? new Map<string, Partial<Saisie>>();
+  laissees.set(slug, siennes);
+  return siennes;
+}
+export const oublierSaisies = () => laissees.clear();
 
 // Le formulaire ouvert, et les saisies fermées avant d'avoir été enregistrées.
-export function useEdition(slug: string, { geste, dire }: ReturnType<typeof useGestes>) {
+export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<typeof useGestes>) {
   const [edition, setEdition] = useState<Edition | null>(null);
   const ouverte = useRef(edition);
   ouverte.current = edition;
-  const brouillons = useRef(new Map<string, Partial<Saisie>>());
+  const brouillons = laisseesDe(slug);
   const partis = useRef(new Set<string>());
 
   const garder = (e: Edition, s: Saisie) => {
-    const change = e.modifie || estCommencee(s) ? retouches(e.base, s) : {};
-    if (Object.keys(change).length === 0) brouillons.current.delete(cleDe(e));
-    else brouillons.current.set(cleDe(e), change);
+    // Une création se garde entière : son mail parle de l'heure qu'elle avait.
+    const commencee = estCommencee(s) && sansConnus(s) !== sansConnus(e.base);
+    const change = e.modifie ? retouches(e.base, s) : commencee ? s : {};
+    if (Object.keys(change).length === 0) brouillons.delete(e.cle);
+    else brouillons.set(e.cle, change);
   };
-  const ouvrir = (cle: string, base: Saisie, modifie?: Edition['modifie']) => {
-    const avant = brouillons.current.get(cle);
-    // À une création, c'est l'heure qu'on vient de choisir qui compte.
+  const ouvrir = (
+    cle: string,
+    base: Saisie,
+    { modifie, depart }: { modifie?: Edition['modifie']; depart?: Depart } = {},
+  ) => {
+    const avant = brouillons.get(cle);
+    // « La reprendre » n'a plus rien à reprendre.
+    dire((f) => (f?.mot ? null : f));
+    const saisie = { ...base, ...avant };
+    // Dans l'agenda, c'est l'heure et la nature qu'on vient de choisir qui comptent ; celle que l'OS
+    // propose ne remplace rien. Depuis un mail, c'est ce que ce mail dit maintenant.
     const { jour, jourFin, de, duree, agendaId } = base;
-    const horaire = modifie ? {} : { jour, jourFin, de, duree, agendaId };
+    const { nature, propose } = depart ?? {};
+    const horaire = propose ? {} : { jour, jourFin, de, duree, agendaId };
+    const { confirme = null, reponse = null } = base.courrier ?? {};
+    const refaite = (): Saisie =>
+      cle === base.genre
+        ? regler(saisie, horaire, nature ? { nature } : {})
+        : regler(saisie, {}, { confirme, reponse });
     setEdition({
+      cle,
       id: nouvelId(),
       base,
-      saisie: { ...base, ...avant, ...horaire },
+      saisie: modifie ? saisie : refaite(),
       reprise: avant !== undefined,
       ...(modifie ? { modifie } : {}),
     });
   };
 
-  const envoyer = async (e: Edition, s: Saisie, portee: Portee): Promise<Echec | null> => {
+  // La même saisie, pour un autre rendez-vous.
+  const reprendre = (e: Edition, s: Saisie) => {
+    if (ouverte.current) return garder(e, s);
+    brouillons.delete(e.cle);
+    setEdition({ cle: e.cle, id: nouvelId(), base: e.base, saisie: s, reprise: true });
+  };
+
+  // `mail` absent : l'OS demandera s'il faut prévenir. Null : non.
+  const envoyer = async (
+    e: Edition,
+    s: Saisie,
+    portee: Portee,
+    mail?: MailInvitation | null,
+  ): Promise<Echec | null> => {
     const { id, modifie } = e;
     const nomme = (texte: string) => `« ${versEvenement(s).titre} » : ${texte}`;
     if (!modifie) {
       const saisie = versEvenement(s);
       const { titre, debut } = saisie;
-      const refus = await geste(
-        () => creerEvenement(slug, { id, ...(s.agendaId ? { agendaId: s.agendaId } : {}), saisie }),
-        s.journee ? `${titre}, ${jourDit(s.jour)}.` : `${titre}, ${quandDit(debut)}.`,
-      );
+      const creer = () =>
+        creerEvenement(slug, {
+          id,
+          ...(s.agendaId ? { agendaId: s.agendaId } : {}),
+          saisie,
+          ...(s.courrier?.fiche ? { liens: s.courrier.fiche.liens } : {}),
+        });
+      const texte = s.journee ? `${titre}, ${jourDit(s.jour)}.` : `${titre}, ${quandDit(debut)}.`;
+      const refus = await (mail === undefined
+        ? geste(creer, texte)
+        : inviter(creer, texte, mail, () => reprendre(e, s)));
       if (!refus?.perdue) return refus;
       return {
         texte:
-          'L’OS n’a pas répondu. Vous pouvez enregistrer à nouveau : le rendez-vous ne sera pas créé deux fois.',
+          'L’OS n’a pas répondu. Vous pouvez recommencer : le rendez-vous ne sera pas créé deux fois.',
         ferme: nomme(refus.texte),
       };
     }
@@ -105,33 +157,49 @@ export function useEdition(slug: string, { geste, dire }: ReturnType<typeof useG
 
   return {
     edition,
-    nouveau: (genre: Saisie['genre'], depart: Depart) =>
-      ouvrir(genre, nouvelleSaisie(genre, depart)),
+    // `cle` : d'où l'on invite, hors de l'agenda.
+    nouveau: (genre: Saisie['genre'], depart: Depart, cle: string = genre) =>
+      ouvrir(cle, nouvelleSaisie(genre, depart), { depart }),
     modifier: (f: FicheEvenement) =>
-      ouvrir(f.id, saisieDe(f), { id: f.id, version: f.version, serie: f.serie }),
+      ouvrir(f.id, saisieDe(f), { modifie: { id: f.id, version: f.version, serie: f.serie } }),
     vider: () => {
       if (!edition) return;
-      brouillons.current.delete(cleDe(edition));
+      brouillons.delete(edition.cle);
       setEdition({ ...edition, id: nouvelId(), saisie: edition.base, reprise: false });
     },
     fermer: (s: Saisie) => {
       // Ce qui est en train de partir n'est pas laissé en plan.
-      if (edition && !partis.current.has(edition.id)) garder(edition, s);
+      if (edition && !partis.current.has(edition.id)) {
+        garder(edition, s);
+        if (s.courrier && estCommencee(s))
+          dire({
+            texte: s.invites.length
+              ? 'Invitation fermée, rien n’est parti.'
+              : 'Rendez-vous fermé, rien n’est enregistré.',
+            mot: s.invites.length ? 'La reprendre' : 'Le reprendre',
+            annuler: () => Promise.resolve(reprendre(edition, s)),
+          });
+      }
       setEdition(null);
     },
     // Rend la raison d'un refus.
-    enregistrer: async (s: Saisie, portee: Portee): Promise<string | null> => {
+    enregistrer: async (
+      s: Saisie,
+      portee: Portee,
+      mail?: MailInvitation | null,
+    ): Promise<string | null> => {
       const e = edition!;
-      brouillons.current.delete(cleDe(e));
+      brouillons.delete(e.cle);
       partis.current.add(e.id);
-      const refus = await envoyer(e, s, portee);
+      const refus = await envoyer(e, s, portee, mail);
       partis.current.delete(e.id);
       if (refus === null) setEdition((o) => (o?.id === e.id ? null : o));
       else if (ouverte.current?.id !== e.id) {
-        if (!brouillons.current.has(cleDe(e))) garder(e, s);
+        if (!brouillons.has(e.cle)) garder(e, s);
         const { titre } = versEvenement(s);
         const quoi = refus.ferme ?? `« ${titre} » n’est pas enregistré. ${refus.texte}`;
-        const retour = e.modifie ? 'quand vous le modifierez' : 'avec le bouton Créer';
+        const bouton = e.cle === s.genre ? 'Créer' : 'Visio';
+        const retour = e.modifie ? 'quand vous le modifierez' : `avec le bouton ${bouton}`;
         dire({ texte: '', refus: `${quoi} Votre saisie reviendra ${retour}.` });
       }
       return refus?.texte ?? null;

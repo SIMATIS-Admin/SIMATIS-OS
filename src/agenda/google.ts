@@ -10,8 +10,16 @@ import {
 import { CALENDAR_EVENTS_SCOPE, GoogleError, scopeAccorde } from '../connecteurs/google/oauth.js';
 import type { SyncCtx } from '../connexions/types.js';
 import { PARIS } from './fuseau.js';
-import { dejaParti, verifierInchange } from './ecriture.js';
-import { ecrireIcs, invitation, modifierIcs, pourGoogle, visioDans } from './ical.js';
+import { dejaParti, pasDInvitation, verifierInchange } from './ecriture.js';
+import {
+  ecrireIcs,
+  invitation,
+  lireInvitation,
+  modifierIcs,
+  pourGoogle,
+  visioDans,
+  type InvitationRecue,
+} from './ical.js';
 import {
   GesteImpossible,
   ModifieAilleurs,
@@ -65,6 +73,12 @@ const REPONSES: Record<string, Reponse> = {
   accepted: 'oui',
   declined: 'non',
   tentative: 'peut_etre',
+};
+const STATUTS: Record<Reponse, string> = {
+  oui: 'accepted',
+  non: 'declined',
+  peut_etre: 'tentative',
+  attente: 'needsAction',
 };
 const DROITS: Record<string, Droits> = {
   owner: 'modification',
@@ -218,6 +232,36 @@ const invite = ([email, nom]: [string, string | null]) => ({
   email,
   ...(nom ? { displayName: nom } : {}),
 });
+// Une invitation reçue, pour un agenda qui ne la connaît pas.
+function aImporter(
+  ics: string,
+  { uid, organisateur, evenement }: InvitationRecue,
+  moi: string[],
+  reponse: Reponse,
+): Corps {
+  const e = evenement!;
+  const { start, end, recurrence } = pourGoogle(ics);
+  const dite = e.lienVisio && (e.description ?? '').includes(e.lienVisio);
+  return {
+    iCalUID: uid,
+    sequence: Number(/^SEQUENCE:(\d+)/m.exec(ics)?.[1] ?? 0),
+    summary: e.titre,
+    description: dite ? e.description : avecVisio(e.description, e.lienVisio),
+    location: e.lieu,
+    start,
+    end,
+    ...(recurrence.length > 0 ? { recurrence } : {}),
+    ...(organisateur ? { organizer: { email: organisateur } } : {}),
+    attendees: [
+      ...e.invites.map((i) => ({
+        ...invite([i.adresse, i.nom]),
+        responseStatus: STATUTS[i.reponse],
+      })),
+      { email: moi[0], responseStatus: STATUTS[reponse] },
+    ],
+    transparency: e.occupe ? 'opaque' : 'transparent',
+  };
+}
 // Les valeurs d'avant, pour les seuls champs écrits.
 const inverse = (e: EvenementGoogle, corps: Corps): Corps =>
   Object.fromEntries(
@@ -469,6 +513,61 @@ export function sourceGoogle(
         lecture: estSerie(e) ? 'relire' : parti(vu.cle),
         invitation: inviter(e),
         defaire: async () => rendu(await changer(agenda, e, { status: 'confirmed' })),
+      };
+    },
+    async repondre(agenda, { ics, cle, moi, reponse }) {
+      verifierDroit();
+      const lue = lireInvitation(ics, moi);
+      if (!lue?.evenement) throw new GesteImpossible('Cette invitation ne se lit pas.');
+      const { uid, occurrence, evenement } = lue;
+      if (!cle) {
+        const url = `${CALENDAR}/calendars/${encodeURIComponent(agenda)}/events/import`;
+        const corps = aImporter(ics, lue, moi, reponse);
+        const e = (await (await ecrire('POST', url, { corps })).json()) as EvenementGoogle;
+        return {
+          uid,
+          lecture: rendu(e),
+          invitation: pasDInvitation,
+          async defaire() {
+            await revenir(agenda, e, ['summary', 'start', 'end'], (version) =>
+              ecrire('DELETE', adresseDe(agenda, e.id), { version }),
+            );
+            return estSerie(e) ? 'relire' : parti(e.id!);
+          },
+        };
+      }
+      let e = await lireUn(agenda, cle);
+      if (e.recurringEventId && !occurrence) e = await lireUn(agenda, e.recurringEventId);
+      const change = (m: Moment | undefined, d: Date) =>
+        instantDe(m ?? {})?.getTime() !== d.getTime();
+      // L'agenda n'a plus cette date : répondre déplacerait la plus proche.
+      const la = occurrenceDe(e) || (e.start?.date ?? instantDe(e.start ?? {})?.toISOString());
+      if (occurrence && la !== occurrence && change(e.start, evenement.debut))
+        throw new GesteImpossible('Cette date n’est plus dans votre agenda.');
+      const avant = e.attendees ?? [];
+      const moiLa = avant.find((a) => a.self) ?? { email: moi[0]! };
+      const corps: Corps = {
+        attendees: [
+          ...avant.filter((a) => a !== moiLa),
+          { ...moiLa, responseStatus: STATUTS[reponse] },
+        ],
+      };
+      // Une série se décale chez l'organisateur : ses dates ne se récrivent pas d'ici.
+      if (!estSerie(e) && (change(e.start, evenement.debut) || change(e.end, evenement.fin))) {
+        const { start, end } = pourGoogle(ics);
+        Object.assign(corps, { start: entier(start), end: entier(end) });
+      }
+      const apres = await changer(agenda, e, corps, e.etag);
+      return {
+        uid,
+        lecture: rendu(apres),
+        invitation: pasDInvitation,
+        async defaire() {
+          const remis = await revenir(agenda, apres, Object.keys(corps), (version) =>
+            changer(agenda, e, inverse(e, corps), version),
+          );
+          return rendu(remis);
+        },
       };
     },
     // La répétition n'est écrite que sur la série, pas sur ses dates.

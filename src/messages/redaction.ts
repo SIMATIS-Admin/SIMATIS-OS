@@ -128,7 +128,7 @@ const PREFIXES = {
   reponse: /^\s*(re|ré|rép|aw|sv)\s*(\[\d+\]\s*)?:/i,
   transfert: /^\s*(fwd?|tr|wg)\s*:/i,
 };
-function objetDe(mode: Mode, objet: string | null): string {
+export function objetDe(mode: Mode, objet: string | null): string {
   const connu = objet?.trim() ?? '';
   const [prefixe, regle] =
     mode === 'transferer' ? ['Fwd', PREFIXES.transfert] : ['Re', PREFIXES.reponse];
@@ -145,7 +145,11 @@ function sansDoublon(gens: Adresse[], deja: Set<string>): Adresse[] {
   });
 }
 
-function destinataires(mode: Mode, m: Source, boite: Boite): { a: Adresse[]; cc: Adresse[] } {
+export function destinataires(
+  mode: Mode,
+  m: Source,
+  boite: Boite,
+): { a: Adresse[]; cc: Adresse[] } {
   if (mode === 'transferer') return { a: [], cc: [] };
   const miennes = [boite.adresse, ...boite.alias].map((x) => x.toLowerCase());
   const autres = (liste: Adresse[]) =>
@@ -179,7 +183,8 @@ async function signatureParDefaut(tx: Tx, mode: Mode): Promise<string | null> {
 // du fil, seul le texte du pilote reste.
 export async function creerRedaction(
   tx: Tx,
-  o: { mode: Mode; messageId?: string; ecran?: Ecran },
+  // `aPart` : un mail complet de plus dans le fil, sans toucher à la réponse commencée.
+  o: { mode: Mode; messageId?: string; ecran?: Ecran; aPart?: boolean },
 ): Promise<RedactionVue | null> {
   const boite = await boiteDe(tx);
   if (!boite) return null;
@@ -203,12 +208,12 @@ export async function creerRedaction(
   const fil = [...m.references, ...(m.messageId ? [m.messageId] : [])];
   const cible = {
     messageSourceId: m.id,
-    citation: citationDe(o.mode, m),
+    citation: o.aPart ? '' : citationDe(o.mode, m),
     ...(o.mode === 'transferer' ? {} : { enReponseA: m.messageId, references: fil }),
   };
   const gens = destinataires(o.mode, m, boite);
 
-  if (REPONSES.includes(o.mode)) {
+  if (REPONSES.includes(o.mode) && !o.aPart) {
     const [commencee] = await tx
       .select()
       .from(mailRedactions)

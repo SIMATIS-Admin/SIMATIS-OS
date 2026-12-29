@@ -127,6 +127,15 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
       organisations: [],
     });
   if (url.endsWith('/devis')) return json(devisFiche);
+  if (url.includes('/agenda/depart'))
+    return json({
+      invites: [{ adresse: 'a@fonderie.example', nom: 'Agathe Vallière' }],
+      confirme: null,
+      reponse: null,
+    });
+  if (url.includes('/agenda/invites')) return json({ hote: 'Simatis', gens: [], themes: [] });
+  if (url.includes('/agenda?')) return Promise.resolve(new Response('{}', { status: 502 }));
+  if (url.includes('/prospection/signatures')) return json([]);
   if (url.endsWith('/transfert/droit')) return json({ autorise: droitTransfert });
   if (url.endsWith('/mails')) return json(mailsFiche);
   if (url.includes('/emails')) return json({ emails: [] });
@@ -209,6 +218,18 @@ describe('Fiche page', () => {
     render(<Fiche slug="simatis" kind="contact" id="c1" />);
     await screen.findByRole('heading', { name: 'Agathe Vallière' });
     expect(screen.queryByRole('heading', { name: /Notes Autis/ })).toBeNull();
+  });
+
+  it('invite en visio depuis la fiche d’une personne, pas depuis une affaire', async () => {
+    const vue = render(<Fiche slug="simatis" kind="contact" id="c1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Visio' }));
+    const fenetre = await screen.findByRole('dialog', { name: 'Nouvelle visio' });
+    expect(within(fenetre).getByText('à a@fonderie.example')).toBeTruthy();
+    expect(calls.some((x) => x.url.endsWith('/agenda/depart?contact=c1'))).toBe(true);
+    vue.unmount();
+    render(<Fiche slug="simatis" kind="affaire" id="o1" />);
+    await screen.findAllByText('Structuration commerciale');
+    expect(screen.queryByRole('button', { name: 'Visio' })).toBeNull();
   });
 
   it('shows a deal with its stage bar, days per stage, links and history', async () => {

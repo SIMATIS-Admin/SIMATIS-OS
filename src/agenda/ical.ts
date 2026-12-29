@@ -5,6 +5,7 @@ import {
   IcsIllisible,
   type EvenementLu,
   type Invite,
+  type MaReponse,
   type Methode,
   type Personne,
   type Portee,
@@ -60,15 +61,14 @@ const instant = ({ mur, fuseau }: Moment): Date => fuseau.instant(mur);
 const identifiant = (m: Moment) => (m.mur.isDate ? jourDe(m.mur) : instant(m).toISOString());
 
 const flottant = (t: ICAL.Time): ICAL.Time => (t.isDate ? enJour(t) : avecHeure(t, t));
-function momentsDe(composant: ICAL.Component, nom: string): Moment[] {
-  return composant.getAllProperties(nom).flatMap((p) =>
-    p.getValues().flatMap((v: unknown): Moment[] => {
-      const t = v instanceof ICAL.Period ? v.start : v;
-      if (!(t instanceof ICAL.Time) || Number.isNaN(enNombre(t))) return [];
-      return [{ mur: flottant(t), fuseau: fuseauDe(p, t) }];
-    }),
-  );
-}
+const momentsDeLa = (p: ICAL.Property): Moment[] =>
+  p.getValues().flatMap((v: unknown): Moment[] => {
+    const t = v instanceof ICAL.Period ? v.start : v;
+    if (!(t instanceof ICAL.Time) || Number.isNaN(enNombre(t))) return [];
+    return [{ mur: flottant(t), fuseau: fuseauDe(p, t) }];
+  });
+const momentsDe = (composant: ICAL.Component, nom: string): Moment[] =>
+  composant.getAllProperties(nom).flatMap(momentsDeLa);
 const enNombre = (t: ICAL.Time) => t.year + t.month + t.day;
 const momentDe = (composant: ICAL.Component, nom: string): Moment | null =>
   momentsDe(composant, nom)[0] ?? null;
@@ -251,18 +251,13 @@ function personnes(e: ICAL.Component, moi: string[]) {
   });
   const o = e.getFirstProperty('organizer');
   const organisateur = o ? adresseDe(o) : null;
-  // Bien des agendas ne comptent pas l'organisateur parmi les invités.
-  if (
-    o &&
-    organisateur &&
-    participants.length > 0 &&
-    !participants.some((p) => p.adresse === organisateur)
-  )
-    participants.unshift({
-      adresse: organisateur,
-      nom: nomDe(o, organisateur),
-      reponse: 'oui' as const,
-    });
+  // Bien des agendas ne comptent pas l'organisateur parmi les invités, ou l'y mettent sans son nom.
+  if (o && organisateur && participants.length > 0) {
+    const nom = nomDe(o, organisateur);
+    const lui = participants.find((p) => p.adresse === organisateur);
+    if (lui) lui.nom ??= nom;
+    else participants.unshift({ adresse: organisateur, nom, reponse: 'oui' });
+  }
   const estMoi = (p: Invite) => moi.includes(p.adresse);
   return {
     organisateur,
@@ -375,6 +370,60 @@ function lireGroupe(
     }
   }
   return lus.sort((a, b) => a.debut.getTime() - b.debut.getTime());
+}
+
+const METHODES = ['REQUEST', 'REPLY', 'CANCEL'] as const;
+export type InvitationRecue = {
+  methode: (typeof METHODES)[number];
+  uid: string;
+  // '' pour tout l'événement, sinon la date de la série dont il est question.
+  occurrence: string;
+  debut: Date | null;
+  organisateur: string | null;
+  // Null pour une réponse : elle ne redit pas toujours de quoi il s'agit.
+  evenement: EvenementLu | null;
+  reponse: { adresse: string; reponse: Reponse; le: Date | null } | null;
+};
+
+// Ce qu'un mail reçu demande ou répond à propos d'un rendez-vous ; null si son fichier ne dit rien
+// d'utile. Il vient d'ailleurs : rien n'y est tenu pour vrai avant d'être rapproché de l'agenda.
+export function lireInvitation(ics: string, moi: string[]): InvitationRecue | null {
+  try {
+    const [agenda] = lireFichier(ics);
+    const methode = METHODES.find((m) => m === texteDe(agenda!, 'method')?.toUpperCase());
+    const vevents = agenda!.getAllSubcomponents('vevent');
+    const e = vevents.find((v) => !v.hasProperty('recurrence-id')) ?? vevents[0];
+    const uid = e && texteDe(e, 'uid');
+    if (!methode || !uid) return null;
+    const [debut, prevue] = [momentDe(e, 'dtstart'), momentDe(e, 'recurrence-id')];
+    const occurrence = prevue ? identifiant(prevue) : '';
+    const o = e.getFirstProperty('organizer');
+    const commun = {
+      methode,
+      uid,
+      occurrence,
+      debut: debut && instant(debut),
+      organisateur: o ? adresseDe(o) : null,
+    };
+    if (methode === 'REPLY') {
+      const p = e.getFirstProperty('attendee');
+      const adresse = p && adresseDe(p);
+      const reponse = REPONSES[(p?.getFirstParameter('partstat') ?? '').toUpperCase()];
+      if (!adresse || !reponse) return null;
+      const le = momentDe(e, 'dtstamp');
+      return { ...commun, evenement: null, reponse: { adresse, reponse, le: le && instant(le) } };
+    }
+    if (!debut) return null;
+    const suite = { uid, occurrence, regle: regleDe(e)?.toString() ?? null };
+    const contexte = { moi: moi.map((a) => a.toLowerCase()), cle: '', version: '' };
+    return {
+      ...commun,
+      evenement: lireEvenement(e, debut, dureeDe(e, debut), suite, contexte),
+      reponse: null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 const HEURE_DE_PARIS = [
@@ -882,6 +931,104 @@ export function invitation(
   return finir(agenda);
 }
 
+const PARTSTATS: Record<MaReponse, string> = {
+  oui: 'ACCEPTED',
+  peut_etre: 'TENTATIVE',
+  non: 'DECLINED',
+};
+function poserMaReponse(e: ICAL.Component, moi: string[], reponse: MaReponse): ICAL.Property {
+  let p = e.getAllProperties('attendee').find((a) => moi.includes(adresseDe(a) ?? ''));
+  if (!p) {
+    p = new ICAL.Property('attendee', e);
+    p.setValue(`mailto:${moi[0]}`);
+    e.addProperty(p);
+  }
+  p.setParameter('partstat', PARTSTATS[reponse]);
+  p.removeParameter('rsvp');
+  return p;
+}
+const dateDe = (e: ICAL.Component) => {
+  const prevue = momentDe(e, 'recurrence-id');
+  return prevue ? identifiant(prevue) : '';
+};
+const numeroDe = (e: ICAL.Component) => Number(e.getFirstPropertyValue('sequence') ?? 0) || 0;
+
+// Ce que l'agenda de Marc garde d'une invitation à laquelle il répond : l'événement de
+// l'organisateur, sa réponse en plus. `actuel` : ce que son agenda en a déjà.
+export function repondreIcs(
+  recu: string,
+  actuel: string | null,
+  moi: string[],
+  reponse: MaReponse,
+): string {
+  const [recue] = lireFichier(recu);
+  recue!.removeAllProperties('method');
+  const uid = lireInvitation(recu, moi)?.uid;
+  // Marc répond à un rendez-vous : un autre, glissé dans le même fichier, n'entre pas dans son agenda.
+  for (const e of recue!.getAllSubcomponents('vevent'))
+    if (texteDe(e, 'uid') !== uid) recue!.removeSubcomponent(e);
+  const recus = recue!.getAllSubcomponents('vevent');
+  for (const e of recus) {
+    // Le rappel de l'organisateur n'est pas celui de Marc, ni le lien vers une fiche de l'OS.
+    e.removeAllSubcomponents('valarm');
+    e.removeAllProperties('x-simatis-os');
+  }
+  const agenda = actuel ? lireFichier(actuel)[0]! : recue!;
+  let miens = recus;
+  if (actuel) {
+    const deja = agenda.getAllSubcomponents('vevent');
+    miens = recus.map((e) => {
+      const avant = deja.find((d) => dateDe(d) === dateDe(e));
+      // Un mail plus ancien que ce que l'agenda sait déjà : seule la réponse compte.
+      if (avant && numeroDe(avant) > numeroDe(e)) return avant;
+      for (const rappel of avant?.getAllSubcomponents('valarm') ?? []) e.addSubcomponent(rappel);
+      const idOs = avant?.getFirstPropertyValue('x-simatis-os');
+      if (idOs) e.updatePropertyWithValue('x-simatis-os', idOs);
+      return e;
+    });
+    // Toute la série redonnée : ce qu'une date avait de différent n'y est plus, sauf s'il le redit.
+    const tout = miens.some((e) => !deja.includes(e) && dateDe(e) === '');
+    for (const d of deja)
+      if (!miens.includes(d) && (tout || miens.some((e) => dateDe(e) === dateDe(d))))
+        agenda.removeSubcomponent(d);
+    for (const e of miens) if (!deja.includes(e)) agenda.addSubcomponent(e);
+    const fuseaux = new Set(agenda.getAllSubcomponents('vtimezone').map((z) => texteDe(z, 'tzid')));
+    for (const z of recue!.getAllSubcomponents('vtimezone'))
+      if (!fuseaux.has(texteDe(z, 'tzid'))) agenda.addSubcomponent(z);
+  }
+  for (const e of miens) poserMaReponse(e, moi, reponse);
+  return finir(agenda);
+}
+
+const DANS_UNE_REPONSE = [
+  'uid',
+  'sequence',
+  'recurrence-id',
+  'dtstart',
+  'dtend',
+  'duration',
+  'rrule',
+  'organizer',
+  'summary',
+];
+// Le fichier joint au mail de réponse : la messagerie de l'organisateur y lit qui vient.
+export function reponseIcs(
+  recu: string,
+  moi: string[],
+  reponse: MaReponse,
+  maintenant: Date,
+): string {
+  const { agenda, maitre, exceptions } = ouvrir(recu);
+  for (const e of exceptions) agenda.removeSubcomponent(e);
+  const qui = poserMaReponse(maitre, moi, reponse);
+  for (const p of maitre.getAllProperties())
+    if (p !== qui && !DANS_UNE_REPONSE.includes(p.name)) maitre.removeProperty(p);
+  maitre.removeAllSubcomponents('valarm');
+  maitre.updatePropertyWithValue('dtstamp', maintenantUtc(maintenant));
+  agenda.updatePropertyWithValue('method', 'REPLY');
+  return finir(agenda);
+}
+
 type MomentGoogle = { dateTime: string; timeZone: string } | { date: string };
 // Les dates et la répétition, telles que Google les demande.
 export function pourGoogle(ics: string): {
@@ -890,15 +1037,24 @@ export function pourGoogle(ics: string): {
   recurrence: string[];
 } {
   const { maitre, debut } = ouvrir(ics);
-  const ecrire = ({ mur, fuseau }: Moment): MomentGoogle =>
-    mur.isDate
-      ? { date: jourDe(mur) }
-      : { dateTime: flottant(mur).toString(), timeZone: fuseau.tzid ?? 'UTC' };
+  // Google refuse les fuseaux qu'un fichier nomme à sa façon.
+  const inconnu = ({ tzid }: Fuseau) => tzid !== null && !deNom(tzid);
+  const ecrire = (m: Moment): MomentGoogle => {
+    if (m.mur.isDate) return { date: jourDe(m.mur) };
+    const { mur, fuseau } = inconnu(m.fuseau) ? { mur: paris.mur(instant(m)), fuseau: paris } : m;
+    return { dateTime: flottant(mur).toString(), timeZone: fuseau.tzid ?? 'UTC' };
+  };
+  const enUtc = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, '');
   return {
     start: ecrire(debut),
     end: ecrire({ ...debut, mur: finAuMur(debut, dureeDe(maitre, debut)) }),
     recurrence: ['rrule', 'rdate', 'exdate'].flatMap((nom) =>
-      maitre.getAllProperties(nom).map((p) => p.toICALString()),
+      maitre.getAllProperties(nom).map((p) => {
+        const moments = nom === 'rrule' ? [] : momentsDeLa(p);
+        return moments.some((m) => inconnu(m.fuseau))
+          ? `${nom.toUpperCase()}:${moments.map((m) => enUtc(instant(m))).join(',')}`
+          : p.toICALString();
+      }),
     ),
   };
 }

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { ajouterLien, verifierCible, type CibleRdv } from '../conversion/liens-rdv.js';
 import { contactsParEmails } from '../crm/emails.js';
@@ -22,10 +22,12 @@ import {
 } from '../messages/redaction.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { canWriteReal } from '../propositions/service.js';
+import { signatureExiste } from '../prospection/signatures.js';
 import { agendaAJour } from './acces.js';
 import { DANS_L_OS } from './choix.js';
 import { periodeDe, ranger, suivreRdvOs, type Contexte, type Gens } from './copie.js';
 import { pendantEcriture } from './ecritures.js';
+import { empreinte, type Visible } from './empreinte.js';
 import {
   agendaPrincipal,
   mesAdresses,
@@ -34,15 +36,24 @@ import {
   type EcrireDeps,
 } from './ecrivain.js';
 import { PARIS } from './fuseau.js';
+import { reponseIcs } from './ical.js';
+import { invitationDe, type InvitationLue } from './invitations.js';
 import { raisonDe } from './panne.js';
-import { mailDe, type Changement, type Horaire } from './prevenir.js';
-import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
+import { corpsDuPilote, mailDe, mailDeReponse, type Changement, type Horaire } from './prevenir.js';
+import {
+  agendaEvenements,
+  agendaInvitations,
+  agendas,
+  type Agenda,
+  type LigneEvenement,
+} from './schema.js';
 import {
   GesteImpossible,
   ModifieAilleurs,
   type EcrivainAgenda,
   type Fait,
   type LectureAgenda,
+  type MaReponse,
   type Personne,
   type SaisieEvenement,
 } from './types.js';
@@ -89,6 +100,17 @@ type Geste = {
   // Le geste dont celui-ci a repris la question.
   avant?: string | undefined;
   mail?: string;
+  // Une réponse à l'invitation d'un autre, et ce que Marc en disait avant.
+  repondu?: { invitationId: string; reponse: MaReponse; avant: MaReponse | null };
+};
+export type Repondu = Pick<Resultat, 'id' | 'jeton' | 'dansLOs'> & { mail: RedactionVue };
+// Le mail que Marc a relu dans le formulaire ; `enReponseA` : le mail reçu auquel il répond.
+export type MailDuPilote = {
+  objet: string;
+  texte: string;
+  // Absente : celle par défaut.
+  signatureId?: string | null | undefined;
+  enReponseA?: string | undefined;
 };
 export type Question = {
   jeton: string;
@@ -107,29 +129,6 @@ export type Gestes = ReturnType<typeof creerGestes>;
 
 const TROP_TARD = 'Il est trop tard pour annuler ce changement ici.';
 const UNE_HEURE = 60 * 60_000;
-
-type Visible = Pick<
-  LigneEvenement,
-  'titre' | 'debut' | 'fin' | 'journee' | 'lieu' | 'description' | 'lienVisio' | 'rappelMin'
-> & { invites: Personne[] };
-// Ce que Marc a sous les yeux. Une réponse d'invité, elle, ne gêne pas un geste.
-export const empreinte = (e: Visible): string =>
-  createHash('sha256')
-    .update(
-      JSON.stringify([
-        e.titre,
-        e.debut,
-        e.fin,
-        e.journee,
-        e.lieu ?? null,
-        e.description ?? null,
-        e.lienVisio ?? null,
-        e.rappelMin ?? null,
-        e.invites.map((i) => i.adresse).sort(),
-      ]),
-    )
-    .digest('base64url')
-    .slice(0, 16);
 
 // Un rendez-vous de l'OS que l'agenda n'a pas encore, au format d'un événement.
 export const visibleDe = (r: Fiche): Visible => ({
@@ -207,7 +206,7 @@ const nommer = (invites: Personne[], qui: Map<string, Contact>): Personne[] =>
 
 // Les fiches du client : celles choisies, sinon celles des invités. Une affaire n'est reprise que
 // s'il n'y en a qu'une d'ouverte.
-async function liensDuClient(tx: Tx, choisis: Liens, contactIds: string[]) {
+export async function liensDuClient(tx: Tx, choisis: Liens, contactIds: string[]) {
   const liens: [CibleRdv, string][] = [];
   const cles: CibleRdv[] = ['contact', 'entreprise', 'affaire'];
   for (const cle of cles) {
@@ -246,6 +245,14 @@ const horaireChange = (a: Horaire, b: Horaire) =>
   a.fin.getTime() !== b.fin.getTime() ||
   a.journee !== b.journee;
 
+const DEJA_PARTI = 'Ce mail est déjà parti.';
+async function retirerMail(tx: Tx, mail: string, refus: string): Promise<void> {
+  const etat = await annulerEnvoi(tx, mail);
+  // Sans rédaction, il est déjà rangé parmi les messages envoyés.
+  if (etat === 'partie' || etat === null) throw new GesteImpossible(refus);
+  await supprimerRedaction(tx, mail);
+}
+
 // Les actions sur un même geste attendent leur tour : deux clics à la fois ne font qu'un mail.
 const files = new WeakMap<Geste, Promise<unknown>>();
 function aSonTour<T>(geste: Geste, action: () => Promise<T>): Promise<T> {
@@ -253,6 +260,14 @@ function aSonTour<T>(geste: Geste, action: () => Promise<T>): Promise<T> {
   files.set(geste, suite);
   return suite;
 }
+
+const FERMEES: Record<InvitationLue['etat'], string | null> = {
+  ouverte: null,
+  passee: 'Ce rendez-vous est passé : il n’y a plus rien à répondre.',
+  remplacee: 'Un mail plus récent remplace cette invitation. Répondez depuis celui-là.',
+  etrangere:
+    'Ce mail ne vient pas de l’organisateur du rendez-vous que vous avez dans l’agenda : l’OS n’y touche pas.',
+};
 
 export function creerGestes({
   db,
@@ -364,6 +379,18 @@ export function creerGestes({
     prevenir: geste.annonce?.a.map((p) => p.nom ?? p.adresse) ?? null,
     dansLOs: geste.dansLOs,
   });
+
+  // Deux clics sur la même invitation ne font qu'une réponse.
+  const reponses = new Map<string, Promise<unknown>>();
+  function lUneApresLAutre<T>(cle: string, action: () => Promise<T>): Promise<T> {
+    const suite = (reponses.get(cle) ?? Promise.resolve()).then(action, action);
+    const fini = () => {
+      if (reponses.get(cle) === garde) reponses.delete(cle);
+    };
+    const garde = suite.then(fini, fini);
+    reponses.set(cle, garde);
+    return suite;
+  }
 
   const noter = (tx: Tx, action: string, evenement: string | null) =>
     logEvent(tx, { acteur: 'pilote', action, niveau: 'L1', details: { evenement } });
@@ -665,6 +692,32 @@ export function creerGestes({
       );
     },
 
+    // L'agenda d'abord ; la réponse part ensuite à l'organisateur, par la file de l'OS.
+    repondre(instance: Instance, messageId: string, reponse: MaReponse): Promise<Repondu> {
+      return lUneApresLAutre(`${instance.id} ${messageId}`, async () => {
+        const lire = () => dans(instance, (tx) => aRepondre(tx, messageId));
+        const { ligne } = await lire();
+        const precedent = lots
+          .lister(instance.id)
+          .findLast(({ lot }) => lot.repondu?.invitationId === ligne.id);
+        if (precedent?.lot.mail) {
+          const mail = await dans(instance, (tx) => lireRedaction(tx, precedent.lot.mail!));
+          if (mail && precedent.lot.repondu!.reponse === reponse)
+            return {
+              id: precedent.lot.reste?.id ?? null,
+              jeton: precedent.id,
+              dansLOs: precedent.lot.dansLOs,
+              mail,
+            };
+          // Un autre avis avant que le premier ne parte : l'organisateur n'en reçoit qu'un.
+          if (mail?.etat === 'a_envoyer')
+            await this.annuler(instance, precedent.id).catch(() => undefined);
+        }
+        // Relue : l'avis d'avant vient peut-être d'être retiré.
+        return poserReponse(instance, await lire(), reponse);
+      });
+    },
+
     async annuler(instance: Instance, jeton: string): Promise<void> {
       const garde = lots.voir(instance.id, jeton);
       if (!garde) throw new GesteImpossible(TROP_TARD);
@@ -674,11 +727,15 @@ export function creerGestes({
         const { agenda, fait, mail } = geste;
         if (mail)
           await dans(instance, async (tx) => {
-            if ((await annulerEnvoi(tx, mail)) === 'partie')
-              throw new GesteImpossible(
-                'Le mail est déjà parti : ce changement ne s’annule plus. Déplacez à nouveau le rendez-vous si besoin.',
-              );
-            await supprimerRedaction(tx, mail);
+            await retirerMail(
+              tx,
+              mail,
+              geste.repondu
+                ? 'Votre réponse est déjà partie. Choisissez-en une autre pour prévenir l’organisateur.'
+                : 'Le mail est déjà parti : ce changement ne s’annule plus. Déplacez à nouveau le rendez-vous si besoin.',
+            );
+            if (geste.repondu)
+              await noterReponse(tx, geste.repondu.invitationId, geste.repondu.avant);
             delete geste.mail;
           });
         const remettre = async (tx: Tx) => {
@@ -703,7 +760,7 @@ export function creerGestes({
               ? erreur.message
               : raisonDe(erreur);
           throw new GesteImpossible(
-            `${raison} Le changement reste en place, et le mail à vos invités n’est pas parti.`,
+            `${raison} Le changement reste en place, et le mail ${geste.repondu ? 'à l’organisateur' : 'à vos invités'} n’est pas parti.`,
           );
         }
         lots.prendre(instance.id, jeton);
@@ -731,13 +788,26 @@ export function creerGestes({
         };
       }),
 
-    sansPrevenir(instance: Instance, jeton: string): void {
-      const geste = lots.voir(instance.id, jeton);
-      if (geste) geste.clos = true;
+    async sansPrevenir(instance: Instance, jeton: string): Promise<void> {
+      const garde = lots.voir(instance.id, jeton);
+      if (!garde) return;
+      await aSonTour(garde, async () => {
+        const geste = lots.voir(instance.id, jeton);
+        if (!geste) return;
+        const { mail } = geste;
+        // Sa réponse s'est perdue : l'écran ne sait pas que ce mail attend de partir.
+        if (mail) await dans(instance, (tx) => retirerMail(tx, mail, `${DEJA_PARTI} Voyez Mails.`));
+        delete geste.mail;
+        geste.clos = true;
+      });
     },
 
     // Le mail part par la file de l'OS, dix secondes plus tard, avec l'invitation jointe.
-    async prevenir(instance: Instance, jeton: string): Promise<RedactionVue> {
+    async prevenir(
+      instance: Instance,
+      jeton: string,
+      duPilote?: MailDuPilote,
+    ): Promise<RedactionVue> {
       const garde = lots.voir(instance.id, jeton);
       if (!garde) throw new GesteImpossible(TROP_TARD);
       return aSonTour(garde, async () => {
@@ -747,19 +817,139 @@ export function creerGestes({
         const mail = await dans(instance, async (tx) => {
           const deja = geste.mail ? await lireRedaction(tx, geste.mail) : null;
           if (deja) return deja;
+          if (geste.mail) throw new GesteImpossible(`${DEJA_PARTI} Voyez Mails.`);
           if (reste && !(await encoreLa(tx, reste))) {
             geste.clos = true;
             throw new GesteImpossible(
               'Ce rendez-vous a encore changé depuis : aucun mail n’est parti. Prévenez vos invités vous-même si besoin.',
             );
           }
-          return preparer(tx, annonce, fait);
+          return preparer(tx, annonce, fait, duPilote);
         });
         geste.mail = mail.id;
         return mail;
       });
     },
   };
+
+  async function aRepondre(tx: Tx, messageId: string): Promise<InvitationLue> {
+    const lue = await invitationDe(tx, messageId, new Date());
+    if (!lue) throw new GesteImpossible('Ce mail ne contient plus d’invitation.');
+    const fermee =
+      FERMEES[lue.etat] ??
+      (lue.methode === 'CANCEL' ? 'Ce rendez-vous est annulé : il n’y a rien à répondre.' : null);
+    if (fermee) throw new GesteImpossible(fermee);
+    return lue;
+  }
+
+  async function noterReponse(tx: Tx, invitationId: string, maReponse: MaReponse | null) {
+    const i = agendaInvitations;
+    await tx
+      .update(i)
+      .set({ maReponse })
+      .where(and(eq(i.instanceId, currentInstance), eq(i.id, invitationId)));
+  }
+
+  async function poserReponse(
+    instance: Instance,
+    lue: InvitationLue,
+    reponse: MaReponse,
+  ): Promise<Repondu> {
+    const { ligne, ics, moi, dansLAgenda, evenement } = lue;
+    const [agenda, dansLOs] = await dans(instance, async (tx) => {
+      if (dansLAgenda) return [dansLAgenda.agenda, false] as const;
+      // Un refus n'a rien à mettre dans l'agenda.
+      if (reponse === 'non') return [null, false] as const;
+      const principal = await agendaPrincipal(tx);
+      return principal ? ([principal, false] as const) : ([await agendaDansLOs(tx), true] as const);
+    });
+    let fait: Fait | null = null;
+    const suite = async (tx: Tx): Promise<Repondu> => {
+      const reste =
+        agenda && fait
+          ? await retrouver(tx, agenda, fait.uid, {
+              occurrence: lue.attendu.occurrence,
+              debut: lue.attendu.debut,
+            })
+          : null;
+      const mail = await repondreParMail(tx, lue, reponse);
+      await noterReponse(tx, ligne.id, reponse);
+      await noter(tx, 'Réponse à une invitation', reste?.id ?? null);
+      const geste: Geste = {
+        agenda,
+        fait,
+        occurrence: evenement.occurrence,
+        fiche: null,
+        gens: null,
+        reste,
+        titre: evenement.titre,
+        dansLOs,
+        annonce: null,
+        mail: mail.id,
+        repondu: { invitationId: ligne.id, reponse, avant: lue.maReponse },
+      };
+      return {
+        id: reste?.id ?? null,
+        jeton: lots.garder(instance.id, geste),
+        dansLOs,
+        mail,
+      };
+    };
+    if (!agenda) return dans(instance, suite);
+    const cle = dansLAgenda?.ligne.cle ?? null;
+    try {
+      return await ecrire(
+        instance,
+        agenda,
+        async (e) => {
+          fait = await e.repondre(agenda.cle, { ics, cle, id: randomUUID(), moi, reponse });
+          return fait.lecture;
+        },
+        suite,
+      );
+    } catch (erreur) {
+      const pose = fait as Fait | null;
+      // Le mail n'a pas pu être préparé : l'agenda ne dit pas « oui » à la place de Marc.
+      if (pose)
+        await ecrire(
+          instance,
+          agenda,
+          () => pose.defaire(),
+          () => Promise.resolve(),
+        ).catch(() => undefined);
+      throw erreur;
+    }
+  }
+
+  async function repondreParMail(tx: Tx, lue: InvitationLue, reponse: MaReponse) {
+    const { organisateur, evenement, ics, moi, serie } = lue;
+    const mail = await ouvrirMail(tx, lue.ligne.messageId ?? undefined);
+    if (!mail)
+      throw new GesteImpossible('Aucune boîte mail n’est branchée. Voyez Paramètres > Connexions.');
+    const qui = organisateur
+      ? (await connus(tx, [organisateur])).get(organisateur.adresse)
+      : undefined;
+    const bonjour = salutation(qui?.nom ?? organisateur?.nom, qui?.prenom);
+    await modifierRedaction(tx, mail.id, {
+      a: organisateur ? nommer([organisateur], new Map()) : mail.a,
+      cc: [],
+      ...mailDeReponse(reponse, { ...evenement, serie }, bonjour),
+    });
+    await ajouterPiece(tx, mail.id, {
+      nom: 'reponse.ics',
+      type: 'text/calendar; charset=utf-8; method=REPLY',
+      contenu: Buffer.from(reponseIcs(ics, moi, reponse, new Date())),
+    });
+    return envoyer(tx, mail.id);
+  }
+
+  async function envoyer(tx: Tx, id: string): Promise<RedactionVue> {
+    const parti = await demanderEnvoi(tx, id, { malgre: true });
+    if (!parti || typeof parti === 'string' || 'aConfirmer' in parti)
+      throw new GesteImpossible('Le mail n’a pas pu être préparé.');
+    if ('refus' in parti) throw new GesteImpossible(parti.refus);
+    return parti;
+  }
 
   async function encoreLa(tx: Tx, reste: LigneEvenement): Promise<boolean> {
     const [e] = await tx
@@ -775,23 +965,43 @@ export function creerGestes({
     return !!e && !horaireChange(e, reste);
   }
 
-  async function preparer(tx: Tx, { a, tous, changement }: Annonce, fait: Fait) {
-    const [moi, mail] = [await organisateurDe(tx), await creerRedaction(tx, { mode: 'nouveau' })];
+  // Un mail d'origine disparu depuis n'empêche pas d'inviter : l'invitation part à part.
+  async function ouvrirMail(tx: Tx, messageId?: string) {
+    const reponse =
+      messageId && (await creerRedaction(tx, { mode: 'repondre', messageId, aPart: true }));
+    return reponse || creerRedaction(tx, { mode: 'nouveau' });
+  }
+
+  async function preparer(
+    tx: Tx,
+    { a, tous, changement }: Annonce,
+    fait: Fait,
+    duPilote?: MailDuPilote,
+  ) {
+    const [moi, mail] = [await organisateurDe(tx), await ouvrirMail(tx, duPilote?.enReponseA)];
     if (!moi || !mail)
       throw new GesteImpossible('Aucune boîte mail n’est branchée. Voyez Paramètres > Connexions.');
+    if (duPilote?.signatureId && !(await signatureExiste(tx, duPilote.signatureId)))
+      throw new GesteImpossible('Cette signature n’existe plus.');
     const qui = a.length === 1 ? (await connus(tx, a)).get(a[0]!.adresse) : undefined;
     const bonjour = a.length === 1 ? salutation(qui?.nom ?? a[0]!.nom, qui?.prenom) : 'Bonjour,';
-    await modifierRedaction(tx, mail.id, { a, ...mailDe(changement, bonjour) });
+    await modifierRedaction(tx, mail.id, {
+      a,
+      cc: [],
+      ...(duPilote
+        ? {
+            objet: duPilote.objet,
+            corps: corpsDuPilote(duPilote.texte, (changement.apres ?? changement.avant)!),
+            signature: duPilote.signatureId,
+          }
+        : mailDe(changement, bonjour)),
+    });
     const methode = changement.apres ? 'REQUEST' : 'CANCEL';
     await ajouterPiece(tx, mail.id, {
       nom: 'invitation.ics',
       type: `text/calendar; charset=utf-8; method=${methode}`,
       contenu: Buffer.from(fait.invitation(methode, moi, tous)),
     });
-    const parti = await demanderEnvoi(tx, mail.id, { malgre: true });
-    if (!parti || typeof parti === 'string' || 'aConfirmer' in parti)
-      throw new GesteImpossible('Le mail n’a pas pu être préparé.');
-    if ('refus' in parti) throw new GesteImpossible(parti.refus);
-    return parti;
+    return envoyer(tx, mail.id);
   }
 }

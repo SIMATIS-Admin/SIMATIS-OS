@@ -42,7 +42,6 @@ import { registerGestesRoutes } from './messages/gestes.routes.js';
 import { registerClaudeMailRoutes } from './messages/claude.routes.js';
 import { registerRedactionRoutes } from './messages/redaction.routes.js';
 import { ouvrirBoite, registerMessagesRoutes } from './messages/routes.js';
-import { registerVisioRoutes } from './visio/routes.js';
 import { registerEnregistrementRoutes } from './visio/enregistrement.routes.js';
 import { registerTransfertRoutes } from './transfert/routes.js';
 import { registerWeb } from './web.js';
@@ -148,6 +147,7 @@ export function buildApp({
     agendaServeur,
     realWrites,
     prenom: cockpitPrenom,
+    hote: visioNomHote,
     fetch: googleFetch,
   });
   registerBaseVivanteRoutes(app, { db, secretsDir, realWrites, googleFetch });
@@ -369,7 +369,6 @@ export function buildApp({
     registerClaudeMailRoutes(mails, { db });
     pret();
   });
-  registerVisioRoutes(app, { db, secretsDir, realWrites, googleFetch, hote: visioNomHote });
   registerProspectionRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerSalesnavRoutes(app, { db, connexionDeps: { secretsDir, realWrites } });
   registerAtelierRoutes(app, { db });

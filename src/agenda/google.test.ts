@@ -340,6 +340,104 @@ describe('Écrire dans Google Agenda', () => {
     expect(appels[0]!.corps).not.toHaveProperty('recurrence');
   });
 
+  describe('répondre à une invitation reçue', () => {
+    const recue = (h = '09') =>
+      [
+        'BEGIN:VCALENDAR',
+        'METHOD:REQUEST',
+        'BEGIN:VEVENT',
+        'UID:recu@boreal.example',
+        'SEQUENCE:2',
+        `DTSTART:20270112T${h}0000Z`,
+        `DTEND:20270112T${Number(h) + 1}0000Z`,
+        'SUMMARY:Point reçu',
+        'DESCRIPTION:Ordre du jour',
+        'CONFERENCE;VALUE=URI:https://visio.example/abc',
+        'ORGANIZER;CN=Claire:mailto:claire@boreal.example',
+        'ATTENDEE;PARTSTAT=ACCEPTED:mailto:hugo@verdance.example',
+        'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:moi@exemple.example',
+        'END:VEVENT',
+        'END:VCALENDAR',
+        '',
+      ].join('\r\n');
+    const o = { cle: null, id: ID, moi: ['moi@exemple.example'], reponse: 'oui' as const };
+
+    it('absente de l’agenda : copiée telle que l’organisateur l’a écrite', async () => {
+      const copie = evenement({ id: 'imp', iCalUID: 'recu@boreal.example', etag: '"1"' });
+      const { source, appels } = ecrivain(copie, null);
+      const fait = await source.repondre('a b', { ...o, ics: recue() });
+      expect(fait).toMatchObject({ uid: 'recu@boreal.example', lecture: { partiel: true } });
+      expect(appels[0]).toMatchObject({
+        methode: 'POST',
+        corps: {
+          iCalUID: 'recu@boreal.example',
+          sequence: 2,
+          summary: 'Point reçu',
+          description: 'Ordre du jour\nVisio : https://visio.example/abc',
+          start: { dateTime: '2027-01-12T09:00:00', timeZone: 'UTC' },
+          organizer: { email: 'claire@boreal.example' },
+          attendees: [
+            { email: 'claire@boreal.example', displayName: 'Claire', responseStatus: 'accepted' },
+            { email: 'hugo@verdance.example', responseStatus: 'accepted' },
+            { email: 'moi@exemple.example', responseStatus: 'accepted' },
+          ],
+        },
+      });
+      expect(appels[0]!.url.pathname).toBe('/calendar/v3/calendars/a%20b/events/import');
+      expect(appels[0]!.url.search).toBe('');
+      await fait.defaire();
+      expect(appels[1]).toMatchObject({ methode: 'DELETE', siVersion: '"1"' });
+    });
+
+    it('déjà dans l’agenda : ma réponse change, et l’horaire s’il a bougé', async () => {
+      const attendees = [
+        { email: 'claire@boreal.example', responseStatus: 'accepted' },
+        { email: 'moi@exemple.example', self: true, responseStatus: 'needsAction' },
+      ];
+      const deja = evenement({ id: 'g1', etag: '"1"', attendees });
+      const { source, appels } = ecrivain(deja, { ...deja, etag: '"2"' }, deja);
+      const fait = await source.repondre('a', { ...o, cle: 'g1', ics: recue(), reponse: 'non' });
+      expect(appels[1]).toMatchObject({ methode: 'PATCH', siVersion: '"1"' });
+      expect(appels[1]!.corps).toEqual({
+        attendees: [attendees[0], { ...attendees[1], responseStatus: 'declined' }],
+      });
+      await fait.defaire();
+      expect(appels[2]!.corps).toEqual({ attendees });
+
+      const bouge = ecrivain(deja, { ...deja, etag: '"2"' });
+      await bouge.source.repondre('a', { ...o, cle: 'g1', ics: recue('14') });
+      expect(bouge.appels[1]!.corps).toMatchObject({
+        start: { dateTime: '2027-01-12T14:00:00', timeZone: 'UTC' },
+        end: { dateTime: '2027-01-12T15:00:00', timeZone: 'UTC' },
+      });
+    });
+
+    it('une date retirée de ma série : sa voisine ne bouge pas', async () => {
+      const autre = recue('14').replace('SEQUENCE:2', 'RECURRENCE-ID:20270119T090000Z');
+      const { source, appels } = ecrivain(instance());
+      await expect(
+        source.repondre('a', { ...o, cle: 'serie_20270112T090000Z', ics: autre }),
+      ).rejects.toThrow('Cette date n’est plus dans votre agenda.');
+      expect(appels.map((a) => a.methode)).toEqual(['GET']);
+      // Une date reçue seule n'a pas de série : la sienne se reconnaît à son heure.
+      const seule = evenement({ id: 'g1', etag: '"1"' });
+      const bouge = ecrivain(seule, { ...seule, etag: '"2"' });
+      const suite = recue('14').replace('SEQUENCE:2', 'RECURRENCE-ID:20270112T090000Z');
+      await bouge.source.repondre('a', { ...o, cle: 'g1', ics: suite });
+      expect(bouge.appels[1]!.corps).toMatchObject({
+        start: { dateTime: '2027-01-12T14:00:00', timeZone: 'UTC' },
+      });
+    });
+
+    it('l’invitation à toute une série répond pour toutes ses dates', async () => {
+      const { source, appels } = ecrivain(instance(), maitre(), maitre());
+      const serie = recue().replace('SEQUENCE:2', 'RRULE:FREQ=WEEKLY;BYDAY=TU');
+      const fait = await source.repondre('a', { ...o, cle: 'serie_20270112T090000Z', ics: serie });
+      expect(fait.lecture).toBe('relire');
+      expect(appels[2]!.url.pathname).toMatch(/\/serie$/);
+    });
+  });
+
   it('formulaire envoyé deux fois : le même événement, corrigé si la saisie a changé', async () => {
     const deja = evenement({
       id: CLE,

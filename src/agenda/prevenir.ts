@@ -1,7 +1,8 @@
-import { echapper } from '../mail/gabarit.js';
+import { bouton, echapper } from '../mail/gabarit.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { PARIS } from './fuseau.js';
 import type { LigneEvenement } from './schema.js';
+import type { MaReponse } from './types.js';
 
 export type Horaire = Pick<LigneEvenement, 'debut' | 'fin' | 'journee' | 'lieu' | 'lienVisio'>;
 // `avant` null : nouveau rendez-vous. `apres` null : annulé.
@@ -63,10 +64,62 @@ export function mailDe(c: Changement, bonjour: string): { objet: string; corps: 
     bonjour,
     phrase(c),
     ...(ou?.lieu ? [`Lieu : ${echapper(ou.lieu)}`] : []),
-    ...(ou?.lienVisio
-      ? [`Visio : <a href="${echapper(ou.lienVisio)}">${echapper(ou.lienVisio)}</a>`]
-      : []),
+    ...(ou?.lienVisio ? [`Visio : ${lien(ou.lienVisio)}`] : []),
     'Bien à vous,',
   ];
   return { objet: objet(c), corps: lignes.map((l) => `<p>${l}</p>`).join('') };
+}
+
+const lien = (adresse: string) => `<a href="${echapper(adresse)}">${echapper(adresse)}</a>`;
+function periode(h: Horaire): string {
+  if (h.journee) {
+    const [premier, dernier] = [jour(h.debut), jour(new Date(h.fin.getTime() - 1))];
+    return premier === dernier ? premier : `du ${premier} au ${dernier}`;
+  }
+  const fin = jourDe(h.debut) === jourDe(h.fin) ? 'à' : `au ${jour(h.fin)},`;
+  return `${jour(h.debut)}, ${heure(h.debut)} ${fin} ${heure(h.fin)}`;
+}
+
+// Le mail que Marc a relu, puis ce qui doit rester juste quoi qu'il ait écrit : la salle et la date.
+export function corpsDuPilote(texte: string, h: Horaire): string {
+  const paragraphes = texte
+    .trim()
+    .replace(/(\d) h(?: (\d\d))?(?!\p{L}|\d)/gu, (_, heure, minutes) =>
+      minutes ? `${heure}\u00a0h\u00a0${minutes}` : `${heure}\u00a0h`,
+    )
+    .split(/\n\s*\n/)
+    .map((p) => `<p>${echapper(p.trim()).replace(/\n/g, '<br>')}</p>`);
+  const date = periode(h).replace(/^./, (l) => l.toUpperCase());
+  return [
+    ...paragraphes,
+    ...(h.lienVisio ? [bouton('Rejoindre la visio', h.lienVisio)] : []),
+    `<p>${date}${h.lienVisio ? `<br>${lien(h.lienVisio)}` : ''}</p>`,
+  ].join('');
+}
+
+const REPONDU: Record<MaReponse, { objet: string; phrase: (quand: string) => string }> = {
+  oui: { objet: 'Accepté', phrase: (q) => `C’est noté pour ${q}.` },
+  peut_etre: {
+    objet: 'À confirmer',
+    phrase: (q) =>
+      `Je ne sais pas encore si je serai disponible ${q}. Je vous le confirme dès que possible.`,
+  },
+  non: {
+    objet: 'Refusé',
+    phrase: (q) => `Je ne serai malheureusement pas disponible ${q}.`,
+  },
+};
+// La réponse à une invitation, pour l'organisateur.
+export function mailDeReponse(
+  reponse: MaReponse,
+  e: Horaire & { titre: string; serie: boolean },
+  bonjour: string,
+): { objet: string; corps: string } {
+  const { objet, phrase } = REPONDU[reponse];
+  const q = e.serie ? `nos rendez-vous à partir du ${quand(e)}` : `le ${quand(e)}`;
+  const lignes = [bonjour, phrase(reponse !== 'oui' && e.serie ? `pour ${q}` : q), 'Bien à vous,'];
+  return {
+    objet: `${objet} : ${e.titre || 'votre invitation'}`,
+    corps: lignes.map((l) => `<p>${l}</p>`).join(''),
+  };
 }

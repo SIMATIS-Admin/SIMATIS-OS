@@ -1,3 +1,4 @@
+import { CITATION } from '../../../../src/messages/texte-cite.js';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { documentMail } from '../ConversationsMail.js';
 
@@ -76,8 +77,6 @@ export function CorpsHtml({ html, integrees, distantes }: Html) {
 }
 
 const ADRESSE = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'’»])/;
-const CITATION =
-  /^(>|Le .{5,200} a écrit\s*:\s*$|On .{5,200} wrote:\s*$|-{2,} ?(Original|Message)|_{20,}$)/m;
 
 const lignes = (texte: string): ReactNode[] =>
   texte.split(ADRESSE).map((morceau, i) =>

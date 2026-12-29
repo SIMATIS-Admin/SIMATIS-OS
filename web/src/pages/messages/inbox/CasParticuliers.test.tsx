@@ -273,6 +273,7 @@ describe('Inbox : cas particuliers', () => {
       expect(page()).toMatch(/Jeudi 14 janvier/);
       expect(page()).toContain('30 min');
       expect(page()).toContain('Visio');
+      expect(page()).toContain('Il s’ajoute à votre agenda. Personne n’est prévenu.');
       fireEvent.click(bouton('Créer le rendez-vous', pied()));
       expect(await decide(s)).toBe('valider');
     });

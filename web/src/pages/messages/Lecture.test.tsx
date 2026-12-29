@@ -17,6 +17,10 @@ vi.mock('../../messages.js', () => ({
   adressePiece: (slug: string, id: string) => `/api/i/${slug}/mails/pieces/${id}`,
 }));
 
+vi.mock('./InvitationRecue.js', () => ({
+  InvitationRecue: ({ messageId }: { messageId: string }) => <p>Invitation de {messageId}</p>,
+}));
+
 import { ApiError } from '../../api.js';
 import {
   creerRedaction,
@@ -56,6 +60,8 @@ const ecran = (p: Props = {}) => (
     onFiltrer={() => undefined}
     onSuivante={() => undefined}
     onChange={() => undefined}
+    onInviter={() => undefined}
+    invite={false}
     {...p}
   />
 );
@@ -81,6 +87,116 @@ describe('Lecture d’une conversation', () => {
     expect(document.body.textContent).toContain('Texte m1');
     expect(screen.getByRole('button', { name: 'Répondre' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Gmail/ })).toBeNull();
+  });
+
+  it('une pièce d’agenda reçue s’ouvre en invitation, pas celle que Marc a envoyée', async () => {
+    const piece = (nom: string, type: string) => ({
+      id: `p-${nom}`,
+      nom,
+      type,
+      taille: 900,
+      integree: false,
+    });
+    vi.mocked(fetchConversation).mockResolvedValue(
+      conversation({
+        messages: [
+          messageMail('m1', { pieces: [piece('devis.pdf', 'application/pdf')] }),
+          messageMail('m2', { deMoi: true, pieces: [piece('invitation.ics', 'text/calendar')] }),
+          messageMail('m3', {
+            pieces: [piece('a', 'text/calendar'), piece('invite.ics', 'application/ics')],
+          }),
+        ],
+      }),
+    );
+    render(ecran());
+    await screen.findByText('Invitation de m3');
+    for (const b of screen.getAllByRole('button', { expanded: false })) fireEvent.click(b);
+    expect(screen.getAllByText(/^Invitation de/).map((p) => p.textContent)).toEqual([
+      'Invitation de m3',
+    ]);
+  });
+
+  describe('une heure confirmée', () => {
+    const confirme = {
+      debut: '2027-01-07T09:00:00.000Z',
+      qui: 'Inès',
+      pris: null,
+      libre: true,
+      cree: null,
+    };
+    const bandeau = async () =>
+      (await screen.findByRole('group', { name: 'Rendez-vous confirmé' })).textContent.replace(
+        /\s/g,
+        ' ',
+      );
+    const montrer = (plus: object, p: Props = {}) => {
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({
+          attendReponse: true,
+          contact: { etat: 'connu', id: 'c1', nom: 'Inès Fictive', choisi: false },
+          confirme: { ...confirme, ...plus },
+        }),
+      );
+      return render(ecran(p));
+    };
+
+    it('se lit sous les messages, avec la visio à créer', async () => {
+      const onInviter = vi.fn();
+      montrer({}, { onInviter });
+      expect(await bandeau()).toBe(
+        'Inès confirme jeudi 7 janvier à 10 h. Vous êtes libre. L’invitation contient le lien et lui sert de réponse.Créer la visio',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Créer la visio' }));
+      expect(onInviter).toHaveBeenCalledOnce();
+      // Une seule action mise en avant.
+      expect(document.querySelectorAll('.btn.primary')).toHaveLength(1);
+    });
+
+    it('dit ce que Marc a déjà à cette heure-là', async () => {
+      montrer({ pris: 'Déjeuner fictif', libre: false });
+      expect(await bandeau()).toContain('Attention, vous avez déjà « Déjeuner fictif ».');
+    });
+
+    it.each([
+      ['envoye', 'Le lien est parti dans cette conversation.'],
+      ['part', 'Le lien part dans cette conversation.'],
+      ['non', 'Le lien n’a pas été envoyé dans cette conversation.'],
+    ])('créée, le lien %s', async (lien, phrase) => {
+      montrer({ cree: { debut: confirme.debut, visio: true, lien } });
+      expect(await bandeau()).toBe(
+        `Visio créée : jeudi 7 janvier à 10 h. ${phrase}Voir dans l’agenda`,
+      );
+      expect(screen.getByRole('link', { name: 'Voir dans l’agenda' }).getAttribute('href')).toBe(
+        '#/demo/agenda/ouvrir/jour-2027-01-07',
+      );
+    });
+
+    it('sans lien, c’est un rendez-vous', async () => {
+      montrer({ cree: { debut: confirme.debut, visio: false, lien: 'non' } });
+      expect(await bandeau()).toBe(
+        'Rendez-vous dans l’agenda : jeudi 7 janvier à 10 h.Voir dans l’agenda',
+      );
+    });
+
+    it('le bouton Visio invite depuis n’importe quel mail d’une personne', async () => {
+      const onInviter = vi.fn();
+      vi.mocked(fetchConversation).mockResolvedValue(
+        conversation({ contact: { etat: 'connu', id: 'c1', nom: 'Paul', choisi: false } }),
+      );
+      const { rerender } = render(ecran({ onInviter }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Visio' }));
+      expect(onInviter).toHaveBeenCalledOnce();
+      rerender(ecran({ onInviter, invite: true }));
+      // `disabled` lui ferait perdre le focus, que la fenêtre rend en se fermant.
+      const bouton = screen.getByRole<HTMLButtonElement>('button', { name: 'Ouverture…' });
+      expect([bouton.disabled, bouton.ariaDisabled]).toEqual([false, 'true']);
+    });
+
+    it('un mail automatique n’a personne à inviter', async () => {
+      render(ecran());
+      await screen.findByRole('button', { name: 'Répondre' });
+      expect(screen.queryByRole('button', { name: 'Visio' })).toBeNull();
+    });
   });
 
   describe('répondre', () => {

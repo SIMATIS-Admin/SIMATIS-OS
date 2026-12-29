@@ -69,6 +69,8 @@ const ecran = (tour = 0) => (
     onFiltrer={() => undefined}
     onSuivante={() => undefined}
     onChange={() => undefined}
+    onInviter={() => undefined}
+    invite={false}
   />
 );
 const champ = () => screen.findByRole('textbox', { name: 'Demander à Claude' });

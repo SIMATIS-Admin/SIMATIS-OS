@@ -234,4 +234,69 @@ describe('Écrire un événement dans son fichier', () => {
     ).rejects.toBeInstanceOf(GesteImpossible);
     expect(fichiers.get(CLE)?.version).toBe('v1');
   });
+
+  describe('répondre à une invitation reçue', () => {
+    const recue = (jour: string) =>
+      [
+        'BEGIN:VCALENDAR',
+        'METHOD:REQUEST',
+        'BEGIN:VEVENT',
+        'UID:recu@boreal.example',
+        `DTSTART:202701${jour}T090000Z`,
+        `DTEND:202701${jour}T100000Z`,
+        'SUMMARY:Point reçu',
+        'ORGANIZER:mailto:claire@boreal.example',
+        'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:marc@pilote.example',
+        'END:VEVENT',
+        'END:VCALENDAR',
+        '',
+      ].join('\r\n');
+    const o = { cle: null, id: ID, moi: ['marc@pilote.example'] };
+    const vu = (ics: string) =>
+      lireIcs(ics, {
+        du: new Date('2027-01-01T00:00:00Z'),
+        au: new Date('2027-02-28T00:00:00Z'),
+        moi: o.moi,
+        cle: CLE,
+        version: '',
+      }).map((e) => [e.debut.getUTCDate(), e.maReponse]);
+
+    it('ajoute l’événement, change de réponse, puis remet chaque fois', async () => {
+      const { ecrivain, fichiers } = memoire();
+      const oui = await ecrivain.repondre('/marc/perso/', {
+        ...o,
+        ics: recue('12'),
+        reponse: 'oui',
+      });
+      expect(oui.uid).toBe('recu@boreal.example');
+      expect(vu(fichiers.get(CLE)!.ics)).toEqual([[12, 'oui']]);
+      // Le même clic deux fois, ou un autre choix : un seul événement.
+      const non = await ecrivain.repondre('/marc/perso/', {
+        ...o,
+        ics: recue('12'),
+        reponse: 'non',
+      });
+      expect(fichiers.size).toBe(1);
+      expect(vu(fichiers.get(CLE)!.ics)).toEqual([[12, 'non']]);
+      await non.defaire();
+      expect(vu(fichiers.get(CLE)!.ics)).toEqual([[12, 'oui']]);
+      await oui.defaire();
+      expect(fichiers.size).toBe(0);
+    });
+
+    it('déjà dans l’agenda sous un autre nom de fichier : c’est lui qui change', async () => {
+      const { ecrivain, fichiers } = memoire();
+      fichiers.set('/marc/perso/tel.ics', { version: 'v0', ics: recue('12') });
+      const fait = await ecrivain.repondre('/marc/perso/', {
+        ...o,
+        cle: '/marc/perso/tel.ics',
+        ics: recue('13'),
+        reponse: 'oui',
+      });
+      expect([...fichiers.keys()]).toEqual(['/marc/perso/tel.ics']);
+      expect(vu(fichiers.get('/marc/perso/tel.ics')!.ics)).toEqual([[13, 'oui']]);
+      await fait.defaire();
+      expect(vu(fichiers.get('/marc/perso/tel.ics')!.ics)).toEqual([[12, 'attente']]);
+    });
+  });
 });
