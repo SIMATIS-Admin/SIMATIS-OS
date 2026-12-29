@@ -7,9 +7,11 @@ import { rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { identifiant, passageAgenda } from './copie.js';
+import { identifiant, passageAgenda, ranger } from './copie.js';
+import { pendantEcriture } from './ecritures.js';
 import { lireEvenements } from './lecture.js';
 import { agendaEvenements, agendaObjets, agendas } from './schema.js';
+import type { LectureAgenda } from './types.js';
 
 const MAINTENANT = new Date('2027-01-10T08:00:00Z');
 const plusTard = (minutes: number) => new Date(MAINTENANT.getTime() + minutes * 60_000);
@@ -166,6 +168,48 @@ describe('Copie des agendas', () => {
     poser();
     await passer(plusTard(15));
     expect(await lire()).toHaveLength(21);
+  });
+
+  const ecrit = (lecture: LectureAgenda, quand: Date) =>
+    dans(async (tx) =>
+      ranger(tx, (await tx.select().from(agendas))[0]!, lecture, {
+        moi: [],
+        maintenant: quand,
+        reprise: () => undefined,
+      }),
+    );
+
+  it('un geste de Marc ne touche que son rendez-vous, et pas la date du relevé', async () => {
+    poser(evenementFictif('a'), evenementFictif('b'), evenementFictif('c'));
+    await passer();
+    const deplace = evenementFictif('a', { debut: jour(14) });
+    await ecrit({ evenements: [deplace], partiel: true, retires: ['b'] }, plusTard(3));
+    expect((await lire()).map((e) => e.id)).toEqual(['c', 'a']);
+    expect((await mesAgendas())[0]!.releveLe).toEqual(MAINTENANT);
+  });
+
+  it('un relevé commencé avant un geste ne le défait pas', async () => {
+    poser(evenementFictif('a'));
+    await passer();
+    const { id } = (await mesAgendas())[0]!;
+    const lente = {
+      ...f.source,
+      async lire(...demande: Parameters<typeof f.source.lire>) {
+        const lue = await f.source.lire(...demande);
+        await pendantEcriture(id, () =>
+          ecrit(
+            { evenements: [evenementFictif('a', { debut: jour(14) })], partiel: true },
+            plusTard(5),
+          ),
+        );
+        return lue;
+      },
+    };
+    await passer(plusTard(5), lente);
+    expect((await lire())[0]!.debut).toEqual(jour(14));
+    // Le suivant, commencé après, fait foi.
+    await passer(plusTard(10));
+    expect((await lire())[0]!.debut).toEqual(jour(12));
   });
 
   it('agendas : ajouté, renommé, disparu, revenu', async () => {
@@ -429,6 +473,21 @@ describe('Copie des agendas', () => {
       await passer(plusTard(5));
       expect(await titres()).toEqual(['Point du lundi', 'Point du lundi', 'Point du lundi']);
       expect((await mesAgendas())[0]!.repere).toBe('r9');
+    });
+
+    it('un geste de Marc ne touche que son fichier, et pas le repère', async () => {
+      objets([
+        { cle: 's', ics: serie },
+        { cle: 'v', ics: seul('09') },
+      ]);
+      await passer();
+      const vide = { presents: null, repere: null, partiel: true };
+      await ecrit(
+        { objets: [{ cle: 'v', version: '2', ics: seul('15') }], retires: ['s'], ...vide },
+        plusTard(3),
+      );
+      expect((await lire()).map((e) => e.debut.getUTCHours())).toEqual([15]);
+      expect((await mesAgendas())[0]).toMatchObject({ repere: 'r1', releveLe: MAINTENANT });
     });
 
     it('un fichier illisible garde ce que l’OS en savait', async () => {

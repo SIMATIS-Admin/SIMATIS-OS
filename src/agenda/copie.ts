@@ -31,6 +31,7 @@ import {
   terminer,
   type Reprise,
 } from './bascule.js';
+import { surveiller } from './ecritures.js';
 import { PARIS } from './fuseau.js';
 import { lireIcs } from './ical.js';
 import { PanneAgenda, raisonDe } from './panne.js';
@@ -209,6 +210,19 @@ async function retirerAbsents(
       );
 }
 
+async function retirerEvenements(tx: Tx, agenda: Agenda, cles: string[], maintenant: Date) {
+  await tx
+    .update(agendaEvenements)
+    .set({ supprimeLe: maintenant })
+    .where(
+      and(
+        eq(agendaEvenements.agendaId, agenda.id),
+        isNull(agendaEvenements.supprimeLe),
+        parmi(agendaEvenements.cle, cles),
+      ),
+    );
+}
+
 async function retirerObjets(
   tx: Tx,
   agenda: Agenda,
@@ -224,16 +238,7 @@ async function retirerObjets(
         sql`${agendaObjets.cle} = any(${sql.param(cles)}::text[])`,
       ),
     );
-  await tx
-    .update(agendaEvenements)
-    .set({ supprimeLe: maintenant })
-    .where(
-      and(
-        eq(agendaEvenements.agendaId, agenda.id),
-        isNull(agendaEvenements.supprimeLe),
-        parmi(agendaEvenements.cle, cles),
-      ),
-    );
+  await retirerEvenements(tx, agenda, cles, maintenant);
 }
 
 // `reprise` : pendant un changement de fournisseur, le même événement chez l'ancien.
@@ -310,7 +315,7 @@ export async function ranger(
   }
   if ('evenements' in lecture) {
     await ecrire(tx, agenda, lecture.evenements, contexte);
-    if (lecture.partiel) return;
+    if (lecture.partiel) return retirerEvenements(tx, agenda, lecture.retires ?? [], maintenant);
     await retirerAbsents(tx, agenda, lecture.evenements, periodeDe(maintenant), maintenant);
   } else {
     const { objets, presents } = lecture;
@@ -322,6 +327,10 @@ export async function ranger(
           target: [agendaObjets.agendaId, agendaObjets.cle],
           set: { version: nouvelle('version'), ics: nouvelle('ics'), updatedAt: sql`now()` },
         });
+    if (lecture.partiel) {
+      await retirerObjets(tx, agenda, lecture.retires, maintenant);
+      return deplier(tx, agenda, objets, contexte);
+    }
     const connus = await tx
       .select({ cle: agendaObjets.cle })
       .from(agendaObjets)
@@ -412,7 +421,7 @@ async function rangerListe(
 }
 
 // Un rendez-vous créé dans l'OS puis changé sur le téléphone : sa fiche suit.
-async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
+export async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
   const [r, e] = [rendezVous, agendaEvenements];
   // L'agenda qui n'indique pas de lieu n'efface pas celui que l'OS connaît.
   const lieu = sql`coalesce(${e.lieu}, ${r.lieu})`;
@@ -561,6 +570,7 @@ export async function passageAgenda(
   const pannes: unknown[] = [];
   const premiers: string[] = [];
   for (const agenda of aLire) {
+    const unGesteEstPasse = surveiller(agenda.id);
     try {
       const lecture = await source.lire(
         agenda.cle,
@@ -570,6 +580,8 @@ export async function passageAgenda(
         },
         periodeDe(maintenant),
       );
+      // Lu trop tôt pour connaître ce geste : le prochain relevé fera foi.
+      if (unGesteEstPasse()) continue;
       await withInstance(db, instance.id, (tx) => ranger(tx, agenda, lecture, contexte));
       if (!agenda.releveLe) premiers.push(agenda.id);
     } catch (erreur) {
