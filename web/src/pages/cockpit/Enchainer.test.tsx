@@ -94,7 +94,12 @@ const partis = () =>
 const lireJour = (candidats: CandidatCockpit[], enCours: CandidatCockpit | null = null) =>
   api.fetchJourCockpit.mockResolvedValue({
     selection: { candidats, enCours },
-    attente: { inbox: { n: 0, natures: {}, proposees: 0 }, mails: { n: 0, noms: [] } },
+    attente: {
+      inbox: { n: 0, natures: {}, proposees: 0 },
+      mails: { n: 0, noms: [] },
+      campagnes: [],
+    },
+    anciennes: 0,
     mandats: [{ slug: 'mandat-a', nom: 'Mandat Alpha', nomAgenda: null }],
   });
 const afficher = async (lot = 'relances') => {
