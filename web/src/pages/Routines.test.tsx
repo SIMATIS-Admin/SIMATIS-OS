@@ -78,6 +78,7 @@ const BILAN = {
   jour: '2026-10-09',
   poste: { etat: 'eveille', claude: 'ok' },
   blocage: null,
+  notes: null,
   enAttente: 0,
   echecs: [],
   espaces: [

@@ -98,6 +98,7 @@ const bilan = (b: Partial<BilanRoutines> = {}): BilanRoutines => ({
   jour: JOUR,
   poste: { etat: 'eveille', claude: 'ok' },
   blocage: null,
+  notes: null,
   enAttente: 0,
   echecs: [],
   espaces: [],
@@ -817,6 +818,33 @@ describe('Aujourdhui', () => {
       await afficher();
       expect(await screen.findByText('2 routines en échec aujourd’hui.')).toBeTruthy();
     });
+
+    it.each([
+      [
+        'github',
+        1,
+        'Second cerveau : 1 note attend d’être envoyée depuis 6 h 10. L’envoi vers GitHub échoue, nouvel essai toutes les 5 minutes. Si cela dure, demandez à Claude de regarder.',
+      ],
+      [
+        'conflit',
+        3,
+        'Second cerveau : 3 notes attendent d’être envoyées depuis 6 h 10. Une même note a changé sur deux postes : demandez à Claude de réunir les deux versions.',
+      ],
+      [
+        'dossier',
+        2,
+        'Second cerveau : 2 notes attendent d’être envoyées depuis 6 h 10. Un autre travail bloque le dossier : demandez à Claude de regarder.',
+      ],
+    ] as const)(
+      'notes non envoyées (%s) : le dit, avec quoi faire',
+      async (raison, nombre, texte) => {
+        api.fetchBilanRoutines.mockResolvedValue(
+          bilan({ notes: { raison, nombre, depuis: a('05:10') } }),
+        );
+        await afficher();
+        expect(await screen.findByText(texte)).toBeTruthy();
+      },
+    );
 
     it('bilan illisible ou sans problème : aucune alerte', async () => {
       api.fetchBilanRoutines.mockRejectedValueOnce(new Error('panne fictive'));

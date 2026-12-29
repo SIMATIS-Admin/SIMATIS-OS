@@ -65,6 +65,21 @@ describe('bilan du matin', () => {
       },
       vu,
     );
+  const notes = (vu: Date, depuis: Date) =>
+    signalerPoste(
+      t.owner.db,
+      {
+        nom: 'mac-fictif',
+        claude: '2.1',
+        skills: [],
+        etat: {
+          claude: 'ok',
+          depuis: a('06:10').toISOString(),
+          notes: { raison: 'github', nombre: 3, depuis: depuis.toISOString() },
+        },
+      },
+      vu,
+    );
   const bilan = (le: Date, i = propre) => bilanRoutines(t.app.db, i, le);
   const cellule = async (le: Date, cle: CleRoutine, i = mandat) =>
     (await bilan(le, i)).espaces[0]?.cases.find((c) => c.cle === cle);
@@ -142,6 +157,20 @@ describe('bilan du matin', () => {
       await poste(a('08:00'), 'limite');
       expect((await bilan(a('08:00'))).poste).toEqual({ etat: 'eveille', claude: 'limite' });
       expect((await bilan(a('09:00'))).poste).toEqual({ etat: 'muet', claude: 'limite' });
+    });
+
+    it('notes du second cerveau en attente : dites au bout d’une heure, chez leur propriétaire', async () => {
+      await notes(a('08:00'), a('07:01'));
+      expect((await bilan(a('08:00'))).notes).toBeNull();
+      await notes(a('08:00'), a('07:00'));
+      expect((await bilan(a('08:00'))).notes).toEqual({
+        raison: 'github',
+        nombre: 3,
+        depuis: a('07:00').toISOString(),
+      });
+      expect((await bilan(a('08:00'), mandat)).notes).toBeNull();
+      // Mac muet : l'état date, rien ne dit que les notes attendent encore.
+      expect((await bilan(a('09:00'))).notes).toBeNull();
     });
 
     it('un envoi SalesNav n’attend pas le réveil du Mac : il ne compte pas', async () => {
