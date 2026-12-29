@@ -138,6 +138,27 @@ describe('RendezVous list', () => {
     });
   });
 
+  it('un compte rendu refusé reste à l’écran, avec la raison', async () => {
+    const refus = JSON.stringify({ error: 'Complété entre-temps.' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: { method?: string; body?: string }) =>
+        init?.method === 'POST' && url.endsWith('/compte-rendu')
+          ? (void fakeFetch(url, init), Promise.resolve(new Response(refus, { status: 409 })))
+          : fakeFetch(url, init),
+      ),
+    );
+    render(<RendezVous slug="simatis" />);
+    fireEvent.click(await screen.findByRole('tab', { name: /Sans compte rendu/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Compte rendu' }));
+    const champ = () => screen.getByLabelText<HTMLTextAreaElement>("Ce qui s'est dit");
+    fireEvent.change(champ(), { target: { value: 'Mon texte.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le compte rendu' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Complété entre-temps.');
+    expect(champ().value).toBe('Mon texte.');
+    expect(envoi('/rendez-vous/b4/compte-rendu', 'POST')[0]?.body).toMatchObject({ vu: null });
+  });
+
   it('validates the contact suggested by the guests: links it, then makes it a meeting', async () => {
     render(<RendezVous slug="simatis" />);
     const ligne = (await screen.findByText('Point suggéré')).closest('article');

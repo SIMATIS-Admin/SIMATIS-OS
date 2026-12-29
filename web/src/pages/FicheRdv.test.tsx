@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FicheRdv } from './FicheRdv.js';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let compteRendu: { texte: string; at: string; nonRelu?: boolean } | null;
+let notes: string | null;
+let enRedaction: boolean;
+let coupe: boolean;
+// Comme le serveur : la version que Marc a vue ne vaut plus si le texte a changé.
+let versionLue: (vu: unknown) => boolean;
 let statut: 'a_trier' | 'rdv' | 'ignore';
 let lienVisio: string | null;
 
@@ -24,7 +29,9 @@ const rdv = () => ({
     { email: 'claire@exemple.test', contact: { id: 'c1', nom: 'Claire Exemple' } },
     { email: 'jean.dupont@exemple.test', contact: null },
   ],
-  compteRendu,
+  compteRendu: compteRendu && { ...compteRendu, version: `v:${compteRendu.texte}` },
+  notes,
+  enRedaction,
 });
 
 function fakeFetch(url: string, init?: { method?: string; body?: string }) {
@@ -35,6 +42,14 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
     return json([{ id: 'e2', nom: 'Entreprise Trouvée', ville: null }]);
   if (url.endsWith('/contacts')) return json({ id: 'c9' });
   if (url.endsWith('/entreprises') && method === 'POST') return json({ id: 'e9' });
+  if (coupe && method === 'GET') return Promise.reject(new TypeError('Failed to fetch'));
+  const corps = init?.body ? (JSON.parse(init.body) as { vu?: unknown; texte: string }) : null;
+  if (url.includes('/compte-rendu') && corps?.vu !== undefined && !versionLue(corps.vu))
+    return Promise.resolve(
+      new Response(JSON.stringify({ error: 'Complété entre-temps.' }), { status: 409 }),
+    );
+  if (url.endsWith('/compte-rendu') && corps)
+    compteRendu = { texte: corps.texte, at: '2026-10-12T15:00:00.000Z' };
   if (url.endsWith('/relu')) compteRendu = { ...compteRendu!, nonRelu: false };
   if (method !== 'GET') return json({ ok: true });
   return json(rdv());
@@ -46,6 +61,10 @@ describe('FicheRdv', () => {
   beforeEach(() => {
     calls = [];
     compteRendu = null;
+    notes = null;
+    enRedaction = false;
+    coupe = false;
+    versionLue = (vu) => vu === (rdv().compteRendu?.version ?? null);
     statut = 'a_trier';
     lienVisio = null;
     vi.stubGlobal('fetch', vi.fn(fakeFetch));
@@ -192,6 +211,7 @@ describe('FicheRdv', () => {
       texte: 'Décision : phase deux.',
       proposerTache: false,
       versCerveau: true,
+      vu: null,
     });
   });
 
@@ -239,5 +259,98 @@ describe('FicheRdv', () => {
     fireEvent.click(screen.getByRole('button', { name: 'C’est un RDV' }));
     await screen.findByText('Compte rendu à relire');
     expect(screen.getByLabelText<HTMLTextAreaElement>('Compte rendu').value).toBe('Moi');
+  });
+
+  const champ = () => screen.getByLabelText<HTMLTextAreaElement>('Compte rendu');
+  const ecrire = (value: string) => fireEvent.change(champ(), { target: { value } });
+  const enregistrer = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le compte rendu' }));
+  const revenir = () => act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  const deClaude = (texte: string) => ({ texte, at: '2026-10-12T14:00:00.000Z', nonRelu: true });
+
+  it('dit que Claude écrit, et montre son texte dès qu’il arrive', async () => {
+    enRedaction = true;
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    expect(await screen.findByText(/Claude écrit le compte rendu/)).toBeTruthy();
+    compteRendu = deClaude('Texte rangé.');
+    enRedaction = false;
+    revenir();
+    expect(await screen.findByText('Texte rangé.')).toBeTruthy();
+    expect(screen.queryByText(/Claude écrit le compte rendu/)).toBeNull();
+  });
+
+  it('relit toute seule tant que Claude écrit', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    enRedaction = true;
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    await screen.findByText(/Claude écrit le compte rendu/);
+    compteRendu = deClaude('Texte rangé.');
+    enRedaction = false;
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(await screen.findByText('Texte rangé.')).toBeTruthy();
+    const lectures = calls.length;
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(calls).toHaveLength(lectures);
+    vi.useRealTimers();
+  });
+
+  it('un texte arrivé pendant que Marc écrivait se réunit au sien, sans rien effacer', async () => {
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    await screen.findByLabelText('Compte rendu');
+    ecrire('Mon texte.');
+    compteRendu = deClaude('Texte de Claude.');
+    enregistrer();
+    await screen.findByText(/Les deux textes sont réunis/);
+    expect(champ().value).toBe('Texte de Claude.\n\nMon texte.');
+    expect(compteRendu.texte).toBe('Texte de Claude.');
+    enregistrer();
+    await waitFor(() => expect(compteRendu?.texte).toBe('Texte de Claude.\n\nMon texte.'));
+    expect(await screen.findByText('Compte rendu fait')).toBeTruthy();
+  });
+
+  it('un texte complété depuis ne se marque pas comme relu sans être vu', async () => {
+    compteRendu = deClaude('Première partie.');
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    await screen.findByText('Première partie.');
+    compteRendu = deClaude('Première et seconde parties.');
+    fireEvent.click(screen.getByRole('button', { name: 'Marquer comme relu' }));
+    await screen.findByText(/vient d’être complété/);
+    expect(screen.getByText('Première et seconde parties.')).toBeTruthy();
+    expect(compteRendu.nonRelu).toBe(true);
+  });
+
+  it('ce qui s’écrit pendant l’enregistrement reste, et repart', async () => {
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    await screen.findByLabelText('Compte rendu');
+    ecrire('Un');
+    enregistrer();
+    ecrire('Un deux');
+    await waitFor(() => expect(compteRendu?.texte).toBe('Un'));
+    await screen.findByText(/^Compte rendu enregistré/);
+    expect(champ().value).toBe('Un deux');
+    enregistrer();
+    await waitFor(() => expect(compteRendu?.texte).toBe('Un deux'));
+  });
+
+  it('enregistré mais pas relu : le texte reste à l’écran', async () => {
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    await screen.findByLabelText('Compte rendu');
+    ecrire('Un');
+    coupe = true;
+    enregistrer();
+    await screen.findByText(/^Compte rendu enregistré/);
+    expect(champ().value).toBe('Un');
+    coupe = false;
+    ecrire('Un, corrigé');
+    enregistrer();
+    await waitFor(() => expect(compteRendu?.texte).toBe('Un, corrigé'));
+  });
+
+  it('garde les notes prises pendant la visio à côté du compte rendu', async () => {
+    notes = 'Elle relit le devis.';
+    compteRendu = deClaude('Texte rangé.');
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    expect(await screen.findByRole('heading', { name: 'Vos notes' })).toBeTruthy();
+    expect(screen.getByText('Elle relit le devis.')).toBeTruthy();
   });
 });

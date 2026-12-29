@@ -308,6 +308,7 @@ describe('Inbox : ce que montre chaque nature', () => {
       texte: 'Texte rédigé.',
       cerveau: false,
       contactId: 'k1',
+      vu: '2027-01-05',
       suite: { relance: { titre: 'Rappeler vendredi', echeance: '2027-01-12' } },
     });
   });
@@ -343,6 +344,7 @@ describe('Inbox : ce que montre chaque nature', () => {
     expect(await partie(s, '/compte-rendu')).toEqual({
       cerveau: true,
       contactId: null,
+      vu: '2027-01-05',
       suite: { relance: { titre: 'Rappeler Camille', echeance: '2027-01-12' } },
     });
     cleanup();
@@ -359,7 +361,63 @@ describe('Inbox : ce que montre chaque nature', () => {
       texte: 'Texte corrigé.',
       cerveau: false,
       contactId: null,
+      vu: '2027-01-05',
     });
+  });
+
+  it('suite d’une visio : un second enregistrement se voit, et complète la correction de Marc', async () => {
+    const dossier: DossierRdv = {
+      sessionVisioId: 'v1',
+      sourceRdvEventId: 'r1',
+      rdv: { eventId: 'r1', titre: 'Point fictif', debut: '2027-01-05T09:00:00.000Z' },
+      rdvCertain: true,
+      candidats: [],
+      interlocuteurs: [],
+      suite: [],
+      range: true,
+    };
+    const prepare = { texte: 'Première.', prepareeLe: 'avant', dossier };
+    const s = await ouvrir({
+      type: 'compte_rendu',
+      origine: 'os',
+      contact: null,
+      compteRenduPrepare: prepare,
+    });
+    s.autres.set('/compte-rendu', () => ({}));
+    expect(screen.getByText('Rédigé par Claude, à relire')).toBeTruthy();
+    fireEvent.click(bouton('Modifier le texte'));
+    fireEvent.change(texte('Compte rendu'), { target: { value: 'Première, corrigée.' } });
+    s.ouvertes = s.ouvertes.map((e) => ({
+      ...e,
+      compteRenduPrepare: { ...prepare, texte: 'Première.\n\nSeconde.', prepareeLe: 'apres' },
+    }));
+    act(revenir);
+    await screen.findByText(/vient d’être complété/);
+    expect(texte('Compte rendu').value).toBe('Première, corrigée.\n\nSeconde.');
+    fireEvent.click(principal());
+    expect(await partie(s, '/compte-rendu')).toMatchObject({
+      texte: 'Première, corrigée.\n\nSeconde.',
+      vu: 'apres',
+    });
+  });
+
+  it('un compte rendu écrit par Marc ne se dit pas de Claude', async () => {
+    const dossier: DossierRdv = {
+      sessionVisioId: 'v1',
+      sourceRdvEventId: 'r1',
+      rdv: null,
+      rdvCertain: true,
+      candidats: [],
+      interlocuteurs: [],
+      range: true,
+    };
+    await ouvrir({
+      type: 'compte_rendu',
+      origine: 'os',
+      compteRenduPrepare: { texte: 'Mon texte.', prepareeLe: 'x', deMarc: true, dossier },
+    });
+    expect(screen.getByText('Écrit par vous')).toBeTruthy();
+    expect(screen.queryByText(/Rédigé par Claude/)).toBeNull();
   });
 
   it('devis et diagnostic : mènent à leur écran', async () => {
