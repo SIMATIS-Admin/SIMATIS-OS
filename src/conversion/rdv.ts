@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { agendaAJour, type AccesAgenda } from '../agenda/acces.js';
+import { agendasEnPanne, lireEvenements } from '../agenda/lecture.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import {
-  agendasDisponibles,
   creerEvenement,
-  evenements,
-  type AgendaDisponible,
   type Evenement,
   type GoogleOptions,
 } from '../connecteurs/google/google.js';
@@ -63,55 +62,21 @@ export class RdvIndisponible extends Error {}
 export async function listerRendezVous(
   db: Executor,
   instance: Instance,
-  deps: ConnexionDeps,
+  deps: ConnexionDeps & AccesAgenda,
   maintenant = new Date(),
-  options: GoogleOptions = {},
 ) {
-  const [agenda] = await withInstance(db, instance.id, (tx) =>
-    tx
-      .select({
-        fournisseur: connexions.fournisseur,
-        reglages: connexions.reglages,
-        etat: connexions.etat,
-      })
-      .from(connexions)
-      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda'))),
-  );
   const jour = jourDe(maintenant, FUSEAU);
   const du = zoned(decaler(jour, -7), '00:00', FUSEAU);
   const au = zoned(decaler(jour, 15), '00:00', FUSEAU);
-  // Meetings created in the OS need no Google: they show whatever happens to the agenda.
+  const agenda = await agendaAJour(db, instance, deps, { maintenant });
+  // Meetings created in the OS need no agenda: they show whatever happens to it.
   const os = await rdvOs(db, instance, du);
-  if (agenda?.fournisseur !== 'google-agenda' || agenda.etat === 'non_configuree') {
-    return { etat: 'non_configure' as const, rdv: await relier(db, instance, os) };
-  }
-  const calendriers = Array.isArray(agenda.reglages.calendriers)
-    ? (agenda.reglages.calendriers as string[])
-    : ['primary'];
-  const liste: Evenement[] = [];
-  const ignores: string[] = [];
-  let derniereErreur = '';
-  try {
-    const secrets = await loadInstanceSecrets(deps.secretsDir, instance.slug);
-    for (const id of calendriers) {
-      try {
-        liste.push(...(await evenements({ instance, secrets }, du, au, [id], options)));
-      } catch (error) {
-        // An agenda that cannot be read (unknown id, access withdrawn) is left out: the others still show.
-        ignores.push(id);
-        derniereErreur = error instanceof Error ? error.message : String(error);
-      }
-    }
-  } catch (error) {
-    return {
-      etat: 'erreur' as const,
-      erreur: error instanceof Error ? error.message : String(error),
-      rdv: await relier(db, instance, os),
-    };
-  }
-  if (ignores.length === calendriers.length) {
-    return { etat: 'erreur' as const, erreur: derniereErreur, rdv: await relier(db, instance, os) };
-  }
+  if (agenda.etat === 'non_configure')
+    return { etat: agenda.etat, rdv: await relier(db, instance, os) };
+  const { liste, ignores } = await withInstance(db, instance.id, async (tx) => ({
+    liste: await lireEvenements(tx, { du, au, agendas: 'suivis' }),
+    ignores: await agendasEnPanne(tx),
+  }));
   const retenus = await withInstance(db, instance.id, (tx) =>
     creneauxDefinisRdv(
       tx,
@@ -119,8 +84,8 @@ export async function listerRendezVous(
     ),
   );
   return {
-    etat: 'ok' as const,
-    // One read per agenda: put them back in time order.
+    etat: agenda.etat,
+    ...(agenda.erreur ? { erreur: agenda.erreur } : {}),
     rdv: await relier(
       db,
       instance,
@@ -137,8 +102,7 @@ export async function listerRendezVous(
 
 // Meetings created in the OS (event id `os:…`), shaped like agenda events: from the start of the
 // window on with no end (one planned in three months shows up as soon as it exists), and the older
-// ones that still lack their compte rendu (to catch up). The Google calendar needs a window, these
-// do not.
+// ones that still lack their compte rendu (to catch up). The agenda needs a window, these do not.
 async function rdvOs(db: Executor, instance: Instance, du: Date): Promise<Evenement[]> {
   const lignes = await withInstance(db, instance.id, (tx) =>
     tx
@@ -222,8 +186,14 @@ export async function creerRendezVousDansTx(
   const eventId = `os:${randomUUID()}`;
   const invites = [...new Set((saisie.invites ?? []).map((e) => e.trim().toLowerCase()))];
   const secrets = deps ? await loadInstanceSecrets(deps.secretsDir, instance.slug) : {};
+  const [connexion] = await tx
+    .select({ fournisseur: connexions.fournisseur })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
   const branche =
     !!deps &&
+    // L'agenda de Marc est ailleurs : une copie chez Google ne serait vue par personne.
+    connexion?.fournisseur !== 'infomaniak-agenda' &&
     !!secrets.GOOGLE_REFRESH_TOKEN &&
     scopeAccorde(secrets.GOOGLE_SCOPE, CALENDAR_EVENTS_SCOPE);
   const [ligne] = await tx
@@ -288,41 +258,6 @@ export async function creerRendezVousDansTx(
       action: `Rendez-vous non copié dans Google Agenda (${saisie.titre}) : ${message}`,
     });
     return resultat('erreur');
-  }
-}
-
-// The calendars the instance's Google account can see, to choose which ones the agenda reads.
-export async function listerAgendas(
-  db: Executor,
-  instance: Instance,
-  deps: ConnexionDeps,
-  options: GoogleOptions = {},
-): Promise<
-  | { etat: 'non_configure'; agendas: [] }
-  | { etat: 'erreur'; erreur: string; agendas: [] }
-  | { etat: 'ok'; agendas: AgendaDisponible[] }
-> {
-  const [agenda] = await withInstance(db, instance.id, (tx) =>
-    tx
-      .select({ fournisseur: connexions.fournisseur, etat: connexions.etat })
-      .from(connexions)
-      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda'))),
-  );
-  if (agenda?.fournisseur !== 'google-agenda' || agenda.etat === 'non_configuree') {
-    return { etat: 'non_configure', agendas: [] };
-  }
-  try {
-    const agendas = await agendasDisponibles(
-      { instance, secrets: await loadInstanceSecrets(deps.secretsDir, instance.slug) },
-      options,
-    );
-    return { etat: 'ok', agendas };
-  } catch (error) {
-    return {
-      etat: 'erreur',
-      erreur: error instanceof Error ? error.message : String(error),
-      agendas: [],
-    };
   }
 }
 
@@ -813,8 +748,7 @@ export async function getRendezVous(
   db: Executor,
   instance: Instance,
   eventId: string,
-  deps: ConnexionDeps,
-  options: GoogleOptions = {},
+  deps: ConnexionDeps & AccesAgenda,
 ) {
   const lire = () =>
     withInstance(db, instance.id, async (tx) => {
@@ -870,10 +804,10 @@ export async function getRendezVous(
     });
   const trouve = await lire();
   if (trouve) return trouve;
-  // An `os:` meeting is never in Google: no agenda read can find it.
+  // An `os:` meeting is never listed under another id: no agenda read can find it.
   if (eventId.startsWith('os:')) throw new RdvIndisponible('Rendez-vous introuvable');
   // Never listed: one read of the agenda records it.
-  await listerRendezVous(db, instance, deps, new Date(), options);
+  await listerRendezVous(db, instance, deps);
   const apres = await lire();
   if (!apres) throw new RdvIndisponible('Rendez-vous introuvable');
   return apres;

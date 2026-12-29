@@ -1,10 +1,9 @@
 // Assemblage du cockpit de Mon activité : lit les sources (agenda, tâches et sujets du périmètre,
-// publications, objectif, mesures), place le programme du jour et l'enregistre. L'agenda Google
+// publications, objectif, mesures), place le programme du jour et l'enregistre. L'agenda
 // n'est jamais écrit : seule la lecture des événements (`rendezVous`) y touche.
 import { and, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
 import type { GoogleOptions } from '../connecteurs/google/google.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
-import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import { devis } from '../conversion/schema.js';
 import { opportunites, taches } from '../crm/schema.js';
@@ -354,12 +353,8 @@ async function tempsDuPerimetre(
   };
 }
 
-export async function lectureLocale(db: Executor, propre: Instance, jour: string) {
+async function lectureLocale(db: Executor, propre: Instance, jour: string) {
   return withInstance(db, propre.id, async (tx) => {
-    const [agenda] = await tx
-      .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
-      .from(connexions)
-      .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
     const publications = await tx
       .select({ id: marketingPublications.id })
       .from(marketingPublications)
@@ -371,7 +366,7 @@ export async function lectureLocale(db: Executor, propre: Instance, jour: string
           isNull(marketingPublications.publieeLe),
         ),
       );
-    return { agenda, publicationsAArbitrer: publications.length };
+    return { publicationsAArbitrer: publications.length };
   });
 }
 
@@ -380,19 +375,15 @@ export const lireAgenda = (
   db: Executor,
   propre: Instance,
   liste: Instance[],
-  agenda: Parameters<typeof agendaDuPilote>[3],
   deps: CockpitDeps,
   jour: string,
+  maintenant: Date,
 ) =>
-  agendaDuPilote(
-    db,
-    propre,
-    liste,
-    agenda,
-    deps,
-    zoned(jour, '00:00', FUSEAU),
-    zoned(decaler(jour, HORIZON_JOURS), '00:00', FUSEAU),
-  );
+  agendaDuPilote(db, propre, liste, deps, {
+    debut: zoned(jour, '00:00', FUSEAU),
+    fin: zoned(decaler(jour, HORIZON_JOURS), '00:00', FUSEAU),
+    maintenant,
+  });
 
 // Tout ce qu'il faut pour placer le programme d'un jour, et ce que l'écran affiche à côté.
 async function assembler(
@@ -406,9 +397,9 @@ async function assembler(
   const liste = await perimetre(db, propre);
   const mandats = mandatsDe(liste);
   const objectif = objectifEffectif(propre.config.objectif);
-  const { agenda, publicationsAArbitrer } = await lectureLocale(db, propre, jour);
+  const { publicationsAArbitrer } = await lectureLocale(db, propre, jour);
 
-  const lecture = await lireAgenda(db, propre, liste, agenda, deps, jour);
+  const lecture = await lireAgenda(db, propre, liste, deps, jour, maintenant);
   // Sans nom réglé, le nom de l'espace sert de nom dans l'agenda.
   const presence = mandatDuJour(
     lecture.rdv,
@@ -962,8 +953,7 @@ export async function reporterTaches(
   maintenant: Date,
 ): Promise<JourDuCockpit> {
   const liste = await perimetre(db, propre);
-  const { agenda } = await lectureLocale(db, propre, entree.jour);
-  const { rdv } = await lireAgenda(db, propre, liste, agenda, deps, entree.jour);
+  const { rdv } = await lireAgenda(db, propre, liste, deps, entree.jour, maintenant);
   const cible = prochainJourTravaille(entree.jour, rdv, prenomDuPilote(deps));
   const lot = [];
   for (const { slug, id } of entree.taches) {

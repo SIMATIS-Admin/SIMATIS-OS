@@ -16,15 +16,12 @@ import type { Instance } from '../../instances/schema.js';
 import { createInstance } from '../../instances/service.js';
 import { loadInstanceSecrets } from '../../secrets.js';
 import {
-  agendasDisponibles,
   copierFichier,
   creerDossier,
   creerEvenement,
   createDraft,
   envoyerEnDoc,
-  evenements,
   exporterDocx,
-  freeBusy,
   historique,
   lireDoc,
   mimeBrut,
@@ -646,41 +643,6 @@ describe('Gmail and Calendar', () => {
       }),
     ]);
     expect(messages[0]).not.toHaveProperty('corps');
-    const busy = await ctx(true, (c) =>
-      freeBusy(
-        c,
-        new Date('2026-10-12T00:00:00Z'),
-        new Date('2026-10-13T00:00:00Z'),
-        ['primary'],
-        google,
-      ),
-    );
-    expect(busy).toEqual([
-      { debut: new Date('2026-10-12T07:30:00Z'), fin: new Date('2026-10-12T08:30:00Z') },
-    ]);
-  });
-
-  it('reads every page of meetings, flags all-day events and keeps their Google colour', async () => {
-    const liste = await ctx(true, (c) =>
-      evenements(
-        c,
-        new Date('2026-10-12T00:00:00Z'),
-        new Date('2026-10-14T00:00:00Z'),
-        ['primary'],
-        google,
-      ),
-    );
-    expect(liste).toEqual([
-      expect.objectContaining({
-        id: 'e1',
-        journee: false,
-        participants: ['client@exemple.test'],
-        agenda: 'primary',
-        couleur: '#039be5',
-      }),
-      expect.objectContaining({ id: 'e2', titre: 'Séminaire', journee: true, couleur: null }),
-    ]);
-    expect(google.calls.filter((c) => c.url.includes('/events?'))).toHaveLength(2);
   });
 
   it('creates a meeting in the agenda, tagged with its OS id, and nothing at all in simulation', async () => {
@@ -771,16 +733,6 @@ describe('Gmail and Calendar', () => {
       expect(corps.attendees).toBeUndefined();
       expect(corps.conferenceData).toBeUndefined();
     });
-  });
-
-  it('lists every calendar the Google account can see, shared or subscribed ones included', async () => {
-    const google = fakeGoogle();
-    const agendas = await ctx(true, (c) => agendasDisponibles(c, google));
-    expect(agendas.map((a) => [a.nom, a.principal, a.role])).toEqual([
-      ['Marc', true, 'owner'],
-      ['KAIROS', false, 'reader'],
-    ]);
-    expect(agendas[1]?.id).toBe('kairos@group.calendar.google.com');
   });
 
   it('checks the authorization on sync, and reports a revoked one on the connection', async () => {

@@ -35,6 +35,11 @@ const imapPath = (dir: string, slug: string) => {
   return path.join(dir, `${slug}.imap.json`);
 };
 
+const agendaPath = (dir: string, slug: string) => {
+  checkSlug(slug);
+  return path.join(dir, `${slug}.agenda.json`);
+};
+
 export type CompteImap = {
   user: string;
   password: string;
@@ -48,6 +53,21 @@ export type CompteImap = {
 // <slug>.env: a device password may hold any character.
 export async function writeImapAccount(dir: string, slug: string, c: CompteImap): Promise<void> {
   const file = imapPath(dir, slug);
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, `${JSON.stringify(c, null, 2)}\n`, { mode: 0o600 });
+  await chmod(file, 0o600);
+}
+
+// `url` : un autre serveur que celui d'Infomaniak (essais).
+export type CompteAgenda = { identifiant: string; motDePasse: string; url?: string };
+
+// L'agenda Infomaniak de l'instance : un mot de passe d'application, pas celui des mails.
+export async function writeAgendaAccount(
+  dir: string,
+  slug: string,
+  c: CompteAgenda,
+): Promise<void> {
+  const file = agendaPath(dir, slug);
   await mkdir(dir, { recursive: true });
   await writeFile(file, `${JSON.stringify(c, null, 2)}\n`, { mode: 0o600 });
   await chmod(file, 0o600);
@@ -69,7 +89,8 @@ export async function writeGoogleAppSecret(dir: string, secret: string): Promise
 }
 
 // Reads secrets/instances/<slug>.env, plus the Google refresh token written by google:connect
-// (<slug>.google.json) as GOOGLE_REFRESH_TOKEN and the IMAP mailbox (<slug>.imap.json) as IMAP_*.
+// (<slug>.google.json) as GOOGLE_REFRESH_TOKEN, the IMAP mailbox (<slug>.imap.json) as IMAP_* and
+// the Infomaniak agenda (<slug>.agenda.json) as INFOMANIAK_AGENDA_*.
 // Without its own Google client, the instance uses the OS's one. Error messages never contain a
 // secret value.
 export async function loadInstanceSecrets(
@@ -103,6 +124,13 @@ export async function loadInstanceSecrets(
     if (c.host) secrets.IMAP_HOST = c.host;
     if (c.port) secrets.IMAP_PORT = String(c.port);
     if (c.secure === false) secrets.IMAP_SECURE = 'non';
+  }
+  const agenda = await readOptional(agendaPath(dir, slug), slug);
+  if (agenda) {
+    const c = JSON.parse(agenda) as Partial<CompteAgenda>;
+    if (c.identifiant) secrets.INFOMANIAK_AGENDA_ID = c.identifiant;
+    if (c.motDePasse) secrets.INFOMANIAK_AGENDA_MDP = c.motDePasse;
+    if (c.url) secrets.INFOMANIAK_AGENDA_URL = c.url;
   }
   if (!secrets.GOOGLE_CLIENT_ID) {
     secrets.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID_APP;

@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { fauxAgendaGoogle, oublierReleves } from '../../test/google-agenda.js';
 import { configureConnexion } from '../connexions/service.js';
 import { contacts, opportunites, taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
@@ -134,14 +135,7 @@ describe('Cockpit : tâches anciennes', () => {
     registerCockpitRoutes(app, {
       db: t.app.db,
       connexionDeps: { secretsDir, realWrites: false },
-      googleFetch: (url) =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify(
-              url.includes('oauth2') ? { access_token: 'jeton-fictif' } : { items: evenements },
-            ),
-          ),
-        ),
+      googleFetch: fauxAgendaGoogle(() => evenements),
       maintenant: () => new Date('2027-01-12T09:00:00Z'),
     });
     await app.ready();
@@ -153,6 +147,7 @@ describe('Cockpit : tâches anciennes', () => {
   });
   beforeEach(async () => {
     evenements = [];
+    await oublierReleves(t.owner.db);
     for (const i of [propre, mandat])
       await withInstance(t.owner.db, i.id, async (tx) => {
         await tx.delete(prospectionCampagnes).where(eq(prospectionCampagnes.instanceId, i.id));
@@ -170,6 +165,7 @@ describe('Cockpit : tâches anciennes', () => {
     });
     expect(await lire()).toMatchObject({ jour: JOUR, aRegarder: [] });
     evenements = [off('2027-01-12', '2027-01-15')];
+    await oublierReleves(t.owner.db);
     const tri = await lire();
     expect(tri).toMatchObject({ jour: '2027-01-15', garderPour: '2027-01-18' });
     expect(tri.aRegarder.map((x) => x.titre)).toEqual(['Rappeler le notaire fictif']);

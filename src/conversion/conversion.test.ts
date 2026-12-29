@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { fauxAgendaGoogle, oublierReleves } from '../../test/google-agenda.js';
 import { buildApp } from '../app.js';
 import { configureConnexion } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
@@ -279,41 +280,29 @@ describe('Rendez-vous and Devis', () => {
     );
     await writeGoogleAppSecret(secretsDir, 'GOCSPX-fictif');
     await writeFile(path.join(secretsDir, 'helioval.google.json'), '{"refresh_token":"r"}');
-    const fetch = (url: string) =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify(
-            url.includes('oauth2')
-              ? { access_token: 'a' }
-              : {
-                  items: [
-                    {
-                      id: 'evt-1',
-                      summary: 'Point projet',
-                      start: { dateTime: '2026-10-12T08:00:00Z' },
-                      end: { dateTime: '2026-10-12T09:00:00Z' },
-                      attendees: [
-                        { email: 'moi@example.fr', self: true },
-                        { email: contact.email.toUpperCase() },
-                      ],
-                    },
-                    {
-                      id: 'evt-creneau',
-                      summary: 'Bureau réservé',
-                      start: { dateTime: '2026-10-12T07:00:00Z' },
-                      end: { dateTime: '2026-10-12T15:00:00Z' },
-                    },
-                  ],
-                },
-          ),
-        ),
-      );
+    const fetch = fauxAgendaGoogle(() => [
+      {
+        id: 'evt-1',
+        summary: 'Point projet',
+        start: { dateTime: '2026-10-12T08:00:00Z' },
+        end: { dateTime: '2026-10-12T09:00:00Z' },
+        attendees: [
+          { email: 'moi@example.fr', self: true },
+          { email: contact.email.toUpperCase() },
+        ],
+      },
+      {
+        id: 'evt-creneau',
+        summary: 'Bureau réservé',
+        start: { dateTime: '2026-10-12T07:00:00Z' },
+        end: { dateTime: '2026-10-12T15:00:00Z' },
+      },
+    ]);
     const list = await listerRendezVous(
       t.app.db,
       instance,
-      { secretsDir, realWrites: false },
+      { secretsDir, realWrites: false, fetch },
       new Date('2026-10-09T08:00:00Z'),
-      { fetch },
     );
     expect(list.etat).toBe('ok');
     // A slot of more than two hours is a booking, not a meeting to prepare.
@@ -342,9 +331,8 @@ describe('Rendez-vous and Devis', () => {
     const again = await listerRendezVous(
       t.app.db,
       instance,
-      { secretsDir, realWrites: false },
+      { secretsDir, realWrites: false, fetch },
       new Date('2026-10-09T08:00:00Z'),
-      { fetch },
     );
     expect(again.rdv[0]?.compteRendu).toBe(true);
     expect(
@@ -363,9 +351,8 @@ describe('Rendez-vous and Devis', () => {
       listerRendezVous(
         t.app.db,
         instance,
-        { secretsDir, realWrites: false },
+        { secretsDir, realWrites: false, fetch },
         new Date('2026-10-09T08:00:00Z'),
-        { fetch },
       );
     expect((await lister()).rdv[0]).toMatchObject({
       contact: null,
@@ -403,6 +390,7 @@ describe('Rendez-vous and Devis', () => {
   });
 
   it('classe seul les événements, laisse le doute à Marc, respecte ses choix et trie en masse', async () => {
+    await oublierReleves(t.owner.db);
     const instance = await getInstanceBySlug(t.app.db, 'helioval');
     if (!instance) throw new Error('no instance');
     const evenement = (id: string, extra: Record<string, unknown>, fin = '13:00') => ({
@@ -413,36 +401,20 @@ describe('Rendez-vous and Devis', () => {
       ...extra,
     });
     const inconnu = [{ email: 'moi@example.fr', self: true }, { email: 'qui@example.test' }];
-    const fetch = (url: string) =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify(
-            url.includes('oauth2')
-              ? { access_token: 'a' }
-              : {
-                  items: [
-                    evenement('auto-serie', { attendees: inconnu, recurringEventId: 'serie' }),
-                    evenement(
-                      'auto-visio',
-                      { attendees: inconnu, hangoutLink: 'https://visio.test/x' },
-                      '12:30',
-                    ),
-                    evenement('auto-doute', { attendees: inconnu }),
-                    evenement('auto-solo', {}),
-                  ],
-                },
-          ),
-        ),
-      );
+    const fetch = fauxAgendaGoogle(() => [
+      evenement('auto-serie', { attendees: inconnu, recurringEventId: 'serie' }),
+      evenement('auto-visio', { attendees: inconnu, hangoutLink: 'https://visio.test/x' }, '12:30'),
+      evenement('auto-doute', { attendees: inconnu }),
+      evenement('auto-solo', {}),
+    ]);
     const lister = async () =>
       new Map(
         (
           await listerRendezVous(
             t.app.db,
             instance,
-            { secretsDir, realWrites: false },
+            { secretsDir, realWrites: false, fetch },
             new Date('2026-10-09T08:00:00Z'),
-            { fetch },
           )
         ).rdv.map((r) => [r.id, r]),
       );
@@ -511,37 +483,22 @@ describe('Rendez-vous and Devis', () => {
   it('propose le compte rendu Wispr Flow d’un rendez-vous passé, et le reprend d’un clic', async () => {
     const instance = await getInstanceBySlug(t.app.db, 'helioval');
     if (!instance) throw new Error('no instance');
-    const fetch = (url: string) =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify(
-            url.includes('oauth2')
-              ? { access_token: 'a' }
-              : {
-                  items: [
-                    {
-                      id: 'evt-wispr',
-                      summary: 'Point fictif Wispr',
-                      start: { dateTime: '2026-10-14T12:00:00Z' },
-                      end: { dateTime: '2026-10-14T13:00:00Z' },
-                      attendees: [
-                        { email: 'moi@example.fr', self: true },
-                        { email: 'Qui.Wispr@example.test' },
-                      ],
-                    },
-                  ],
-                },
-          ),
-        ),
-      );
+    const fetch = fauxAgendaGoogle(() => [
+      {
+        id: 'evt-wispr',
+        summary: 'Point fictif Wispr',
+        start: { dateTime: '2026-10-14T12:00:00Z' },
+        end: { dateTime: '2026-10-14T13:00:00Z' },
+        attendees: [{ email: 'moi@example.fr', self: true }, { email: 'Qui.Wispr@example.test' }],
+      },
+    ]);
     const lister = async () =>
       (
         await listerRendezVous(
           t.app.db,
           instance,
-          { secretsDir, realWrites: false },
+          { secretsDir, realWrites: false, fetch },
           new Date('2026-10-20T08:00:00Z'),
-          { fetch },
         )
       ).rdv.find((r) => r.id === 'evt-wispr');
     expect((await lister())?.reunionWispr).toBeNull();
@@ -584,43 +541,32 @@ describe('Rendez-vous and Devis', () => {
   });
 
   it('sorts a meeting as a RDV or not, links it to several records and keeps its compte rendu', async () => {
+    await oublierReleves(t.owner.db);
     const instance = await getInstanceBySlug(t.app.db, 'helioval');
     if (!instance) throw new Error('no instance');
     const guest = await t.owner.pool.query<{ email: string; id: string }>(
       "select c.id, c.email from contacts c join instances i on i.id = c.instance_id where i.slug = 'helioval' and c.email is not null limit 1",
     );
     const guestEmail = guest.rows[0]?.email.toUpperCase() ?? '';
-    const fetch = (url: string) =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify(
-            url.includes('oauth2')
-              ? { access_token: 'a' }
-              : {
-                  items: [
-                    {
-                      id: 'evt-3',
-                      summary: 'Point fictif',
-                      start: { dateTime: '2026-10-13T12:00:00Z' },
-                      end: { dateTime: '2026-10-13T13:00:00Z' },
-                      attendees: [
-                        { email: 'moi@example.fr', self: true },
-                        { email: 'Inconnu.Fictif@example.test' },
-                        { email: guestEmail },
-                      ],
-                    },
-                  ],
-                },
-          ),
-        ),
-      );
+    const fetch = fauxAgendaGoogle(() => [
+      {
+        id: 'evt-3',
+        summary: 'Point fictif',
+        start: { dateTime: '2026-10-13T12:00:00Z' },
+        end: { dateTime: '2026-10-13T13:00:00Z' },
+        attendees: [
+          { email: 'moi@example.fr', self: true },
+          { email: 'Inconnu.Fictif@example.test' },
+          { email: guestEmail },
+        ],
+      },
+    ]);
     const lister = () =>
       listerRendezVous(
         t.app.db,
         instance,
-        { secretsDir, realWrites: false },
+        { secretsDir, realWrites: false, fetch },
         new Date('2026-10-09T08:00:00Z'),
-        { fetch },
       );
     // Un invité connu du CRM, une heure, sans série : classé rendez-vous par l'OS, rien à confirmer.
     expect((await lister()).rdv[0]).toMatchObject({ id: 'evt-3', statut: 'rdv', triAuto: true });
@@ -730,13 +676,6 @@ describe('Rendez-vous and Devis', () => {
     expect((await send('GET', '/api/i/aquaterra/rendez-vous/evt-absent')).status).toBe(404);
   });
 
-  it('lists the calendars of the connected account, and none when the agenda is not connected', async () => {
-    expect((await send('GET', '/api/i/aquaterra/agendas')).body).toEqual({
-      etat: 'non_configure',
-      agendas: [],
-    });
-  });
-
   it('leaves out an agenda that cannot be read, and keeps the meetings of the others', async () => {
     const instance = await getInstanceBySlug(t.app.db, 'helioval');
     if (!instance) throw new Error('no instance');
@@ -744,34 +683,27 @@ describe('Rendez-vous and Devis', () => {
       "update connexions set reglages = $1::jsonb where kind = 'agenda' and instance_id = $2",
       [JSON.stringify({ calendriers: ['primary', 'ancien@absent.example'] }), instance.id],
     );
+    const google = fauxAgendaGoogle(() => [
+      {
+        id: 'evt-2',
+        summary: 'Visio',
+        start: { dateTime: '2026-10-12T10:00:00Z' },
+        end: { dateTime: '2026-10-12T11:00:00Z' },
+      },
+    ]);
     const fetch = (url: string) =>
-      Promise.resolve(
-        url.includes('oauth2')
-          ? new Response(JSON.stringify({ access_token: 'a' }))
-          : url.includes('ancien%40absent.example')
-            ? new Response(JSON.stringify({ error: { message: 'Not Found' } }), { status: 404 })
-            : new Response(
-                JSON.stringify({
-                  items: [
-                    {
-                      id: 'evt-2',
-                      summary: 'Visio',
-                      start: { dateTime: '2026-10-12T10:00:00Z' },
-                      end: { dateTime: '2026-10-12T11:00:00Z' },
-                    },
-                  ],
-                }),
-              ),
-      );
+      url.includes('ancien%40absent.example')
+        ? Promise.resolve(Response.json({ error: { message: 'Not Found' } }, { status: 404 }))
+        : google(url);
+    await oublierReleves(t.owner.db);
     const list = await listerRendezVous(
       t.app.db,
       instance,
-      { secretsDir, realWrites: false },
+      { secretsDir, realWrites: false, fetch },
       new Date('2026-10-09T08:00:00Z'),
-      { fetch },
     );
     expect(list.etat).toBe('ok');
-    expect(list.agendasIgnores).toEqual(['ancien@absent.example']);
+    expect(list).toHaveProperty('agendasIgnores', ['ancien@absent.example']);
     expect(list.rdv.map((r) => r.id)).toContain('evt-2');
   });
 
@@ -856,6 +788,28 @@ describe('Rendez-vous and Devis', () => {
         end: { dateTime: '2026-11-03T09:45:00.000Z' },
         extendedProperties: { private: { simatisOs: cree.id } },
       });
+    });
+
+    it('writes nothing to Google once the agenda is at Infomaniak', async () => {
+      const instance = await reel();
+      const google = fakeAgenda();
+      await writeGoogleToken(secretsDir, 'simatis', {
+        refresh_token: 'r',
+        scope: 'https://www.googleapis.com/auth/calendar.events',
+      });
+      const brancher = (fournisseur: string) =>
+        withInstance(t.app.db, instance.id, (tx) =>
+          configureConnexion(tx, { kind: 'agenda', fournisseur }),
+        );
+      await brancher('infomaniak-agenda');
+      const cree = await creerRendezVousOs(t.app.db, instance, saisie, {
+        secretsDir,
+        realWrites: true,
+        fetch: google.fetch,
+      });
+      expect(cree.google).toBe('indisponible');
+      expect(google.posts).toHaveLength(0);
+      await brancher('google-agenda');
     });
 
     it('keeps the meeting when Google refuses the copy', async () => {

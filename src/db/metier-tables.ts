@@ -1,3 +1,4 @@
+import { agendaEvenements, agendaObjets, agendas } from '../agenda/schema.js';
 import { connexions } from '../connexions/schema.js';
 import { devis, devisClauses, devisModeles, devisReglages } from '../conversion/schema.js';
 import { executions, routines } from '../routines/schema.js';
@@ -104,6 +105,9 @@ import {
 
 // Every business table, children before parents (purge order). Each new business table goes here.
 export const METIER_TABLES = [
+  agendaEvenements,
+  agendaObjets,
+  agendas,
   planReleves,
   planRetoursExternes,
   planAccesExternes,

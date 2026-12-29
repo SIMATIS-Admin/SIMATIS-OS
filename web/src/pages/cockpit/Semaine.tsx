@@ -261,8 +261,8 @@ export function Semaine({
     <div className="sem">
       {semaine.agenda === 'erreur' && (
         <p className="sem-avis" role="status">
-          L’agenda n’a pas pu être lu : les rendez-vous ne sont pas pris en compte et cette
-          proposition n’est pas enregistrée.
+          L’agenda n’a pas pu être lu : des rendez-vous peuvent manquer, et cette proposition n’est
+          pas enregistrée.
         </p>
       )}
       {semaine.agenda === 'non_configure' && !lecture && (

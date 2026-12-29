@@ -10,6 +10,8 @@ import {
   type FetchLike,
 } from '../connecteurs/google/oauth.js';
 import { MESSAGERIES } from '../connecteurs/messagerie.js';
+import { DavError, type FetchDav } from '../agenda/dav.js';
+import { SERVEUR_INFOMANIAK, verifierAgenda } from '../agenda/caldav.js';
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -18,6 +20,7 @@ import {
   loadInstanceSecrets,
   removeInstanceSecret,
   writeGoogleAppSecret,
+  writeAgendaAccount,
   writeGoogleToken,
   writeImapAccount,
   writeInstanceSecret,
@@ -123,8 +126,76 @@ export async function brancherInfomaniak(
   });
 }
 
+async function choisirAgenda(tx: Tx, fournisseur: 'google-agenda' | 'infomaniak-agenda') {
+  const [actuelle] = await tx
+    .select({ fournisseur: connexions.fournisseur, reglages: connexions.reglages })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
+  const meme = actuelle?.fournisseur === fournisseur;
+  const c = await configureConnexion(tx, {
+    kind: 'agenda',
+    fournisseur,
+    reglages: {
+      frequence: 'manuel',
+      calendriers: ['primary'],
+      tamponMin: 15,
+      ...actuelle?.reglages,
+      // Une confirmation ne vaut que pour le changement auquel elle répondait.
+      ...(meme ? {} : { passageConfirme: false }),
+    },
+  });
+  // Ce que l'on savait de l'autre agenda ne dit rien de celui-ci : il est à lire tout de suite. Et un
+  // refus passé ne dit rien du nouveau mot de passe.
+  await tx
+    .update(connexions)
+    .set({
+      derniereTentative: null,
+      derniereErreur: null,
+      ...(meme ? {} : { derniereSynchro: null }),
+    })
+    .where(eq(connexions.id, c.id));
+}
+
+// L'agenda d'Infomaniak devient celui de l'instance. Rien n'est effacé chez Google.
+export async function brancherAgendaInfomaniak(
+  db: Database,
+  instance: Instance,
+  saisie: { identifiant: string; motDePasse: string },
+  secretsDir: string,
+  { url, fetch }: { url?: string | undefined; fetch?: FetchDav | undefined } = {},
+): Promise<void> {
+  const court = saisie.identifiant.trim();
+  const compte = {
+    // « ab12345 » : le serveur le veut en majuscules.
+    identifiant: /^[a-z]{2}\d+$/.test(court) ? court.toUpperCase() : court,
+    motDePasse: saisie.motDePasse.trim(),
+    ...(url ? { url } : {}),
+  };
+  if (!compte.identifiant || !compte.motDePasse)
+    throw new BranchementRefuse('Identifiant ou mot de passe manquant.');
+  try {
+    await verifierAgenda({ url: SERVEUR_INFOMANIAK, ...compte }, fetch);
+  } catch (erreur) {
+    if (erreur instanceof DavError) throw new BranchementRefuse(erreur.message);
+    throw erreur;
+  }
+  await writeAgendaAccount(secretsDir, instance.slug, compte);
+  await withInstance(db, instance.id, (tx) => choisirAgenda(tx, 'infomaniak-agenda'));
+}
+
+export async function revenirAgendaGoogle(
+  db: Database,
+  instance: Instance,
+  secretsDir: string,
+): Promise<void> {
+  const secrets = await loadInstanceSecrets(secretsDir, instance.slug);
+  if (!secrets.GOOGLE_REFRESH_TOKEN)
+    throw new BranchementRefuse('Connectez d’abord le compte Google.');
+  await withInstance(db, instance.id, (tx) => choisirAgenda(tx, 'google-agenda'));
+}
+
 // Gmail and Agenda of the instance, once Google has granted access (CLI or web consent). An
-// Infomaniak mailbox stays the instance's messaging: Google then brings the agenda only.
+// Infomaniak mailbox or agenda stays the instance's own: Google only brings the other.
 export async function brancherGoogle(tx: Tx): Promise<void> {
   const existing = await tx
     .select({ kind: connexions.kind, fournisseur: connexions.fournisseur })
@@ -132,6 +203,7 @@ export async function brancherGoogle(tx: Tx): Promise<void> {
     .where(eq(connexions.instanceId, currentInstance));
   const fournisseur = new Map(existing.map((c) => [c.kind, c.fournisseur]));
   const infomaniak = fournisseur.get('messagerie') === 'infomaniak';
+  const agendaAilleurs = fournisseur.get('agenda') === 'infomaniak-agenda';
   if (!infomaniak && fournisseur.get('messagerie') !== 'gmail') {
     await configureConnexion(tx, {
       kind: 'messagerie',
@@ -139,12 +211,8 @@ export async function brancherGoogle(tx: Tx): Promise<void> {
       reglages: { frequence: 'manuel', historiqueMois: 12, contenu: 'extraits' },
     });
   }
-  if (fournisseur.get('agenda') !== 'google-agenda') {
-    await configureConnexion(tx, {
-      kind: 'agenda',
-      fournisseur: 'google-agenda',
-      reglages: { frequence: 'manuel', calendriers: ['primary'], tamponMin: 15 },
-    });
+  if (!agendaAilleurs && fournisseur.get('agenda') !== 'google-agenda') {
+    await choisirAgenda(tx, 'google-agenda');
   }
   await tx
     .update(connexions)
@@ -152,7 +220,7 @@ export async function brancherGoogle(tx: Tx): Promise<void> {
     .where(
       and(
         eq(connexions.instanceId, currentInstance),
-        inArray(connexions.kind, infomaniak ? ['agenda'] : ['messagerie', 'agenda']),
+        inArray(connexions.fournisseur, ['gmail', 'google-agenda']),
       ),
     );
 }

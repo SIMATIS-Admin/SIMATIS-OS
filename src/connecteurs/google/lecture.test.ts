@@ -4,7 +4,6 @@ import {
   brouillons,
   compteAgenda,
   compteGmail,
-  evenements,
   filsRecents,
   lireMessage,
   texteDuFil,
@@ -139,16 +138,8 @@ describe('Google : lectures de la routine Inbox', () => {
     ]);
   });
 
-  it('gives the link of a meeting and the agenda account', async () => {
+  it('gives the agenda account', async () => {
     const g = fakeGoogle();
-    const [e] = await evenements(
-      ctx,
-      new Date('2026-10-01'),
-      new Date('2026-10-10'),
-      ['primary'],
-      g,
-    );
-    expect(e?.lien).toBe('https://calendar.google.com/event?eid=e1');
     expect(await compteAgenda(ctx, g)).toBe('pilote@exemple.fr');
   });
 });

@@ -1107,6 +1107,13 @@
       "when": 1798483534674,
       "tag": "0157_sudden_giant_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1798488356072,
+      "tag": "0158_short_menace",
+      "breakpoints": true
     }
   ]
 }

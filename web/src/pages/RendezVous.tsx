@@ -397,10 +397,10 @@ export function RendezVous({ slug, ouvrir }: { slug: string; ouvrir?: string }) 
         Chargement des rendez-vous…
       </div>
     );
-  // Google's state goes next to the list: meetings created in the OS show whatever it says.
+  // The agenda's state goes next to the list: meetings created in the OS show whatever it says.
   const bandeau =
     data.etat === 'non_configure'
-      ? 'Agenda non branché : connectez le compte Google du mandat dans Paramètres > Connexions.'
+      ? 'Agenda non branché : connectez-le dans Paramètres > Connexions.'
       : data.etat === 'erreur'
         ? (data.erreur ?? 'Agenda illisible.')
         : null;
@@ -470,8 +470,8 @@ export function RendezVous({ slug, ouvrir }: { slug: string; ouvrir?: string }) 
         )}
         {data.agendasIgnores && data.agendasIgnores.length > 0 && (
           <p className="small muted" style={{ padding: '10px 12px 0', margin: 0 }}>
-            Agenda non lu : {data.agendasIgnores.join(', ')}. Décochez-le dans Paramètres &gt;
-            Connexions.
+            Agenda non lu : {data.agendasIgnores.join(', ')}. S’il n’existe plus, décochez-le dans
+            Paramètres &gt; Connexions.
           </p>
         )}
         {onglet === 'a_trier' && visibles.length > 0 && (
