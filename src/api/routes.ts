@@ -181,6 +181,8 @@ import {
   brancherHubspot,
   brancherInfomaniak,
   googleWebFlow,
+  retourGmailPossible,
+  revenirGmail,
 } from '../connexions/brancher.js';
 import {
   DRIVE_SCOPE,
@@ -2849,9 +2851,14 @@ export function registerApi(
     '/api/i/:slug/connexions',
     onInstance(async (i) => {
       const secrets = await loadInstanceSecrets(secretsDir, i.slug);
-      const rows = await withInstance(db, i.id, (tx) =>
-        tx.select().from(connexions).where(eq(connexions.instanceId, currentInstance)),
-      );
+      const { rows, retourGmail } = await withInstance(db, i.id, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(connexions)
+          .where(eq(connexions.instanceId, currentInstance));
+        const messagerie = rows.find((c) => c.kind === 'messagerie')?.fournisseur;
+        return { rows, retourGmail: await retourGmailPossible(tx, secrets, messagerie) };
+      });
       return {
         connexions: rows.map((c) => ({
           kind: c.kind,
@@ -2877,6 +2884,7 @@ export function registerApi(
         // Connected before Drive was asked for: the token lacks the scope until Marc reconnects.
         // Second mailbox (read only) connected for this instance.
         secondeBoite: !!secrets.GOOGLE_LECTURE2_REFRESH_TOKEN,
+        retourGmail,
         googleDriveManquant:
           !!secrets.GOOGLE_REFRESH_TOKEN && !scopeAccorde(secrets.GOOGLE_SCOPE, DRIVE_SCOPE),
         ecrituresReelles: realWrites && i.config.ecrituresReelles === true,
@@ -2926,6 +2934,21 @@ export function registerApi(
       }
       try {
         await brancherInfomaniak(db, i, parsed.data, secretsDir, imapServeur);
+      } catch (error) {
+        if (error instanceof BranchementRefuse) {
+          return reply.code(400).send({ error: error.message });
+        }
+        throw error;
+      }
+      return { ok: true };
+    }),
+  );
+
+  app.post<SlugParams>(
+    '/api/i/:slug/connexions/messagerie/gmail',
+    onInstance<SlugParams>(async (i, _request, reply) => {
+      try {
+        await revenirGmail(db, i, secretsDir);
       } catch (error) {
         if (error instanceof BranchementRefuse) {
           return reply.code(400).send({ error: error.message });
