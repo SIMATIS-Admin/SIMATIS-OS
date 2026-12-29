@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ImapFlow } from 'imapflow';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setupTestApp, type TestApp } from '../../../test/database.js';
 import { FausseBoite } from '../../../test/fausse-boite.js';
 import { BOITE, startImap, type TestImap } from '../../../test/imap.js';
@@ -243,4 +244,136 @@ describe('Passer de Gmail à Infomaniak, de bout en bout', () => {
     const { rows } = await t.owner.pool.query('select 1 from mail_messages');
     expect(rows).toHaveLength(31);
   }, 180_000);
+
+  describe('Rien ne se relie sur un relevé incomplet', () => {
+    let mails: MessageLu[] = [];
+    const etatDesMails = async () =>
+      (
+        await t.owner.pool.query<{ objet: string; n: number; seul_ici: boolean }>(
+          `select objet, count(*)::int n, bool_or(seul_ici) seul_ici from mail_messages
+           group by objet order by objet`,
+        )
+      ).rows;
+    const partout = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          ['INBOX', 'Clients', TOUS].map(async (d) => [d, await objets(d)] as const),
+        ),
+      );
+    // Quatre en réception, quatre sous un libellé, quatre archivés tout court ; tout est aussi dans
+    // « Tous les messages », sauf ce qui n'est pas importé.
+    const preparer = async (absent = -1) => {
+      await t.owner.pool.query('delete from mail_boites');
+      await imap.avec(async (c) => {
+        for (const { path: d, flags } of await c.list()) {
+          if (flags.has('\\Noselect')) continue;
+          const verrou = await c.getMailboxLock(d);
+          if (c.mailbox && c.mailbox.exists > 0) await c.messageDelete('1:*');
+          verrou.release();
+        }
+      });
+      const source = new FausseBoite();
+      source.adresse = BOITE.user;
+      source.libellesDeLaBoite = [{ cle: 'Label_1', nom: 'Clients', fond: null, encre: null }];
+      mails = Array.from({ length: 12 }, (_, n) =>
+        mail(n, {
+          cleFil: `seul-${n}`,
+          emplacements: n < 4 ? ['boite'] : [],
+          libelles: n >= 4 && n < 8 ? ['Label_1'] : [],
+        }),
+      );
+      for (const m of mails) source.recevoir(m);
+      await creerBoite(t.app.db, siege, BOITE.user);
+      await minute(source);
+      for (const [n, m] of mails.entries()) if (n !== absent) await deposer(n, m);
+      await commencerBascule(t.app.db, siege, BOITE.user, new Date(heure));
+    };
+    const deposer = async (n: number, m: MessageLu) => {
+      if (n < 8) await importer(n < 4 ? 'INBOX' : 'Clients', m);
+      await importer(TOUS, m);
+    };
+    const passage = async () => {
+      heure += MINUTE;
+      return passer(t.app.db, siege, infomaniak(), new Date(heure), { toutDeSuite: true });
+    };
+
+    // Le serveur répond non pour un seul dossier, jusqu'au retour de la fonction rendue.
+    const statutRefuse = (dossier: string) => {
+      const vrai = Reflect.get(ImapFlow.prototype, 'list');
+      const espion = vi.spyOn(ImapFlow.prototype, 'list');
+      espion.mockImplementation(async function (this: ImapFlow, options) {
+        const liste = await vrai.call(this, options);
+        for (const d of liste) if (d.path === dossier) delete d.status;
+        return liste;
+      });
+      return () => espion.mockRestore();
+    };
+    const ouvertureRefusee = (dossier: string) => {
+      const vrai = Reflect.get(ImapFlow.prototype, 'getMailboxLock');
+      const espion = vi.spyOn(ImapFlow.prototype, 'getMailboxLock');
+      espion.mockImplementation(function (this: ImapFlow, chemin, options) {
+        return chemin === dossier
+          ? Promise.reject(new Error('Refus'))
+          : vrai.call(this, chemin, options);
+      });
+      return () => espion.mockRestore();
+    };
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      ['le dossier d’un libellé ne dit pas où il en est', statutRefuse, 'Clients'],
+      ['« Tous les messages » ne dit pas où il en est', statutRefuse, TOUS],
+      ['« Tous les messages » ne s’ouvre pas', ouvertureRefusee, TOUS],
+    ])(
+      '%s',
+      async (_, refuser, dossier) => {
+        await preparer();
+        const avant = await partout();
+        const accepter = refuser(dossier);
+        let refus: string | null = null;
+        for (let i = 0; i < 4; i += 1) refus = await passage();
+        expect(refus).toBe(`Infomaniak n’ouvre pas le dossier « ${dossier} ».`);
+        expect(await boite()).toMatchObject({ basculeBilan: null, erreur: refus });
+        accepter();
+        expect(await partout()).toEqual(avant);
+        for (let i = 0; i < 4; i += 1) await minute(infomaniak());
+        expect(await boite()).toMatchObject({
+          basculeBilan: { retrouves: 12, gardes: 0, ranges: 0 },
+          erreur: null,
+        });
+        expect(await etatDesMails()).toEqual(
+          mails.map((m) => ({ objet: m.objet, n: 1, seul_ici: false })),
+        );
+        expect(await partout()).toEqual(avant);
+      },
+      120_000,
+    );
+
+    it('une fois la bascule finie, un dossier refusé ne retient plus les nouveaux mails', async () => {
+      await preparer();
+      for (let i = 0; i < 5; i += 1) await minute(infomaniak());
+      await importer('INBOX', mail(41, { messageId: '<suite@acme.example>' }));
+      statutRefuse('Clients');
+      await minute(infomaniak());
+      expect(await boiteDeReception()).toContain('Mail 41');
+    }, 120_000);
+
+    it('importé plus tard, un mail gardé seulement ici est relié, sans doublon', async () => {
+      await preparer(5);
+      for (let i = 0; i < 5; i += 1) await minute(infomaniak());
+      expect((await etatDesMails()).filter((m) => m.seul_ici).map((m) => m.objet)).toEqual([
+        'Mail 05',
+      ]);
+      await deposer(5, mails[5]!);
+      const avant = await partout();
+      for (let i = 0; i < 3; i += 1) await minute(infomaniak());
+      expect(await etatDesMails()).toEqual(
+        mails.map((m) => ({ objet: m.objet, n: 1, seul_ici: false })),
+      );
+      expect((await boite()).basculeBilan).toMatchObject({ retrouves: 12, gardes: 0 });
+      expect(await partout()).toEqual(avant);
+    }, 120_000);
+  });
 });

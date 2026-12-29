@@ -64,6 +64,25 @@ describe('Passer de Gmail à Infomaniak', () => {
     expect([avancement.value, avancement.max]).toEqual([3000, 12000]);
   });
 
+  it.each([
+    [{ sansOriginal: 0 }, null],
+    [{ sansOriginal: null }, null],
+    [{ sansOriginal: 1200 }, '1 200 mails ne sont pas encore gardés en entier.'],
+    [{ sansOriginal: 1 }, '1 mail n’est pas encore gardé en entier.'],
+    [
+      { etat: 'copie', copies: 300, total: 1000, sansOriginal: 300 } as const,
+      'La copie de Gmail n’est pas finie : 300 mails sur 1 000.',
+    ],
+  ])('avant de passer, dit ce qui n’est pas encore gardé (%o)', async (plus, attendu) => {
+    montrer({ etat: 'possible' }, plus);
+    await screen.findByText('Votre messagerie est maintenant chez Infomaniak');
+    if (attendu) {
+      expect(texte()).toContain(attendu);
+      expect(texte()).toContain('rebranchez Gmail');
+    } else expect(texte()).not.toContain('rebranchez Gmail');
+    expect(passer()).toBeTruthy();
+  });
+
   it('une autre adresse branchée : les deux sont nommées, rien à cliquer que les paramètres', async () => {
     montrer({ etat: 'autre_adresse', adresse: 'autre@exemple.example' });
     expect(await screen.findByText(/autre@exemple\.example/)).toBeTruthy();
@@ -104,7 +123,7 @@ describe('Passer de Gmail à Infomaniak', () => {
   it('en panne, dit que la recherche reprendra d’elle-même', async () => {
     montrer({ etat: 'en_cours', vus: 40 }, { erreur: 'Infomaniak ne répond pas.' });
     expect(await screen.findByText('Infomaniak ne répond pas')).toBeTruthy();
-    expect(texte()).toContain('L’OS reprendra tout seul');
+    expect(texte()).toContain('chez Infomaniak : l’OS reprendra tout seul');
   });
 
   it('se relit toutes les cinq secondes tant qu’elle dure', async () => {

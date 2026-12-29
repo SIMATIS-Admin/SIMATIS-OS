@@ -138,3 +138,31 @@ describe('boucle de sauvegarde quand le NAS est monté après le conteneur', () 
     expect(appels).toEqual(['backup', 'sleep 3600']);
   });
 });
+
+describe('durée de garde des sauvegardes', () => {
+  it('ne dépend pas des dossiers sauvegardés : un dossier de plus n’en laisse aucune à vie', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'simatis-garde-'));
+    try {
+      const journal = await fauxRestic(dir);
+      await writeFile(path.join(dir, 'pg_dump'), '#!/bin/sh\nexit 0\n');
+      await chmod(path.join(dir, 'pg_dump'), 0o755);
+      const script = (await readFile('backup/backup.sh', 'utf8')).replaceAll(
+        '/usr/local/bin/',
+        'backup/',
+      );
+      await run('sh', ['-c', script], {
+        env: {
+          PATH: `${dir}:/usr/bin:/bin`,
+          POSTGRES_PASSWORD: 'test',
+          RESTIC_REPOSITORY: '/backups/restic',
+          RESTIC_PASSWORD: 'test',
+          STATUS_DIR: path.join(dir, 'status'),
+        },
+      });
+      const oubli = (await readFile(journal, 'utf8')).split('\n').find((l) => /^forget/.test(l));
+      expect(oubli).toContain('--group-by host,tags');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -5,7 +5,7 @@ import { messageFictif } from '../../test/message-fictif.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { apparier, commencerBascule, retrouver } from './bascule.js';
+import { apparier, commencerBascule, relierTardifs, retrouver } from './bascule.js';
 import { rangerLibelles, rangerMessages, recalculer } from './copie.js';
 import { AutreBoite, boiteDe, creerBoite, passer } from './passage.js';
 import type { MessageLu, UsageDossier } from './types.js';
@@ -50,6 +50,11 @@ describe('Apparier les mails des deux boîtes', () => {
     expect(paires([ici('a', null), ici('b', null)], [la('A', null)])).toEqual({});
     expect(paires([ici('a', null)], [la('A', null, plus(2000))])).toEqual({});
     expect(paires([ici('a', null)], [la('A', '<x>')])).toEqual({});
+  });
+
+  it('sans identifiant : réclamé par deux mails, un exemplaire ne va à aucun des deux', () => {
+    const mails = [ici('a', null), ici('b', null, plus(5000))];
+    expect(paires(mails, [la('A', null, LE, plus(5000))])).toEqual({});
   });
 });
 
@@ -338,6 +343,53 @@ describe('Passer de Gmail à Infomaniak', () => {
         );
       expect((await boite()).copieFinieAt).not.toBeNull();
       expect(Object.keys(await mails()).sort()).toEqual(['g1', 'g2']);
+    });
+
+    describe('ce qui n’était qu’ici arrive plus tard chez Infomaniak', () => {
+      const relier = () => dans(async (tx) => relierTardifs(tx, (await boiteDe(tx))!, plus(HEURE)));
+
+      it('il prend sa clé, sans doublon, et l’OS a toujours raison', async () => {
+        await basculer([
+          messageFictif('g1'),
+          messageFictif('g2', { emplacements: [], libelles: ['Label_2'] }),
+          messageFictif('g3'),
+        ]);
+        await exemplaire('INBOX', 'K1', '<g1@acme.example>');
+        await lancer();
+        const avant = await boite();
+        await exemplaire('INBOX', 'K2', '<g2@acme.example>');
+        await exemplaire('INBOX', 'N1', '<neuf@acme.example>');
+        await relier();
+        expect(await mails()).toEqual({
+          g1: { cle: 'K1', seul_ici: false, a_pousser: false, a_deplacer: false },
+          g2: { cle: 'K2', seul_ici: false, a_pousser: true, a_deplacer: true },
+          g3: { cle: 'g3', seul_ici: true, a_pousser: false, a_deplacer: false },
+        });
+        // Le bilan suit, sans se montrer une seconde fois ; le repère et la file n'ont pas bougé.
+        expect(await boite()).toMatchObject({
+          basculeBilan: { retrouves: 2, gardes: 1, le: avant.basculeBilan!.le },
+          repere: avant.repere,
+          aLire: avant.aLire,
+        });
+      });
+
+      it('un logiciel qui donne le même identifiant à tous ses mails : le suivant est bien un nouveau', async () => {
+        await basculer([messageFictif('g1', { messageId: '<facture@acme.example>' })]);
+        await lancer();
+        await exemplaire('INBOX', 'K9', '<facture@acme.example>', { recuLe: plus(3 * HEURE) });
+        await relier();
+        expect(await mails()).toMatchObject({ g1: { cle: 'g1', seul_ici: true } });
+      });
+
+      it('rien à relier : rien ne change', async () => {
+        await basculer([messageFictif('g1'), messageFictif('g2')]);
+        await exemplaire('INBOX', 'K1', '<g1@acme.example>');
+        await lancer();
+        const tout = () => lignes('select * from mail_messages order by id');
+        const avant = [await tout(), await boite()];
+        await relier();
+        expect([await tout(), await boite()]).toEqual(avant);
+      });
     });
 
     it('12 000 mails en moins de cinq secondes', async () => {

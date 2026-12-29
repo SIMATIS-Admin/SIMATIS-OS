@@ -16,6 +16,7 @@ import {
   aTacheAgenda,
   brouillonPour,
   construireFile,
+  dansJours,
   dansMandats,
   POUR_TOUJOURS,
   RETARD_ANCIEN,
@@ -24,7 +25,8 @@ import {
   type Masquees,
   type SourceAction,
 } from '../aideRelance.js';
-import { dansJours, VoletRelance } from './AideRelanceVolet.js';
+import { cles, concerne, enPartance, useDeparts } from '../departs.js';
+import { VoletRelance } from './AideRelanceVolet.js';
 import { Fenetre } from './Fenetre.js';
 import { SequenceRelance } from './SequenceRelance.js';
 
@@ -72,7 +74,9 @@ export function AideRelance({ slug }: { slug: string }) {
     enRetard: TacheVue[];
     duJour: TacheVue[];
     mandats: SemaineTaches['instances'];
+    luLe: number;
   } | null>(null);
+  const departs = useDeparts();
   const [erreur, setErreur] = useState(false);
   const [nb, setNb] = useState<Nombre>(() => {
     const v = lire<Nombre>('aideRelance:nb', 10);
@@ -97,6 +101,7 @@ export function AideRelance({ slug }: { slug: string }) {
 
   const charger = useCallback(() => {
     const jour = jourIso(new Date());
+    const luLe = Date.now();
     // Les reports et les brouillons préparés enrichissent la file : leur absence ne la bloque pas.
     Promise.all([
       fetchPipeline(slug),
@@ -110,6 +115,7 @@ export function AideRelance({ slug }: { slug: string }) {
           enRetard: semaine.enRetard,
           duJour: semaine.taches,
           mandats: semaine.instances ?? [],
+          luLe,
         });
         // Les reports faits pendant la lecture priment : le serveur peut ne pas les avoir encore.
         setMasquees((deja) => ({ ...reports, ...deja }));
@@ -163,19 +169,26 @@ export function AideRelance({ slug }: { slug: string }) {
     ecrire(CLE_MANDATS, suivants);
   };
 
-  const file = useMemo(
-    () =>
-      donnees
-        ? construireFile({
-            pipeline: donnees.pipeline,
-            enRetard: donnees.enRetard,
-            duJour: donnees.duJour,
-            masquees,
-            slugCourant: slug,
-          }).filter((a) => dansMandats(a, mandatsMasques))
-        : [],
-    [donnees, masquees, mandatsMasques, slug],
-  );
+  const file = useMemo(() => {
+    if (!donnees) return [];
+    // Un mail déjà en route depuis les relances du Cockpit ne se propose pas une seconde fois. S'il
+    // est incertain non plus : sa ligne mène à la feuille qui porte l'avertissement.
+    const partent = enPartance(departs, donnees.luLe);
+    const incertains = departs.filter((d) => d.etat === 'incertain');
+    const libre = (taches: string[]) =>
+      !taches.some((c) => partent.has(c)) && !incertains.some((d) => concerne(d, taches));
+    return construireFile({
+      pipeline: donnees.pipeline,
+      enRetard: donnees.enRetard,
+      duJour: donnees.duJour,
+      masquees,
+      slugCourant: slug,
+    }).filter(
+      (a) =>
+        dansMandats(a, mandatsMasques) &&
+        libre(cles({ espace: a.instance?.slug ?? slug, tacheIds: a.tacheIds })),
+    );
+  }, [donnees, departs, masquees, mandatsMasques, slug]);
   // Actions cachées par un report (pas par « Pas pertinent ») : on les compte pour ne rien cacher
   // en silence, et on peut les remettre d'un clic.
   const reportees = useMemo(() => {

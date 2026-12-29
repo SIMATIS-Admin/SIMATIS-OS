@@ -6,7 +6,9 @@ import {
 } from './quotidienne.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import type { ConnexionDeps } from '../connexions/service.js';
+import { ConnexionAbsente, type ConnexionDeps } from '../connexions/service.js';
+import { EnvoiRefuse } from '../connecteurs/envoi-refuse.js';
+import { GoogleError } from '../connecteurs/google/oauth.js';
 import type { Database } from '../db.js';
 import { withInstance } from '../db/context.js';
 import { getInstanceBySlug } from '../instances/service.js';
@@ -456,6 +458,14 @@ export function registerProspectionRoutes(app: FastifyInstance, deps: Prospectio
           connexionDeps,
         );
       } catch (e) {
+        // Un refus net : rien n'est parti, et sa raison se lit à l'écran. Le reste laisse un doute.
+        if (e instanceof ConnexionAbsente) return reply.code(409).send({ error: e.message });
+        const net =
+          (e instanceof EnvoiRefuse && e.suite !== 'verifier') ||
+          (e instanceof GoogleError && e.status < 500 && e.status !== 408);
+        if (net) return reply.code(424).send({ error: e.message });
+        // Laissé tel quel, un délai dépassé chez Google (408) se lirait comme un refus.
+        if (e instanceof GoogleError) return reply.code(502).send({ error: e.message });
         return erreur(e, reply);
       }
     },

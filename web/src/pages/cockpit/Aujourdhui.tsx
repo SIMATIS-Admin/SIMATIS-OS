@@ -17,6 +17,7 @@ import {
   type JourCockpit,
 } from '../../api.js';
 import { texteEchecs, useBilanRoutines } from '../../bilanRoutines.js';
+import { enPartance, useDeparts } from '../../departs.js';
 import { Icon } from '../../icons.js';
 import { Fenetre } from '../Fenetre.js';
 import { adresseOnglet } from '../messages/onglets.js';
@@ -28,13 +29,12 @@ import { ConfierMission, MissionsConfiees } from './ConfierMission.js';
 import { BoutonPhrase, EnTete } from './EnTete.js';
 import { EnCours } from './EnCours.js';
 import { nomCourt } from './journee.js';
-import { aFaire, aPreparer, lots, lotsFinis, personneDe, type LigneCockpit } from './lots.js';
+import { adresseDe, aFaire, aPreparer, lots, lotsFinis, type LigneCockpit } from './lots.js';
 import { Cap, MaJournee } from './MaJournee.js';
 import { MenuPlus } from './MenuPlus.js';
 import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
 import { estCleSeance, heureLisible } from './outils.js';
 import { phrase, type Geste } from './phrase.js';
-import { RelancesGroupees } from './RelancesGroupees.js';
 import { Semaine } from './Semaine.js';
 import { useJour } from './useJour.js';
 
@@ -103,9 +103,9 @@ export function Aujourdhui({
     maintenant,
     jour,
     donnees: d,
+    luLe,
     erreur,
     erreurAction,
-    setErreurAction,
     message,
     setMessageTenu,
     attente,
@@ -121,50 +121,40 @@ export function Aujourdhui({
   // Fenêtre de la semaine : le lundi à valider, ou '' pour la semaine suivante.
   const [semaine, setSemaine] = useState<string | null>(null);
   const [mission, setMission] = useState<CandidatCockpit | null>(null);
-  const [relances, setRelances] = useState<CandidatCockpit[] | null>(null);
   const { bilan, alerte: routinesBloquees } = useBilanRoutines(slug);
 
+  // Un mail qui part n'est plus à faire ; une fois parti, le serveur le sait aussi.
+  const departs = useDeparts();
+  const partis = departs.filter((x) => x.etat === 'parti').length;
+  useEffect(() => {
+    if (partis > 0) relire().catch(() => undefined);
+  }, [partis]);
+  const partent = enPartance(departs, luLe);
+  const enPlace = (c: CandidatCockpit) => !partent.has(`${c.espace}:${c.sourceId}`);
+
   const s = d?.selection;
+  const enCours = s?.enCours && enPlace(s.enCours) ? s.enCours : null;
   const nomEspace = (espace: string) =>
     espace === slug ? 'Mon activité' : (d?.mandats.find((m) => m.slug === espace)?.nom ?? espace);
   const report = s ? dateDeReport(s.reporterAu, jour) : { quand: '', court: '' };
 
-  // Un mail répond à toutes les tâches de la personne, même ouvert depuis l'une d'elles.
-  const memePersonne = (x: CandidatCockpit) =>
-    (s?.candidats ?? []).filter(
-      (c) => c.mail === x.mail && c.espace === x.espace && personneDe(c) === personneDe(x),
-    );
-  // La tâche en cours a quitté les listes : elle suit quand même les mails de sa personne.
-  const ouvrirMails = (taches: CandidatCockpit[]) => {
-    const e = s?.enCours;
-    const oubliee =
-      e?.personne &&
-      !e.appel &&
-      taches.every((t) => t.id !== e.id) &&
-      taches.some((t) => t.espace === e.espace && t.personne === e.personne);
-    setRelances(oubliee ? [e, ...taches] : taches);
-  };
-  // Ce qui s'ouvre ici, sans passer « en cours » : l'écran le montre déjà.
-  const surPlace = (c: CandidatCockpit): (() => void) | undefined => {
-    if (c.mission) return () => setMission(c);
-    if (c.appel || c.ecrire) return () => setRelances([c]);
-    if (c.mail === 'relance' || c.mail === 'prete' || c.mail === 'attendue') {
-      const siennes = memePersonne(c);
-      return () => ouvrirMails(siennes.length > 0 ? siennes : [c]);
-    }
-    return undefined;
-  };
+  // Un mail ou un appel s'écrit sur sa page, sans passer « en cours » : elle le montre déjà.
   const lienDe = (c: CandidatCockpit) =>
-    c.genre === 'sujet' ? adresseOnglet(slug, 'inbox') : (c.ecran ?? c.fiche);
+    adresseDe(slug, c) ??
+    (c.genre === 'sujet' ? adresseOnglet(slug, 'inbox') : (c.ecran ?? c.fiche));
 
   const remise = (c: CandidatCockpit) => ({
     texte: `Remise à faire : ${c.titre}`,
     annuler: () => mettreEnCours(slug, jour, c.id),
   });
   const commencer = (c: CandidatCockpit) => {
-    const ici = surPlace(c);
-    if (ici) return ici();
-    const avant = s?.enCours;
+    if (c.mission) return setMission(c);
+    const page = adresseDe(slug, c);
+    if (page) {
+      location.hash = page;
+      return;
+    }
+    const avant = enCours;
     const depuis = location.hash;
     void agir(
       c.id,
@@ -257,16 +247,6 @@ export function Aujourdhui({
     setFenetre(null);
     relire().catch(() => undefined);
   };
-  const fermerRelances = (echecs: number) => {
-    setRelances(null);
-    setErreurAction(
-      echecs > 0 ? `${echecs} tâche${echecs > 1 ? 's' : ''} à reporter de nouveau.` : null,
-    );
-    relire()
-      .catch(() => undefined)
-      .finally(() => setTimeout(reprendreLeClavier, 0));
-  };
-
   const off = !!s?.off && travaillerQuandMeme !== jour;
   const travailler = () => {
     sessionStorage.setItem(CLE_CONGE, jour);
@@ -349,7 +329,7 @@ export function Aujourdhui({
       : []),
   ];
 
-  const candidats = s?.candidats ?? [];
+  const candidats = (s?.candidats ?? []).filter(enPlace);
   const aValider = d ? lots(candidats, d.attente, { slug, dansBoite, nomEspace }) : [];
   const finis = d ? lotsFinis(`${slug}:${jour}`, aValider) : [];
   const { priorites, plusTard } = aFaire(candidats);
@@ -363,16 +343,17 @@ export function Aujourdhui({
         priorites,
         aPreparer: preparations.reduce((n, p) => n + p.n, 0),
         faits: s.faits.length,
-        enCours: s.enCours !== null,
+        enCours: enCours !== null,
       })
     : null;
   const taches = candidats.filter((c) => c.genre === 'tache');
 
+  const ouvrirLigne = (l: LigneCockpit) => {
+    if (l.genre !== 'mails') return commencer(l);
+    location.hash = adresseDe(slug, l) ?? location.hash;
+  };
   const geste = (g: Geste) => {
-    if (g.genre === 'lot') ouvrirMails(g.lot.taches);
-    else if (g.genre === 'ligne')
-      if (g.ligne.genre === 'mails') ouvrirMails(g.ligne.taches);
-      else commencer(g.ligne);
+    if (g.genre === 'ligne') ouvrirLigne(g.ligne);
   };
 
   const carte = (c: CandidatCockpit, secondaire = false) => (
@@ -399,7 +380,7 @@ export function Aujourdhui({
         espace={nomEspace(l.espace)}
         report={report}
         attente={!!attente[l.id]}
-        onLancer={() => setRelances(l.taches)}
+        onLancer={() => ouvrirLigne(l)}
         onReporter={() => reporter(l.id, l.taches)}
       >
         {l.taches.map((c) => carte(c, true))}
@@ -470,7 +451,7 @@ export function Aujourdhui({
       titre="Vous êtes en congé aujourd'hui"
       sous={
         taches.length === 0
-          ? s?.enCours
+          ? enCours
             ? null
             : 'Rien ne vous est demandé.'
           : taches.length === 1
@@ -516,15 +497,15 @@ export function Aujourdhui({
           {erreurAction}
         </p>
       )}
-      {s?.enCours && (
+      {enCours && (
         <EnCours
-          carte={s.enCours}
-          espace={nomEspace(s.enCours.espace)}
-          occupe={!!attente[s.enCours.id]}
-          lien={lienDe(s.enCours)}
-          onReprendre={surPlace(s.enCours)}
-          onFini={() => s.enCours && finir(s.enCours)}
-          onPause={() => s.enCours && remettre(s.enCours)}
+          carte={enCours}
+          espace={nomEspace(enCours.espace)}
+          occupe={!!attente[enCours.id]}
+          lien={lienDe(enCours)}
+          onReprendre={enCours.mission ? () => setMission(enCours) : undefined}
+          onFini={() => finir(enCours)}
+          onPause={() => remettre(enCours)}
         />
       )}
 
@@ -546,7 +527,7 @@ export function Aujourdhui({
       {d && !off && (
         <div className="aj-duo">
           <div>
-            <AValider lots={aValider} finis={finis} onLot={(l) => ouvrirMails(l.taches)}>
+            <AValider lots={aValider} finis={finis}>
               {preparations.map((p) => (
                 <Preparation
                   key={p.espace}
@@ -670,9 +651,6 @@ export function Aujourdhui({
           onValide={() => void relire().catch(() => undefined)}
           onFermer={() => setSemaine(null)}
         />
-      )}
-      {relances && (
-        <RelancesGroupees slug={slug} jour={jour} taches={relances} onFermer={fermerRelances} />
       )}
       {mission && (
         <ConfierMission

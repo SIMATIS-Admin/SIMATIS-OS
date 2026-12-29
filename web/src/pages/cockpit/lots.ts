@@ -17,8 +17,8 @@ export type Lot = {
   titre: string;
   detail: string;
   minutes: number;
-  // Écran où il se traite ; null pour les relances, qui s'enchaînent ici.
-  lien: string | null;
+  // Écran où il se traite.
+  lien: string;
   taches: CandidatCockpit[];
 };
 
@@ -37,6 +37,39 @@ export type Mails = {
 export type LigneCockpit = CandidatCockpit | Mails;
 
 export const personneDe = (c: CandidatCockpit) => c.personne ?? c.id;
+
+// La page où l'on écrit : les relances prêtes, les contacts d'un espace, ou une seule tâche.
+const CONTACTS = 'contacts-';
+const adresseEnchainer = (slug: string, lot: string) => `#/${slug}/cockpit/enchainer/${lot}`;
+export function adresseDe(slug: string, l: LigneCockpit): string | null {
+  if (l.genre === 'mails')
+    return l.mail === 'relance' ? adresseEnchainer(slug, `${CONTACTS}${l.espace}`) : null;
+  const sEcrit = l.mail === 'relance' || l.mail === 'prete' || l.mail === 'attendue';
+  return sEcrit || l.appel || l.ecrire ? adresseEnchainer(slug, l.sourceId) : null;
+}
+// Un mail répond à toutes les tâches de la personne, même ouvert depuis l'une d'elles. Celle en
+// cours a quitté les listes, mais elle en fait partie.
+export function tachesDuLot(
+  lot: string,
+  { candidats, enCours }: { candidats: CandidatCockpit[]; enCours: CandidatCockpit | null },
+): CandidatCockpit[] {
+  const memePersonne = (a: CandidatCockpit, b: CandidatCockpit) =>
+    a.espace === b.espace && personneDe(a) === personneDe(b);
+  const toutes = enCours ? [enCours, ...candidats] : candidats;
+  const seule = toutes.find((c) => c.sourceId === lot);
+  if (seule)
+    return seule.mail
+      ? toutes.filter((c) => c.mail === seule.mail && memePersonne(c, seule))
+      : [seule];
+  const taches = candidats.filter((c) =>
+    lot === 'relances'
+      ? c.mail === 'prete'
+      : c.mail === 'relance' && lot === `${CONTACTS}${c.espace}`,
+  );
+  return enCours?.mail && taches.some((c) => memePersonne(c, enCours))
+    ? [enCours, ...taches]
+    : taches;
+}
 
 const compter = (taches: CandidatCockpit[]) => {
   const vues = new Set<string>();
@@ -102,7 +135,7 @@ export function lots(
       titre: `${personnes} relance${s(personnes)} à relire`,
       detail: enumerer([...new Set(pretes.map((c) => c.espace))].map(nomEspace)),
       minutes,
-      lien: null,
+      lien: adresseEnchainer(slug, 'relances'),
       taches: pretes,
     });
   }

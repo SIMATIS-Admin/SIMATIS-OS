@@ -179,7 +179,9 @@ describe('Messages', () => {
       copiee({ sansOriginal: 1200 });
       const { unmount } = render(ecran({ onglet: 'mails' }));
       fireEvent.click(await menu(/^À jour/));
-      expect(liste()).toMatch(/Les pièces jointes de 1\s200 mails restent à garder ici\./);
+      expect(liste()).toMatch(
+        /1\s200 mails restent à garder en entier, pièces jointes comprises\./,
+      );
       unmount();
       for (const sansOriginal of [0, null]) {
         copiee({ sansOriginal });

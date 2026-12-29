@@ -419,6 +419,61 @@ describe('La boîte Infomaniak dans la copie', () => {
       else expect(net(gardees.get(cle)!)).toBe(net(contenus.get(cle)!));
   });
 
+  describe('Garder les mails entiers', () => {
+    const originaux = async (cles: string[]) => {
+      const lus = new Map<string, string>();
+      await sourceInfomaniak({ instance: siege, secrets: secrets() }, t.app.db).lireOriginaux!(
+        cles,
+        (cle, octets) => Promise.resolve(void lus.set(cle, octets.toString())),
+      );
+      return lus;
+    };
+    const trois = async () => {
+      for (const [n, id] of ['un', 'deux', 'trois'].entries())
+        await imap.deposer(id === 'trois' ? 'Clients' : 'INBOX', brut(id), jour(n + 1));
+      await passe();
+      const tous = await mails();
+      return ['un', 'deux', 'trois'].map((id) => tous[id]!.cle);
+    };
+
+    it('un mail ou un dossier refusé ne retient pas les autres', async () => {
+      const [un, deux, troisieme] = await trois();
+      const mail = vi.spyOn(ImapFlow.prototype, 'fetchOne');
+      mail.mockImplementation(function () {
+        mail.mockRestore();
+        return Promise.reject(new Error('Refus'));
+      });
+      expect([...(await originaux([un!, deux!, troisieme!])).keys()]).toEqual([deux, troisieme]);
+      const vrai = Reflect.get(ImapFlow.prototype, 'getMailboxLock');
+      const dossier = vi.spyOn(ImapFlow.prototype, 'getMailboxLock');
+      dossier.mockImplementation(function (this: ImapFlow, chemin, options) {
+        return chemin === 'Clients'
+          ? Promise.reject(new Error('Refus'))
+          : vrai.call(this, chemin, options);
+      });
+      try {
+        expect([...(await originaux([troisieme!, un!])).keys()]).toEqual([un]);
+      } finally {
+        dossier.mockRestore();
+      }
+    });
+
+    it('renuméroté depuis le relevé, un dossier ne donne pas le mail d’un autre', async () => {
+      const [un, deux] = await trois();
+      const uid = (cle: string) =>
+        t.owner.pool
+          .query<{ uid: number }>('select uid from mail_exemplaires where cle = $1', [cle])
+          .then((r) => r.rows[0]!.uid);
+      const [a, b] = [await uid(un!), await uid(deux!)];
+      const poser = (cle: string, n: number | null) =>
+        t.owner.pool.query('update mail_exemplaires set uid = $2 where cle = $1', [cle, n]);
+      await poser(un!, null);
+      await poser(deux!, a);
+      await poser(un!, b);
+      expect((await originaux([un!, deux!])).size).toBe(0);
+    });
+  });
+
   describe('Reporter les rangements', () => {
     const reporter = (jusqua = new Date(H + 365 * 24 * 3_600_000), sauf: string[] = []) =>
       sourceInfomaniak({ instance: siege, secrets: secrets() }, t.app.db).pousser!(jusqua, sauf);

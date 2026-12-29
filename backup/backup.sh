@@ -46,7 +46,9 @@ if [ -d /mails ]; then
 fi
 # shellcheck disable=SC2086
 restic backup --host simatis-os --tag simatis --exclude '*.tmp' $paths || fail "restic backup"
-restic forget --host simatis-os --tag simatis --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune \
+# Par défaut, restic compte à part chaque liste de dossiers : au premier dossier ajouté, les sauvegardes
+# d'avant ne seraient plus jamais effacées.
+restic forget --host simatis-os --tag simatis --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune \
   || fail "restic forget"
 rm -rf "$DUMP_DIR" "$SECRETS_COPY" "$AUTIS_COPY"
 

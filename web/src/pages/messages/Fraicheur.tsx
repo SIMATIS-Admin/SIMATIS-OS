@@ -60,8 +60,8 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
             {etat.sansOriginal !== null && etat.sansOriginal > 0 && (
               <>
                 <br />
-                Les pièces jointes de {pluriel(etat.sansOriginal, 'mail', 'mails')} restent à garder
-                ici.
+                {pluriel(etat.sansOriginal, 'mail reste', 'mails restent')} à garder en entier,
+                pièces jointes comprises.
               </>
             )}
           </p>

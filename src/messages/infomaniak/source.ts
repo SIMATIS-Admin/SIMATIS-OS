@@ -18,12 +18,12 @@ import {
   textesDe,
   type Partie,
 } from '../mime.js';
-import { retrouver } from '../bascule.js';
+import { relierTardifs, retrouver } from '../bascule.js';
 import { boiteDe } from '../passage.js';
 import { mailDossiers, mailExemplaires, type Boite } from '../schema.js';
 import { SourceIndisponible, type EtatLu, type MessageLu, type SourceMail } from '../types.js';
 import { etatDe, type Exemplaire } from './etat.js';
-import { dateDe, relever, type Dans } from './miroir.js';
+import { cleDe, dateDe, relever, type Dans } from './miroir.js';
 import { pousser } from './pousser.js';
 
 const PAR_PAGE = 100;
@@ -203,9 +203,16 @@ export function sourceInfomaniak(
     client: ImapFlow,
     voulus: Exemplaire[],
     faire: (exemplaires: Exemplaire[]) => Promise<void>,
+    { passerLesRefus = false } = {},
   ): Promise<void> {
     for (const [chemin, liste] of Map.groupBy(voulus, (e) => e.chemin)) {
-      const verrou = await client.getMailboxLock(chemin, { readOnly: true });
+      const verrou = await client
+        .getMailboxLock(chemin, { readOnly: true })
+        .catch((erreur: unknown) => {
+          if (!passerLesRefus || !client.usable) throw erreur;
+          return null;
+        });
+      if (!verrou) continue;
       try {
         await faire(liste);
       } finally {
@@ -217,12 +224,17 @@ export function sourceInfomaniak(
   const releverUneFois = async () => {
     if (complet !== null) return complet;
     const boite = await maBoite();
-    complet = await avec((client) =>
+    const releve = await avec((client) =>
       relever(client, { boite, dans, maintenant: maintenant(), maximum, paquet }),
     );
+    const [refuse] = releve.refuses;
+    // Relier les mails sans connaître un dossier en ferait des doublons, ou les rangerait de travers.
+    if (releve.complet && refuse && boite.basculeAt)
+      throw new SourceIndisponible(`Infomaniak n’ouvre pas le dossier « ${refuse} ».`, false);
     // Avant tout le reste : sinon, les mails déjà copiés de Gmail passeraient pour nouveaux.
-    if (complet && boite.basculeAt) await dans((tx) => retrouver(tx, boite, maintenant()));
-    return complet;
+    if (releve.complet && !refuse)
+      await dans((tx) => (boite.basculeAt ? retrouver : relierTardifs)(tx, boite, maintenant()));
+    return (complet = releve.complet);
   };
 
   return {
@@ -399,16 +411,28 @@ export function sourceInfomaniak(
       );
       if (voulus.length > 0)
         await avec((client) =>
-          parDossier(client, voulus, async (liste) => {
-            for (const e of liste) {
-              const m = await client.fetchOne(
-                String(e.uid),
-                { uid: true, source: true },
-                { uid: true },
-              );
-              if (m && m.source) await garder(e.cle, m.source);
-            }
-          }),
+          parDossier(
+            client,
+            voulus,
+            async (liste) => {
+              for (const e of liste) {
+                const m = await client
+                  .fetchOne(
+                    String(e.uid),
+                    { uid: true, source: true, envelope: true, size: true },
+                    { uid: true },
+                  )
+                  .catch((erreur: unknown) => {
+                    // Refusé, celui-là seulement : les autres se gardent quand même.
+                    if (!client.usable) throw erreur;
+                    return false as const;
+                  });
+                // Le dossier a pu être renuméroté depuis le relevé : ce serait le mail d'un autre.
+                if (m && m.source && cleDe(m) === e.cle) await garder(e.cle, m.source);
+              }
+            },
+            { passerLesRefus: true },
+          ),
         );
     },
   };
