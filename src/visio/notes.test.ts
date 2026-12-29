@@ -196,6 +196,13 @@ describe('Le volet d’une visio', () => {
     expect((await entrees())[0]!.brouillon).toBe('Rappeler jeudi matin.');
   });
 
+  it('ne dit pas « à écrire » d’une entrée que Marc a déjà réglée', async () => {
+    expect(await quitter('quitte')).toEqual({ aRediger: true });
+    await tx((x) => x.update(sujets).set({ statut: 'traite' }).where(isNotNull(sujets.id)));
+    expect(await quitter('quitte')).toEqual({ aRediger: false });
+    expect(await entrees()).toHaveLength(1);
+  });
+
   it('ne reprend pas un texte que Marc a retouché dans l’Inbox', async () => {
     await noter('retouche', { notes: 'Une note.' });
     await quitter('retouche');

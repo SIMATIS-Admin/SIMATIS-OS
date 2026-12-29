@@ -160,7 +160,11 @@ export async function quitterVisio(
     .update(sujets)
     .set({ brouillon: garde?.notes ?? null, updatedAt: new Date() })
     .where(and(entreeIntacte(eventId, null), eq(sujets.id, depot.id)));
-  return { aRediger: true };
+  const [entree] = await tx
+    .select({ statut: sujets.statut })
+    .from(sujets)
+    .where(and(eq(sujets.instanceId, currentInstance), eq(sujets.id, depot.id)));
+  return { aRediger: entree?.statut === 'a_traiter' };
 }
 
 export async function revenirEnVisio(tx: Tx, eventId: string): Promise<void> {

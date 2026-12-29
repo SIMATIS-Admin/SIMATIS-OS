@@ -629,6 +629,27 @@ describe('Gestes sur l’agenda', () => {
         ]);
       });
 
+      it('retient que l’accord pour enregistrer a été demandé, avec ou sans fiche client', async () => {
+        const ACCORD = 'Avec votre accord, j’enregistrerai notre échange.';
+        const accords = () =>
+          tx((x) => x.select().from(rendezVous)).then((l) => l.map((r) => r.accordDemande));
+        const { jeton } = await inviter();
+        await g.prevenir(siege, jeton, mail());
+        expect(await accords()).toEqual([false]);
+        await g.annuler(siege, jeton);
+        const { jeton: deux } = await inviter();
+        await g.prevenir(siege, deux, mail({ texte: ACCORD }));
+        expect(await accords()).toEqual([true]);
+        await g.annuler(siege, deux);
+        const inconnu = { adresse: 'zoe@inconnue.example', nom: null };
+        const { jeton: trois } = await creer({ invites: [inconnu], lienVisio: SALLE });
+        expect(await accords()).toEqual([]);
+        await g.prevenir(siege, trois, mail({ texte: ACCORD }));
+        expect(await accords()).toEqual([true]);
+        await g.annuler(siege, trois);
+        expect(await accords()).toEqual([]);
+      });
+
       it('signature supprimée ou boîte débranchée : dit, le rendez-vous reste, et un second essai part', async () => {
         const { jeton } = await inviter();
         const inconnue = '00000000-0000-4000-9000-000000000001';
