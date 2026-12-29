@@ -32,7 +32,7 @@ import { Cloture } from './Pipeline.js';
 import { ACTIVITES } from './taches/commun.js';
 import { EditionTache } from './taches/Edition.js';
 import { OutilsConnexes, referencesLiees } from './commercial/OutilsConnexes.js';
-import { estSimulation } from './Taches.js';
+import { estSimulation } from './taches/useActivites.js';
 
 // Pipedrive-like detail page: summary and editable details on the left, note / activity composer
 // and the record's timeline on the right; a deal adds its stage bar and Won / Lost buttons.

@@ -1536,6 +1536,12 @@ export type AgendaOs = {
   suivi: boolean;
   genre: 'simple' | 'salle' | 'feries';
   erreur: string | null;
+  // Relié par un lien : le site d'où il vient.
+  site?: string | null;
+  // Relié, mais la personne n'a pas encore donné l'accès.
+  attente?: boolean;
+  // Il se retire de l'OS ; les autres se masquent.
+  supprimable?: boolean;
 };
 export type FournisseurAgenda = 'google' | 'infomaniak';
 export type AgendasReponse = {

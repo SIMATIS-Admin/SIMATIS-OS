@@ -121,7 +121,6 @@ const titres = () => [...document.querySelectorAll('td.tb-nom b')].map((b) => b.
 
 async function liste() {
   render(<Taches slug="simatis" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Tableau' }));
   await screen.findByText('Appeler Romain Arpin');
 }
 
@@ -185,11 +184,6 @@ describe('Tâches screen', () => {
     fireEvent.change(screen.getByLabelText('Du'), { target: { value: '2026-11-02' } });
     fireEvent.change(screen.getByLabelText('Au'), { target: { value: '2026-11-20' } });
     await waitFor(() => expect(calls.at(-1)?.url).toContain('du=2026-11-02&au=2026-11-20'));
-  });
-
-  it('hides the week bar in the table, which has its own periods', async () => {
-    await liste();
-    expect(screen.queryByRole('button', { name: 'Semaine suivante' })).toBeNull();
   });
 
   it('marks a task done from its checkbox', async () => {
@@ -270,7 +264,6 @@ describe('Tâches screen', () => {
       }),
     );
     render(<Taches slug="simatis" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Tableau' }));
     await screen.findByText('Envoyer la plaquette');
     expect(titres()).not.toContain('Appeler Romain Arpin');
     expect(screen.getByLabelText<HTMLInputElement>('Mandat A').checked).toBe(false);
@@ -493,211 +486,6 @@ describe('Tâches screen', () => {
       titre: 'Rappeler',
       contactId: 'c1',
       opportuniteId: 'o1',
-    });
-  });
-
-  describe('calendar and tasks', () => {
-    const dt = (id: string) => ({
-      types: ['application/x-simatis-tache'],
-      getData: () => id,
-      setData: () => undefined,
-    });
-    const creneau = (jour: string, ligne: number) =>
-      document.querySelector(`[data-jour="${jour}"][data-ligne="${ligne}"]`) as HTMLElement;
-    const bande = (jour: string) =>
-      document.querySelector(`[data-journee="${jour}"]`) as HTMLElement;
-    const jourTaches = (jour: string) =>
-      document.querySelector(`[data-taches-jour="${jour}"]`) as HTMLElement;
-    const grille = () => document.querySelector('.gr') as HTMLElement;
-    const patch = () => calls.find((c) => c.method === 'PATCH');
-    const semaineAffichee = async () => {
-      render(<Taches slug="simatis" />);
-      await screen.findByText('Appeler Romain Arpin');
-    };
-
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2026-10-14T10:00:00Z'));
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    it('puts the meetings on the calendar and the tasks by day beside it', async () => {
-      await semaineAffichee();
-      expect(calls[0]?.url).toBe('/api/i/simatis/taches?du=2026-10-12&au=2026-10-18');
-      expect(screen.getByText('Semaine 42 · 12 – 18 octobre 2026')).toBeTruthy();
-      // Meetings: Google events (linked to Rendez-vous) and the CRM's timed meeting.
-      const dejeuner = within(creneau('2026-10-15', 14)).getByText('Déjeuner Fonderie');
-      expect(dejeuner.closest('a')?.getAttribute('href')).toBe('#/simatis/rendez-vous/ouvrir/g1');
-      // Un bloc d'organisation s'affiche atténué ; un rendez-vous reste en valeur.
-      expect(dejeuner.closest('a')?.classList.contains('gr-orga')).toBe(true);
-      expect(within(creneau('2026-10-15', 16)).getByText('Point mensuel')).toBeTruthy();
-      expect(within(bande('2026-10-16')).getByText('Salon fictif')).toBeTruthy();
-      // A slot of more than two hours frames the day, without being a meeting to open.
-      const plage = within(grille()).getByTitle(/^Créneau 09:00 – 17:00/);
-      expect(plage.closest('a')).toBeNull();
-      // Tasks never sit on the hour grid: they are in their day, beside it.
-      expect(within(grille()).queryByText('Appeler Romain Arpin')).toBeNull();
-      expect(within(jourTaches('2026-10-13')).getByText('Appeler Romain Arpin')).toBeTruthy();
-      const mercredi = jourTaches('2026-10-14');
-      expect(within(mercredi).getByText('Aujourd’hui')).toBeTruthy();
-      expect(within(mercredi).getByText('Envoyer la plaquette')).toBeTruthy();
-      const panneau = screen.getByRole('complementary', { name: 'Tâches' });
-      expect(within(panneau).queryByText('Point mensuel')).toBeNull();
-    });
-
-    it('defines a slot of more than two hours as a rendez-vous, from the grid or the list', async () => {
-      const definir = async () => {
-        const avant = calls.filter((c) => c.url.includes('/taches?')).length;
-        const fenetre = await screen.findByRole('dialog', { name: 'Bureau réservé' });
-        fireEvent.click(within(fenetre).getByRole('button', { name: 'Définir comme RDV' }));
-        await waitFor(() =>
-          expect(calls.filter((c) => c.url.includes('/taches?')).length).toBe(avant + 1),
-        );
-        expect(screen.queryByRole('dialog')).toBeNull();
-      };
-      await semaineAffichee();
-      fireEvent.click(within(grille()).getByRole('button', { name: /Bureau réservé/ }));
-      await definir();
-      const tri = calls.filter(
-        (c) => c.method === 'PATCH' && c.url === '/api/i/simatis/rendez-vous/g3',
-      );
-      expect(tri.map((c) => c.body)).toEqual([{ statut: 'rdv' }]);
-      // The meetings are read right after, which saves the new one's title and times.
-      const ordre = calls.map((c) => `${c.method} ${c.url}`);
-      expect(ordre.indexOf('GET /api/i/simatis/rendez-vous')).toBeGreaterThan(
-        ordre.indexOf('PATCH /api/i/simatis/rendez-vous/g3'),
-      );
-
-      fireEvent.click(screen.getByRole('button', { name: 'Liste' }));
-      const vendredi = await screen.findByRole('region', { name: 'Vendredi 16 octobre' });
-      fireEvent.click(within(vendredi).getByRole('button', { name: /Bureau réservé/ }));
-      await definir();
-    });
-
-    it('changes week with the buttons and the keyboard arrows', async () => {
-      await semaineAffichee();
-      fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }));
-      await waitFor(() => expect(calls.at(-1)?.url).toContain('du=2026-10-19&au=2026-10-25'));
-      fireEvent.keyDown(window, { key: 'ArrowLeft' });
-      await waitFor(() => expect(calls.at(-1)?.url).toContain('du=2026-10-12'));
-      fireEvent.keyDown(window, { key: 'ArrowLeft' });
-      await waitFor(() => expect(calls.at(-1)?.url).toContain('du=2026-10-05'));
-      fireEvent.click(screen.getByRole('button', { name: 'Cette semaine' }));
-      await waitFor(() => expect(calls.at(-1)?.url).toContain('du=2026-10-12'));
-    });
-
-    it('ticks a task done from its line', async () => {
-      await semaineAffichee();
-      fireEvent.click(screen.getByLabelText('Marquer faite : Envoyer la plaquette'));
-      await waitFor(() => expect(patch()).toBeTruthy());
-      expect(patch()).toMatchObject({ url: '/api/i/simatis/taches/t2', body: { fait: true } });
-    });
-
-    it('moves a task to another day, keeping its time', async () => {
-      await semaineAffichee();
-      fireEvent.dragOver(jourTaches('2026-10-16'), { dataTransfer: dt('t2') });
-      fireEvent.drop(jourTaches('2026-10-16'), { dataTransfer: dt('t2') });
-      await waitFor(() => expect(patch()).toBeTruthy());
-      expect(patch()).toMatchObject({
-        url: '/api/i/simatis/taches/t2',
-        body: { echeance: '2026-10-16T09:00:00.000Z' },
-      });
-    });
-
-    it('pushes a task back one week when dropped on the next-week button', async () => {
-      await semaineAffichee();
-      fireEvent.drop(screen.getByRole('button', { name: 'Semaine suivante' }), {
-        dataTransfer: dt('t1'),
-      });
-      await waitFor(() => expect(patch()).toBeTruthy());
-      expect(patch()?.body).toEqual({ echeance: '2026-10-20T08:00:00.000Z' });
-    });
-
-    it('times a meeting dropped on a slot, but only changes the day of a task', async () => {
-      await semaineAffichee();
-      fireEvent.drop(creneau('2026-10-16', 14), { dataTransfer: dt('t6') });
-      await waitFor(() => expect(patch()).toBeTruthy());
-      expect(patch()?.body).toEqual({ echeance: '2026-10-16T12:00:00.000Z', avecHeure: true });
-
-      calls = [];
-      fireEvent.drop(creneau('2026-10-16', 14), { dataTransfer: dt('t2') });
-      await waitFor(() => expect(patch()).toBeTruthy());
-      expect(patch()?.body).toEqual({ echeance: '2026-10-16T09:00:00.000Z' });
-
-      calls = [];
-      fireEvent.drop(bande('2026-10-15'), { dataTransfer: dt('t6') });
-      await waitFor(() => expect(patch()).toBeTruthy());
-      expect(patch()?.body).toEqual({ avecHeure: false });
-    });
-
-    it('lists overdue tasks first, oldest first, and reschedules them to today', async () => {
-      await semaineAffichee();
-      const retard = screen.getByRole('region', { name: 'En retard' });
-      const ligne = within(retard).getByText('Relancer Fonderie').closest('li') as HTMLElement;
-      expect(within(ligne).getByText('il y a 6 j')).toBeTruthy();
-      fireEvent.click(within(ligne).getByRole('button', { name: 'Aujourd’hui' }));
-      await waitFor(() => expect(patch()).toBeTruthy());
-      expect(patch()).toMatchObject({
-        url: '/api/i/simatis/taches/t4',
-        body: { echeance: '2026-10-14T08:00:00.000Z' },
-      });
-    });
-
-    it('reschedules all overdue tasks after confirmation, and folds them', async () => {
-      const confirm = vi.fn(() => true);
-      vi.stubGlobal('confirm', confirm);
-      await semaineAffichee();
-      fireEvent.click(screen.getByRole('button', { name: 'Tout reporter à aujourd’hui' }));
-      expect(confirm).toHaveBeenCalled();
-      await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1));
-      fireEvent.click(screen.getByRole('button', { name: 'En retard (1)' }));
-      expect(screen.queryByText('Relancer Fonderie')).toBeNull();
-    });
-
-    it('explains when a move was only simulated in HubSpot', async () => {
-      patchReponse = { simulation: true, message: 'Simulation : rien n’a été écrit dans HubSpot.' };
-      await semaineAffichee();
-      fireEvent.drop(jourTaches('2026-10-16'), { dataTransfer: dt('t1') });
-      expect(await screen.findByText(/Simulation : rien n’a été écrit/)).toBeTruthy();
-    });
-
-    it('shows one day at a time in the Day view, opened from a day of the week', async () => {
-      await semaineAffichee();
-      fireEvent.click(screen.getByRole('button', { name: 'Jeu 15' }));
-      expect(await screen.findByText('Jeudi 15 octobre 2026 · Semaine 42')).toBeTruthy();
-      expect(within(creneau('2026-10-15', 16)).getByText('Point mensuel')).toBeTruthy();
-      fireEvent.keyDown(window, { key: 'ArrowLeft' });
-      expect(await screen.findByText('Mercredi 14 octobre 2026 · Semaine 42')).toBeTruthy();
-      expect(screen.queryByText('Point mensuel')).toBeNull();
-      expect(within(jourTaches('2026-10-14')).getByText('Envoyer la plaquette')).toBeTruthy();
-      // Tuesday's open call is overdue on Wednesday.
-      const retard = screen.getByRole('region', { name: 'En retard' });
-      expect(within(retard).getByText('Appeler Romain Arpin')).toBeTruthy();
-    });
-
-    it('lists the week day by day, meetings with their hours beside the tasks', async () => {
-      await semaineAffichee();
-      fireEvent.click(screen.getByRole('button', { name: 'Liste' }));
-      const jeudi = await screen.findByRole('region', { name: 'Jeudi 15 octobre' });
-      expect(within(jeudi).getByText('14:00 – 15:00')).toBeTruthy();
-      expect(within(jeudi).getByText('Lyon')).toBeTruthy();
-      expect(within(jeudi).getByRole('link', { name: 'Préparer' }).getAttribute('href')).toBe(
-        '#/simatis/rendez-vous/ouvrir/g1',
-      );
-      expect(within(jeudi).getByText('Point mensuel')).toBeTruthy();
-      expect(within(jeudi).getByText('Aucune tâche')).toBeTruthy();
-      const vendredi = screen.getByRole('region', { name: 'Vendredi 16 octobre' });
-      expect(within(vendredi).getByTitle('Journée entière').textContent).toBe('Salon fictif');
-      expect(
-        within(vendredi).getByRole('button', { name: '09:00–17:00 Bureau réservé' }),
-      ).toBeTruthy();
-      expect(within(vendredi).getByText('Aucun rendez-vous')).toBeTruthy();
-      const mardi = screen.getByRole('region', { name: 'Mardi 13 octobre' });
-      expect(within(mardi).getByText('Appeler Romain Arpin')).toBeTruthy();
-      // An empty weekend is left out.
-      expect(screen.queryByRole('region', { name: 'Samedi 17 octobre' })).toBeNull();
     });
   });
 });

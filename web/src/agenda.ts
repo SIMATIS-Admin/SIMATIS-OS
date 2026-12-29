@@ -1,0 +1,132 @@
+import { request, type AgendaOs, type AgendasReponse } from './api.js';
+
+// L'écran Agenda (src/agenda). Mêmes formes que côté serveur.
+export type Reponse = 'oui' | 'non' | 'peut_etre' | 'attente';
+export type EvenementVu = {
+  id: string;
+  agendaId: string | null;
+  // Les autres agendas affichés où figure le même rendez-vous.
+  aussi: string[];
+  titre: string;
+  client: { nom: string; fond: string | null } | null;
+  motif: string | null;
+  // Instants ISO ; pour une journée entière, des dates, la fin étant exclue.
+  debut: string;
+  fin: string;
+  journee: boolean;
+  lieu: string | null;
+  lienVisio: string | null;
+  serie: boolean;
+  // Du temps bloqué pour travailler.
+  reserve: boolean;
+  statut: 'rdv' | 'a_trier' | 'ignore' | null;
+  maReponse: Reponse | null;
+  invites: { total: number; oui: number; non: number } | null;
+  modifiable: boolean;
+  organise: boolean;
+  version: string;
+};
+type Ref = { id: string; nom: string };
+export type Rythme = 'semaine' | 'quinzaine' | 'mois';
+export type Repetition = { rythme: Rythme; jusquau: string | null };
+export type FicheEvenement = EvenementVu & {
+  agenda: Pick<AgendaOs, 'id' | 'nom' | 'sorte' | 'fournisseur'> | null;
+  rdvId: string;
+  description: string | null;
+  organisateur: { adresse: string; nom: string | null } | null;
+  participants: { adresse: string; nom: string | null; reponse: Reponse; contact: Ref | null }[];
+  repetition: Repetition | null;
+  rappelMin: number | null;
+  occupe: boolean;
+  lien: string | null;
+  liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
+  compteRendu: boolean;
+};
+export type SaisieEvenement = {
+  titre: string;
+  description: string | null;
+  lieu: string | null;
+  debut: string;
+  fin: string;
+  journee: boolean;
+  repetition: Repetition | null;
+  invites: { adresse: string; nom: string | null }[];
+  rappelMin: number | null;
+  occupe: boolean;
+  lienVisio: string | null;
+};
+export type Portee = 'une' | 'tout';
+// `suiteDe` : le geste précédent, quand la question « Prévenir » attend encore sa réponse.
+type Vu = { version: string; portee: Portee; suiteDe?: string };
+export type ResultatGeste = {
+  id: string | null;
+  jeton: string;
+  // Ceux à qui un mail peut l'annoncer ; null quand il n'y a rien à annoncer.
+  prevenir: string[] | null;
+  // Rien n'est parti chez le fournisseur.
+  dansLOs: boolean;
+};
+export type PeriodeAgenda = { agendas: AgendaOs[]; evenements: EvenementVu[] } & (
+  | { etat: 'non_configure' }
+  | { etat: 'ok'; releveLe: string; erreur?: string }
+  | { etat: 'erreur'; releveLe: string | null; erreur: string }
+);
+
+const inst = (slug: string, reste: string) => `/api/i/${encodeURIComponent(slug)}/${reste}`;
+const envoi = (method: 'POST' | 'PATCH' | 'DELETE', corps: object = {}): RequestInit => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(corps),
+});
+const evenement = (slug: string, id: string) =>
+  inst(slug, `agenda/evenements/${encodeURIComponent(id)}`);
+const agenda = (slug: string, id: string) => inst(slug, `agendas/${encodeURIComponent(id)}`);
+
+export const fetchPeriode = (slug: string, du: string, au: string) =>
+  request<PeriodeAgenda>(inst(slug, `agenda?du=${du}&au=${au}`));
+export const fetchEvenement = (slug: string, id: string) =>
+  request<FicheEvenement>(evenement(slug, id));
+export const creerEvenement = (
+  slug: string,
+  demande: { id: string; agendaId?: string; saisie: SaisieEvenement },
+) => request<ResultatGeste>(inst(slug, 'agenda/evenements'), envoi('POST', demande));
+export const modifierEvenement = (
+  slug: string,
+  id: string,
+  demande: Vu & { saisie: Partial<SaisieEvenement> },
+) => request<ResultatGeste>(evenement(slug, id), envoi('PATCH', demande));
+export const supprimerEvenement = (slug: string, id: string, demande: Vu) =>
+  request<ResultatGeste>(evenement(slug, id), envoi('DELETE', demande));
+export const annulerGesteAgenda = (slug: string, jeton: string) =>
+  request<object>(inst(slug, `agenda/gestes/${jeton}/annuler`), envoi('POST'));
+export const prevenirInvites = (slug: string, jeton: string) =>
+  request<{ id: string; envoyerLe: string }>(
+    inst(slug, `agenda/gestes/${jeton}/prevenir`),
+    envoi('POST'),
+  );
+
+export type NouvelAgenda =
+  | { identifiant: string }
+  | { lien: string; nom?: string }
+  | { genre: 'simple' | 'salle'; nom: string; couleur?: string }
+  | { genre: 'feries'; alsaceMoselle: boolean };
+export const ajouterAgenda = (slug: string, demande: NouvelAgenda) =>
+  request<AgendasReponse & { id?: string }>(inst(slug, 'agendas'), envoi('POST', demande));
+export const reglerAgenda = (
+  slug: string,
+  id: string,
+  choix: { affiche?: boolean; nom?: string; couleur?: string },
+) => request<AgendasReponse>(agenda(slug, id), envoi('PATCH', choix));
+export const retirerAgenda = (slug: string, id: string) =>
+  request<AgendasReponse>(agenda(slug, id), envoi('DELETE'));
+export const remettreAgenda = (slug: string, id: string) =>
+  request<AgendasReponse>(`${agenda(slug, id)}/retour`, envoi('POST'));
+
+// `crypto.randomUUID` manque quand l'OS est servi en http.
+export function nouvelId(): string {
+  const o = crypto.getRandomValues(new Uint8Array(16));
+  o[6] = (o[6]! & 0x0f) | 0x40;
+  o[8] = (o[8]! & 0x3f) | 0x80;
+  const hex = [...o].map((n) => n.toString(16).padStart(2, '0')).join('');
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}

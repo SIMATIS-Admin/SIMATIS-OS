@@ -247,7 +247,7 @@ function NouveauRdv({ slug, onFermer }: { slug: string; onFermer: () => void }) 
   return (
     <Fenetre
       titre="Nouveau rendez-vous"
-      sousTitre="Créé dans l’OS : il n’apparaît pas dans Google Agenda."
+      sousTitre="Créé dans l’OS : votre agenda en ligne ne le montre pas."
       onFermer={onFermer}
       pied={
         <>
