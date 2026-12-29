@@ -4,6 +4,7 @@ import {
   heure,
   imagesDistantes,
   interlocuteur,
+  laisseDepuis,
   quandCourt,
   quandLong,
   teinteLibelle,
@@ -29,6 +30,7 @@ const ligne = (plus: Partial<LigneMail>): LigneMail => ({
   spam: false,
   corbeille: false,
   attente: null,
+  brouillonLe: null,
   aCreer: null,
   pieces: false,
   libelles: [],
@@ -73,6 +75,13 @@ describe('Dates', () => {
     expect(long(new Date(2026, 11, 27, 9, 12))).toBe('hier à 9 h 12');
     expect(long(new Date(2026, 11, 3, 9))).toBe('3 décembre à 9 h');
     expect(long(new Date(2025, 10, 3, 9))).toBe('3 novembre 2025 à 9 h');
+  });
+  it('signale un brouillon laissé plus de trois jours', () => {
+    const laisse = (jour: number) =>
+      laisseDepuis(new Date(2026, 11, jour, 18).toISOString(), maintenant);
+    expect(laisse(25)).toBeNull();
+    expect(laisse(24)).toBe('Laissé depuis 4 jours');
+    expect(laisse(1)).toBe('Laissé depuis 27 jours');
   });
 });
 

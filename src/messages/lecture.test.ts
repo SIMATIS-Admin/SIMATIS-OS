@@ -128,6 +128,22 @@ describe('Lecture des mails', () => {
       expect([vue, (await tous(vue)).toSorted()]).toEqual([vue, attendu]);
   });
 
+  it('dit de quand date un brouillon, même sous un échange plus récent', async () => {
+    const fil = { cleFil: 'fil-brouillon', objet: 'à finir' };
+    const [avant, apres] = [new Date('2026-11-20T09:00:00Z'), new Date('2026-11-24T09:00:00Z')];
+    await ranger([
+      messageFictif('b1', { ...fil, de: moi, emplacements: ['brouillons'], recuLe: avant }),
+      messageFictif('b2', { ...fil, recuLe: apres }),
+      messageFictif('b3', { objet: 'sans brouillon' }),
+    ]);
+    const { lignes } = await dans((tx) =>
+      pageMails(tx, { vue: 'tous', filtre: 'tous' }, MAINTENANT),
+    );
+    const le = (objet: string) => lignes.find((l) => l.objet === objet)?.brouillonLe;
+    expect(le('à finir')).toBe(avant.toISOString());
+    expect(le('sans brouillon')).toBeNull();
+  });
+
   it('met devant ce qui attend une réponse, trente jours au plus', async () => {
     await ranger([
       messageFictif('récent', { objet: '29 jours', recuLe: ilYA(29) }),
@@ -266,6 +282,7 @@ describe('Lecture des mails', () => {
       spam: false,
       corbeille: false,
       attente: null,
+      brouillonLe: null,
       aCreer: null,
       pieces: false,
       libelles: libelles.map((l) => l.id),

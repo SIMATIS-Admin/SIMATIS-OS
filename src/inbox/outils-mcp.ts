@@ -16,7 +16,7 @@ import {
   type Annuaire,
 } from './lecture.js';
 import { cleDejaDansUnAutreEspace } from './cle-unique.js';
-import { deposerMail } from './dans-mails.js';
+import { boiteLisible, deposerMail } from './dans-mails.js';
 import { garderContenu, lecteurDeFil } from './contenu.js';
 import { deposerSujet } from './depot.js';
 import { creneauxDefinisRdv, evenementsClos, sansRendezVousClos } from './rdv-clos.js';
@@ -44,7 +44,7 @@ const execution = z.uuid().optional().describe("Identifiant de l'exécution de r
 registerTool({
   name: 'deposer_sujet',
   description:
-    "Dépose un sujet important à traiter dans l'Inbox (mail à répondre, devis, diagnostic, compte rendu, brouillon non envoyé, autre). La clé identifie le sujet pour toujours : si elle existe déjà, même traitée, rien n'est créé et la réponse est « existant ». La réponse « ignore » est normale, ce n'est pas une erreur : le rendez-vous a été écarté ou son compte rendu est déjà enregistré dans l'OS, ou un autre espace du pilote (Mon activité ou un mandat) a déjà un sujet pour cette clé. Ne rien déposer d'autre pour lui. « ou: mails » : le pilote voit déjà ce mail dans sa boîte, sans entrée d'Inbox ; avec « cree », prépare quand même la réponse, avec la même clé.",
+    "Dépose un sujet important à traiter dans l'Inbox (mail à répondre, devis, diagnostic, compte rendu, brouillon non envoyé, autre). La clé identifie le sujet pour toujours : si elle existe déjà, même traitée, rien n'est créé et la réponse est « existant ». La réponse « ignore » est normale, ce n'est pas une erreur : le brouillon se voit déjà dans Mails, le rendez-vous a été écarté ou son compte rendu est déjà enregistré dans l'OS, ou un autre espace du pilote (Mon activité ou un mandat) a déjà un sujet pour cette clé. Ne rien déposer d'autre pour lui. « ou: mails » : le pilote voit déjà ce mail dans sa boîte, sans entrée d'Inbox ; avec « cree », prépare quand même la réponse, avec la même clé.",
   input: z.object({
     type: z.enum([
       'mail_a_repondre',
@@ -89,6 +89,8 @@ registerTool({
     // Mails montre déjà ce mail dans « À répondre » : la réponse à préparer ira dans sa conversation.
     const dansMails = input.type === 'mail_a_repondre' ? await deposerMail(tx, input.cle) : null;
     if (dansMails) return { statut: dansMails, ou: 'mails' as const };
+    if (input.type === 'brouillon_non_envoye' && (await boiteLisible(tx)))
+      return { statut: 'ignore' as const, raison: 'se voit dans Mails, Brouillons' };
     // Même clé déjà vue dans un autre espace du pilote : une seule entrée pour tous.
     if (await cleDejaDansUnAutreEspace(deps.db, instance, 'routine', input.cle))
       return { statut: 'ignore' as const, raison: 'déjà dans l’Inbox d’un autre espace' };

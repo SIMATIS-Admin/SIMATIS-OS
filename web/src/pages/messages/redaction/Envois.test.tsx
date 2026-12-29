@@ -304,4 +304,31 @@ describe('Écrire depuis les Mails', () => {
     await passer(0);
     expect(screen.getByRole('alert').textContent).toContain('ne s’ouvre pas');
   });
+
+  it('dans Brouillons, dit depuis quand un mail commencé attend', async () => {
+    const ilYA = (jours: number) => new Date(Date.now() - jours * 86_400_000).toISOString();
+    vi.mocked(fetchRedactions).mockResolvedValue([
+      redactionMail({ id: 'v', objet: 'Ancien', modifieLe: ilYA(6) }),
+      redactionMail({ id: 'n', objet: 'Récent', modifieLe: ilYA(1) }),
+      redactionMail({
+        id: 'p',
+        objet: 'Programmé',
+        modifieLe: ilYA(9),
+        etat: 'a_envoyer',
+        envoyerLe: ilYA(-3),
+      }),
+    ]);
+    vi.mocked(fetchPageMails).mockResolvedValue({
+      revenues: [],
+      aRepondre: [],
+      lignes: [ligneMail('g', { objet: 'De Gmail', brouillonLe: ilYA(5) })],
+      suite: null,
+    });
+    await ouvrir({ vue: 'brouillons' });
+    const ligne = (objet: string) => screen.getByText(objet).closest('li')!;
+    expect(ligne('Ancien').textContent).toContain('Laissé depuis 6 jours');
+    expect(ligne('De Gmail').textContent).toContain('Laissé depuis 5 jours');
+    expect(ligne('Récent').textContent).not.toContain('Laissé');
+    expect(ligne('Programmé').textContent).not.toContain('Laissé');
+  });
 });

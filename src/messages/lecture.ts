@@ -45,6 +45,8 @@ export type LigneMail = {
   corbeille: boolean;
   // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
   attente: string | null;
+  // De quand date le brouillon qu'elle contient.
+  brouillonLe: string | null;
   // L'heure qu'un client a confirmée, tant que le rendez-vous n'est pas dans l'agenda.
   aCreer: string | null;
   pieces: boolean;
@@ -180,6 +182,11 @@ const colonnesLigne = {
   corbeille: mailConversations.corbeille,
   attente: mailConversations.attenteJusqua,
   pieces: mailConversations.pieces,
+  // Noms écrits en clair : dans une requête à une table, drizzle retire celui de la table.
+  brouillonAt: sql<string | Date | null>`case when ${mailConversations.brouillon} then (
+    select max(m.recu_le) from mail_messages m
+    where m.conversation_id = mail_conversations.id
+      and 'brouillons' = any(m.emplacements) and not 'corbeille' = any(m.emplacements)) end`,
 };
 
 async function lireLignes(
@@ -224,8 +231,9 @@ async function lireLignes(
     const c = confirmees.get(id);
     return c && !c.evenement ? c.debut.toISOString() : null;
   };
-  return lignes.map(({ dernierAt, nonLus, attente, aRepondre, ...l }) => ({
+  return lignes.map(({ dernierAt, nonLus, attente, aRepondre, brouillonAt, ...l }) => ({
     ...l,
+    brouillonLe: brouillonAt && new Date(brouillonAt).toISOString(),
     aCreer: aRepondre ? aCreer(l.id) : null,
     dernierLe: dernierAt.toISOString(),
     attente: attente?.toISOString() ?? null,

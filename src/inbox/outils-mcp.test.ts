@@ -136,6 +136,16 @@ describe('Inbox : outils MCP', () => {
     });
     const { rows } = await t.owner.pool.query('select id from sujets where source_id = $1', [cle]);
     expect(rows).toEqual([]);
+    // Un brouillon oublié se voit dans Mails, à sa date.
+    const brouillon = (n: number) => sujet(`brouillon:${n}`, { type: 'brouillon_non_envoye' });
+    expect((await call('deposer_sujet', brouillon(1), perso)).json()).toEqual({
+      statut: 'ignore',
+      raison: 'se voit dans Mails, Brouillons',
+    });
+    await t.owner.pool.query("update mail_boites set releve_at = now() - interval '2 days'");
+    expect((await call('deposer_sujet', brouillon(2), perso)).json()).toMatchObject({
+      statut: 'cree',
+    });
     await t.owner.pool.query('delete from mail_boites');
   });
 

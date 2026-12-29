@@ -17,6 +17,17 @@ import { clos } from './service.js';
 
 type Conversation = typeof mailConversations.$inferSelect;
 
+// La boîte branchée, si l'espace en a une copie à jour : Marc y voit ses mails et ses brouillons.
+export async function boiteLisible(tx: Tx, maintenant = new Date()) {
+  const boite = await copieUtilisable(tx, maintenant);
+  if (!boite) return null;
+  const [branchee] = await tx
+    .select({ fournisseur: connexions.fournisseur })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
+  return branchee?.fournisseur === boite.fournisseur ? boite : null;
+}
+
 // La conversation de cette clé, si l'espace a une copie à jour et si elle attend une réponse.
 export async function conversationARepondre(
   tx: Tx,
@@ -25,13 +36,7 @@ export async function conversationARepondre(
 ): Promise<Conversation | null> {
   const fil = /^gmail:(.+)$/.exec(cle)?.[1];
   if (!fil) return null;
-  const boite = await copieUtilisable(tx, maintenant);
-  if (!boite) return null;
-  const [branchee] = await tx
-    .select({ fournisseur: connexions.fournisseur })
-    .from(connexions)
-    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'messagerie')));
-  if (branchee?.fournisseur !== boite.fournisseur) return null;
+  if (!(await boiteLisible(tx, maintenant))) return null;
   const [conversation] = await tx
     .select()
     .from(mailConversations)

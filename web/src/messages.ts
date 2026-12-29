@@ -29,6 +29,8 @@ export type LigneMail = {
   corbeille: boolean;
   // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
   attente: string | null;
+  // De quand date le brouillon qu'elle contient.
+  brouillonLe: string | null;
   // L'heure qu'un client a confirmée, tant que le rendez-vous n'est pas dans l'agenda.
   aCreer: string | null;
   pieces: boolean;

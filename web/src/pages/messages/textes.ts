@@ -101,3 +101,11 @@ export function taille(octets: number): string {
   const [valeur, unite] = ko < 1024 ? [Math.round(ko), 'Ko'] : [ko / 1024, 'Mo'];
   return `${valeur.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}${ESPACE}${unite}`;
 }
+
+const JOURS_LAISSE = 3;
+const minuit = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+// Un brouillon qu'on a pu oublier.
+export function laisseDepuis(iso: string, maintenant = new Date()): string | null {
+  const jours = Math.round((minuit(maintenant) - minuit(new Date(iso))) / 86_400_000);
+  return jours > JOURS_LAISSE ? `Laissé depuis ${pluriel(jours, 'jour', 'jours')}` : null;
+}
