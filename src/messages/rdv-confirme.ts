@@ -33,7 +33,11 @@ export type MailLu = {
   html: string | null;
 };
 type Confirmation = { message: MailLu; adresse: string; debut: Date };
-export type Confirmee = Confirmation & { evenement: LigneEvenement | null };
+// `evenement` : à cette heure-là, avec elle ; `autres` : ses autres rendez-vous, de cette semaine-là.
+export type Confirmee = Confirmation & {
+  evenement: LigneEvenement | null;
+  autres: LigneEvenement[];
+};
 
 const JOUR = 86_400_000;
 const UNE_HEURE = 3_600_000;
@@ -96,15 +100,15 @@ export async function confirmees(
     .orderBy(asc(e.debut));
   return new Map(
     lues.flatMap(({ id, ...c }) => {
-      const ecart = (l: LigneEvenement) => Math.abs(l.debut.getTime() - c.debut.getTime());
-      const [evenement = null] = evenements
+      const avecElle = evenements
         .map((l) => l.e)
-        .filter((l) => [l.organisateur, ...l.invites.map((i) => i.adresse)].includes(c.adresse))
-        // Marc a pu préférer une autre heure ; un rendez-vous pris avant ce mail est une autre affaire.
-        .filter((l) => ecart(l) === 0 || (l.createdAt > c.message.recuLe && ecart(l) <= 7 * JOUR))
-        .sort((x, y) => ecart(x) - ecart(y));
+        .filter((l) => [l.organisateur, ...l.invites.map((i) => i.adresse)].includes(c.adresse));
+      const alheure = (l: LigneEvenement) => l.debut.getTime() === c.debut.getTime();
+      const evenement = avecElle.find(alheure) ?? null;
+      const autres = avecElle.filter((l) => !alheure(l));
       // Elle l'a organisé elle-même : son invitation a son propre bandeau.
-      return evenement?.organisateur === c.adresse ? [] : [[id, { ...c, evenement }] as const];
+      if (evenement?.organisateur === c.adresse) return [];
+      return [[id, { ...c, evenement, autres }] as const];
     }),
   );
 }
@@ -148,10 +152,16 @@ export async function confirmeesDe(
 export async function vueConfirmee(
   tx: Tx,
   c: Confirmee,
-  // Ce que Marc a écrit depuis : ce qui est parti, ce qui part.
-  { partis, enRoute }: { partis: string[]; enRoute: string[] },
-): Promise<RdvConfirme> {
-  const { evenement: e, debut } = c;
+  // Ce que Marc a écrit depuis : ce qui est parti, ce qui part. `close` : il n'y a plus à proposer.
+  { partis, enRoute, close }: { partis: string[]; enRoute: string[]; close: boolean },
+): Promise<RdvConfirme | null> {
+  const contient = (textes: string[], lien: string | null) =>
+    lien !== null && textes.some((x) => x.includes(lien));
+  const { debut } = c;
+  // Marc a pu préférer une autre heure : le lien qu'il a envoyé dit laquelle.
+  const e =
+    c.evenement ?? c.autres.find((l) => contient([...partis, ...enRoute], l.lienVisio)) ?? null;
+  if (!e && close) return null;
   const [gens] = (await decrireInvites(tx, [c.adresse])).gens;
   const fin = new Date(debut.getTime() + UNE_HEURE);
   const pris = e ? null : await prisDe(tx, { debut, fin });
@@ -172,8 +182,6 @@ export async function vueConfirmee(
             ),
           )
           .limit(1);
-  const lien = e?.lienVisio;
-  const dans = (textes: string[]) => Boolean(lien) && textes.some((x) => x.includes(lien!));
   return {
     debut: debut.toISOString(),
     qui: gens?.prenom ?? gens?.nom ?? c.message.de?.nom ?? c.adresse,
@@ -181,8 +189,12 @@ export async function vueConfirmee(
     libre: lu !== undefined,
     cree: e && {
       debut: e.debut.toISOString(),
-      visio: Boolean(lien),
-      lien: dans(partis) ? 'envoye' : dans(enRoute) ? 'part' : 'non',
+      visio: Boolean(e.lienVisio),
+      lien: contient(partis, e.lienVisio)
+        ? 'envoye'
+        : contient(enRoute, e.lienVisio)
+          ? 'part'
+          : 'non',
     },
   };
 }

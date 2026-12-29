@@ -195,15 +195,18 @@ describe('Une heure confirmée dans une conversation', () => {
     expect(await vue()).toMatchObject({ cree: { ...cree, lien: 'envoye' } });
   });
 
-  it('créée à une autre heure : c’est elle qui se dit ; un rendez-vous plus ancien ne compte pas', async () => {
+  it('créée à une autre heure : le lien envoyé la désigne, pas un autre rendez-vous avec elle', async () => {
     await ranger(recu('m1', 'Jeudi à 10 h me convient.'));
     const onze = { debut: new Date('2027-01-07T10:00:00Z'), fin: new Date('2027-01-07T11:00:00Z') };
-    await poser({ ...avecElle, ...onze, createdAt: new Date('2026-12-01T09:00:00Z') });
+    // Copié après son mail, comme tout l'agenda le jour où il change de fournisseur.
+    await poser({ ...avecElle, ...onze, createdAt: new Date('2027-01-04T16:00:00Z') });
     expect(await vue()).toMatchObject({ cree: null });
-    await t.owner.db.update(agendaEvenements).set({ createdAt: new Date('2027-01-04T16:00:00Z') });
-    expect(await vue()).toMatchObject({ cree: { debut: '2027-01-07T10:00:00.000Z' } });
+    expect(await aCreer()).toBe(JEUDI);
+    await ranger(envoye('m2', `Plutôt 11 h : ${SALLE}`, '2027-01-04T18:00:00Z'));
+    const cree = { debut: '2027-01-07T10:00:00.000Z', lien: 'envoye' };
+    expect(await vue()).toMatchObject({ cree });
     await t.owner.db.update(agendaEvenements).set({ supprimeLe: MAINTENANT });
-    expect(await vue()).toMatchObject({ cree: null });
+    expect(await vue()).toBeNull();
   });
 
   it('c’est elle qui a envoyé l’invitation : son bandeau suffit', async () => {

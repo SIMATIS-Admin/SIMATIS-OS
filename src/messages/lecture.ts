@@ -430,22 +430,22 @@ export async function conversation(
   const confirmee = (await confirmees(tx, new Map([[id, ecrits]]), maintenant)).get(id);
   // Marc a répondu autre chose, ou dit qu'il n'y avait rien à répondre.
   const close =
-    ecrits.at(-1)?.deMoi ||
-    (boite.sansReponseAt && boite.sansReponseAt >= new Date(ligne.dernierLe));
-  const confirme =
-    confirmee && (confirmee.evenement || !close)
-      ? await vueConfirmee(tx, confirmee, {
-          partis: [
-            ...ecrits
-              .filter((m) => m.deMoi && m.recuLe >= confirmee.message.recuLe)
-              .map((m) => `${m.texte ?? ''} ${m.html ?? ''}`),
-            ...redactions.filter((r) => r.etat === 'envoye').map((r) => r.corps),
-          ],
-          enRoute: redactions
-            .filter((r) => r.etat === 'a_envoyer' || r.etat === 'envoi')
-            .map((r) => r.corps),
-        })
-      : null;
+    ecrits.at(-1)?.deMoi === true ||
+    (boite.sansReponseAt !== null && boite.sansReponseAt >= new Date(ligne.dernierLe));
+  const confirme = confirmee
+    ? await vueConfirmee(tx, confirmee, {
+        close,
+        partis: [
+          ...ecrits
+            .filter((m) => m.deMoi && m.recuLe >= confirmee.message.recuLe)
+            .map((m) => `${m.texte ?? ''} ${m.html ?? ''}`),
+          ...redactions.filter((r) => r.etat === 'envoye').map((r) => r.corps),
+        ],
+        enRoute: redactions
+          .filter((r) => r.etat === 'a_envoyer' || r.etat === 'envoi')
+          .map((r) => r.corps),
+      })
+    : null;
   return {
     ligne,
     messages: vus.map((m) => ({
