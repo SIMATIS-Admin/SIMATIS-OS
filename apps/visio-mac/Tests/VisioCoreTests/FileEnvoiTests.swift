@@ -162,4 +162,38 @@ actor FauxOsEnregistrement: ServeurEnregistrement {
         #expect(await file.enAttente() == 1)
         #expect(await serveur.sessions.count <= 2)
     }
+
+    @Test func ouvreTouteDeSuiteLaSessionDUnRendezVous() async throws {
+        let serveur = FauxOsEnregistrement()
+        let file = try FileEnvoi(dossier: dossier, serveur: serveur)
+        let id = try await file.nouvelEnregistrement(rendezVousId: "rdv")
+        #expect(await file.sessionOuverte(id) == "s1")
+        #expect(await file.sessionOuverte(id) == "s1")
+        try await file.ajouter(id, fichier: try morceau("a"), piste: .moi, rang: 0, debutMs: 0)
+        try await file.terminer(id)
+        #expect(await file.vider() == true)
+        #expect(await serveur.recus == ["s1/moi/0/a", "s1/fin"])
+        #expect(await file.sessionOuverte(id) == nil)
+    }
+
+    @Test func unEnregistrementLibreAttendDuSonAvantDExisterDansLOS() async throws {
+        let serveur = FauxOsEnregistrement()
+        let file = try FileEnvoi(dossier: dossier, serveur: serveur)
+        let id = try await file.nouvelEnregistrement(rendezVousId: nil)
+        #expect(await file.sessionOuverte(id) == nil)
+        #expect(await serveur.sessions.isEmpty)
+        try await file.ajouter(id, fichier: try morceau("a"), piste: .moi, rang: 0, debutMs: 0)
+        _ = await file.vider()
+        #expect(await file.sessionOuverte(id) == "s1")
+    }
+
+    @Test func sansReseauLaSessionSOuvrePlusTard() async throws {
+        let serveur = FauxOsEnregistrement()
+        await serveur.regler(joignable: false)
+        let file = try FileEnvoi(dossier: dossier, serveur: serveur)
+        let id = try await file.nouvelEnregistrement(rendezVousId: "rdv")
+        #expect(await file.sessionOuverte(id) == nil)
+        await serveur.regler(joignable: true)
+        #expect(await file.sessionOuverte(id) == "s1")
+    }
 }

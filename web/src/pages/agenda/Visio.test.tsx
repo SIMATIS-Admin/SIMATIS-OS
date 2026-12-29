@@ -282,6 +282,14 @@ it('un Autis qui ne se pilote pas d’ici s’arrête depuis la barre de menus',
   expect(screen.getByText(/dans la barre de menus/)).toBeTruthy();
 });
 
+it('pendant l’arrêt, il ne renvoie pas à la barre de menus', async () => {
+  // Autis finit d'envoyer le son : il ne donne plus signe.
+  direct = { ...DIRECT, pilotable: false, commande: 'arreter' };
+  await afficher();
+  expect(screen.getByText('Arrêt…')).toBeTruthy();
+  expect(screen.queryByText(/dans la barre de menus/)).toBeNull();
+});
+
 it('quitter sans enregistrement laisse le compte rendu à écrire, et se reprend', async () => {
   vi.setSystemTime(new Date('2027-01-06T09:58:00Z'));
   await afficher('#/simatis/agenda');

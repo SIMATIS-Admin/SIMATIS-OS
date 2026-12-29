@@ -16,6 +16,8 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private var plan = PlanMorceaux(dureeMs: 30_000)
     private var fichiers: [Piste: FichierMorceau] = [:]
     private var minuteur: DispatchSourceTimer?
+    // Lu et écrit sur `file` seulement.
+    private var enPause = false
     // Rangements dans la file, enchaînés pour garder l'ordre ; lu et écrit sur `file` seulement.
     private var rangement: Task<Void, Never>?
     private let eveil = ResteEveille()
@@ -56,6 +58,7 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         sessionId = id
         plan = PlanMorceaux(dureeMs: 30_000)
         fichiers = [:]
+        file.sync { enPause = false }
         jauge.demarrer()
 
         let config = SCStreamConfiguration()
@@ -82,6 +85,23 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         t.setEventHandler { [weak self] in self?.faireTourner() }
         t.resume()
         minuteur = t
+    }
+
+    // La capture reste ouverte, ce qu'elle reçoit n'est pas gardé. Ce qui a été dit avant part tout de suite.
+    func pause() {
+        file.async {
+            self.faireTourner()
+            self.enPause = true
+        }
+    }
+
+    func reprendre() {
+        file.async { self.enPause = false }
+    }
+
+    func sessionOuverte() async -> String? {
+        guard let id = sessionId else { return nil }
+        return await envois.sessionOuverte(id)
     }
 
     func arreter() async {
@@ -161,8 +181,9 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         default: return
         }
         guard tampon.isValid, let pcm = Self.versPCM(tampon) else { return }
-        jauge.noter(pcm, piste: piste)
         if piste == .moi { surMicro?(pcm) }
+        guard !enPause else { return }
+        jauge.noter(pcm, piste: piste)
         let morceau: FichierMorceau
         if let existant = fichiers[piste] {
             morceau = existant

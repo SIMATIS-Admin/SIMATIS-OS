@@ -143,11 +143,11 @@ struct VueAppli: View {
                 }
                 .foregroundStyle(AutisIdentite.danger)
             }
-            if modele.enregistre, let debut = modele.debut {
+            if modele.enregistre, let chrono = modele.chrono {
                 TimelineView(.periodic(from: .now, by: 1)) { contexte in
-                    Label(contexte.date.timeIntervalSince(debut).dureeAutis, systemImage: "record.circle.fill")
-                        .font(AutisIdentite.detail.monospacedDigit()).foregroundStyle(AutisIdentite.danger)
-                        .accessibilityLabel("Enregistrement de visio en cours")
+                    Label(chrono.secondes(contexte.date).dureeAutis, systemImage: chrono.enPause ? "pause.circle.fill" : "record.circle.fill")
+                        .font(AutisIdentite.detail.monospacedDigit()).foregroundStyle(chrono.enPause ? AutisIdentite.secondaire : AutisIdentite.danger)
+                        .accessibilityLabel(chrono.enPause ? "Enregistrement de visio en pause" : "Enregistrement de visio en cours")
                 }
             }
         }
@@ -158,7 +158,7 @@ struct VueAppli: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(modele.enregistre ? "Enregistrement en cours" : "Nouvel enregistrement")
+                    Text(modele.enPause ? "Enregistrement en pause" : modele.enregistre ? "Enregistrement en cours" : "Nouvel enregistrement")
                         .font(.title3.weight(.semibold))
                     Text(modele.enregistre ? (modele.enCours ?? "Enregistrement libre") : consigne)
                         .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
@@ -168,6 +168,12 @@ struct VueAppli: View {
             }
             if modele.enregistre {
                 NiveauxVisio(jauge: modele.jauge)
+                Button { modele.enPause ? modele.reprendre() : modele.pause() } label: {
+                    Label(modele.enPause ? "Reprendre l’enregistrement" : "Mettre en pause",
+                          systemImage: modele.enPause ? "play.fill" : "pause.fill")
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                }
+                .buttonStyle(BoutonAutis()).disabled(modele.occupe)
                 Button { modele.arreter() } label: {
                     HStack(spacing: 8) {
                         if modele.occupe { ProgressView().controlSize(.small) }

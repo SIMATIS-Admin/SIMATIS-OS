@@ -88,7 +88,7 @@ export function Autis({
             {bouton('Arrêter l’enregistrement', 'stop', 'arreter')}
           </>
         ) : (
-          <small>Pour l’arrêter : Autis, dans la barre de menus.</small>
+          attente !== 'arreter' && <small>Pour l’arrêter : Autis, dans la barre de menus.</small>
         )}
         <small role="status">{attente && EN_ATTENTE[attente]}</small>
         {erreur && <small role="alert">{erreur}</small>}

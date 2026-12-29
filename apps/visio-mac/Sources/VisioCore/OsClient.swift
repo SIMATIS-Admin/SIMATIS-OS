@@ -91,6 +91,22 @@ public struct OsClient: Sendable {
         _ = try await envoyer(r)
     }
 
+    // Dit où en est l'enregistrement, et rapporte ce que Marc a demandé depuis l'OS.
+    public func donnerSigne(sessionId: String, enPause: Bool, secondes: Int) async throws -> CommandeAutis? {
+        struct Reponse: Decodable {
+            let statut: String
+            let commande: String?
+        }
+        var r = URLRequest(url: url("sessions/\(sessionId)/signe"))
+        r.httpMethod = "POST"
+        r.timeoutInterval = 10
+        r.setValue("application/json", forHTTPHeaderField: "content-type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["enPause": enPause, "secondes": secondes])
+        let reponse = try JSONDecoder().decode(Reponse.self, from: await envoyer(r))
+        guard reponse.statut == "en_cours" else { return nil }
+        return reponse.commande.flatMap(CommandeAutis.init(rawValue:))
+    }
+
     public func clore(sessionId: String) async throws {
         var r = URLRequest(url: url("sessions/\(sessionId)/fin"))
         r.httpMethod = "POST"
