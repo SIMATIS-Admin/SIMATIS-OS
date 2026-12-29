@@ -5,9 +5,7 @@ import {
   demarrerGoogle,
   demarrerGoogleLecture,
   enregistrerSecretGoogle,
-  fetchAgendas,
   fetchConnexions,
-  type AgendasReponse,
   saveReglages,
   saveReglagesCrm,
   syncConnexion,
@@ -19,6 +17,8 @@ import {
 } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { Tip } from '../widgets.js';
+import { AgendaConnexion, ChoixAgenda } from './AgendaConnexion.js';
+import { depuis, Verrou } from './communs.js';
 
 const FREQUENCES = [
   ['3h', 'Toutes les 3 heures'],
@@ -41,29 +41,20 @@ const KINDS = [
   ['agenda', 'Agenda'],
 ] as const;
 
-const NOMS: Record<string, string> = { hubspot: 'HubSpot', infomaniak: 'Infomaniak' };
-
-const depuis = (iso: string | null) => {
-  if (!iso) return 'jamais';
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-  if (minutes < 1) return "à l'instant";
-  if (minutes < 60) return `il y a ${minutes} min`;
-  const heures = Math.round(minutes / 60);
-  return heures < 24 ? `il y a ${heures} h` : `il y a ${Math.round(heures / 24)} j`;
+const NOMS: Record<string, string> = {
+  hubspot: 'HubSpot',
+  infomaniak: 'Infomaniak',
+  'google-agenda': 'Google Agenda',
+  'infomaniak-agenda': 'Agenda Infomaniak',
 };
+
+const AGENDAS = ['google-agenda', 'infomaniak-agenda'];
 
 function Etat({ c }: { c: ConnexionInfo | undefined }) {
   if (!c || c.etat === 'non_configuree') return <span className="badge amber">Non configuré</span>;
   if (c.etat === 'erreur') return <span className="badge red">Erreur</span>;
   return <span className="badge green">Connecté</span>;
 }
-
-const Verrou = ({ children }: { children: string }) => (
-  <p className="small muted verrou">
-    <Icon name="lock" />
-    {children}
-  </p>
-);
 
 function BrancherHubspot({ slug, onDone }: { slug: string; onDone: () => void }) {
   const [token, setToken] = useState('');
@@ -646,125 +637,6 @@ function TesterLecture({ slug }: { slug: string }) {
   );
 }
 
-function Agenda({ slug, c, onChange }: { slug: string; c: ConnexionInfo; onChange: () => void }) {
-  const { save, error } = useSave(slug, 'agenda', onChange);
-  const r = c.reglages as { calendriers?: string[]; tamponMin?: number };
-  // The agendas read are chosen here; at least one stays chosen.
-  const [choisis, setChoisis] = useState<string[]>(r.calendriers ?? ['primary']);
-  const [disponibles, setDisponibles] = useState<AgendasReponse | null>(null);
-  const [identifiant, setIdentifiant] = useState('');
-  useEffect(() => {
-    fetchAgendas(slug).then(setDisponibles, () =>
-      setDisponibles({ etat: 'erreur', erreur: 'Liste des agendas indisponible', agendas: [] }),
-    );
-  }, [slug]);
-  const enregistrer = (suivants: string[]) => {
-    setChoisis(suivants);
-    void save({ calendriers: suivants });
-  };
-  const basculer = (id: string, coche: boolean) => {
-    const suivants = coche ? [...choisis, id] : choisis.filter((x) => x !== id);
-    if (suivants.length > 0) enregistrer(suivants);
-  };
-  const ajouter = () => {
-    const id = identifiant.trim();
-    setIdentifiant('');
-    if (id && !choisis.includes(id)) enregistrer([...choisis, id]);
-  };
-  return (
-    <div className="panel-b">
-      <div className="grid g2">
-        <div className="field">
-          <span>
-            Agendas lus{' '}
-            <Tip text="Tous les agendas auxquels ce compte Google a accès. Cochez ceux dont les rendez-vous doivent apparaître." />
-          </span>
-          {disponibles === null ? (
-            <p className="small muted">Chargement des agendas…</p>
-          ) : disponibles.etat === 'ok' && disponibles.agendas.length > 0 ? (
-            <ul className="checks">
-              {disponibles.agendas.map((a) => (
-                <li key={a.id}>
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={choisis.includes(a.id)}
-                      onChange={(e) => basculer(a.id, e.target.checked)}
-                    />
-                    <span>
-                      <b>{a.nom}</b>
-                      {a.principal ? ' (principal)' : ''}
-                      <small className="muted">
-                        {' '}
-                        · {a.role === 'reader' ? 'lecture' : 'accès complet'}
-                      </small>
-                    </span>
-                  </label>
-                </li>
-              ))}
-              {choisis
-                .filter((id) => !disponibles.agendas.some((a) => a.id === id))
-                .map((id) => (
-                  <li key={id}>
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked
-                        onChange={(e) => basculer(id, e.target.checked)}
-                      />
-                      <span>
-                        <b>{id}</b>
-                        <small className="muted"> · introuvable : à décocher</small>
-                      </span>
-                    </label>
-                  </li>
-                ))}
-            </ul>
-          ) : (
-            <p className="small muted">
-              {disponibles.etat === 'ok'
-                ? 'Aucun agenda visible pour ce compte.'
-                : disponibles.etat === 'erreur'
-                  ? disponibles.erreur
-                  : 'Agenda non branché.'}
-            </p>
-          )}
-          <div className="row" style={{ gap: 8, marginTop: 8 }}>
-            <input
-              className="input"
-              placeholder="Identifiant d'un autre agenda"
-              aria-label="Identifiant d'un autre agenda"
-              value={identifiant}
-              onChange={(e) => setIdentifiant(e.target.value)}
-            />
-            <button className="btn sm" disabled={!identifiant.trim()} onClick={ajouter}>
-              Ajouter
-            </button>
-          </div>
-          <p className="small muted">
-            Un agenda absent de la liste : ouvrez-le dans Google Agenda, puis collez son identifiant
-            ici.
-          </p>
-        </div>
-        <label className="field">
-          <span>Marge autour des rendez-vous</span>
-          <select
-            className="input"
-            value={r.tamponMin ?? 15}
-            onChange={(e) => void save({ tamponMin: Number(e.target.value) })}
-          >
-            <option value={0}>Aucune</option>
-            <option value={15}>15 minutes</option>
-            <option value={30}>30 minutes</option>
-          </select>
-        </label>
-      </div>
-      <Verrou>L'OS ne lit que les plages occupées, pour proposer des créneaux libres.</Verrou>
-      {error && <p className="small muted">{error}</p>}
-    </div>
-  );
-}
-
 function ChoixMessagerie({
   slug,
   clientDisponible,
@@ -884,25 +756,32 @@ export function Connexions({ slug }: { slug: string }) {
               </div>
               <Etat c={c} />
             </div>
-            {kind !== 'crm' && c && (c.etat === 'erreur' || (c.secret && !c.secret.present)) && (
-              <div className="panel-b">
-                {c.fournisseur === 'infomaniak' ? (
-                  <BrancherInfomaniak slug={slug} onDone={load} />
-                ) : (
-                  <ConnecterGoogle
-                    slug={slug}
-                    clientDisponible={data.googleClientDisponible}
-                    onChange={load}
-                  />
-                )}
-              </div>
-            )}
+            {kind !== 'crm' &&
+              c &&
+              c.fournisseur !== 'infomaniak-agenda' &&
+              !(kind === 'agenda' && c.etat === 'non_configuree') &&
+              (c.etat === 'erreur' || (c.secret && !c.secret.present)) && (
+                <div className="panel-b">
+                  {c.fournisseur === 'infomaniak' ? (
+                    <BrancherInfomaniak slug={slug} onDone={load} />
+                  ) : (
+                    <ConnecterGoogle
+                      slug={slug}
+                      clientDisponible={data.googleClientDisponible}
+                      onChange={load}
+                    />
+                  )}
+                </div>
+              )}
             {kind === 'crm' && c?.fournisseur === 'hubspot' ? (
               <CrmHubspot slug={slug} c={c} options={data.options} onChange={load} />
             ) : kind === 'messagerie' && c && MESSAGERIES.includes(c.fournisseur) ? (
               <Messagerie slug={slug} c={c} onChange={load} />
-            ) : kind === 'agenda' && c?.fournisseur === 'google-agenda' ? (
-              <Agenda slug={slug} c={c} onChange={load} />
+            ) : kind === 'agenda' &&
+              c &&
+              AGENDAS.includes(c.fournisseur) &&
+              c.etat !== 'non_configuree' ? (
+              <AgendaConnexion slug={slug} c={c} onChange={load} />
             ) : (
               <div className="panel-b stack">
                 <p style={{ margin: 0 }}>
@@ -913,8 +792,8 @@ export function Connexions({ slug }: { slug: string }) {
                       : kind === 'messagerie'
                         ? "Connectez la boîte mail utilisée pour ce mandat, chez Google ou chez Infomaniak : l'OS prépare vos emails en brouillon (vous les envoyez vous-même) et retrouve l'historique des échanges avec chaque contact."
                         : infomaniak
-                          ? "La messagerie est chez Infomaniak : l'agenda se branche à part, avec un compte Google. L'OS lit vos rendez-vous pour le brief du jour et propose des créneaux libres."
-                          : "L'agenda se branche en même temps que la messagerie, avec le même compte Google : l'OS lit vos rendez-vous pour le brief du jour et propose des créneaux libres."}
+                          ? "La messagerie est chez Infomaniak : l'agenda se branche à part, chez Google ou chez Infomaniak. L'OS lit vos rendez-vous pour le brief du jour et propose des créneaux libres."
+                          : "Chez Google, l'agenda se branche en même temps que la messagerie. Chez Infomaniak, il se branche ici. L'OS lit vos rendez-vous pour le brief du jour et propose des créneaux libres."}
                 </p>
                 {c?.fournisseur === 'fake' ? null : kind === 'crm' ? (
                   <BrancherHubspot slug={slug} onDone={load} />
@@ -924,13 +803,17 @@ export function Connexions({ slug }: { slug: string }) {
                     clientDisponible={data.googleClientDisponible}
                     onChange={load}
                   />
-                ) : infomaniak ? (
-                  <ConnecterGoogle
-                    slug={slug}
-                    clientDisponible={data.googleClientDisponible}
-                    onChange={load}
-                  />
-                ) : null}
+                ) : (
+                  <ChoixAgenda slug={slug} onChange={load}>
+                    {infomaniak && (
+                      <ConnecterGoogle
+                        slug={slug}
+                        clientDisponible={data.googleClientDisponible}
+                        onChange={load}
+                      />
+                    )}
+                  </ChoixAgenda>
+                )}
               </div>
             )}
           </div>

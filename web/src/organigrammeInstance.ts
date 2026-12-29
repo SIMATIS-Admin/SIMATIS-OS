@@ -113,6 +113,7 @@ const FOURNISSEURS: Record<string, string> = {
   gmail: 'Gmail',
   infomaniak: 'Messagerie Infomaniak',
   'google-agenda': 'Google Agenda',
+  'infomaniak-agenda': 'Agenda Infomaniak',
   hubspot: 'HubSpot',
   'crm-os': 'CRM compatible',
 };

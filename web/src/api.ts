@@ -920,6 +920,13 @@ export const brancherHubspot = (
 ) => sendJson<{ ok: true }>('POST', inst(slug, 'connexions/hubspot'), { token, mode });
 export const brancherInfomaniak = (slug: string, email: string, motDePasse: string) =>
   sendJson<{ ok: true }>('POST', inst(slug, 'connexions/infomaniak'), { email, motDePasse });
+export const brancherAgendaInfomaniak = (slug: string, identifiant: string, motDePasse: string) =>
+  sendJson<{ ok: true }>('POST', inst(slug, 'connexions/infomaniak-agenda'), {
+    identifiant,
+    motDePasse,
+  });
+export const revenirAgendaGoogle = (slug: string) =>
+  sendJson<{ ok: true }>('POST', inst(slug, 'connexions/agenda/google'), {});
 export type ApercuMessagerie = {
   compte: string;
   jours: number;
@@ -1515,19 +1522,30 @@ export type Preparation = {
   score: number | null;
   aCreuser: { critere: string; note: number | null; question: string | null }[];
 };
-// Every calendar the Google account can see, with the ones the agenda reads chosen in Connexions.
-export type AgendaDisponible = {
+// Les agendas de l'instance, tels que l'OS les a copiés. `suivi` : il compte dans les rendez-vous.
+export type AgendaOs = {
   id: string;
+  sorte: 'moi' | 'relie' | 'os';
   nom: string;
-  principal: boolean;
-  role: string;
+  nomOrigine: string | null;
   couleur: string | null;
+  droits: 'modification' | 'lecture' | 'occupe';
+  principal: boolean;
+  affiche: boolean;
+  suivi: boolean;
+  genre: 'simple' | 'salle' | 'feries';
+  erreur: string | null;
 };
-export type AgendasReponse =
-  | { etat: 'non_configure'; agendas: [] }
-  | { etat: 'erreur'; erreur: string; agendas: [] }
-  | { etat: 'ok'; agendas: AgendaDisponible[] };
+export type AgendasReponse = { agendas: AgendaOs[] } & (
+  | { etat: 'non_configure' }
+  | { etat: 'ok'; releveLe: string; erreur?: string }
+  | { etat: 'erreur'; releveLe: string | null; erreur: string }
+);
 export const fetchAgendas = (slug: string) => getJson<AgendasReponse>(inst(slug, 'agendas'));
+export const suivreAgenda = (slug: string, id: string, suivi: boolean) =>
+  sendJson<AgendasReponse>('PATCH', inst(slug, `agendas/${encodeURIComponent(id)}`), { suivi });
+export const ajouterAgendaGoogle = (slug: string, identifiant: string) =>
+  sendJson<AgendasReponse>('POST', inst(slug, 'agendas'), { identifiant });
 export const fetchRendezVous = (slug: string) =>
   getJson<RendezVousReponse>(inst(slug, 'rendez-vous'));
 // A meeting created in the OS, without Google: its id starts with `os:`.
