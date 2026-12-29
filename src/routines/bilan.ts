@@ -42,6 +42,9 @@ export type Blocage = {
   depuis: string | null;
 };
 
+// Une coupure passagère, ou une routine qui écrit encore (50 minutes au plus), se règle toute seule.
+const NOTES_EN_RETARD_MS = 3_600_000;
+
 const uneCase = (
   cle: Colonne,
   etat: EtatCase,
@@ -189,10 +192,18 @@ export async function bilanRoutines(db: Database, instance: Instance, maintenant
   } else if (claude === 'deconnecte' || (claude !== 'ok' && enAttente))
     blocage = { type: claude, depuis: poste?.etat?.depuis ?? null };
 
+  // Le second cerveau est celui du pilote : un mandat n'a pas à en entendre parler.
+  const attente = enVie && instance.type === 'propre' ? poste?.etat?.notes : undefined;
+  const notes =
+    attente && maintenant.getTime() - Date.parse(attente.depuis) >= NOTES_EN_RETARD_MS
+      ? attente
+      : null;
+
   return {
     jour,
     poste: etatPoste,
     blocage,
+    notes,
     enAttente,
     echecs: espaces.flatMap((e) => e.echecs),
     espaces: espaces.map(({ slug, nom, cases }) => ({ slug, nom, cases })),

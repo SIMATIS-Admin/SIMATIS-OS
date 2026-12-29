@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { createInstance, setModule } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
-import { tourCerveau } from '../runner/runner.js';
+import { tourCerveau, type RunnerOptions } from '../runner/runner.js';
 import { viderFile, type Partage } from './file.js';
 import { viderCarte } from './store.js';
 import { registerCerveauRoutes } from './routes.js';
@@ -48,15 +49,28 @@ describe('Second cerveau : opérations (OS → runner → dossier)', () => {
   let app: ReturnType<typeof f>;
   const url = (slug: string) => `/api/i/${slug}/cerveau/operations`;
 
+  // Ce que l'éditeur donne à envoyer vers GitHub.
+  let aEnvoyer: string[][];
+  const envoi: RunnerOptions['envoi'] = {
+    ajouter: (fichiers) => void aEnvoyer.push(fichiers),
+    commencer: () => undefined,
+    terminer: () => undefined,
+    aEnvoyer: () => false,
+    passer: () => Promise.resolve(),
+    echec: null,
+  };
   // Le runner du poste, branché sur l'app de test sans réseau.
+  let reponsePerdue: boolean;
   const passerRunner = () =>
     tourCerveau({
+      envoi,
       base: 'http://os',
       token: runner,
       claude: 'faux',
       cerveau: dossier,
       partage: () => Promise.resolve(partageFaux),
       fetch: (async (u: string, init?: { method?: string; body?: string }) => {
+        if (reponsePerdue && init?.body) return new Response('', { status: 502 });
         const res = await app.inject({
           method: (init?.method ?? 'GET') as 'GET' | 'POST',
           url: new URL(u).pathname,
@@ -92,6 +106,8 @@ describe('Second cerveau : opérations (OS → runner → dossier)', () => {
   beforeEach(async () => {
     viderFile();
     viderCarte();
+    aEnvoyer = [];
+    reponsePerdue = false;
     kdrive = new Map([
       ['prospection/point.md', '# Point fictif\n'],
       ['reference/offre.md', '# Offre fictive\n'],
@@ -128,6 +144,8 @@ describe('Second cerveau : opérations (OS → runner → dossier)', () => {
     });
     expect(perime.statusCode).toBe(409);
     expect(await readFile(path.join(dossier, 'note.md'), 'utf8')).toContain('Changée.');
+    // Ni la lecture ni l'enregistrement refusé n'ont rien à envoyer.
+    expect(aEnvoyer).toEqual([['note.md', 'log.md']]);
   });
 
   it('ajoute une idée dans les idées en vrac', async () => {
@@ -137,9 +155,21 @@ describe('Second cerveau : opérations (OS → runner → dossier)', () => {
       texte: 'Texte.',
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json<{ chemin: string }>().chemin).toMatch(
-      /^brain\/idees-en-vrac\/.*idee-fictive\.md$/,
-    );
+    const { chemin } = res.json<{ chemin: string }>();
+    expect(chemin).toMatch(/^brain\/idees-en-vrac\/.*idee-fictive\.md$/);
+    expect(aEnvoyer).toEqual([[chemin, 'log.md', 'brain/idees-en-vrac/index.md']]);
+  });
+
+  it('une note écrite part vers GitHub même si l’OS n’a pas reçu la réponse', async () => {
+    const empreinte = createHash('sha256').update('# Note fictive\n\nTexte.').digest('hex');
+    const corps = { type: 'ecrire', chemin: 'note.md', contenu: '# Changée', empreinte };
+    void app.inject({ method: 'POST', url: url('op-ok'), payload: corps });
+    reponsePerdue = true;
+    const passer = async () => {
+      while ((await passerRunner()) === 0) await new Promise((r) => setTimeout(r, 50));
+    };
+    await expect(passer()).rejects.toThrow('502');
+    expect(aEnvoyer).toEqual([['note.md', 'log.md']]);
   });
 
   it('n’accepte que concerne: os', async () => {

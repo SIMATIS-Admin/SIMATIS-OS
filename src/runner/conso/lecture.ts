@@ -88,6 +88,19 @@ export function lireClaude(contenu: string): LectureClaude {
   return { messages: [...parMessage.values()], titre, anomalies };
 }
 
+// Les fichiers que Claude a écrits pendant une session : leurs chemins, jamais leur contenu.
+export function lireEcritures(contenu: string): string[] {
+  return lignes(contenu).objets.flatMap((o) => {
+    const blocs = objet(o.message)?.content;
+    if (o.type !== 'assistant' || !Array.isArray(blocs)) return [];
+    return blocs.flatMap((b) => {
+      const bloc = objet(b);
+      const ecrit = bloc?.type === 'tool_use' && (bloc.name === 'Edit' || bloc.name === 'Write');
+      return (ecrit && texte(objet(bloc.input)?.file_path)) || [];
+    });
+  });
+}
+
 export function lireCodex(contenu: string): LectureCodex {
   const { objets, anomalies } = lignes(contenu);
   const lecture: LectureCodex = {
