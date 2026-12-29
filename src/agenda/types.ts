@@ -63,3 +63,42 @@ export class IcsIllisible extends Error {
 }
 // La demande ne peut pas s'appliquer à cet événement ; le message est écrit pour Marc.
 export class GesteImpossible extends Error {}
+
+export type Droits = 'modification' | 'lecture' | 'occupe';
+export type AgendaLu = {
+  cle: string;
+  nom: string;
+  couleur: string | null;
+  droits: Droits;
+  // L'agenda où vont les rendez-vous créés sans rien préciser.
+  principal: boolean;
+  aMoi: boolean;
+  genre: 'simple' | 'feries';
+};
+export type ObjetLu = { cle: string; version: string; ics: string };
+export type Periode = { du: Date; au: Date };
+
+// Google déplie les séries lui-même. Les autres rendent les fichiers, que la copie déplie.
+export type LectureAgenda =
+  // `partiel` : quelques événements seulement, l'absence des autres ne veut rien dire.
+  | { evenements: EvenementLu[]; partiel?: boolean }
+  | {
+      objets: ObjetLu[];
+      // Toutes les clés de l'agenda, ou null quand seuls les changements ont été lus.
+      presents: string[] | null;
+      retires: string[];
+      repere: string | null;
+    };
+
+export type SourceAgenda = {
+  fournisseur: 'google' | 'infomaniak';
+  // Les adresses par lesquelles ce compte est invité.
+  adresses(): Promise<string[]>;
+  agendas(): Promise<AgendaLu[]>;
+  // `connus` : ce que l'OS a déjà, clé et version, pour ne relire que le reste.
+  lire(
+    agenda: string,
+    depuis: { repere: string | null; connus: Map<string, string> },
+    periode: Periode,
+  ): Promise<LectureAgenda>;
+};
