@@ -3,9 +3,13 @@ import {
   asc,
   desc,
   eq,
+  gt,
   gte,
   inArray,
+  isNull,
+  lt,
   lte,
+  ne,
   not,
   notExists,
   or,
@@ -16,8 +20,19 @@ import { currentInstance } from '../db/columns.js';
 import { recalculer } from '../messages/copie.js';
 import { mailMessages, mailPieces, type Boite } from '../messages/schema.js';
 import { SourceIndisponible, type SourceMail } from '../messages/types.js';
-import { lireInvitation } from './ical.js';
-import { agendaInvitations, type LigneEvenement } from './schema.js';
+import { jourDe } from '../pilotage/realisees.js';
+import { mesAdresses } from './ecrivain.js';
+import { empreinte } from './empreinte.js';
+import { PARIS } from './fuseau.js';
+import { lireIcs, lireInvitation } from './ical.js';
+import {
+  agendaEvenements,
+  agendaInvitations,
+  agendas,
+  type Agenda,
+  type LigneEvenement,
+} from './schema.js';
+import type { EvenementLu, MaReponse, Personne } from './types.js';
 
 // Une boîte qui se copie en apporte des centaines : quelques-unes à chaque passage.
 export const PAR_PASSAGE = 10;
@@ -134,4 +149,204 @@ export async function avecReponses<E extends Invitable>(tx: Tx, evenements: E[])
       return r?.reponse ? { ...invite, reponse: r.reponse } : invite;
     }),
   }));
+}
+
+type LigneInvitation = typeof agendaInvitations.$inferSelect;
+// Passée, remplacée par un mail plus récent, ou envoyée par un autre que l'organisateur : on ne
+// répond plus, ou pas, à celle-là.
+export type EtatInvitation = 'ouverte' | 'passee' | 'remplacee' | 'etrangere';
+export type InvitationLue = {
+  ligne: LigneInvitation;
+  ics: string;
+  methode: 'REQUEST' | 'CANCEL';
+  etat: EtatInvitation;
+  evenement: EvenementLu;
+  organisateur: Personne | null;
+  serie: boolean;
+  moi: string[];
+  // Ce que l'agenda de Marc en a déjà ; `change` : à un autre horaire.
+  dansLAgenda: { agenda: Agenda; ligne: LigneEvenement; change: boolean } | null;
+  maReponse: MaReponse | null;
+  // La prochaine date.
+  attendu: EvenementLu;
+};
+
+const DEUX_ANS = 730 * JOUR;
+const memeHoraire = (
+  a: Pick<EvenementLu, 'debut' | 'fin'>,
+  b: Pick<EvenementLu, 'debut' | 'fin'>,
+) => a.debut.getTime() === b.debut.getTime() && a.fin.getTime() === b.fin.getTime();
+
+// L'événement dans un agenda où Marc écrit : sa réponse y va, pas dans celui d'un collègue invité.
+async function chezMoi(tx: Tx, uid: string, attendu: EvenementLu) {
+  const e = agendaEvenements;
+  const lignes = await tx
+    .select({ ligne: e, agenda: agendas })
+    .from(e)
+    .innerJoin(agendas, eq(agendas.id, e.agendaId))
+    .where(
+      and(
+        eq(e.instanceId, currentInstance),
+        eq(e.uid, uid),
+        isNull(e.supprimeLe),
+        isNull(agendas.supprimeLe),
+        inArray(agendas.sorte, ['moi', 'os']),
+        eq(agendas.droits, 'modification'),
+      ),
+    )
+    .orderBy(desc(agendas.principal), asc(agendas.nom));
+  const ecart = (l: LigneEvenement) => Math.abs(l.debut.getTime() - attendu.debut.getTime());
+  const trouvee =
+    lignes.find(({ ligne }) => ligne.occurrence === attendu.occurrence) ??
+    lignes.sort((x, y) => ecart(x.ligne) - ecart(y.ligne))[0];
+  return trouvee ? { ...trouvee, change: !memeHoraire(trouvee.ligne, attendu) } : null;
+}
+
+// L'invitation d'un mail, rapprochée de l'agenda ; null s'il n'y a rien à en dire à Marc.
+export async function invitationDe(
+  tx: Tx,
+  messageId: string,
+  maintenant: Date,
+): Promise<InvitationLue | null> {
+  const i = agendaInvitations;
+  const [ligne] = await tx
+    .select()
+    .from(i)
+    .where(and(eq(i.instanceId, currentInstance), eq(i.messageId, messageId)));
+  if (!ligne?.ics || !ligne.methode || ligne.methode === 'REPLY') return null;
+  const moi = await mesAdresses(tx);
+  const lue = lireInvitation(ligne.ics, moi);
+  if (!lue?.evenement) return null;
+  const { evenement, uid, occurrence } = lue;
+  const adresse = lue.organisateur;
+  // Marc se lit lui-même : l'invitation est la sienne.
+  if (adresse && moi.includes(adresse)) return null;
+
+  const suivantes = await tx
+    .select()
+    .from(i)
+    .where(and(eq(i.instanceId, currentInstance), eq(i.uid, uid), gt(i.le, ligne.le)));
+  const remplacee = suivantes.some(
+    (s) =>
+      s.ics &&
+      (s.occurrence === occurrence || (s.methode === 'CANCEL' && s.occurrence === '')) &&
+      lireInvitation(s.ics, [])?.organisateur === adresse,
+  );
+  const serie = evenement.regle !== null;
+  const attendu = serie
+    ? lireIcs(ligne.ics, {
+        du: maintenant,
+        au: new Date(maintenant.getTime() + DEUX_ANS),
+        moi,
+        cle: '',
+        version: '',
+      })[0]
+    : evenement.fin > maintenant
+      ? evenement
+      : undefined;
+  const dansLAgenda = await chezMoi(tx, uid, attendu ?? evenement);
+  const siennes = dansLAgenda?.ligne.organisateur?.toLowerCase() ?? adresse;
+  const etat: EtatInvitation =
+    siennes !== adresse ? 'etrangere' : remplacee ? 'remplacee' : attendu ? 'ouverte' : 'passee';
+  // Dans l'agenda, la réponse vaut pour l'horaire accepté ; un téléphone a pu la changer depuis.
+  const dite = dansLAgenda?.ligne.maReponse ?? ligne.maReponse;
+  const nom = evenement.invites.find((p) => p.adresse === adresse)?.nom ?? null;
+  return {
+    ligne,
+    ics: ligne.ics,
+    methode: lue.methode === 'CANCEL' ? 'CANCEL' : 'REQUEST',
+    etat,
+    evenement,
+    organisateur: adresse ? { adresse, nom } : null,
+    serie,
+    moi,
+    dansLAgenda,
+    maReponse: dansLAgenda?.change || dite === 'attente' ? null : dite,
+    attendu: attendu ?? evenement,
+  };
+}
+
+export type VueInvitation = {
+  methode: 'REQUEST' | 'CANCEL';
+  etat: EtatInvitation;
+  titre: string;
+  debut: string;
+  fin: string;
+  journee: boolean;
+  serie: boolean;
+  lieu: string | null;
+  lienVisio: string | null;
+  organisateur: Personne | null;
+  maReponse: MaReponse | null;
+  // De quoi l'ouvrir ou le retirer, et l'ancien horaire s'il vient de bouger.
+  agenda: {
+    id: string;
+    version: string;
+    // Ce que l'invitation concerne : une date d'une série, ou tout.
+    portee: 'une' | 'tout';
+    change: boolean;
+    debut: string;
+    fin: string;
+  } | null;
+  // Ce que Marc a déjà à cette heure-là.
+  conflit: string | null;
+};
+
+// Le même calcul d'heures prises que l'agenda, avec le nom de ce qui gêne.
+async function conflitDe(tx: Tx, uid: string, { debut, fin }: EvenementLu): Promise<string | null> {
+  const e = agendaEvenements;
+  const [autre] = await tx
+    .select({ titre: e.titre })
+    .from(e)
+    .innerJoin(agendas, eq(agendas.id, e.agendaId))
+    .where(
+      and(
+        eq(e.instanceId, currentInstance),
+        eq(agendas.suivi, true),
+        isNull(agendas.supprimeLe),
+        isNull(e.supprimeLe),
+        eq(e.occupe, true),
+        or(isNull(e.maReponse), ne(e.maReponse, 'non')),
+        ne(e.uid, uid),
+        gt(e.fin, debut),
+        lt(e.debut, fin),
+      ),
+    )
+    .orderBy(asc(e.debut))
+    .limit(1);
+  return autre ? autre.titre || 'un rendez-vous' : null;
+}
+
+export async function vueInvitation(
+  tx: Tx,
+  messageId: string,
+  maintenant: Date,
+): Promise<VueInvitation | null> {
+  const lue = await invitationDe(tx, messageId, maintenant);
+  if (!lue) return null;
+  const { evenement: e, dansLAgenda: a, attendu } = lue;
+  const date = (d: Date) => (e.journee ? jourDe(d, PARIS) : d.toISOString());
+  const aDire = lue.methode === 'REQUEST' && lue.etat === 'ouverte';
+  return {
+    methode: lue.methode,
+    etat: lue.etat,
+    titre: e.titre,
+    debut: date(e.debut),
+    fin: date(e.fin),
+    journee: e.journee,
+    serie: lue.serie,
+    lieu: e.lieu,
+    lienVisio: e.lienVisio,
+    organisateur: lue.organisateur,
+    maReponse: lue.maReponse,
+    agenda: a && {
+      id: a.ligne.id,
+      version: empreinte(a.ligne),
+      portee: e.occurrence ? 'une' : 'tout',
+      change: a.change,
+      debut: date(a.ligne.debut),
+      fin: date(a.ligne.fin),
+    },
+    conflit: aDire ? await conflitDe(tx, e.uid, attendu) : null,
+  };
 }

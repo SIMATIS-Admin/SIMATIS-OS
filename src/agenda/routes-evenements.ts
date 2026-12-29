@@ -9,6 +9,7 @@ import { DavError } from './dav.js';
 import { lireEcran, lireFiche } from './ecran.js';
 import { creerGestes } from './gestes.js';
 import { repetitionDe } from './ical.js';
+import { vueInvitation } from './invitations.js';
 import { listerAgendas } from './lecture.js';
 import { PanneAgenda, raisonDe } from './panne.js';
 import type { AgendaDeps, SurInstance } from './routes.js';
@@ -18,6 +19,7 @@ import { GesteImpossible, ModifieAilleurs } from './types.js';
 type SlugParams = { Params: { slug: string }; Body: unknown; Querystring: unknown };
 type IdParams = { Params: { slug: string; id: string }; Body: unknown };
 type JetonParams = { Params: { slug: string; jeton: string }; Body: unknown };
+type MessageParams = { Params: { slug: string; messageId: string }; Body: unknown };
 
 const JOUR_MS = 86_400_000;
 const periodeSchema = z.object({ du: z.iso.date(), au: z.iso.date() }).refine(({ du, au }) => {
@@ -109,6 +111,8 @@ const prevenirSchema = z
   })
   .partial()
   .strict();
+
+const repondreSchema = z.object({ reponse: z.enum(['oui', 'peut_etre', 'non']) }).strict();
 
 const LIBELLES: Record<string, string> = {
   titre: 'Le titre est trop long.',
@@ -250,6 +254,33 @@ export function registerEvenementsRoutes(
     surInstance<JetonParams>((i, request) => {
       gestes.sansPrevenir(i, request.params.jeton);
       return Promise.resolve({ ok: true });
+    }),
+  );
+
+  // L'invitation d'un mail reçu.
+  app.get<MessageParams>(
+    '/api/i/:slug/agenda/invitations/:messageId',
+    surInstance<MessageParams>(async (i, request, reply) => {
+      const { messageId } = request.params;
+      if (!z.uuid().safeParse(messageId).success)
+        return reply.code(404).send({ error: 'Ce mail n’existe plus.' });
+      return withInstance(db, i.id, async (tx) => ({
+        invitation: await vueInvitation(tx, messageId, new Date()),
+      }));
+    }),
+  );
+  app.post<MessageParams>(
+    '/api/i/:slug/agenda/invitations/:messageId',
+    surInstance<MessageParams>((i, request, reply) => {
+      const { messageId } = request.params;
+      if (!z.uuid().safeParse(messageId).success)
+        return reply.code(404).send({ error: 'Ce mail n’existe plus.' });
+      const lu = repondreSchema.safeParse(request.body);
+      if (!lu.success) return reply.code(400).send({ error: 'Réponse incomplète ou invalide.' });
+      return tenter(reply, async () => {
+        const { jeton, dansLOs, mail } = await gestes.repondre(i, messageId, lu.data.reponse);
+        return { jeton, envoyerLe: mail.envoyerLe, dansLOs };
+      });
     }),
   );
 }

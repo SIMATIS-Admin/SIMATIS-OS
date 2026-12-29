@@ -11,6 +11,7 @@ CREATE TABLE "agenda_invitations" (
 	"occurrence" text DEFAULT '' NOT NULL,
 	"debut" timestamp with time zone,
 	"ics" text,
+	"ma_reponse" text,
 	"adresse" text,
 	"reponse" text,
 	"le" timestamp with time zone NOT NULL

@@ -31,7 +31,8 @@ import {
 import { ajouterSignature, definirDefaut } from '../prospection/signatures.js';
 import { agendaAJour, heuresPrises } from './acces.js';
 import { lireEcran } from './ecran.js';
-import { creerGestes, empreinte, visibleDe, type Gestes } from './gestes.js';
+import { empreinte } from './empreinte.js';
+import { creerGestes, visibleDe, type Gestes } from './gestes.js';
 import { agendaEvenements, agendas } from './schema.js';
 import { GesteImpossible, ModifieAilleurs, type SaisieEvenement } from './types.js';
 

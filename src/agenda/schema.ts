@@ -133,6 +133,8 @@ export const agendaInvitations = pgTable(
     debut: date('debut'),
     // Une invitation : le fichier tel que reçu.
     ics: text('ics'),
+    // Ce que Marc y a répondu : après un refus, l'agenda n'en garde rien.
+    maReponse: text('ma_reponse', { enum: ['oui', 'peut_etre', 'non'] }),
     // Une réponse : qui, quoi, quand.
     adresse: text('adresse'),
     reponse: text('reponse', { enum: ['oui', 'non', 'peut_etre', 'attente'] }),

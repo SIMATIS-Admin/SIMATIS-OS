@@ -1,5 +1,5 @@
 {
-  "id": "6bc6eeaa-6f15-44c6-bb90-ea1b14122cfc",
+  "id": "3fe9f259-f09a-4d63-a8e5-0733289b9d8f",
   "prevId": "c5c9ace0-0d2c-46ee-93fe-c947fa6ec117",
   "version": "7",
   "dialect": "postgresql",
@@ -407,6 +407,12 @@
         },
         "ics": {
           "name": "ics",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ma_reponse": {
+          "name": "ma_reponse",
           "type": "text",
           "primaryKey": false,
           "notNull": false
