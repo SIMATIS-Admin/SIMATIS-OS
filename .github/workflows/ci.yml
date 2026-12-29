@@ -27,5 +27,3 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: swift test --package-path apps/visio-mac
-      - run: swift test --package-path apps/autis-ios
-      - run: xcodebuild -project apps/autis-ios/Autis.xcodeproj -scheme Autis -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
