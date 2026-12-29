@@ -140,8 +140,23 @@ async function tachesDeMail(tx: Tx, { retardMaxJours, jour }: Choix) {
 
 const adresse = (email: string) => email.trim().toLowerCase();
 
+const etapesDe = async (tx: Tx) =>
+  new Map((await pipelineSource(tx)).etapes.map((e, i) => [e.id, { i, ...e }]));
+
+// Les affaires qui passent devant, dans les lots de la routine comme dans l'étalement du Cockpit.
+export async function affairesAvancees(tx: Tx): Promise<Set<string>> {
+  const etapes = await etapesDe(tx);
+  const ouvertes = await tx
+    .select({ id: opportunites.id, etape: opportunites.etape })
+    .from(opportunites)
+    .where(and(eq(opportunites.instanceId, currentInstance), isNull(opportunites.clos)));
+  return new Set(
+    ouvertes.filter((o) => (etapes.get(o.etape)?.i ?? 0) >= ETAPE_AVANCEE).map((o) => o.id),
+  );
+}
+
 async function personnesARelancer(tx: Tx, choix: Choix): Promise<PersonneARelancer[]> {
-  const rang = new Map((await pipelineSource(tx)).etapes.map((e, i) => [e.id, { i, ...e }]));
+  const rang = await etapesDe(tx);
   const parAdresse = new Map<string, PersonneARelancer>();
   for (const l of await tachesDeMail(tx, choix)) {
     if (!l.libre) continue;

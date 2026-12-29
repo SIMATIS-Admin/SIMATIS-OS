@@ -41,3 +41,17 @@ export const raisonDe = (e: unknown) => {
   const texte = e instanceof Error ? e.message : String(e);
   return /^Erreur \d+ sur /.test(texte) ? "L'OS a rencontré une erreur." : texte;
 };
+
+// « mardi 12 janvier », « 1er février ».
+export const jourEnLettres = (jour: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(`${jour}T12:00:00Z`)
+    .toLocaleDateString('fr-FR', { timeZone: 'UTC', ...options })
+    .replace(/(^| )1 /, '$11er ');
+
+// Écriture HubSpot non autorisée. La case « fait » répond aussi `simulation: false`, d'où la valeur.
+export const simulee = (r: unknown): r is { message?: string } =>
+  typeof r === 'object' && r !== null && 'simulation' in r && r.simulation === true;
+// Modifier ou créer une tâche en simulation n'a rien changé : cela se signale comme un refus.
+export const verifier = (r: unknown) => {
+  if (simulee(r)) throw new Error(r.message ?? "Simulation : rien n'a été modifié.");
+};

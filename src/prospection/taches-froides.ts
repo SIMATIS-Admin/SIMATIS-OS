@@ -7,6 +7,7 @@ import { prospectionBrouillons, prospectionCampagnes } from './schema.js';
 const PREFIXE = 'Relance à froid (MAIL), touche ';
 export const titreRelanceFroide = (touche: number, contactNom: string) =>
   `${PREFIXE}${touche} : ${contactNom}`;
+export const estRelanceFroide = (titre: string) => titre.startsWith(PREFIXE);
 
 const parTitre = <T>(lignes: T[], titre: (l: T) => string) => {
   const m = new Map<string, T[]>();

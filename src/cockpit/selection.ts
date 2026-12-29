@@ -12,6 +12,7 @@ const DUREE_RELECTURE = 2;
 
 export type TacheCandidate = TacheOuverte & {
   slug: string;
+  creeeLe: Date;
   avecHeure: boolean;
   // La date a été choisie dans l'OS : rendue telle quelle si un report est annulé.
   echeanceChoisie: boolean;
@@ -82,7 +83,7 @@ export type EntreesSelection = {
   seances: SeanceCandidate[];
 };
 
-const ficheDe = (t: TacheCandidate): string | undefined => {
+export const ficheDe = (t: TacheCandidate): string | undefined => {
   const [kind, id] = t.contactId
     ? ['contact', t.contactId]
     : t.opportuniteId

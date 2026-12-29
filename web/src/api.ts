@@ -4986,6 +4986,8 @@ export type NatureEntree =
 export type AttenteCockpit = {
   inbox: { n: number; natures: Partial<Record<NatureEntree, number>>; proposees: number };
   mails: { n: number; noms: string[] };
+  // Campagnes en relecture, avec le nombre de mails à relire.
+  campagnes: { id: string; espace: string; n: number }[];
 };
 export type SelectionCockpit = {
   // Déjà triés par le serveur : l'écran y prend ce qui tient dans le temps choisi.
@@ -5051,6 +5053,8 @@ export type JourCockpit = {
   programme: { espaceDuJour: string };
   selection: SelectionCockpit;
   attente: AttenteCockpit;
+  // Tâches qui se trient en une fois (page « Tâches anciennes »).
+  anciennes: number;
   presence: { slug: string | null; inconnus: string[]; autres: string[] };
   agenda: 'ok' | 'non_configure' | 'erreur';
   ouJenSuis: {
@@ -5132,6 +5136,40 @@ export const confierMissionCockpit = (
 // Coche une tâche : `slug` est celui de l'espace de la tâche, pas celui de Mon activité.
 export const marquerTacheFaite = (slug: string, id: string) =>
   sendJson<unknown>('POST', inst(slug, `taches/${encodeURIComponent(id)}/fait`), {});
+// Le tri des tâches anciennes (miroir de src/cockpit/anciennes-service.ts).
+export type TacheATrier = TacheVisee & {
+  nom: string;
+  titre: string;
+  echeance: string;
+  creeeLe: string;
+  fiche?: string;
+};
+export type TriCockpit = {
+  // Le jour que l'on prépare : aujourd'hui, ou le prochain jour travaillé pendant un congé.
+  jour: string;
+  garderPour: string;
+  froides: number;
+  contacts: {
+    espace: string;
+    nom: string;
+    n: number;
+    parJour: number;
+    jours: number;
+    jusquAu: string;
+    claude: boolean;
+  }[];
+  aRegarder: TacheATrier[];
+};
+type DateDAvant = TacheVisee & { echeance: string; choisie: boolean };
+const cockpitTri = (slug: string, path = '') => inst(slug, `cockpit/anciennes${path}`);
+export const fetchTri = (slug: string) => getJson<TriCockpit>(cockpitTri(slug));
+export const deciderTri = (
+  slug: string,
+  decision:
+    { decision: 'campagne' | 'etaler' } | { decision: 'garder' | 'cote'; tache: TacheVisee },
+) => sendJson<{ tri: TriCockpit; avant: DateDAvant[] }>('POST', cockpitTri(slug), decision);
+export const annulerTri = (slug: string, taches: DateDAvant[]) =>
+  sendJson<TriCockpit>('POST', cockpitTri(slug, '/annuler'), { taches });
 // --- Fin du bloc Cockpit : programme du jour ---
 
 // --- Cockpit : semaine à planifier (routes de src/cockpit/routes.ts) ---

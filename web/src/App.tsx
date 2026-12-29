@@ -278,6 +278,7 @@ export function App() {
             slug={current.slug}
             propre={current.type === 'propre'}
             enchainer={enchainer}
+            trier={current.type === 'propre' && route.kind === 'trier'}
           />
         );
       case 'messages':

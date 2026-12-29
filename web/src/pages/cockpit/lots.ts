@@ -6,6 +6,8 @@ import { adresseMails, adresseOnglet } from '../messages/onglets.js';
 export const PRIORITES_MAX = 5;
 const MINUTES_MAIL = 5;
 const MINUTES_ENTREE = 5;
+// Comme le serveur compte une relance prête (src/cockpit/selection.ts).
+const MINUTES_RELECTURE = 2;
 // Une entrée dont Claude propose déjà le rangement s'acquitte en un geste.
 const MINUTES_PROPOSEE = 1;
 const NATURES_MAX = 3;
@@ -117,7 +119,7 @@ function detailInbox({ n, natures, proposees }: AttenteCockpit['inbox']) {
 
 export function lots(
   candidats: CandidatCockpit[],
-  { inbox, mails }: AttenteCockpit,
+  { inbox, mails, campagnes }: AttenteCockpit,
   {
     slug,
     dansBoite,
@@ -139,24 +141,17 @@ export function lots(
       taches: pretes,
     });
   }
-  const campagnes = candidats.filter((c) => c.mail === 'campagne');
-  for (const campagne of new Set(campagnes.map((c) => c.campagne))) {
-    const taches = campagnes.filter((c) => c.campagne === campagne);
-    const [premiere] = taches;
-    if (!premiere?.ecran) continue;
-    const { espace, ecran } = premiere;
-    const { personnes, minutes } = compter(taches);
+  for (const { id, espace, n } of campagnes)
     liste.push({
-      id: `campagne:${campagne}`,
+      id: `campagne:${id}`,
       genre: 'campagne',
       icone: 'users',
-      titre: `${personnes} relance${s(personnes)} de campagne à relire`,
+      titre: `${n} mail${s(n)} de campagne à relire`,
       detail: nomEspace(espace),
-      minutes,
-      lien: ecran,
-      taches,
+      minutes: n * MINUTES_RELECTURE,
+      lien: `#/${espace}/prospection/ouvrir/${id}`,
+      taches: [],
     });
-  }
   if (mails.n > 0) {
     const autres = mails.n - mails.noms.length;
     // Moins de noms que le serveur n'en donne : tout le monde y est, avec plusieurs mails chacun.
