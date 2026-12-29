@@ -63,6 +63,11 @@ export class IcsIllisible extends Error {
 }
 // La demande ne peut pas s'appliquer à cet événement ; le message est écrit pour Marc.
 export class GesteImpossible extends Error {}
+export class ModifieAilleurs extends Error {
+  constructor() {
+    super('Ce rendez-vous a changé ailleurs. Le voici à jour.');
+  }
+}
 
 export type Droits = 'modification' | 'lecture' | 'occupe';
 export type AgendaLu = {
@@ -80,14 +85,16 @@ export type Periode = { du: Date; au: Date };
 
 // Google déplie les séries lui-même. Les autres rendent les fichiers, que la copie déplie.
 export type LectureAgenda =
-  // `partiel` : quelques événements seulement, l'absence des autres ne veut rien dire.
-  | { evenements: EvenementLu[]; partiel?: boolean }
+  // `partiel` : quelques événements seulement, l'absence des autres ne veut rien dire. `retires` :
+  // les clés de ceux qui n'existent plus.
+  | { evenements: EvenementLu[]; partiel?: boolean; retires?: string[] }
   | {
       objets: ObjetLu[];
       // Toutes les clés de l'agenda, ou null quand seuls les changements ont été lus.
       presents: string[] | null;
       retires: string[];
       repere: string | null;
+      partiel?: boolean;
     };
 
 export type SourceAgenda = {
@@ -102,3 +109,37 @@ export type SourceAgenda = {
     periode: Periode,
   ): Promise<LectureAgenda>;
 };
+
+// L'événement à changer, tel que Marc l'a sous les yeux.
+export type Cible = Pick<
+  EvenementLu,
+  'cle' | 'uid' | 'occurrence' | 'titre' | 'description' | 'lieu' | 'debut' | 'fin' | 'journee'
+>;
+export type Personne = { adresse: string; nom: string | null };
+export type Methode = 'REQUEST' | 'CANCEL';
+export type Fait = {
+  uid: string;
+  // Ce que la copie doit retenir. « relire » : une série a bougé, seul le fournisseur sait comment.
+  lecture: LectureAgenda | 'relire';
+  // L'invitation à joindre au mail, quand Marc choisit de prévenir.
+  invitation: (methode: Methode, organisateur: Personne, invites: Personne[]) => string;
+  defaire: () => Promise<LectureAgenda | 'relire'>;
+};
+// Écrit chez le fournisseur, sans jamais prévenir personne. L'événement est relu juste avant :
+// `ModifieAilleurs` plutôt que d'écraser un changement que Marc n'a pas vu.
+export type EcrivainAgenda = {
+  // `id` : choisi par l'écran. Le même formulaire envoyé deux fois donne un seul événement.
+  creer(
+    agenda: string,
+    saisie: SaisieEvenement,
+    o: { id: string; idOs: string | null; organisateur: Personne | null },
+  ): Promise<Fait>;
+  modifier(
+    agenda: string,
+    cible: Cible,
+    portee: Portee,
+    saisie: Partial<SaisieEvenement>,
+  ): Promise<Fait>;
+  supprimer(agenda: string, cible: Cible, portee: Portee): Promise<Fait>;
+};
+export type AgendaOuvert = SourceAgenda & EcrivainAgenda;

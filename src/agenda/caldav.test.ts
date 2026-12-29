@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { comptes, startCaldav, type TestCaldav } from '../../test/caldav.js';
 import { sourceCaldav, verifierAgenda } from './caldav.js';
 import type { FetchDav } from './dav.js';
+import { lireIcs } from './ical.js';
+import { GesteImpossible, ModifieAilleurs, type EvenementLu } from './types.js';
 
 const PERIODE = { du: new Date('2026-01-01T00:00:00Z'), au: new Date('2028-01-01T00:00:00Z') };
 const ics = (uid: string, titre = 'Point', sorte = 'VEVENT') =>
@@ -141,6 +143,80 @@ describe('Agendas d’Infomaniak', () => {
     await expect(
       source(() => Promise.reject(new TypeError('fetch failed'))).agendas(),
     ).rejects.toThrow('L’agenda d’Infomaniak ne répond pas.');
+  });
+
+  it('écrit, relit, annule, et refuse d’écraser', async () => {
+    const agenda = await serveur.creerAgenda('Ecriture');
+    const s = source();
+    const id = '0b9a5a8e-8a0e-4a51-9a51-0c6f7a1c2d3e';
+    const qui = {
+      id,
+      idOs: 'os:1',
+      organisateur: { adresse: 'marc@pilote.example', nom: 'Marc' },
+    };
+    const saisie = {
+      titre: 'Point fictif',
+      description: null,
+      lieu: 'Annecy',
+      debut: '2027-01-12T09:00:00.000Z',
+      fin: '2027-01-12T10:00:00.000Z',
+      journee: false,
+      repetition: null,
+      invites: [{ adresse: 'zoe@acme.example', nom: 'Zoé' }],
+      rappelMin: 10,
+      occupe: true,
+      lienVisio: null,
+    };
+    const cree = await s.creer(agenda, saisie, qui);
+    const encore = await s.creer(agenda, saisie, qui);
+    expect(encore.lecture).toMatchObject({ objets: [{ cle: `${agenda}${id}.ics` }] });
+
+    const { objets } = await lire(agenda);
+    expect(objets).toHaveLength(1);
+    const [objet] = objets as [(typeof objets)[number]];
+    // La version rendue par l'écriture est bien celle du serveur.
+    expect(cree.lecture).toMatchObject({ objets: [{ cle: objet.cle, version: objet.version }] });
+    const lus = (texte: string) =>
+      lireIcs(texte, { ...PERIODE, moi: [], cle: objet.cle, version: '' });
+    const [vu] = lus(objet.ics) as [EvenementLu];
+    expect(vu).toMatchObject({ titre: 'Point fictif', idOs: 'os:1', rappelMin: 10 });
+
+    const change = await s.modifier(agenda, vu, 'tout', { titre: 'Point déplacé' });
+    expect(lus((await lire(agenda)).objets[0]!.ics)[0]?.titre).toBe('Point déplacé');
+    await expect(s.modifier(agenda, vu, 'tout', { titre: 'Autre' })).rejects.toBeInstanceOf(
+      ModifieAilleurs,
+    );
+    await change.defaire();
+    const parti = await s.supprimer(agenda, vu, 'tout');
+    expect((await lire(agenda)).objets).toEqual([]);
+    await parti.defaire();
+    expect(lus((await lire(agenda)).objets[0]!.ics)[0]?.titre).toBe('Point fictif');
+  });
+
+  it('un agenda partagé en lecture seule : le refus est dit simplement', async () => {
+    const equipe = await serveur.creerAgenda('Fermé', { qui: 'zoe' });
+    await serveur.partager(equipe, 'marc', 'read');
+    const chezMoi = (await source().agendas()).find((a) => a.nom === 'Fermé');
+    const s = source();
+    await expect(
+      s.creer(
+        chezMoi!.cle,
+        {
+          titre: 'X',
+          description: null,
+          lieu: null,
+          debut: '2027-01-12',
+          fin: '2027-01-13',
+          journee: true,
+          repetition: null,
+          invites: [],
+          rappelMin: null,
+          occupe: true,
+          lienVisio: null,
+        },
+        { id: '0b9a5a8e-8a0e-4a51-9a51-0c6f7a1c2d3f', idOs: null, organisateur: null },
+      ),
+    ).rejects.toThrow(new GesteImpossible('Cet agenda ne se modifie pas : il est en lecture seule.'));
   });
 
   describe('réponses inattendues', () => {

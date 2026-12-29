@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { FetchLike } from '../connecteurs/google/oauth.js';
+import { CALENDAR_EVENTS_SCOPE, type FetchLike } from '../connecteurs/google/oauth.js';
 import type { Instance } from '../instances/schema.js';
 import { sourceGoogle } from './google.js';
+import { GesteImpossible, ModifieAilleurs, type Cible, type SaisieEvenement } from './types.js';
 
 const ctx = {
   instance: { nom: 'Siège' } as Instance,
-  secrets: { GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's', GOOGLE_REFRESH_TOKEN: 'r' },
+  secrets: {
+    GOOGLE_CLIENT_ID: 'c',
+    GOOGLE_CLIENT_SECRET: 's',
+    GOOGLE_REFRESH_TOKEN: 'r',
+    GOOGLE_SCOPE: CALENDAR_EVENTS_SCOPE,
+  },
 };
 const PERIODE = { du: new Date('2026-01-01T00:00:00Z'), au: new Date('2028-01-01T00:00:00Z') };
 const heure = (dateTime: string) => ({ dateTime });
@@ -227,5 +233,303 @@ describe('Agendas de Google', () => {
   it('l’adresse du compte', async () => {
     const { source } = fauxGoogle({ id: 'Moi@Exemple.example' });
     expect(await source.adresses()).toEqual(['moi@exemple.example']);
+  });
+});
+
+describe('Écrire dans Google Agenda', () => {
+  type Appel = { methode: string; url: URL; corps: Record<string, unknown>; siVersion: string | null };
+  // Répond à chaque demande par la suivante ; un nombre est un refus.
+  function ecrivain(...suite: (object | number | null)[]) {
+    const appels: Appel[] = [];
+    const fetch: FetchLike = (url, init) => {
+      if (url.includes('oauth2')) return Promise.resolve(Response.json({ access_token: 'jeton' }));
+      appels.push({
+        methode: init.method ?? 'GET',
+        url: new URL(url),
+        corps: init.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {},
+        siVersion: new Headers(init.headers).get('if-match'),
+      });
+      const page = suite[appels.length - 1] ?? null;
+      return Promise.resolve(
+        typeof page === 'number'
+          ? Response.json({ error: { message: 'Refusé' } }, { status: page })
+          : page === null
+            ? new Response(null, { status: 204 })
+            : Response.json(page),
+      );
+    };
+    return { source: sourceGoogle(ctx, { fetch }), appels };
+  }
+  const SAISIE: SaisieEvenement = {
+    titre: 'Point fictif',
+    description: null,
+    lieu: 'Annecy',
+    debut: '2027-01-12T09:00:00.000Z',
+    fin: '2027-01-12T10:00:00.000Z',
+    journee: false,
+    repetition: null,
+    invites: [{ adresse: 'zoe@acme.example', nom: 'Zoé' }],
+    rappelMin: 10,
+    occupe: true,
+    lienVisio: null,
+  };
+  const ID = '0b9a5a8e-8a0e-4a51-9a51-0c6f7a1c2d3e';
+  const CLE = ID.replaceAll('-', '');
+  // Ce que Marc a sous les yeux.
+  const cible = (plus: Partial<Cible> = {}): Cible => ({
+    cle: 'g1',
+    uid: 'g1@google.com',
+    occurrence: '',
+    titre: 'Point',
+    description: null,
+    lieu: null,
+    debut: new Date('2027-01-12T09:00:00Z'),
+    fin: new Date('2027-01-12T10:00:00Z'),
+    journee: false,
+    ...plus,
+  });
+  const maitre = (plus: object = {}) =>
+    evenement({
+      id: 'serie',
+      iCalUID: 'serie@google.com',
+      etag: '"m1"',
+      start: { dateTime: '2027-01-05T10:00:00+01:00', timeZone: 'Europe/Paris' },
+      end: { dateTime: '2027-01-05T11:00:00+01:00', timeZone: 'Europe/Paris' },
+      recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU'],
+      ...plus,
+    });
+  const instance = (plus: object = {}) =>
+    evenement({
+      id: 'serie_20270112T090000Z',
+      iCalUID: 'serie@google.com',
+      recurringEventId: 'serie',
+      originalStartTime: heure('2027-01-12T10:00:00+01:00'),
+      ...plus,
+    });
+  const deSerie = cible({
+    cle: 'serie_20270112T090000Z',
+    uid: 'serie@google.com',
+    occurrence: '2027-01-12T09:00:00.000Z',
+  });
+
+  it('crée sans prévenir personne, avec un identifiant choisi par l’OS', async () => {
+    const { source, appels } = ecrivain(evenement({ id: CLE, iCalUID: `${CLE}@google.com` }));
+    const fait = await source.creer('a b', SAISIE, { id: ID, idOs: 'os:1', organisateur: null });
+    expect(fait.uid).toBe(`${CLE}@google.com`);
+    expect(fait.lecture).toMatchObject({ evenements: [{ cle: CLE }], partiel: true });
+    expect(appels).toHaveLength(1);
+    expect(appels[0]).toMatchObject({ methode: 'POST', siVersion: null });
+    expect(appels[0]!.url.pathname).toBe('/calendar/v3/calendars/a%20b/events');
+    expect(appels[0]!.url.searchParams.get('sendUpdates')).toBe('none');
+    expect(appels[0]!.corps).toMatchObject({
+      id: CLE,
+      summary: 'Point fictif',
+      location: 'Annecy',
+      start: { dateTime: '2027-01-12T10:00:00', timeZone: 'Europe/Paris' },
+      end: { dateTime: '2027-01-12T11:00:00', timeZone: 'Europe/Paris' },
+      attendees: [{ email: 'zoe@acme.example', displayName: 'Zoé' }],
+      reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10 }] },
+      transparency: 'opaque',
+      extendedProperties: { private: { simatisOs: 'os:1' } },
+    });
+    expect(appels[0]!.corps).not.toHaveProperty('recurrence');
+  });
+
+  it('formulaire envoyé deux fois : le même événement', async () => {
+    const { source, appels } = ecrivain(409, evenement({ id: CLE }));
+    const fait = await source.creer('p', SAISIE, { id: ID, idOs: null, organisateur: null });
+    expect(fait.lecture).toMatchObject({ evenements: [{ cle: CLE }] });
+    expect(appels[1]).toMatchObject({ methode: 'GET' });
+    expect(appels[1]!.url.pathname).toMatch(new RegExp(`/events/${CLE}$`));
+  });
+
+  it('une série ou une journée entière', async () => {
+    const { source, appels } = ecrivain(maitre({ id: CLE }));
+    const fait = await source.creer(
+      'p',
+      {
+        ...SAISIE,
+        journee: true,
+        debut: '2027-01-12',
+        fin: '2027-01-13',
+        repetition: { rythme: 'quinzaine', jusquau: '2027-03-31' },
+      },
+      { id: ID, idOs: null, organisateur: null },
+    );
+    expect(fait.lecture).toBe('relire');
+    expect(appels[0]!.corps).toMatchObject({
+      start: { date: '2027-01-12' },
+      end: { date: '2027-01-13' },
+      recurrence: ['RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20270331'],
+    });
+  });
+
+  it('déplace un rendez-vous, puis le remet', async () => {
+    const { source, appels } = ecrivain(
+      evenement(),
+      evenement({ etag: '"e2"', start: heure('2027-01-13T10:00:00+01:00') }),
+      evenement({ etag: '"e3"' }),
+    );
+    const fait = await source.modifier('p', cible(), 'tout', {
+      debut: '2027-01-13T09:00:00.000Z',
+      fin: '2027-01-13T10:00:00.000Z',
+    });
+    expect(appels[1]).toMatchObject({ methode: 'PATCH', siVersion: '"e1"' });
+    expect(appels[1]!.url.searchParams.get('sendUpdates')).toBe('none');
+    // Seul l'horaire part : le reste n'est pas touché.
+    expect(Object.keys(appels[1]!.corps).sort()).toEqual(['end', 'start']);
+    expect(appels[1]!.corps.start).toEqual({
+      dateTime: '2027-01-13T10:00:00',
+      timeZone: 'Europe/Paris',
+      date: null,
+    });
+    expect(fait.lecture).toMatchObject({ evenements: [{ version: '"e2"' }], partiel: true });
+    await fait.defaire();
+    expect(appels[2]).toMatchObject({ methode: 'PATCH', siVersion: '"e2"' });
+    expect(appels[2]!.corps.start).toMatchObject({ dateTime: '2027-01-12T10:00:00+01:00' });
+  });
+
+  it('changé ailleurs entre-temps : rien n’est écrit', async () => {
+    const avant = ecrivain(evenement({ summary: 'Changé au téléphone' }));
+    await expect(
+      avant.source.modifier('p', cible(), 'tout', { titre: 'Neuf' }),
+    ).rejects.toBeInstanceOf(ModifieAilleurs);
+    expect(avant.appels).toHaveLength(1);
+    const pendant = ecrivain(evenement(), 412);
+    await expect(
+      pendant.source.modifier('p', cible(), 'tout', { titre: 'Neuf' }),
+    ).rejects.toBeInstanceOf(ModifieAilleurs);
+    for (const parti of [404, 410, evenement({ status: 'cancelled' })])
+      await expect(
+        ecrivain(parti).source.modifier('p', cible(), 'tout', { titre: 'Neuf' }),
+      ).rejects.toBeInstanceOf(ModifieAilleurs);
+  });
+
+  it('les invités gardent leur réponse ; un ajout et un retrait', async () => {
+    const zoe = { email: 'zoe@acme.example', responseStatus: 'accepted' };
+    const max = { email: 'max@acme.example', responseStatus: 'declined' };
+    const salle = { email: 'salle@acme.example', resource: true };
+    const { source, appels } = ecrivain(evenement({ attendees: [zoe, max, salle] }), evenement());
+    await source.modifier('p', cible(), 'tout', {
+      invites: [
+        { adresse: 'Zoe@acme.example', nom: null },
+        { adresse: 'lea@acme.example', nom: 'Léa' },
+      ],
+    });
+    expect(appels[1]!.corps).toEqual({
+      attendees: [zoe, salle, { email: 'lea@acme.example', displayName: 'Léa' }],
+    });
+  });
+
+  it('le lien de visio s’écrit dans la description, une seule fois', async () => {
+    const { source, appels } = ecrivain(
+      evenement({ description: 'Ordre du jour\nVisio : https://kmeet.infomaniak.com/ancien' }),
+      evenement(),
+    );
+    await source.modifier(
+      'p',
+      cible({ description: 'Ordre du jour\nVisio : https://kmeet.infomaniak.com/ancien' }),
+      'tout',
+      { lienVisio: 'https://kmeet.infomaniak.com/neuf' },
+    );
+    expect(appels[1]!.corps).toEqual({
+      description: 'Ordre du jour\nVisio : https://kmeet.infomaniak.com/neuf',
+    });
+  });
+
+  it('une seule date d’une série', async () => {
+    const { source, appels } = ecrivain(instance(), instance({ etag: '"e2"' }));
+    const fait = await source.modifier(
+      'p',
+      deSerie,
+      { occurrence: deSerie.occurrence },
+      { debut: '2027-01-13T14:00:00.000Z', fin: '2027-01-13T15:00:00.000Z' },
+    );
+    expect(appels[1]!.url.pathname).toMatch(/\/events\/serie_20270112T090000Z$/);
+    expect(fait.lecture).toMatchObject({ partiel: true });
+    expect(fait.invitation('REQUEST', { adresse: 'moi@exemple.example', nom: null }, [])).toMatch(
+      /RECURRENCE-ID;TZID=Europe\/Paris:20270112T100000/,
+    );
+  });
+
+  it('toute la série suit l’occurrence déplacée', async () => {
+    const { source, appels } = ecrivain(instance(), maitre(), maitre({ etag: '"m2"' }));
+    const fait = await source.modifier('p', deSerie, 'tout', {
+      debut: '2027-01-13T13:00:00.000Z',
+      fin: '2027-01-13T14:30:00.000Z',
+    });
+    expect(appels.map((a) => a.url.pathname.split('/').at(-1))).toEqual([
+      'serie_20270112T090000Z',
+      'serie',
+      'serie',
+    ]);
+    expect(appels[2]).toMatchObject({
+      siVersion: '"m1"',
+      corps: {
+        start: { dateTime: '2027-01-06T14:00:00', timeZone: 'Europe/Paris' },
+        end: { dateTime: '2027-01-06T15:30:00', timeZone: 'Europe/Paris' },
+        recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=WE'],
+      },
+    });
+    expect(fait.lecture).toBe('relire');
+  });
+
+  it('supprime, puis remet', async () => {
+    const { source, appels } = ecrivain(evenement(), null, evenement({ etag: '"e9"' }));
+    const fait = await source.supprimer('p', cible(), 'tout');
+    expect(appels[1]).toMatchObject({ methode: 'DELETE', siVersion: '"e1"' });
+    expect(appels[1]!.url.searchParams.get('sendUpdates')).toBe('none');
+    expect(fait.lecture).toEqual({ evenements: [], partiel: true, retires: ['g1'] });
+    expect(await fait.defaire()).toMatchObject({ evenements: [{ cle: 'g1' }] });
+    expect(appels[2]).toMatchObject({ methode: 'PATCH', corps: { status: 'confirmed' } });
+  });
+
+  it('supprime toute une série', async () => {
+    const { source, appels } = ecrivain(instance(), maitre(), null);
+    const fait = await source.supprimer('p', deSerie, 'tout');
+    expect(appels[2]!.methode).toBe('DELETE');
+    expect(appels[2]!.url.pathname).toMatch(/\/events\/serie$/);
+    expect(fait.lecture).toBe('relire');
+    expect(fait.invitation('CANCEL', { adresse: 'moi@exemple.example', nom: null }, [])).toMatch(
+      /^RRULE:FREQ=WEEKLY;BYDAY=TU/m,
+    );
+  });
+
+  it('déjà supprimé ailleurs : c’est ce que Marc voulait', async () => {
+    const { source, appels } = ecrivain(410);
+    expect((await source.supprimer('p', cible(), 'tout')).lecture).toMatchObject({
+      retires: ['g1'],
+    });
+    expect(appels).toHaveLength(1);
+  });
+
+  it('une répétition se lit sur la série', async () => {
+    const { source, appels } = ecrivain(instance(), maitre());
+    expect(await source.regle('p', deSerie.cle)).toBe('FREQ=WEEKLY;BYDAY=TU');
+    expect(appels).toHaveLength(2);
+  });
+
+  it('refus de Google : la raison, en français', async () => {
+    const { source } = ecrivain(evenement(), 403);
+    await expect(source.modifier('p', cible(), 'tout', { titre: 'X' })).rejects.toThrow(
+      new GesteImpossible('Google n’autorise pas ce changement : seul l’organisateur peut le faire.'),
+    );
+  });
+
+  it('autorisation d’écriture absente : à reconnecter, sans rien demander à Google', async () => {
+    const appels: string[] = [];
+    const source = sourceGoogle(
+      { ...ctx, secrets: { ...ctx.secrets, GOOGLE_SCOPE: 'https://www.googleapis.com/auth/calendar.readonly' } },
+      {
+        fetch: (url) => {
+          appels.push(url);
+          return Promise.resolve(Response.json({}));
+        },
+      },
+    );
+    await expect(source.supprimer('p', cible(), 'tout')).rejects.toThrow(
+      'L’OS n’a pas le droit d’écrire dans Google Agenda : reconnectez le compte dans Paramètres > Connexions.',
+    );
+    expect(appels).toEqual([]);
   });
 });
