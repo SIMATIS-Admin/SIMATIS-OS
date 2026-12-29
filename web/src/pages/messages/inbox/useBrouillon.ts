@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { reunirNotes } from '../../../../../src/visio/reunir.js';
 import { ApiError } from '../../../api.js';
 import { corrigerSujet } from '../../../inbox.js';
 import { enTete } from '../textes.js';
@@ -48,8 +49,12 @@ function reserver({ s, agir, noter }: Decision, brouillon: string | null): void 
 const refuse = (e: unknown) => e instanceof ApiError && e.status < 500;
 
 // Le texte que le pilote écrit sur l'entrée ouverte, gardé au fil de la frappe et en la quittant.
-// `depart` : ce qui était préparé. Une relecture de la liste ne remplace jamais un texte modifié ici.
-export function useBrouillon(depart: string): {
+// `depart` : ce qui était préparé. Une relecture de la liste ne remplace jamais un texte modifié ici ;
+// `completer` : ce qu'elle apporte de neuf s'y ajoute.
+export function useBrouillon(
+  depart: string,
+  { completer = false } = {},
+): {
   texte: string;
   ecrire: (t: string) => void;
   etat: EtatBrouillon;
@@ -118,17 +123,26 @@ export function useBrouillon(depart: string): {
     };
   }, [garder]);
 
+  const ecrire = (t: string) => {
+    setEcrit(t);
+    // Revenu à ce qui était préparé : il n'y a plus de brouillon.
+    attend.current = t === depart ? null : t;
+    setEtat((e) => (e === 'echec' ? e : 'en_cours'));
+    window.clearTimeout(minuteur.current);
+    minuteur.current = window.setTimeout(() => void garder(), PAUSE);
+  };
+  const base = useRef(depart);
+  useEffect(() => {
+    const avant = base.current;
+    base.current = depart;
+    if (!completer || avant === depart || ecrit === null || ecrit === avant) return;
+    ecrire(reunirNotes([avant], depart, ecrit));
+  });
+
   return {
     texte: ecrit ?? depart,
     modifie: ecrit !== null && ecrit !== depart,
     etat,
-    ecrire: (t) => {
-      setEcrit(t);
-      // Revenu à ce qui était préparé : il n'y a plus de brouillon.
-      attend.current = t === depart ? null : t;
-      setEtat((e) => (e === 'echec' ? e : 'en_cours'));
-      window.clearTimeout(minuteur.current);
-      minuteur.current = window.setTimeout(() => void garder(), PAUSE);
-    },
+    ecrire,
   };
 }

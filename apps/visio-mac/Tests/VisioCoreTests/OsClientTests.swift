@@ -228,4 +228,24 @@ final class FauxServeur: URLProtocol {
             #expect(FauxServeur.requetes.count == 3)
         }
     }
+
+    @Test func donneSigneEtRapporteCeQueLOSDemande() async throws {
+        let c = client()
+        FauxServeur.reponses = [
+            (200, #"{"statut":"en_cours","commande":"pause"}"#),
+            (200, #"{"statut":"en_cours","commande":null}"#),
+            // Close par l'OS, ou une commande qu'une version plus récente connaîtrait : rien à faire.
+            (200, #"{"statut":"clos","commande":"arreter"}"#),
+            (200, #"{"statut":"en_cours","commande":"danser"}"#),
+        ]
+        #expect(try await c.donnerSigne(sessionId: "s1", enPause: false, secondes: 65) == .pause)
+        #expect(FauxServeur.requetes[0].url?.path == "/api/i/simatis/visio/sessions/s1/signe")
+        #expect(FauxServeur.requetes[0].httpMethod == "POST")
+        let corps = try #require(JSONSerialization.jsonObject(with: FauxServeur.corps[0]) as? [String: Any])
+        #expect(corps["enPause"] as? Bool == false)
+        #expect(corps["secondes"] as? Int == 65)
+        #expect(try await c.donnerSigne(sessionId: "s1", enPause: true, secondes: 65) == nil)
+        #expect(try await c.donnerSigne(sessionId: "s1", enPause: true, secondes: 65) == nil)
+        #expect(try await c.donnerSigne(sessionId: "s1", enPause: true, secondes: 65) == nil)
+    }
 }

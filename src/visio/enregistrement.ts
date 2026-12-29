@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { rendezVous } from '../crm/schema.js';
 import { proposerResumeAuSujet } from '../inbox/sujet-rdv.js';
@@ -37,7 +37,9 @@ export type MorceauRecu = {
   texte?: string;
 };
 
-// Une session en cours par rendez-vous : une capture relancée reprend la même.
+// Une session ouverte dont rien n'est venu : Autis n'a pas reçu la réponse et redemande la même.
+// Dès qu'elle a servi, c'est un autre enregistrement (Autis relancé après une panne) : ses morceaux
+// porteraient les mêmes rangs, et ceux d'un des deux se perdraient.
 export async function ouvrirSession(tx: Tx, rendezVousId: string): Promise<{ id: string }> {
   const [existante] = await tx
     .select({ id: enregistrementsVisio.id })
@@ -47,6 +49,13 @@ export async function ouvrirSession(tx: Tx, rendezVousId: string): Promise<{ id:
         eq(enregistrementsVisio.instanceId, currentInstance),
         eq(enregistrementsVisio.rendezVousId, rendezVousId),
         eq(enregistrementsVisio.statut, 'en_cours'),
+        isNull(enregistrementsVisio.signeAt),
+        notExists(
+          tx
+            .select({ id: morceauxVisio.id })
+            .from(morceauxVisio)
+            .where(eq(morceauxVisio.enregistrementId, enregistrementsVisio.id)),
+        ),
       ),
     );
   if (existante) return existante;
@@ -126,7 +135,9 @@ export async function clore(tx: Tx, id: string, maintenant = new Date()): Promis
 }
 
 // Navigateur fermé en cours de route : la session muette est close, et ce qui est arrivé est transcrit.
+// En pause, Autis n'envoie plus de son, mais il donne signe.
 export async function cloturerAbandonnees(tx: Tx, maintenant: Date): Promise<number> {
+  const limite = new Date(maintenant.getTime() - INACTIVITE_MAX_MS);
   const rows = await tx
     .update(enregistrementsVisio)
     .set({ statut: 'clos', finAt: maintenant })
@@ -134,10 +145,8 @@ export async function cloturerAbandonnees(tx: Tx, maintenant: Date): Promise<num
       and(
         eq(enregistrementsVisio.instanceId, currentInstance),
         eq(enregistrementsVisio.statut, 'en_cours'),
-        lt(
-          enregistrementsVisio.dernierMorceauAt,
-          new Date(maintenant.getTime() - INACTIVITE_MAX_MS),
-        ),
+        lt(enregistrementsVisio.dernierMorceauAt, limite),
+        or(isNull(enregistrementsVisio.signeAt), lt(enregistrementsVisio.signeAt, limite)),
       ),
     )
     .returning({ id: enregistrementsVisio.id });
@@ -167,9 +176,13 @@ export async function finaliser(tx: Tx, id: string, relire = false): Promise<boo
   const session = await lireSession(tx, id);
   if (!session || session.statut !== 'clos') return false;
   if (session.morceaux.some((m) => m.texte === null)) return false;
+  // Envoyé d'un coup après une coupure, l'enregistrement a duré au moins jusqu'à son dernier morceau,
+  // quoi qu'en disent le dernier signe d'Autis et les heures d'ouverture et de fin.
+  const certaines = Math.floor(Math.max(0, ...session.morceaux.map((m) => m.debutMs)) / 1000);
   await tx
     .update(enregistrementsVisio)
     .set({
+      ...(certaines > (mesurees(session) ?? 0) ? { secondes: certaines } : {}),
       statut: 'transcrit',
       transcript: assemblerTranscript(session.morceaux),
       transcriptBrut: assemblerTranscript(session.morceaux),
@@ -191,14 +204,15 @@ export type MorceauLu = Pick<
 export async function lireSession(
   tx: Tx,
   id: string,
-): Promise<(EnregistrementVisio & { morceaux: MorceauLu[] }) | null> {
-  const [session] = await tx
-    .select()
+): Promise<(EnregistrementVisio & { morceaux: MorceauLu[]; libre: boolean }) | null> {
+  const [lue] = await tx
+    .select({ session: enregistrementsVisio, source: rendezVous.source })
     .from(enregistrementsVisio)
+    .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
     .where(
       and(eq(enregistrementsVisio.instanceId, currentInstance), eq(enregistrementsVisio.id, id)),
     );
-  if (!session) return null;
+  if (!lue) return null;
   const morceaux = await tx
     .select({
       id: morceauxVisio.id,
@@ -213,12 +227,12 @@ export async function lireSession(
     .from(morceauxVisio)
     .where(eq(morceauxVisio.enregistrementId, id))
     .orderBy(asc(morceauxVisio.debutMs), asc(morceauxVisio.rang));
-  return { ...session, morceaux };
+  return { ...lue.session, libre: lue.source === SOURCE_RDV_LIBRE, morceaux };
 }
 
 // Une session close sans morceau (navigateur fermé tout de suite) n'attend aucun texte : personne
 // ne viendra la finaliser, on le fait ici.
-export async function finaliserCloses(tx: Tx, relire = false): Promise<number> {
+export async function finaliserCloses(tx: Tx, relire = false): Promise<string[]> {
   const closes = await tx
     .select({ id: enregistrementsVisio.id })
     .from(enregistrementsVisio)
@@ -228,10 +242,43 @@ export async function finaliserCloses(tx: Tx, relire = false): Promise<number> {
         eq(enregistrementsVisio.statut, 'clos'),
       ),
     );
-  let n = 0;
-  for (const { id } of closes) if (await finaliser(tx, id, relire)) n++;
-  return n;
+  const finies: string[] = [];
+  for (const { id } of closes) if (await finaliser(tx, id, relire)) finies.push(id);
+  return finies;
 }
+
+// Autis lancé puis arrêté aussitôt : il n'y a pas de quoi écrire un compte rendu. Un ancien Autis ne
+// dit pas combien de temps il a enregistré : l'heure de fin en tient lieu.
+export const DUREE_MIN_S = 60;
+// Au-delà, le compte rendu qu'on attendait ne viendra sans doute plus.
+const REDACTION_MAX_MS = 3 * 3_600_000;
+// Claude écrit, ou va écrire, le compte rendu d'un enregistrement de ce rendez-vous.
+export async function enRedaction(tx: Tx, rendezVousId: string): Promise<boolean> {
+  const attendus = await tx
+    .select()
+    .from(enregistrementsVisio)
+    .where(
+      and(
+        eq(enregistrementsVisio.instanceId, currentInstance),
+        eq(enregistrementsVisio.rendezVousId, rendezVousId),
+        isNull(enregistrementsVisio.resume),
+        gte(
+          sql`coalesce(${enregistrementsVisio.finAt}, ${enregistrementsVisio.dernierMorceauAt})`,
+          new Date(Date.now() - REDACTION_MAX_MS).toISOString(),
+        ),
+      ),
+    );
+  return attendus.some((s) =>
+    s.statut === 'transcrit'
+      ? Boolean(s.transcript?.trim()) && !tropCourt(s)
+      : s.statut === 'clos' || (s.statut === 'en_cours' && s.commande === 'arreter'),
+  );
+}
+
+type Duree = { secondes: number | null; debutAt: Date; finAt: Date | null };
+const mesurees = (s: Duree) =>
+  s.secondes ?? (s.finAt ? (s.finAt.getTime() - s.debutAt.getTime()) / 1000 : null);
+export const tropCourt = (s: Duree) => (mesurees(s) ?? DUREE_MIN_S) < DUREE_MIN_S;
 
 const dateParis = (d: Date) =>
   new Intl.DateTimeFormat('fr-FR', {
@@ -249,6 +296,10 @@ const heureParis = (d: Date) =>
   })
     .format(d)
     .replace(':', 'h');
+
+// Sépare deux enregistrements d'un même rendez-vous.
+export const enteteEnregistrement = (quand: Date) =>
+  `— Enregistrement du ${dateParis(quand)} à ${heureParis(quand)} —`;
 
 // Enregistrement lancé hors agenda : l'OS lui crée un rendez-vous à l'instant, sans copie dans
 // Google (aucune invitation, aucun événement). Marc le rattache ensuite à qui il veut.
@@ -499,6 +550,7 @@ export async function fusionnerSession(
   const modifs: {
     compteRendu?: string;
     compteRenduAt?: Date;
+    compteRenduOrigine?: 'claude';
     transcript?: string;
     transcriptAt?: Date;
   } = {};
@@ -507,8 +559,7 @@ export async function fusionnerSession(
   if (texte) {
     if (!net(cible.transcript)) modifs.transcript = texte;
     else if (net(cible.transcript) !== texte) {
-      const quand = session.debutAt;
-      modifs.transcript = `${net(cible.transcript)}\n\n— Enregistrement du ${dateParis(quand)} à ${heureParis(quand)} —\n${texte}`;
+      modifs.transcript = `${net(cible.transcript)}\n\n${enteteEnregistrement(session.debutAt)}\n${texte}`;
     }
     if (modifs.transcript !== undefined) modifs.transcriptAt = new Date();
   }
@@ -517,6 +568,7 @@ export async function fusionnerSession(
     if (!net(cible.compteRendu)) {
       modifs.compteRendu = net(session.resume);
       modifs.compteRenduAt = new Date();
+      modifs.compteRenduOrigine = 'claude';
       compteRendu = 'repris';
     } else {
       compteRendu = net(cible.compteRendu) === net(session.resume) ? 'repris' : 'conserve';
@@ -573,7 +625,7 @@ async function fusionnerRdvLibre(
     .where(eq(enregistrementsVisio.id, sessionId));
   const net = (t: string | null) => (t ?? '').trim();
 
-  const modifsCible: {
+  const modifsCible: Partial<Pick<typeof libre, 'compteRenduOrigine' | 'compteRenduReluAt'>> & {
     compteRendu?: string;
     compteRenduAt?: Date;
     transcript?: string;
@@ -590,6 +642,8 @@ async function fusionnerRdvLibre(
     if (!net(cible.compteRendu)) {
       modifsCible.compteRendu = libre.compteRendu ?? '';
       modifsCible.compteRenduAt = libre.compteRenduAt ?? new Date();
+      modifsCible.compteRenduOrigine = libre.compteRenduOrigine;
+      modifsCible.compteRenduReluAt = libre.compteRenduReluAt;
       modifsLibre.compteRendu = null;
       modifsLibre.compteRenduAt = null;
     } else if (

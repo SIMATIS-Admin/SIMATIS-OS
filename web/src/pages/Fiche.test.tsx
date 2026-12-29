@@ -85,6 +85,7 @@ const affaire = () => ({
 });
 
 let avecSeparation = false;
+let historique: unknown[] = [];
 const contact = () => ({
   kind: 'contact',
   fiche: {
@@ -108,7 +109,7 @@ const contact = () => ({
   rendezVous: [
     { id: 'evt-9', titre: 'Réunion fictive', debut: '2026-10-12T12:00:00.000Z', compteRendu: true },
   ],
-  historique: [],
+  historique,
   ecrit: true,
 });
 
@@ -500,6 +501,27 @@ describe('Fiche page', () => {
       '#/simatis/fiche/affaire/o1',
     );
     expect(screen.queryByLabelText('Aussi dans HubSpot')).toBeNull();
+  });
+
+  it('dit qu’un compte rendu de l’historique n’est pas relu, et mène à son rendez-vous', async () => {
+    const cr = (x: object) => ({
+      type: 'compte_rendu',
+      titre: 'Point fictif',
+      at: '2026-10-12T14:00:00.000Z',
+      origine: 'os',
+      ...x,
+    });
+    historique = [
+      cr({ id: 'h1', texte: '**Décisions**\n- Budget fictif', aRelire: 'os:v 1' }),
+      cr({ id: 'h2', texte: 'Écrit par Marc.' }),
+    ];
+    render(<Fiche slug="simatis" kind="contact" id="c1" />);
+    expect(await screen.findAllByText(/Rédigé par Claude, non relu/)).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Relire' }).getAttribute('href')).toBe(
+      '#/simatis/fiche/rdv/os%3Av%201',
+    );
+    expect(screen.getByRole('heading', { name: 'Décisions' })).toBeTruthy();
+    historique = [];
   });
 
   it('lists the meetings linked to a record, each opening its own page', async () => {

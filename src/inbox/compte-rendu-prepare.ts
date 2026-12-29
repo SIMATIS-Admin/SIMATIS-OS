@@ -27,6 +27,8 @@ export async function preparerCompteRendu(
         eq(sujets.id, sujetId),
         eq(sujets.type, 'compte_rendu'),
         eq(sujets.statut, 'a_traiter'),
+        // Déjà rangé sur son rendez-vous : l'entrée montre ce texte-là, pas un autre.
+        sql`${sujets.compteRenduPrepare}->'dossier'->'range' is null`,
       ),
     )
     .returning({ id: sujets.id });

@@ -77,6 +77,15 @@ public actor FileEnvoi {
         try sauver(id)
     }
 
+    // La session de l'OS. Celle d'un rendez-vous s'ouvre dès le départ : l'OS montre alors
+    // l'enregistrement sans attendre le premier morceau. Un enregistrement libre attend d'avoir du
+    // son, sans quoi un départ par erreur laisserait un rendez-vous vide.
+    public func sessionOuverte(_ id: String) async -> String? {
+        guard let fiche = fiches[id] else { return nil }
+        if fiche.sessionId != nil || fiche.rendezVousId == nil { return fiche.sessionId }
+        return await session(id)
+    }
+
     // Morceaux encore sur ce Mac.
     public func enAttente() -> Int {
         fiches.values.reduce(0) { $0 + $1.morceaux.count }

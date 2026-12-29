@@ -118,6 +118,10 @@ export async function construireSuite(
   return lignes;
 }
 
+// Ce qui existe déjà ne se redemande pas.
+export const aDecider = (l: LigneSuite) =>
+  l.genre === 'diagnostic' ? !l.existant : l.genre !== 'rdv' || !l.dejaAgenda;
+
 // Les lignes que Marc a laissées cochées à l'acquittement, avec les textes qu'il a pu corriger.
 export const suiteAcquittementSchema = z
   .object({

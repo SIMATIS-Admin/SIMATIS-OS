@@ -23,6 +23,7 @@ import {
 import { jourDe } from '../pilotage/realisees.js';
 import { canWriteReal } from '../propositions/service.js';
 import { signatureExiste } from '../prospection/signatures.js';
+import { demandeAccord } from '../visio/invitation.js';
 import { agendaAJour } from './acces.js';
 import { DANS_L_OS } from './choix.js';
 import { periodeDe, ranger, suivreRdvOs, type Contexte, type Gens } from './copie.js';
@@ -824,13 +825,34 @@ export function creerGestes({
               'Ce rendez-vous a encore changé depuis : aucun mail n’est parti. Prévenez vos invités vous-même si besoin.',
             );
           }
-          return preparer(tx, annonce, fait, duPilote);
+          const pret = await preparer(tx, annonce, fait, duPilote);
+          if (reste && duPilote && demandeAccord(duPilote.texte))
+            await noterAccord(tx, reste, geste);
+          return pret;
         });
         geste.mail = mail.id;
         return mail;
       });
     },
   };
+
+  // Le volet de la visio saura que l'accord pour enregistrer a été demandé par écrit.
+  async function noterAccord(tx: Tx, e: LigneEvenement, geste: Geste) {
+    const eventId = e.idOs ?? e.eventId;
+    const { titre, debut, fin, lieu } = e;
+    const connue = await ficheDe(tx, eventId);
+    if (connue)
+      await tx.update(rendezVous).set({ accordDemande: true }).where(eq(rendezVous.id, connue.id));
+    else {
+      await tx.insert(rendezVous).values({
+        ...{ instanceId: currentInstance, eventId, titre, debut, fin, lieu },
+        participants: e.invites.map((i) => i.adresse),
+        accordDemande: true,
+      });
+      // Née ici, elle part avec le rendez-vous si Marc annule.
+      geste.fiche ??= { creee: eventId };
+    }
+  }
 
   async function aRepondre(tx: Tx, messageId: string): Promise<InvitationLue> {
     const lue = await invitationDe(tx, messageId, new Date());

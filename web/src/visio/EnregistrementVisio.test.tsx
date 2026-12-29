@@ -255,4 +255,21 @@ describe('EnregistrementVisio', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Supprimer' }));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
+
+  it('n’offre pas de refaire un compte rendu déjà rangé', async () => {
+    derniere = session({ range: true });
+    monter();
+    expect(await screen.findByText(/dans le compte rendu du rendez-vous/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enregistrer comme compte rendu' })).toBeNull();
+  });
+
+  it('n’attend pas un résumé qui ne viendra pas quand la visio a duré un instant', async () => {
+    derniere = session({ resume: null, court: true });
+    monter();
+    expect(await screen.findByText(/moins d’une minute/)).toBeTruthy();
+    expect(screen.queryByText('Résumé en préparation…')).toBeNull();
+    const lues = calls.length;
+    await new Promise((r) => setTimeout(r, 60));
+    expect(calls.length).toBe(lues);
+  });
 });

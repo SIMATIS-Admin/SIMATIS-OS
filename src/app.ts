@@ -43,6 +43,7 @@ import { registerClaudeMailRoutes } from './messages/claude.routes.js';
 import { registerRedactionRoutes } from './messages/redaction.routes.js';
 import { ouvrirBoite, registerMessagesRoutes } from './messages/routes.js';
 import { registerEnregistrementRoutes } from './visio/enregistrement.routes.js';
+import { registerNotesVisioRoutes } from './visio/notes.routes.js';
 import { registerTransfertRoutes } from './transfert/routes.js';
 import { registerWeb } from './web.js';
 import { lireLimitesIA } from './ia/limites.js';
@@ -349,7 +350,8 @@ export function buildApp({
     ...(clientIA ? { client: clientIA } : {}),
   });
   registerGestionRoutes(app, { db });
-  registerEnregistrementRoutes(app, { db, relecture: !!relire });
+  registerEnregistrementRoutes(app, { db, relecture: !!relire, prenom: cockpitPrenom });
+  registerNotesVisioRoutes(app, { db, prenom: cockpitPrenom });
   const dictees = new FileDictees();
   registerDicteeRoutes(app, {
     file: dictees,
@@ -391,6 +393,7 @@ export function buildApp({
     reconnexion,
     codex,
     engagement,
+    prenom: cockpitPrenom,
     drive: { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
   });
   registerCerveauRoutes(app, { db, lienKdrive: partageKdriveUrl, realWrites });

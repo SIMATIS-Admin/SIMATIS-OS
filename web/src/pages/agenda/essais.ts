@@ -29,6 +29,7 @@ export const PIERRE = agendaFictif('pierre', {
 
 export const evenement = (id: string, plus: Partial<EvenementVu> = {}): EvenementVu => ({
   id,
+  rdvId: `rdv-${id}`,
   agendaId: 'marc',
   aussi: [],
   titre: `Rendez-vous ${id}`,
@@ -60,7 +61,6 @@ export const BOREAL = evenement('boreal', {
 export const ficheDe = (e: EvenementVu, plus: Partial<FicheEvenement> = {}): FicheEvenement => ({
   ...e,
   agenda: { id: 'marc', nom: 'Marc', sorte: 'moi', fournisseur: 'google' },
-  rdvId: `rdv-${e.id}`,
   description: null,
   organisateur: null,
   participants: [],

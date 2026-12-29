@@ -11,7 +11,7 @@ final class Modele: ObservableObject {
     @Published var enregistrements: [EnregistrementResume] = []
     @Published var details: [String: DetailSession] = [:]
     @Published var enCours: String?
-    @Published var debut: Date?
+    @Published private(set) var chrono: Chrono?
     @Published var message: String?
     @Published var occupe = false
     // Morceaux enregistrés sur ce Mac et pas encore reçus par l'OS.
@@ -53,6 +53,8 @@ final class Modele: ObservableObject {
     private var minuteur: Timer?
     private var surveillance: Timer?
     private var relance: Timer?
+    private var signes: Timer?
+    private var signeEnCours = false
 
     init() {
         let defauts = UserDefaults.standard
@@ -100,8 +102,39 @@ final class Modele: ObservableObject {
         relance = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.envoyerLeReste() }
         }
+        signes = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.donnerSigne() }
+        }
         Task { await actualiser() }
         Task { await envoyerLeReste() }
+    }
+
+    // L'OS affiche ce qu'Autis lui dit, et lui passe ce que Marc demande depuis l'OS.
+    private func donnerSigne() async {
+        guard enregistre, !signeEnCours else { return }
+        signeEnCours = true
+        defer { signeEnCours = false }
+        guard let session = await enregistreur.sessionOuverte(), let etat = chrono,
+              let commande = try? await os.donnerSigne(
+                sessionId: session, enPause: etat.enPause, secondes: Int(etat.secondes(Date())))
+        else { return }
+        switch commande {
+        case .pause: pause()
+        case .reprendre: reprendre()
+        case .arreter: arreter()
+        }
+    }
+
+    func pause() {
+        guard enregistre, !occupe, chrono?.enPause == false else { return }
+        enregistreur.pause()
+        chrono?.pause(Date())
+    }
+
+    func reprendre() {
+        guard enregistre, !occupe, chrono?.enPause == true else { return }
+        enregistreur.reprendre()
+        chrono?.reprendre(Date())
     }
 
     // Renvoie ce qui attend sur ce Mac (OS injoignable pendant la visio, Autis relancé…).
@@ -139,6 +172,7 @@ final class Modele: ObservableObject {
 
     var adresseNotes: URL { noteChoisie.map(os.adresseNoteAutis) ?? os.adresseAutis }
     var enregistre: Bool { enCours != nil }
+    var enPause: Bool { chrono?.enPause == true }
     var jauge: JaugeNiveau { enregistreur.jauge }
     var rendezVousActuel: RendezVousProche? { rendezVousDuMoment(proches, maintenant: Date()) }
     var adresseCockpit: URL { os.adresseCockpit }
@@ -170,7 +204,7 @@ final class Modele: ObservableObject {
             do {
                 try await enregistreur.demarrer(rendezVousId: rendezVousId)
                 enCours = titre
-                debut = Date()
+                chrono = Chrono(debut: Date())
                 voix.demarrer()
             } catch {
                 message = (error as? OsErreur)?.message ?? error.localizedDescription
@@ -189,7 +223,7 @@ final class Modele: ObservableObject {
             await enregistreur.arreter()
             await envoyerLeReste()
             enCours = nil
-            debut = nil
+            chrono = nil
             occupe = false
             await actualiser()
         }

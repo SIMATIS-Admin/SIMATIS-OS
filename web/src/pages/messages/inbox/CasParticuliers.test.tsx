@@ -313,6 +313,12 @@ describe('Inbox : cas particuliers', () => {
       expect(await decide(s)).toBe('valider');
     });
 
+    it('une note pour le second cerveau se lit mise en forme, et son bouton dit où elle va', async () => {
+      await proposer('note.second_cerveau', { titre: 'Note', texte: '## Décisions\n- Un point' });
+      expect(screen.getByRole('heading', { name: 'Décisions' })).toBeTruthy();
+      expect(bouton('Ajouter au second cerveau', pied())).toBeTruthy();
+    });
+
     it('validée mais pas appliquée : l’erreur se dit et l’entrée reste', async () => {
       const s = await proposer('rdv.creer', { debut: '2027-01-14T09:00:00.000Z' });
       s.autres.set('/decision', () => ({

@@ -1,3 +1,4 @@
+import { lireFicheDuRdv } from '../agenda/ecran.js';
 import { deposerReunion } from '../inbox/reunions.js';
 import { statutsAgenda } from './classement-rdv.js';
 import type { Evenement } from '../connecteurs/google/google.js';
@@ -670,7 +671,20 @@ describe('Rendez-vous and Devis', () => {
     expect(props).toHaveLength(1);
     const historique = (await getFiche(t.app.db, instance, 'entreprise', ent2.id))?.historique;
     expect(historique?.some((h) => h.type === 'compte_rendu')).toBe(true);
-    expect((await lister()).rdv[0]).toMatchObject({ compteRendu: true, statut: 'rdv' });
+    expect((await lister()).rdv[0]).toMatchObject({
+      compteRendu: true,
+      aRelire: false,
+      statut: 'rdv',
+    });
+    // Celui que Claude range se signale dans la liste et sur l'agenda, jusqu'à sa relecture.
+    await t.owner.pool.query(
+      "update rendez_vous set compte_rendu_origine = 'claude' where event_id = 'evt-3'",
+    );
+    expect((await lister()).rdv[0]).toMatchObject({ compteRendu: true, aRelire: true });
+    const surAgenda = await withInstance(t.app.db, instance.id, (tx) =>
+      lireFicheDuRdv(tx, instance, 'evt-3', 'Marc'),
+    );
+    expect(surAgenda?.fiche).toMatchObject({ compteRendu: true, aRelire: true });
 
     // Never listed, and no agenda to look into: not found.
     expect((await send('GET', '/api/i/aquaterra/rendez-vous/evt-absent')).status).toBe(404);

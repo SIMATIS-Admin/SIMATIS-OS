@@ -71,6 +71,7 @@ const PATHS: Record<string, string> = {
   repondre: '<path d="M9 8L4 13l5 5"/><path d="M4 13h10a6 6 0 016 6v1"/>',
   monter: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
   play: '<path d="M7 4l13 8-13 8z"/>',
   refresh:
     '<path d="M3 12a9 9 0 0115-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 01-15 6.7L3 16"/><path d="M8 16H3v5"/>',

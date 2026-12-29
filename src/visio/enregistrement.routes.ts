@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, isNotNull, isNull, lte, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { lireEvenement } from '../agenda/lecture.js';
+import { assurerRdv } from '../conversion/rdv.js';
 import { rendezVous } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import type { Database } from '../db.js';
@@ -15,8 +17,6 @@ import {
   modifierSession,
   supprimerSession,
   cloturerAbandonnees,
-  finaliser,
-  finaliserCloses,
   FusionImpossible,
   fusionnerSession,
   marquerVu,
@@ -24,11 +24,14 @@ import {
   lireSession,
   ouvrirSession,
   poserTexte,
-  rattacherSession,
   recevoirMorceau,
   SessionCloseErreur,
   visiosCandidates,
+  tropCourt,
 } from './enregistrement.js';
+import { finirCloses, finirSession } from './rangement.js';
+import { recevoirSigne } from './pilotage.js';
+import { rattacher } from './rattachement.js';
 import { RESUME_MAX } from './resume.js';
 import { enregistrementsVisio, morceauxVisio, PISTES } from './schema.js';
 
@@ -49,7 +52,11 @@ type SessionParams = SlugParams & { id: string };
 // routes, jamais les tables.
 export function registerEnregistrementRoutes(
   app: FastifyInstance,
-  { db, relecture = false }: { db: Database; relecture?: boolean },
+  {
+    db,
+    relecture = false,
+    prenom = 'Marc',
+  }: { db: Database; relecture?: boolean; prenom?: string | undefined },
 ): void {
   // Le son arrive tel quel dans le corps de la requête.
   app.addContentTypeParser(
@@ -115,7 +122,11 @@ export function registerEnregistrementRoutes(
               eq(rendezVous.eventId, parsed.data.rdvId),
             ),
           );
-        return r ? ouvrirSession(tx, r.id) : null;
+        if (r) return ouvrirSession(tx, r.id);
+        // Refusé, l'enregistrement resterait sur le Mac : sa fiche se crée ici.
+        return (await lireEvenement(tx, parsed.data.rdvId))
+          ? ouvrirSession(tx, await assurerRdv(tx, parsed.data.rdvId))
+          : null;
       });
       if (!session) return reply.code(404).send({ error: 'Rendez-vous introuvable' });
       return reply.code(201).send(session);
@@ -169,6 +180,24 @@ export function registerEnregistrementRoutes(
     },
   );
 
+  const signeSchema = z.object({
+    enPause: z.boolean(),
+    secondes: z.number().int().min(0).max(864_000),
+  });
+  app.post<{ Params: SessionParams; Body: unknown }>(
+    '/api/i/:slug/visio/sessions/:id/signe',
+    async (request, reply) => {
+      const instance = await instanceDe(request.params.slug, reply);
+      if (!instance) return reply;
+      const signe = signeSchema.safeParse(request.body);
+      if (!signe.success) return reply.code(400).send({ error: 'Signe invalide' });
+      const recu = await withInstance(db, instance.id, (tx) =>
+        recevoirSigne(tx, request.params.id, signe.data),
+      );
+      return recu ?? reply.code(404).send({ error: 'Session introuvable' });
+    },
+  );
+
   app.post<{ Params: SessionParams }>(
     '/api/i/:slug/visio/sessions/:id/fin',
     async (request, reply) => {
@@ -177,7 +206,7 @@ export function registerEnregistrementRoutes(
       const session = await withInstance(db, instance.id, async (tx) => {
         if (!(await lireSession(tx, request.params.id))) return null;
         await clore(tx, request.params.id);
-        await finaliser(tx, request.params.id, relecture);
+        await finirSession(tx, request.params.id, { instance, prenom, relire: relecture });
         return lireSession(tx, request.params.id);
       });
       if (!session) return reply.code(404).send({ error: 'Session introuvable' });
@@ -245,7 +274,7 @@ export function registerEnregistrementRoutes(
       const { rdvId, ...modifs } = parsed.data;
       const rattache = await withInstance(db, instance.id, async (tx) => {
         if (rdvId === undefined) return undefined;
-        return rattacherSession(tx, request.params.id, rdvId);
+        return rattacher(tx, instance, request.params.id, rdvId);
       });
       if (rattache === null) {
         return reply.code(404).send({ error: 'Session ou rendez-vous introuvable' });
@@ -357,6 +386,10 @@ const resume = (s: NonNullable<Awaited<ReturnType<typeof lireSession>>>) => ({
   // Tant que la session n'est pas finalisée : le texte déjà transcrit, pour l'affichage en direct.
   transcript: s.transcript ?? (assemblerTranscript(s.morceaux) || null),
   resume: s.resume,
+  // Le compte rendu du rendez-vous contient ce résumé, tel quel.
+  range: s.texteRange !== null && s.texteRange === s.resume,
+  // Rien à rédiger : il n'a duré qu'un instant.
+  court: s.statut === 'transcrit' && !s.libre && tropCourt(s),
   morceaux: s.morceaux.length,
   transcrits: s.morceaux.filter((m) => m.texte !== null).length,
 });
@@ -368,9 +401,11 @@ export function registerTranscriptionRunnerRoutes(
     db,
     auth,
     relecture = false,
+    prenom = 'Marc',
   }: {
     db: Database;
     relecture?: boolean;
+    prenom?: string | undefined;
     auth: (request: FastifyRequest, reply: FastifyReply) => Promise<boolean>;
   },
 ): void {
@@ -380,7 +415,7 @@ export function registerTranscriptionRunnerRoutes(
     for (const instance of await listInstances(db)) {
       const rows = await withInstance(db, instance.id, async (tx) => {
         await cloturerAbandonnees(tx, new Date());
-        await finaliserCloses(tx, relecture);
+        await finirCloses(tx, { instance, prenom, relire: relecture });
         return tx
           .select({
             enregistrementId: morceauxVisio.enregistrementId,
@@ -439,7 +474,7 @@ export function registerTranscriptionRunnerRoutes(
           });
         }
         await poserTexte(tx, request.params.id, piste.data, rang.data, corps.data.texte);
-        await finaliser(tx, request.params.id, relecture);
+        await finirSession(tx, request.params.id, { instance, prenom, relire: relecture });
         return (await lireSession(tx, request.params.id))?.statut ?? null;
       });
       return { statut };

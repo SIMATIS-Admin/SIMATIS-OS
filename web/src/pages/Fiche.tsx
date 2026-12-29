@@ -33,6 +33,7 @@ import { Cloture } from './Pipeline.js';
 import { ACTIVITES } from './taches/commun.js';
 import { EditionTache } from './taches/Edition.js';
 import { OutilsConnexes, referencesLiees } from './commercial/OutilsConnexes.js';
+import { CompteRenduRendu } from './messages/inbox/CompteRenduRendu.js';
 import { estSimulation } from './taches/useActivites.js';
 
 // Pipedrive-like detail page: summary and editable details on the left, note / activity composer
@@ -1093,6 +1094,12 @@ export function Fiche({
                         {lbl} · {dateHeure(e.at)}
                         {e.origine === 'hubspot' ? ' · HubSpot' : ''}
                         {e.compte ? ` · ${e.compte}` : ''}
+                        {e.aRelire && (
+                          <>
+                            {' · Rédigé par Claude, non relu · '}
+                            <a href={lien(slug, 'rdv', e.aRelire)}>Relire</a>
+                          </>
+                        )}
                       </div>
                       {e.titre && <b>{e.type === 'etape' ? `Étape : ${e.titre}` : e.titre}</b>}
                       {noteEditee?.id === e.id ? (
@@ -1126,7 +1133,13 @@ export function Fiche({
                           </div>
                         </>
                       ) : (
-                        e.texte && !reduits.has(e.id) && <p>{e.texte}</p>
+                        e.texte &&
+                        !reduits.has(e.id) &&
+                        (e.type === 'compte_rendu' ? (
+                          <CompteRenduRendu texte={e.texte} />
+                        ) : (
+                          <p>{e.texte}</p>
+                        ))
                       )}
                     </div>
                     {e.type === 'note' &&

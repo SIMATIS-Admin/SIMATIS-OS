@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { reunirNotes } from '../../../src/visio/reunir.js';
 import {
+  ApiError,
   createContact,
   enregistrerCompteRenduRdv,
   fetchRdv,
   lierRdv,
+  marquerCompteRenduRelu,
   trierRdv,
   type KindFiche,
   type RdvFiche,
@@ -12,16 +15,20 @@ import {
 import { Icon } from '../icons.js';
 import { EnregistrementVisio } from '../visio/EnregistrementVisio.js';
 import { PastilleInstance } from './transfert/PastilleInstance.js';
+import { Rejoindre } from './agenda/Rejoindre.js';
 import { NouveauContact } from './Contacts.js';
 import { NouvelleEntreprise } from './Entreprises.js';
 import { LierExistant } from './liens/CarteLiens.js';
 import { OutilsConnexes } from './commercial/OutilsConnexes.js';
+import { CompteRenduRendu } from './messages/inbox/CompteRenduRendu.js';
 import { PreparationPanel, quand } from './RendezVous.js';
 import { useLibelles } from '../shell/essentiel.js';
 
 // A calendar block treated as a client meeting: sorted by the pilot, linked to companies, contacts
 // and deals, with its compte rendu. Same layout as the other records (links left, content right).
 
+// Pendant que Claude écrit le compte rendu.
+const RELECTURE = 10_000;
 const erreurDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const lien = (slug: string, kind: KindFiche, id: string) => `#/${slug}/fiche/${kind}/${id}`;
 
@@ -210,57 +217,116 @@ function CompteRendu({
 }: {
   slug: string;
   rdv: RdvFiche;
-  onDone: () => void;
+  // Relit la fiche ; null si l'OS n'a pas répondu.
+  onDone: () => Promise<RdvFiche | null>;
   onMessage: (m: string | null) => void;
 }) {
   const { deBoite, dansBoite } = useLibelles();
-  const [texte, setTexte] = useState(rdv.compteRendu?.texte ?? '');
-  const [edition, setEdition] = useState(!rdv.compteRendu);
-  const [tache, setTache] = useState(!rdv.compteRendu);
+  const garde = rdv.compteRendu;
+  // Null tant que rien n'est écrit ici : le compte rendu que Claude range entre-temps s'affiche.
+  const [saisie, setSaisie] = useState<string | null>(null);
+  const texte = saisie ?? garde?.texte ?? '';
+  const edition = !garde || saisie !== null;
+  const [tache, setTache] = useState(!garde);
   const [cerveau, setCerveau] = useState(true);
   const [busy, setBusy] = useState(false);
-  const enregistrer = () => {
-    setBusy(true);
-    enregistrerCompteRenduRdv(slug, rdv, texte, {
-      proposerTache: tache,
-      versCerveau: cerveau,
-    }).then(
-      () => {
-        setBusy(false);
-        setEdition(false);
-        onMessage(
-          cerveau
-            ? `Compte rendu enregistré. Une note pour le second cerveau attend ${dansBoite}.`
-            : 'Compte rendu enregistré.',
-        );
-        onDone();
-      },
-      (e: unknown) => {
-        setBusy(false);
-        onMessage(erreurDe(e));
-      },
+  const modifier = useRef<HTMLButtonElement>(null);
+  const courante = useRef(saisie);
+  courante.current = saisie;
+  // Le compte rendu que Marc avait sous les yeux en commençant à écrire.
+  const vu = useRef<{ textes: string[]; version: string | null }>({ textes: [''], version: null });
+  const ecrire = (t: string) => {
+    if (saisie === null)
+      vu.current = { textes: [garde?.texte ?? ''], version: garde?.version ?? null };
+    setSaisie(t);
+  };
+  const change = (e: unknown) => e instanceof ApiError && e.status === 409;
+
+  const envoyer = async (envoye: string): Promise<void> => {
+    try {
+      await enregistrerCompteRenduRdv(slug, rdv, envoye, {
+        proposerTache: tache,
+        versCerveau: cerveau,
+        vu: vu.current.version,
+      });
+    } catch (e) {
+      if (!change(e)) throw e;
+      const lu = await onDone();
+      if (!lu) throw e;
+      const serveur = lu.compteRendu?.texte ?? '';
+      const reuni = reunirNotes(vu.current.textes, serveur, courante.current ?? envoye);
+      vu.current = { textes: [serveur], version: lu.compteRendu?.version ?? null };
+      // Le texte du serveur était déjà le sien, enregistré juste avant.
+      if (reuni === envoye) return envoyer(envoye);
+      setSaisie(reuni);
+      return onMessage(
+        'Ce compte rendu a été complété pendant que vous écriviez. Les deux textes sont réunis : relisez, puis enregistrez.',
+      );
+    }
+    const lu = await onDone();
+    vu.current = {
+      textes: [envoye, ...vu.current.textes],
+      version: lu ? (lu.compteRendu?.version ?? null) : vu.current.version,
+    };
+    // Continué pendant l'envoi, ou pas encore relu du serveur : le texte reste à l'écran.
+    if (lu) setSaisie((t) => (t === envoye ? null : t));
+    onMessage(
+      cerveau
+        ? `Compte rendu enregistré. Une note pour le second cerveau attend ${dansBoite}.`
+        : 'Compte rendu enregistré.',
     );
+  };
+  const agir = (geste: Promise<void>) => {
+    setBusy(true);
+    geste.catch((e: unknown) => onMessage(erreurDe(e))).finally(() => setBusy(false));
+  };
+  const relu = async (version: string) => {
+    try {
+      await marquerCompteRenduRelu(slug, rdv.id, version);
+    } catch (e) {
+      if (!change(e) || !(await onDone())) throw e;
+      return onMessage('Ce compte rendu vient d’être complété. Relisez-le.');
+    }
+    await onDone();
+    // Le bouton disparaît : le clavier reprend sur celui d'à côté.
+    modifier.current?.focus();
   };
   return (
     <section className="panel">
       <div className="panel-h">
         <h2>Compte rendu</h2>
-        {rdv.compteRendu && !edition && (
-          <button className="btn sm" onClick={() => setEdition(true)}>
+        {garde && !edition && (
+          <button
+            ref={modifier}
+            className="btn sm"
+            onClick={() => {
+              ecrire(garde.texte);
+              setTache(false);
+            }}
+          >
             Modifier
           </button>
         )}
       </div>
       <div className="panel-b stack">
+        <div role="status">
+          {rdv.enRedaction && saisie === null && (
+            <p className="small muted">
+              {garde
+                ? 'Claude complète ce compte rendu avec le dernier enregistrement.'
+                : 'Claude écrit le compte rendu de l’enregistrement. Il s’affichera ici.'}
+            </p>
+          )}
+        </div>
         {edition ? (
           <>
             <textarea
               className="input"
-              rows={8}
+              rows={garde ? 18 : 8}
               aria-label="Compte rendu"
               placeholder="Besoin, interlocuteurs, décisions, échéances…"
               value={texte}
-              onChange={(e) => setTexte(e.target.value)}
+              onChange={(e) => ecrire(e.target.value)}
             />
             <label className="check">
               <input type="checkbox" checked={tache} onChange={(e) => setTache(e.target.checked)} />
@@ -274,18 +340,37 @@ function CompteRendu({
               />
               <span>Envoyer aussi vers le second cerveau (via {deBoite})</span>
             </label>
-            <div>
+            <div className="fi-note-actions">
               <button
                 className="btn primary"
                 disabled={busy || !texte.trim()}
-                onClick={enregistrer}
+                onClick={() => agir(envoyer(texte))}
               >
                 Enregistrer le compte rendu
               </button>
+              {garde && (
+                <button className="btn" onClick={() => setSaisie(null)}>
+                  Annuler
+                </button>
+              )}
             </div>
           </>
         ) : (
-          <p className="fi-cr">{rdv.compteRendu?.texte}</p>
+          <>
+            {garde.nonRelu && <p className="small muted">Rédigé par Claude, non relu</p>}
+            <CompteRenduRendu texte={garde.texte} />
+            {garde.nonRelu && (
+              <div>
+                <button
+                  className="btn go"
+                  disabled={busy}
+                  onClick={() => agir(relu(garde.version))}
+                >
+                  Marquer comme relu
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>
@@ -296,10 +381,35 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
   const [rdv, setRdv] = useState<RdvFiche | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [rubrique, setRubrique] = useState('compte-rendu');
-  const load = useCallback(() => {
-    fetchRdv(slug, id).then(setRdv, (e: unknown) => setMessage(erreurDe(e)));
-  }, [slug, id]);
+  // `seule` : la page se relit d'elle-même. Une coupure ne la dérange pas.
+  const relire = useCallback(
+    (seule = false) =>
+      fetchRdv(slug, id).then(
+        (lu) => {
+          setRdv(lu);
+          return lu;
+        },
+        (e: unknown) => {
+          if (!seule) setMessage(erreurDe(e));
+          return null;
+        },
+      ),
+    [slug, id],
+  );
+  const load = useCallback(() => void relire(), [relire]);
   useEffect(load, [load]);
+  const enRedaction = rdv?.enRedaction ?? false;
+  useEffect(() => {
+    const siVisible = () => {
+      if (document.visibilityState === 'visible') void relire(true);
+    };
+    document.addEventListener('visibilitychange', siVisible);
+    const minuteur = enRedaction ? window.setInterval(siVisible, RELECTURE) : undefined;
+    return () => {
+      document.removeEventListener('visibilitychange', siVisible);
+      window.clearInterval(minuteur);
+    };
+  }, [relire, enRedaction]);
 
   if (!rdv)
     return (
@@ -332,12 +442,10 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
             />
             {rdv.debut && <span>{quand(rdv.debut)}</span>}
             {rdv.lieu && <span>{rdv.lieu}</span>}
-            {rdv.lienVisio && (
-              <a href={rdv.lienVisio} target="_blank" rel="noreferrer">
-                Lien de la visio
-              </a>
-            )}
-            {rdv.compteRendu ? (
+            {rdv.lienVisio && <Rejoindre discret slug={slug} rdvId={id} lien={rdv.lienVisio} />}
+            {rdv.compteRendu?.nonRelu ? (
+              <span className="badge amber">Compte rendu à relire</span>
+            ) : rdv.compteRendu ? (
               <span className="badge green">Compte rendu fait</span>
             ) : rdv.statut === 'ignore' ? (
               <span className="badge">Pas un RDV</span>
@@ -442,13 +550,17 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
             </section>
           )}
           <div hidden={rubrique === 'preparation'}>
-            <CompteRendu
-              key={rdv.compteRendu?.at ?? 'nouveau'}
-              slug={slug}
-              rdv={rdv}
-              onDone={load}
-              onMessage={setMessage}
-            />
+            <CompteRendu slug={slug} rdv={rdv} onDone={relire} onMessage={setMessage} />
+            {rdv.notes?.trim() && (
+              <section className="panel">
+                <div className="panel-h">
+                  <h2>Vos notes</h2>
+                </div>
+                <div className="panel-b">
+                  <p className="fi-cr">{rdv.notes}</p>
+                </div>
+              </section>
+            )}
             {rdv.transcript && (
               <section className="panel" aria-label="Transcript du rendez-vous">
                 <div className="panel-h">

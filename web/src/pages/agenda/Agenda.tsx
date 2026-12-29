@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ajouterAgenda,
   fetchPeriode,
@@ -15,7 +15,7 @@ import {
 import { fetchTaches, type AgendaOs, type TacheSaisie, type TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { nouvelleSalle } from '../../../../src/visio/salle.js';
-import { Annonce } from '../messages/Annonce.js';
+import { Annonce, type Fait } from '../messages/Annonce.js';
 import { Choix, Menu } from '../messages/Menu.js';
 import { useTouches } from '../messages/useTouches.js';
 import { jourParis, memeHeure } from '../taches/creneaux.js';
@@ -32,6 +32,7 @@ import { type Creneau, douteSur, occupations, premierLibre, unAgendaCache } from
 import { Invitation } from './Invitation.js';
 import { Mois } from './Mois.js';
 import { Prevenir } from './Prevenir.js';
+import { Rejoindre } from './Rejoindre.js';
 import type { Depart, Saisie } from './saisie.js';
 import { TachesAPlacer, type GroupeTaches } from './TachesAPlacer.js';
 import {
@@ -64,8 +65,18 @@ const vueRetenue = (): Vue => {
 };
 const VUE_TOUCHE: Record<string, Vue> = { d: 'jour', w: 'semaine', m: 'mois' };
 
-// `depart` : le jour demandé par un lien.
-export function Agenda({ slug, depart }: { slug: string; depart?: string | undefined }) {
+// `depart` : le jour demandé par un lien ; `annonce` : ce qu'il y a à dire en arrivant.
+export function Agenda({
+  slug,
+  depart,
+  annonce = null,
+  onAnnoncee,
+}: {
+  slug: string;
+  depart?: string | undefined;
+  annonce?: Fait | null;
+  onAnnoncee?: () => void;
+}) {
   const maintenant = useMaintenant();
   const aujourdhui = jourParis(maintenant.toISOString());
   const etroit = useEcran('(max-width: 767px)');
@@ -99,6 +110,12 @@ export function Agenda({ slug, depart }: { slug: string; depart?: string | undef
   const { dire } = gestes;
   // Le même d'un dessin à l'autre : l'annonce compte ses dix secondes.
   const taire = useCallback(() => dire(null), [dire]);
+  useEffect(() => {
+    if (!annonce) return;
+    dire(annonce);
+    // Dite une fois : revenir à l'agenda plus tard ne la répète pas.
+    onAnnoncee?.();
+  }, [annonce, dire, onAnnoncee]);
 
   // Un réglage se voit avant que le serveur ait répondu.
   const [regles, setRegles] = useState<ReadonlyMap<string, ReglageAgenda>>(new Map());
@@ -497,15 +514,7 @@ export function Agenda({ slug, depart }: { slug: string; depart?: string | undef
                   {motifDe(suivante) && `, ${motifDe(suivante)}`}
                 </b>
                 <span className="agenda-large">{heureDe(suivante)}</span>
-                <a
-                  className="btn primary"
-                  href={suivante.lienVisio!}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icon name="camera" />
-                  Rejoindre
-                </a>
+                <Rejoindre slug={slug} rdvId={suivante.rdvId} lien={suivante.lienVisio!} />
               </div>
             )}
             {releve?.etat === 'non_configure' && (

@@ -122,10 +122,12 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             bouton?.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Dictée en cours")
             bouton?.contentTintColor = modele.dictee.etat == .ecoute ? .systemRed : nil
             bouton?.title = modele.dictee.etat == .ecoute ? " Autis · Dictée" : " Autis …"
-        } else if let debut = modele.debutCarnet ?? modele.debut {
-            let temps = Date().timeIntervalSince(debut).dureeAutis
-            bouton?.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: "Enregistrement en cours")
-            bouton?.contentTintColor = .systemRed
+        } else if let secondes = modele.debutCarnet.map({ Date().timeIntervalSince($0) }) ?? modele.chrono?.secondes(Date()) {
+            let temps = secondes.dureeAutis
+            bouton?.image = modele.enPause
+                ? NSImage(systemSymbolName: "pause.circle.fill", accessibilityDescription: "Enregistrement en pause")
+                : NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: "Enregistrement en cours")
+            bouton?.contentTintColor = modele.enPause ? nil : .systemRed
             bouton?.title = " " + temps
             // Visible aussi dans le Dock, au cas où l'icône de la barre de menus est cachée par l'encoche.
             NSApp.dockTile.badgeLabel = temps
@@ -163,7 +165,8 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             menu.addItem(withTitle: "Enregistrement en cours · Écran maintenu allumé", action: nil, keyEquivalent: "")
             ajouter("Revenir à l’enregistrement", #selector(ouvrirNotes))
         } else if modele.enregistre {
-            menu.addItem(withTitle: "En cours : \(modele.enCours ?? "")", action: nil, keyEquivalent: "")
+            menu.addItem(withTitle: "\(modele.enPause ? "En pause" : "En cours") : \(modele.enCours ?? "")", action: nil, keyEquivalent: "")
+            ajouter(modele.enPause ? "Reprendre l'enregistrement" : "Mettre en pause", #selector(basculerPause))
             ajouter("Arrêter l'enregistrement", #selector(arreter))
         } else {
             if let rdv = modele.rendezVousActuel { ajouter("Enregistrer « \(rdv.titre) »", #selector(demarrerRendezVous)) }
@@ -180,6 +183,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     @objc private func demarrerRendezVous() { modele.demarrerPourLaReunionEnCours() }
     @objc private func demarrerLibre() { modele.demarrer(rendezVousId: nil, titre: "Enregistrement libre") }
     @objc private func arreter() { modele.arreter() }
+    @objc private func basculerPause() { modele.enPause ? modele.reprendre() : modele.pause() }
     @objc private func ouvrirDictee() { if !modele.captureCarnet { modele.onglet = "dictee" }; montrerFenetre() }
     @objc private func ouvrirNotes() { if !modele.dictee.actif { modele.ouvrirNote() }; montrerFenetre() }
     @objc private func ouvrirFenetre() { montrerFenetre() }

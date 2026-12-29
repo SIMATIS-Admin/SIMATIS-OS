@@ -119,7 +119,7 @@ describe('Sessions d’enregistrement de visio', () => {
   it('finalise les sessions closes dont rien n’attend plus de texte', async () => {
     const vide = await dansA((tx) => ouvrirSession(tx, rdvA));
     await dansA((tx) => clore(tx, vide.id));
-    expect(await dansA((tx) => finaliserCloses(tx))).toBeGreaterThanOrEqual(1);
+    expect(await dansA((tx) => finaliserCloses(tx))).toContain(vide.id);
     const s = await dansA((tx) => lireSession(tx, vide.id));
     expect(s).toMatchObject({ statut: 'transcrit', transcript: '' });
   });

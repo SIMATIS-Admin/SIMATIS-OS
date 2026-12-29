@@ -160,7 +160,12 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
   const envoyer = useEnvoi();
   const { slug } = s.instance;
   const depart = s.compteRenduPrepare?.texte ?? '';
-  const { texte, ecrire, etat } = useBrouillon(depart);
+  const range = dossier.range === true;
+  const { deMarc = false, prepareeLe: vu } = s.compteRenduPrepare ?? {};
+  // Un second enregistrement complète le compte rendu, même quand Marc le corrige.
+  const { texte, ecrire, etat, modifie } = useBrouillon(depart, { completer: range && !deMarc });
+  const [ouvertSur] = useState(vu);
+  const complement = vu !== ouvertSur;
   const [edition, setEdition] = useState(false);
   const [eventId, setEventId] = useState(dossier.rdv?.eventId ?? NOUVEAU);
   const [candidats, setCandidats] = useState<Rdv[] | null>(null);
@@ -191,26 +196,34 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
       else parts.relance = { titre: l.titre, echeance: l.echeance };
     }
     const corps: CorpsAcquittement = {
-      ...(eventId ? { eventId } : {}),
-      texte,
+      // Déjà rangé : son rendez-vous est connu, et son texte ne repart que corrigé.
+      ...(eventId && !range ? { eventId } : {}),
+      ...(range && !modifie ? {} : { texte }),
       cerveau,
       contactId: contactId || null,
+      ...(vu ? { vu } : {}),
       ...(retenues.length > 0 ? { suite: parts } : {}),
     };
     const cree = [
+      !range ? 'compte rendu rangé' : modifie && 'compte rendu corrigé',
       parts.diagnostic && 'diagnostic créé',
       parts.rdv && 'rendez-vous ajouté',
       parts.relance && 'tâche créée',
     ].filter(Boolean);
     envoyer(
       () => compteRenduSujet(slug, s.id, corps),
-      `${['compte rendu rangé', ...cree].join(', ')}.`,
+      `${cree.join(', ') || (cerveau ? 'écrit dans le second cerveau' : 'rien d’ajouté')}.`,
     );
   };
 
   return (
     <>
-      {choisirRdv ? (
+      {range ? (
+        <p className="inbox-info">
+          <Icon name="check" />
+          <span>Compte rendu rangé{dossier.rdv && ` sur ${dit(dossier.rdv)}`}</span>
+        </p>
+      ) : choisirRdv ? (
         <ChoixRdv liste={connus} choix={eventId} onChoix={setEventId} />
       ) : (
         <p className="inbox-info">
@@ -248,6 +261,14 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
         </Champ>
       )}
 
+      <div role="status">
+        {complement && (
+          <p className="inbox-info">
+            <Icon name="alerte" />
+            <span>Ce compte rendu vient d’être complété. Relisez-le avant de valider.</span>
+          </p>
+        )}
+      </div>
       {edition ? (
         <>
           <Lettre nom="Compte rendu" prepare={false} texte={texte} etat={etat} onChange={ecrire} />
@@ -256,9 +277,10 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
           </button>
         </>
       ) : (
-        <details className="inbox-cr">
+        <details className="inbox-cr" open={complement}>
           <summary>
-            <b>Compte rendu complet</b> <small>Rédigé par Claude, à relire</small>
+            <b>Compte rendu complet</b>{' '}
+            <small>{deMarc ? 'Écrit par vous' : 'Rédigé par Claude, à relire'}</small>
           </summary>
           <CompteRenduRendu texte={texte} />
           <button type="button" className="btn sm" onClick={() => setEdition(true)}>
@@ -314,7 +336,15 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
       </ul>
       <Pied alerte={texte.trim() ? null : 'Le compte rendu est vide.'}>
         <Principal icone="check" disabled={!texte.trim()} onClick={valider}>
-          {n > 1 ? `Valider ces ${n} choix` : n ? 'Valider ce choix' : 'Ranger le compte rendu'}
+          {n > 1
+            ? `Valider ces ${n} choix`
+            : n
+              ? 'Valider ce choix'
+              : !range
+                ? 'Ranger le compte rendu'
+                : modifie
+                  ? 'Ranger la correction'
+                  : 'Ne rien ajouter'}
         </Principal>
         <DejaFait />
       </Pied>

@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { and, eq, gte, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, eq, gte, inArray, isNotNull, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agendaAJour, connexionAgenda, type AccesAgenda } from '../agenda/acces.js';
 import { poserRdv } from '../agenda/ecrivain.js';
@@ -20,6 +20,7 @@ import {
   type Qualification,
 } from '../crm/schema.js';
 import type { Executor, Tx } from '../db.js';
+import { nonRelu } from '../crm/compte-rendu.js';
 import { contactsParEmails } from '../crm/emails.js';
 import { ETAPES_NATIVES, pipelineSource } from '../crm/pipeline.js';
 import { currentInstance } from '../db/columns.js';
@@ -28,13 +29,22 @@ import type { Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
 import { decaler, DUREE_MAX_RDV_MS, estCreneau, jourDe } from '../pilotage/realisees.js';
 import '../pilotage/types-propositions.js';
-import { canWriteReal, decide, propose, PropositionRefusee } from '../propositions/service.js';
-import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
+import { niveauAction } from '../propositions/autonomie.js';
+import { propositions } from '../propositions/schema.js';
+import {
+  canWriteReal,
+  decide,
+  propose,
+  PropositionRefusee,
+  type PropositionCtx,
+} from '../propositions/service.js';
+import { sujetAvecDossierOuvert, suivreCompteRendu } from '../inbox/sujet-rdv.js';
 import { ajouterLien, liensDe, verifierCible, type CibleRdv } from './liens-rdv.js';
 import { reunionsWispr, sujets } from '../inbox/schema.js';
 import { classerEvenement } from './classement-rdv.js';
 import { plusProche, PROCHE_MS } from './reunion-rdv.js';
 import { creneauxDefinisRdv } from '../inbox/rdv-clos.js';
+import { enRedaction } from '../visio/enregistrement.js';
 
 const FUSEAU = 'Europe/Paris';
 
@@ -263,6 +273,8 @@ async function memoriser(tx: Tx, liste: Evenement[], emailsConnus: ReadonlySet<s
       statut: rendezVous.statut,
       tri: rendezVous.tri,
       compteRendu: rendezVous.compteRendu,
+      compteRenduOrigine: rendezVous.compteRenduOrigine,
+      compteRenduReluAt: rendezVous.compteRenduReluAt,
     });
   // Classement automatique : seulement ce que Marc n'a pas tranché, et pas un rendez-vous qui a déjà
   // son compte rendu. Le doute (a_trier) reste à confirmer ; le reste se range seul.
@@ -443,6 +455,7 @@ async function relier(
         lienManuel: manuel,
         opportunite: opp ? { id: opp.id, titre: opp.titre } : null,
         compteRendu: ligne?.compteRendu != null || faits.some((f) => f.sourceId === e.id),
+        aRelire: ligne ? nonRelu(ligne) : false,
       };
     });
   });
@@ -477,7 +490,7 @@ export async function compterATrier(db: Executor, instance: Instance, maintenant
 
 // The meeting's row, created on the spot when the calendar block was never listed (a link from the
 // Agenda, a compte rendu): its title and times come from the OS's copy of the agenda.
-async function assurerRdv(tx: Tx, eventId: string) {
+export async function assurerRdv(tx: Tx, eventId: string) {
   // An `os:` id only exists once created: an invented one must not make a ghost meeting.
   if (eventId.startsWith('os:')) {
     const [existe] = await tx
@@ -698,7 +711,18 @@ export async function getRendezVous(
           email,
           contact: connus.find((c) => c.id === parEmail.get(email.toLowerCase())) ?? null,
         })),
-        compteRendu: r.compteRendu ? { texte: r.compteRendu, at: r.compteRenduAt } : null,
+        compteRendu: r.compteRendu
+          ? {
+              texte: r.compteRendu,
+              at: r.compteRenduAt,
+              nonRelu: nonRelu(r),
+              version: versionDe(r.compteRendu),
+            }
+          : null,
+        // Un texte de Marc ne sera pas remplacé : il n'y a rien à attendre.
+        enRedaction:
+          (!r.compteRendu || r.compteRenduOrigine === 'claude') && (await enRedaction(tx, r.id)),
+        notes: r.notes,
         transcript: r.transcript ? { texte: r.transcript, at: r.transcriptAt } : null,
       };
     });
@@ -753,29 +777,288 @@ export async function preparer(db: Executor, instance: Instance, opportuniteId: 
       )
       .where(and(eq(opportunites.instanceId, currentInstance), eq(opportunites.id, opportuniteId)));
     if (!o) throw new RdvIndisponible('Opportunité introuvable dans cette instance');
-    const questions = (instance.config as { questions?: Questions }).questions ?? {};
     const q = o.qualification;
     const score = q ? CRITERES.reduce((a, c) => a + q[c.id], 0) : null;
     return {
       ...o,
       score,
-      aCreuser: CRITERES.filter((c) => !q || q[c.id] < 3).map((c) => ({
-        critere: c.nom,
-        note: q ? q[c.id] : null,
-        question: questions[c.id] ?? null,
+      aCreuser: resteACreuser(instance, q).map(({ critere, note, question }) => ({
+        critere,
+        note,
+        question,
       })),
     };
   });
 }
 
+function resteACreuser(instance: Instance, q: Qualification | null) {
+  const questions = (instance.config as { questions?: Questions }).questions ?? {};
+  return CRITERES.filter((c) => !q || q[c.id] < 3).map((c) => ({
+    id: c.id,
+    critere: c.nom,
+    note: q ? q[c.id] : null,
+    question: questions[c.id] ?? null,
+  }));
+}
+
+// Les seuls critères encore à éclaircir d'une affaire.
+export async function aCreuser(tx: Tx, instance: Instance, opportuniteId: string) {
+  const [o] = await tx
+    .select({ qualification: opportunites.qualification })
+    .from(opportunites)
+    .where(and(eq(opportunites.instanceId, currentInstance), eq(opportunites.id, opportuniteId)));
+  return o ? resteACreuser(instance, o.qualification) : [];
+}
+
+// Celui que Claude range peut réunir plusieurs enregistrements : il doit rester corrigeable.
+export const COMPTE_RENDU_MAX = 60_000;
+
 export const compteRenduSchema = z.object({
   titre: z.string().trim().min(1).max(300),
-  texte: z.string().trim().min(1).max(10_000),
+  texte: z.string().trim().min(1).max(COMPTE_RENDU_MAX),
   contactId: z.uuid().nullish(),
   opportuniteId: z.uuid().nullish(),
   proposerTache: z.boolean().default(true),
   versCerveau: z.boolean().default(true),
+  // La version que Marc a sous les yeux ; null s'il n'y en avait pas encore.
+  vu: z.string().max(40).nullish(),
 });
+
+// Claude a pu compléter le compte rendu pendant que Marc le lisait : ni l'écraser, ni le dire lu.
+export class CompteRenduChange extends Error {
+  constructor() {
+    super('Le compte rendu a été complété entre-temps. Relisez-le avant d’enregistrer.');
+  }
+}
+export const versionDe = (texte: string | null): string | null =>
+  texte === null ? null : createHash('sha256').update(texte).digest('hex').slice(0, 16);
+async function verifierVersion(
+  tx: Tx,
+  eventId: string,
+  vu: string | null | undefined,
+): Promise<void> {
+  const [r] = await tx
+    .select({ texte: rendezVous.compteRendu })
+    .from(rendezVous)
+    .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, eventId)))
+    .for('update');
+  if (r && vu !== undefined && versionDe(r.texte) !== vu) throw new CompteRenduChange();
+}
+
+const NOTE_MAX = 20_000;
+
+// Le texte va sur le rendez-vous et dans l'historique de ses fiches : une seule activité par
+// rendez-vous, mise à jour. La note qui attend l'accord de Marc suit le texte.
+export async function poserCompteRendu(
+  tx: Tx,
+  cr: {
+    rdvId: string;
+    eventId: string;
+    titre: string;
+    texte: string;
+    origine: 'pilote' | 'claude';
+    contactId: string | null;
+    entrepriseId: string | null;
+    opportuniteId: string | null;
+  },
+): Promise<void> {
+  const maintenant = new Date();
+  const leRdv = and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.id, cr.rdvId));
+  await tx
+    .update(rendezVous)
+    .set({
+      compteRendu: cr.texte,
+      compteRenduAt: maintenant,
+      compteRenduOrigine: cr.origine,
+      compteRenduReluAt: null,
+      // A meeting with a compte rendu is a meeting, whatever it was sorted as.
+      statut: 'rdv',
+      updatedAt: maintenant,
+    })
+    .where(leRdv);
+  const activite = {
+    resume: cr.texte,
+    titre: cr.titre,
+    contactId: cr.contactId,
+    entrepriseId: cr.entrepriseId,
+    opportuniteId: cr.opportuniteId,
+  };
+  await tx
+    .insert(activites)
+    .values({
+      instanceId: currentInstance,
+      type: 'compte_rendu',
+      source: 'rdv',
+      sourceId: cr.eventId,
+      at: maintenant,
+      ...activite,
+    })
+    .onConflictDoUpdate({
+      target: [activites.instanceId, activites.source, activites.sourceId],
+      set: { ...activite, updatedAt: maintenant },
+    });
+  await suivreCompteRendu(tx, cr.eventId, cr.texte, cr.origine === 'pilote');
+  await tx
+    .update(propositions)
+    .set({
+      contenu: sql`jsonb_set(${propositions.contenu}, '{texte}', to_jsonb(${cr.texte.slice(0, NOTE_MAX)}::text))`,
+      updatedAt: maintenant,
+    })
+    .where(noteQuiAttend(cr.eventId));
+}
+const lHistorique = (eventId: string) =>
+  and(
+    eq(activites.instanceId, currentInstance),
+    eq(activites.source, 'rdv'),
+    eq(activites.sourceId, eventId),
+  );
+
+// Ce compte rendu n'était pas celui de ce rendez-vous : rien n'en reste sur ses fiches.
+export async function retirerCompteRendu(tx: Tx, eventId: string): Promise<void> {
+  const maintenant = new Date();
+  await tx
+    .update(rendezVous)
+    .set({
+      compteRendu: null,
+      compteRenduAt: null,
+      compteRenduOrigine: null,
+      compteRenduReluAt: null,
+      updatedAt: maintenant,
+    })
+    .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, eventId)));
+  await tx.delete(activites).where(lHistorique(eventId));
+  await retirerNote(tx, eventId);
+}
+
+// La note n'a plus à être demandée à part.
+export async function retirerNote(tx: Tx, eventId: string): Promise<void> {
+  const maintenant = new Date();
+  await tx
+    .update(propositions)
+    .set({ statut: 'ecartee', decidePar: 'os', decideAt: maintenant, updatedAt: maintenant })
+    .where(noteQuiAttend(eventId));
+}
+
+// L'interlocuteur choisi par Marc en validant la suite, quand le texte, lui, ne change pas.
+export async function relierHistorique(
+  tx: Tx,
+  eventId: string,
+  contactId: string | null,
+): Promise<void> {
+  if (!contactId) return;
+  const [r] = await tx
+    .select({ id: rendezVous.id })
+    .from(rendezVous)
+    .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, eventId)));
+  if (!r) return;
+  const liens = await liensDe(tx, [r.id]);
+  const [contact] = await tx
+    .select({ entrepriseId: contacts.entrepriseId })
+    .from(contacts)
+    .where(and(eq(contacts.instanceId, currentInstance), eq(contacts.id, contactId)));
+  await tx
+    .update(activites)
+    .set({
+      contactId,
+      entrepriseId: contact?.entrepriseId ?? liens.entreprises.get(r.id)?.[0]?.id ?? null,
+      updatedAt: new Date(),
+    })
+    .where(lHistorique(eventId));
+}
+
+const noteQuiAttend = (eventId: string) =>
+  and(
+    eq(propositions.instanceId, currentInstance),
+    eq(propositions.type, 'note.second_cerveau'),
+    eq(propositions.statut, 'proposee'),
+    sql`${propositions.contenu}->>'rdv' = ${eventId}`,
+  );
+
+// Le compte rendu proposé au second cerveau. `accorde` : le pilote vient de le demander.
+// Ce que Claude a rédigé attend toujours cet accord, quelle que soit l'autonomie réglée.
+export async function proposerNote(
+  tx: Tx,
+  ctx: PropositionCtx,
+  { eventId, titre, texte, accorde, deClaude = false }: NoteCompteRendu,
+): Promise<void> {
+  const [enAttente] = await tx.select().from(propositions).where(noteQuiAttend(eventId)).limit(1);
+  // La personne du rendez-vous : l'Inbox dit de qui parle la note.
+  const [avec] = await tx
+    .select({ contactId: activites.contactId })
+    .from(activites)
+    .where(lHistorique(eventId));
+  const attendre = deClaude && !accorde && (await niveauAction(tx, 'cerveau')) === 'L3';
+  // The compte rendu is saved whatever the autonomy says about the second brain.
+  const note =
+    enAttente ??
+    (await propose(tx, ctx, {
+      type: 'note.second_cerveau',
+      auteur: 'os',
+      contenu: {
+        titre: `Compte rendu : ${titre}`.slice(0, 300),
+        texte: texte.slice(0, NOTE_MAX),
+        origine: 'Compte rendu de rendez-vous',
+        rdv: eventId,
+        contactId: avec?.contactId ?? null,
+      },
+      ...(attendre ? { niveau: 'L2' as const } : {}),
+    }).catch((error: unknown) => {
+      if (!(error instanceof PropositionRefusee)) throw error;
+      return null;
+    }));
+  if (accorde && note?.statut === 'proposee')
+    await decide(tx, ctx, note.id, { decision: 'valider', par: 'pilote' });
+}
+type NoteCompteRendu = {
+  eventId: string;
+  titre: string;
+  texte: string;
+  accorde: boolean;
+  deClaude?: boolean;
+};
+
+// La suite d'une visio est validée depuis l'Inbox, son compte rendu était déjà rangé : il part au
+// second cerveau tel qu'il est sur le rendez-vous.
+export async function noterCompteRendu(
+  db: Executor,
+  instance: Instance,
+  eventId: string,
+  titre: string,
+  deps: ConnexionDeps,
+) {
+  await withInstance(db, instance.id, async (tx) => {
+    const [r] = await tx
+      .select({ texte: rendezVous.compteRendu })
+      .from(rendezVous)
+      .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, eventId)));
+    if (r?.texte)
+      await proposerNote(
+        tx,
+        { instance, ...deps },
+        { eventId, titre, texte: r.texte, accorde: true },
+      );
+  });
+}
+
+// Marc l'a lu : la mention disparaît, et le texte peut partir chez un client relié.
+export async function marquerRelu(tx: Tx, eventId: string, vu?: string | null): Promise<boolean> {
+  await verifierVersion(tx, eventId, vu);
+  const maintenant = new Date();
+  const [lu] = await tx
+    .update(rendezVous)
+    .set({ compteRenduReluAt: maintenant, updatedAt: maintenant })
+    .where(
+      and(
+        eq(rendezVous.instanceId, currentInstance),
+        eq(rendezVous.eventId, eventId),
+        isNotNull(rendezVous.compteRendu),
+      ),
+    )
+    .returning({ id: rendezVous.id });
+  if (!lu) return false;
+  await tx.update(activites).set({ updatedAt: maintenant }).where(lHistorique(eventId));
+  return true;
+}
 
 // Saves the compte rendu on the meeting (and in the history of the records it is linked to), then
 // proposes the next-step task and a draft note for the second brain, both for validation.
@@ -790,9 +1073,10 @@ export async function enregistrerCompteRendu(
   options: { accorde?: boolean } = {},
 ) {
   const { accorde = false } = options;
-  const { proposerTache: tacheVoulue = true, versCerveau: noteVoulue = true, ...cr } = input;
+  const { proposerTache: tacheVoulue = true, versCerveau: noteVoulue = true, vu, ...cr } = input;
   return withInstance(db, instance.id, async (tx) => {
     const rdvId = await assurerRdv(tx, evenementId);
+    await verifierVersion(tx, evenementId, vu);
     // Une entrée d'Inbox avec dossier porte déjà la note et la suite : pas de doublon à valider.
     const entreeId = accorde ? null : await sujetAvecDossierOuvert(tx, evenementId);
     const entreeOuverte = entreeId !== null;
@@ -801,7 +1085,8 @@ export async function enregistrerCompteRendu(
       await tx
         .update(sujets)
         .set({
-          compteRenduPrepare: sql`jsonb_set(${sujets.compteRenduPrepare}, '{texte}', to_jsonb(${cr.texte}::text))`,
+          compteRenduPrepare: sql`${sujets.compteRenduPrepare}
+            || jsonb_build_object('texte', ${cr.texte}::text, 'deMarc', true)`,
           updatedAt: new Date(),
         })
         .where(eq(sujets.id, entreeId));
@@ -811,66 +1096,29 @@ export async function enregistrerCompteRendu(
     const contactId = liens.contacts.get(rdvId)?.[0]?.id ?? cr.contactId ?? null;
     const entrepriseId = liens.entreprises.get(rdvId)?.[0]?.id ?? null;
     const opportuniteId = liens.affaires.get(rdvId)?.[0]?.id ?? cr.opportuniteId ?? null;
-    const maintenant = new Date();
-    await tx
-      .update(rendezVous)
-      .set({
-        compteRendu: cr.texte,
-        compteRenduAt: maintenant,
-        // A meeting with a compte rendu is a meeting, whatever it was sorted as.
-        statut: 'rdv',
-        updatedAt: maintenant,
-      })
-      .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.id, rdvId)));
-    await tx
-      .insert(activites)
-      .values({
-        instanceId: currentInstance,
-        type: 'compte_rendu',
-        source: 'rdv',
-        sourceId: evenementId,
-        contactId,
-        entrepriseId,
-        opportuniteId,
-        titre: cr.titre,
-        at: maintenant,
-        resume: cr.texte,
-      })
-      .onConflictDoUpdate({
-        target: [activites.instanceId, activites.source, activites.sourceId],
-        set: {
-          resume: cr.texte,
-          titre: cr.titre,
-          contactId,
-          entrepriseId,
-          opportuniteId,
-          updatedAt: maintenant,
-        },
-      });
+    await poserCompteRendu(tx, {
+      rdvId,
+      eventId: evenementId,
+      titre: cr.titre,
+      texte: cr.texte,
+      origine: 'pilote',
+      contactId,
+      entrepriseId,
+      opportuniteId,
+    });
     await logEvent(tx, {
       acteur: 'pilote',
       action: `Compte rendu enregistré : ${cr.titre}`,
       niveau: 'L1',
     });
     const ctx = { instance, realWrites: deps.realWrites, secretsDir: deps.secretsDir };
-    if (versCerveau) {
-      // The compte rendu is saved whatever the autonomy says about the second brain.
-      const note = await propose(tx, ctx, {
-        type: 'note.second_cerveau',
-        auteur: 'os',
-        contenu: {
-          titre: `Compte rendu : ${cr.titre}`.slice(0, 300),
-          texte: cr.texte,
-          origine: 'Compte rendu de rendez-vous',
-        },
-      }).catch((error: unknown) => {
-        if (!(error instanceof PropositionRefusee)) throw error;
-        return null;
+    if (versCerveau)
+      await proposerNote(tx, ctx, {
+        eventId: evenementId,
+        titre: cr.titre,
+        texte: cr.texte,
+        accorde,
       });
-      if (accorde && note?.statut === 'proposee') {
-        await decide(tx, ctx, note.id, { decision: 'valider', par: 'pilote' });
-      }
-    }
     if (!proposerTache) return { ok: true };
     const echeance = new Date(Date.now() + 3 * 864e5).toISOString();
     return propose(tx, ctx, {

@@ -303,9 +303,19 @@ export const rendezVous = pgTable(
     tri: text('tri').notNull().default('aucun'),
     compteRendu: text('compte_rendu'),
     compteRenduAt: timestamp('compte_rendu_at', { withTimezone: true }),
+    // Rangé d'office par Claude, il se dit non relu jusqu'à ce que Marc l'ait lu ou corrigé. Sans
+    // origine : écrit avant cette règle, donc par Marc.
+    compteRenduOrigine: text('compte_rendu_origine', { enum: ['pilote', 'claude'] }),
+    compteRenduReluAt: timestamp('compte_rendu_relu_at', { withTimezone: true }),
     // Transcript d'un enregistrement, gardé dans le rendez-vous à la demande de Marc.
     transcript: text('transcript'),
     transcriptAt: timestamp('transcript_at', { withTimezone: true }),
+    // Pris pendant la visio, pour Marc seul : ne part jamais chez le client.
+    notes: text('notes'),
+    // Les points à aborder déjà cochés.
+    points: jsonb('points').$type<string[]>().notNull().default([]),
+    // L'invitation a demandé l'accord pour l'enregistrement.
+    accordDemande: boolean('accord_demande').notNull().default(false),
   },
   (t) => [
     uniqueIndex('rendez_vous_event_idx').on(t.instanceId, t.eventId),

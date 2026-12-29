@@ -4,6 +4,8 @@ import { request, type AgendaOs, type AgendasReponse } from './api.js';
 export type Reponse = 'oui' | 'non' | 'peut_etre' | 'attente';
 export type EvenementVu = {
   id: string;
+  // Celui de sa fiche et de sa visio.
+  rdvId: string;
   agendaId: string | null;
   // Les autres agendas affichés où figure le même rendez-vous.
   aussi: string[];
@@ -33,7 +35,6 @@ export type Rythme = 'semaine' | 'quinzaine' | 'mois';
 export type Repetition = { rythme: Rythme; jusquau: string | null };
 export type FicheEvenement = EvenementVu & {
   agenda: Pick<AgendaOs, 'id' | 'nom' | 'sorte' | 'fournisseur'> | null;
-  rdvId: string;
   description: string | null;
   organisateur: { adresse: string; nom: string | null } | null;
   participants: { adresse: string; nom: string | null; reponse: Reponse; contact: Ref | null }[];
@@ -42,6 +43,8 @@ export type FicheEvenement = EvenementVu & {
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
+  // Rangé par Claude, encore lu par personne.
+  aRelire?: boolean;
 };
 export type SaisieEvenement = {
   titre: string;

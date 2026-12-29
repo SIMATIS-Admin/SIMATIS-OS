@@ -1163,7 +1163,13 @@ export type SujetVue = {
     prepareeLe: string;
   } | null;
   // Compte rendu rédigé par la routine pour une entrée « compte rendu », à relire.
-  compteRenduPrepare: { texte: string; prepareeLe: string; dossier?: DossierRdv } | null;
+  compteRenduPrepare: {
+    texte: string;
+    prepareeLe: string;
+    dossier?: DossierRdv;
+    // Écrit ou corrigé par Marc.
+    deMarc?: boolean;
+  } | null;
   // Réunion Wispr Flow ; dejaRelie : elle s'est reliée à un compte rendu déjà à faire.
   reunion: {
     critique: boolean;
@@ -1326,6 +1332,8 @@ export type DossierRdv = {
     principal: boolean;
   }[];
   suite?: LigneSuite[];
+  // Le compte rendu est déjà sur le rendez-vous : il ne reste que la suite à décider.
+  range?: true;
 };
 // La suite déduite du compte rendu : `coche` est l'état initial de la case.
 export type LigneSuite =
@@ -1345,9 +1353,11 @@ export type LigneSuite =
   | { genre: 'relance'; titre: string; echeance: string; coche: boolean };
 export type CorpsAcquittement = {
   eventId?: string;
-  texte: string;
+  texte?: string;
   cerveau: boolean;
   contactId: string | null;
+  // La date du texte à l'écran : complété depuis, il est à relire.
+  vu?: string;
   suite?: {
     diagnostic?: { nom: string };
     rdv?: { titre: string; debut: string };
@@ -1363,11 +1373,8 @@ export type CandidatRdv = {
 };
 export const fetchCandidatsRdv = (slug: string, id: string) =>
   getJson<CandidatRdv[]>(sujet(slug, id, 'rendez-vous'));
-export const compteRenduSujet = (
-  slug: string,
-  id: string,
-  corps: { eventId?: string; texte: string; cerveau?: boolean; contactId?: string | null },
-) => sendJson<SujetVue>('POST', sujet(slug, id, 'compte-rendu'), corps);
+export const compteRenduSujet = (slug: string, id: string, corps: Partial<CorpsAcquittement>) =>
+  sendJson<SujetVue>('POST', sujet(slug, id, 'compte-rendu'), corps);
 export type ResultatLot = { faits: string[]; refuses: { id: string; raison: string }[] };
 export type DecisionTri = 'classer' | 'tache' | 'repondre' | 'doublon' | 'a_voir';
 export const lancerTri = (slug: string) =>
@@ -1498,6 +1505,8 @@ export type RendezVous = {
   lienManuel: boolean;
   opportunite: { id: string; titre: string } | null;
   compteRendu: boolean;
+  // Rangé par Claude, encore lu par personne.
+  aRelire?: boolean;
   // a_trier: not decided yet; rdv: a commercial meeting; ignore: « Pas un RDV ».
   statut: StatutRdv;
   // Classé par l'OS plutôt que par Marc : l'écran le dit et se corrige d'un clic.
@@ -1591,6 +1600,10 @@ export type SessionVisio = {
   debutAt: string;
   transcript: string | null;
   resume?: string | null;
+  // Le compte rendu du rendez-vous contient déjà ce résumé.
+  range?: boolean;
+  // Trop bref pour être résumé.
+  court?: boolean;
   morceaux: number;
   transcrits: number;
   // Présent quand la réponse vient d'un rattachement : l'identifiant du nouveau rendez-vous.
@@ -1674,7 +1687,12 @@ export type RdvFiche = {
   entreprises: { id: string; nom: string }[];
   affaires: { id: string; nom: string }[];
   participants: { email: string; contact: { id: string; nom: string } | null }[];
-  compteRendu: { texte: string; at: string | null } | null;
+  // `version` change avec le texte : renvoyée, elle dit lequel Marc avait sous les yeux.
+  compteRendu: { texte: string; at: string | null; nonRelu?: boolean; version: string } | null;
+  // Claude écrit, ou va écrire, le compte rendu d'un enregistrement.
+  enRedaction: boolean;
+  // Prises pendant la visio.
+  notes: string | null;
   transcript: { texte: string; at: string | null } | null;
 };
 export const fetchRdv = (slug: string, id: string) =>
@@ -1698,13 +1716,19 @@ export const enregistrerCompteRenduRdv = (
   slug: string,
   rdv: { id: string; titre: string },
   texte: string,
-  options: { proposerTache: boolean; versCerveau: boolean },
+  options: { proposerTache: boolean; versCerveau: boolean; vu?: string | null },
 ) =>
   sendJson<unknown>('POST', inst(slug, `rendez-vous/${encodeURIComponent(rdv.id)}/compte-rendu`), {
     titre: rdv.titre,
     texte,
     ...options,
   });
+export const marquerCompteRenduRelu = (slug: string, id: string, vu: string) =>
+  sendJson<{ ok: true }>(
+    'POST',
+    inst(slug, `rendez-vous/${encodeURIComponent(id)}/compte-rendu/relu`),
+    { vu },
+  );
 export const envoyerCompteRendu = (slug: string, rdv: RendezVous, texte: string) =>
   sendJson<{ id: string; statut: string }>(
     'POST',
@@ -1714,6 +1738,8 @@ export const envoyerCompteRendu = (slug: string, rdv: RendezVous, texte: string)
       texte,
       contactId: rdv.contact?.id ?? null,
       opportuniteId: rdv.opportunite?.id ?? null,
+      // La liste ne propose d'écrire que là où rien ne l'est.
+      vu: null,
     },
   );
 
@@ -1950,6 +1976,8 @@ export type Evenement = {
   texte: string | null;
   at: string;
   origine: 'hubspot' | 'os';
+  // Le rendez-vous dont Claude a rangé le compte rendu, tant que personne ne l'a relu.
+  aRelire?: string;
   compte?: string;
   mail?: {
     fil: string;

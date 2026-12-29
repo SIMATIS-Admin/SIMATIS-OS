@@ -879,6 +879,10 @@ a {
 .stack > * + * {
   margin-top: 18px;
 }
+/* Une zone d'annonce encore vide ne laisse pas de blanc. */
+.stack > [role='status']:empty + * {
+  margin-top: 0;
+}
 
 .badge {
   display: inline-flex;

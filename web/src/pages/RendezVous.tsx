@@ -91,15 +91,17 @@ function CompteRendu({ slug, rdv, onDone }: { slug: string; rdv: Rdv; onDone: ()
   const [texte, setTexte] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
   const save = () => {
     setBusy(true);
+    setErreur(null);
     envoyerCompteRendu(slug, rdv, texte).then(
       () => {
         setMessage(`Compte rendu enregistré : une tâche pour la suite attend ${dansBoite}.`);
         onDone();
       },
       (e: unknown) => {
-        setMessage(e instanceof Error ? e.message : String(e));
+        setErreur(e instanceof Error ? e.message : String(e));
         setBusy(false);
       },
     );
@@ -125,6 +127,11 @@ function CompteRendu({ slug, rdv, onDone }: { slug: string; rdv: Rdv; onDone: ()
           Enregistrer le compte rendu
         </button>
       </div>
+      {erreur && (
+        <p className="small" role="alert">
+          {erreur}
+        </p>
+      )}
     </div>
   );
 }
@@ -598,8 +605,11 @@ export function RendezVous({ slug, ouvrir }: { slug: string; ouvrir?: string }) 
                       <div className="small muted">Classé automatiquement</div>
                     )}
                     {r.compteRendu && (
-                      <div className="small" style={{ color: 'var(--green)' }}>
-                        Compte rendu fait
+                      <div
+                        className="small"
+                        style={{ color: r.aRelire ? 'var(--amber)' : 'var(--green)' }}
+                      >
+                        {r.aRelire ? 'Compte rendu à relire' : 'Compte rendu fait'}
                       </div>
                     )}
                   </div>

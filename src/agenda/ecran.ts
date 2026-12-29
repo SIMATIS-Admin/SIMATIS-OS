@@ -1,9 +1,24 @@
-import { and, eq, gt, inArray, isNotNull, isNull, like, lt, ne, notExists, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { classerEvenement } from '../cockpit/agenda.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { statutsAgenda } from '../conversion/classement-rdv.js';
 import { liensDe } from '../conversion/liens-rdv.js';
 import type { StatutRdv } from '../conversion/rdv.js';
+import { nonRelu } from '../crm/compte-rendu.js';
 import { contactsParEmails } from '../crm/emails.js';
 import { contacts, entreprises, rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
@@ -27,6 +42,8 @@ type Ref = { id: string; nom: string };
 export type EvenementVu = {
   // Celui de la copie, ou `os:…` pour un rendez-vous de l'OS qu'aucun agenda n'a encore.
   id: string;
+  // Celui de sa fiche et de sa visio.
+  rdvId: string;
   agendaId: string | null;
   // Les autres agendas affichés où figure le même rendez-vous.
   aussi: string[];
@@ -58,7 +75,6 @@ export type EvenementVu = {
 export type FicheEvenement = EvenementVu & {
   agenda: Pick<Agenda, 'id' | 'nom' | 'sorte' | 'fournisseur'> | null;
   // Son identifiant dans les Rendez-vous.
-  rdvId: string;
   description: string | null;
   organisateur: { adresse: string; nom: string | null } | null;
   participants: (Invite & { contact: Ref | null })[];
@@ -67,6 +83,8 @@ export type FicheEvenement = EvenementVu & {
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
+  // Rangé par Claude, encore lu par personne.
+  aRelire?: true;
 };
 
 type Fiche = typeof rendezVous.$inferSelect;
@@ -293,6 +311,7 @@ async function decrire(
     const organisateur = e.organisateur?.toLowerCase();
     const vue: EvenementVu = {
       id: l.id,
+      rdvId: l.rdvId,
       agendaId: agenda?.id ?? null,
       aussi: l.aussi,
       titre,
@@ -345,6 +364,7 @@ async function joursFeriesVus(tx: Tx, du: string, au: string): Promise<Evenement
   return calendriers.flatMap((a) =>
     feriesEntre(du, au, estAlsaceMoselle(a)).map(({ jour, nom }) => ({
       id: `ferie:${jour}`,
+      rdvId: `ferie:${jour}`,
       agendaId: a.id,
       aussi: [],
       titre: nom,
@@ -457,7 +477,7 @@ export async function lireFiche(
   if (!source) return null;
   const [d] = await decrire(tx, instance, [source], prenom);
   const { vue, fiche: rdv, liens } = d!;
-  const { e, agenda, rdvId } = source;
+  const { e, agenda } = source;
   const parAdresse = await contactsParEmails(
     tx,
     e.invites.map((i) => i.adresse),
@@ -489,7 +509,6 @@ export async function lireFiche(
         sorte: agenda.sorte,
         fournisseur: agenda.fournisseur,
       },
-      rdvId,
       description: e.description,
       organisateur: e.organisateur
         ? {
@@ -503,6 +522,27 @@ export async function lireFiche(
       lien: e.lien,
       liens,
       compteRendu: Boolean(rdv?.compteRendu),
+      ...(rdv && nonRelu(rdv) ? { aRelire: true as const } : {}),
     },
   };
+}
+
+// La même fiche, par son identifiant dans les Rendez-vous.
+export async function lireFicheDuRdv(tx: Tx, instance: Instance, rdvId: string, prenom: string) {
+  const [l] = await tx
+    .select({ id: agendaEvenements.id })
+    .from(agendaEvenements)
+    .innerJoin(agendas, eq(agendas.id, agendaEvenements.agendaId))
+    .where(
+      and(
+        eq(agendaEvenements.instanceId, currentInstance),
+        or(eq(agendaEvenements.idOs, rdvId), eq(agendaEvenements.eventId, rdvId)),
+        isNull(agendaEvenements.supprimeLe),
+        isNull(agendas.supprimeLe),
+      ),
+    )
+    .orderBy(desc(agendas.principal))
+    .limit(1);
+  if (!l && !rdvId.startsWith('os:')) return null;
+  return lireFiche(tx, instance, l?.id ?? rdvId, prenom);
 }

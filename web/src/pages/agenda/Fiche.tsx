@@ -9,6 +9,7 @@ import { trierRdv, type AgendaOs } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { Choix, Menu } from '../messages/Menu.js';
 import { nomDe, motifDe, quandDe, teinteDe } from './evenements.js';
+import { Rejoindre } from './Rejoindre.js';
 import { texteDe } from './saisie.js';
 import { dureeDite, jourCourt } from './temps.js';
 import { raison } from './useRelu.js';
@@ -153,9 +154,11 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
                   <a className="mails-item" href={vers('rdv', fiche.rdvId)}>
                     <Icon name="file" />
                     <span>
-                      {fiche.compteRendu
-                        ? 'Voir le compte rendu'
-                        : 'Préparer, écrire le compte rendu'}
+                      {fiche.aRelire
+                        ? 'Relire le compte rendu'
+                        : fiche.compteRendu
+                          ? 'Voir le compte rendu'
+                          : 'Préparer, écrire le compte rendu'}
                     </span>
                   </a>
                 )}
@@ -270,12 +273,7 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
         </div>
       ) : (
         <footer>
-          {e.lienVisio && (
-            <a className="btn primary" href={e.lienVisio} target="_blank" rel="noreferrer">
-              <Icon name="camera" />
-              Rejoindre
-            </a>
-          )}
+          {e.lienVisio && <Rejoindre slug={slug} rdvId={e.rdvId} lien={e.lienVisio} />}
           {e.modifiable && (
             <button
               type="button"
