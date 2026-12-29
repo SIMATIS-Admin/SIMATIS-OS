@@ -28,6 +28,10 @@ export type EcrireDeps = AccesAgenda & { db: Executor; realWrites: boolean };
 const COUPEES =
   'Les écritures réelles sont coupées dans les paramètres de cet espace : cet agenda ne se modifie pas depuis l’OS.';
 
+const fournisseurDe = (c: { fournisseur: string }) =>
+  c.fournisseur === 'infomaniak-agenda' ? 'infomaniak' : 'google';
+const NOMS = { google: 'Google', infomaniak: 'Infomaniak' };
+
 // Où va un nouveau rendez-vous quand Marc ne précise rien.
 export async function agendaPrincipal(tx: Tx): Promise<Agenda | undefined> {
   const c = await connexionAgenda(tx);
@@ -38,7 +42,7 @@ export async function agendaPrincipal(tx: Tx): Promise<Agenda | undefined> {
     .where(
       and(
         eq(agendas.instanceId, currentInstance),
-        eq(agendas.fournisseur, c.fournisseur === 'infomaniak-agenda' ? 'infomaniak' : 'google'),
+        eq(agendas.fournisseur, fournisseurDe(c)),
         eq(agendas.sorte, 'moi'),
         eq(agendas.droits, 'modification'),
         isNull(agendas.supprimeLe),
@@ -107,6 +111,11 @@ export async function ouvrirEcrivain(
   if (!canWriteReal(instance, realWrites)) throw new GesteImpossible(COUPEES);
   const c = await withInstance(db, instance.id, connexionAgenda);
   if (!c) throw new GesteImpossible('Aucun agenda n’est branché. Voyez Paramètres > Connexions.');
+  const branche = fournisseurDe(c);
+  if (agenda.fournisseur !== branche)
+    throw new GesteImpossible(
+      `L’OS passe chez ${NOMS[branche]}, mais ce rendez-vous est encore chez ${NOMS[branche === 'google' ? 'infomaniak' : 'google']}. Attendez que son agenda ait été relu, puis réessayez.`,
+    );
   return (acces.ouvrir ?? ouvrirSelon(acces))(instance, c);
 }
 

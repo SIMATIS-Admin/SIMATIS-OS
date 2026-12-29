@@ -1,6 +1,7 @@
 import { APPLE, CALDAV, clientDav, DAV, DavError, enfants, hrefDe, texte } from './dav.js';
 import type { ClientDav, CompteDav, FetchDav, ReponseDav } from './dav.js';
 import { ecrivainIcs, type Depot } from './ecriture.js';
+import { sansCourrier } from './ical.js';
 import {
   GesteImpossible,
   ModifieAilleurs,
@@ -186,11 +187,13 @@ export function sourceCaldav(compte: CompteDav, appeler?: FetchDav): AgendaOuver
         throw erreur;
       }
     },
-    async poser(cle, ics, version) {
+    async poser(cle, voulu, version) {
+      const ics = sansCourrier(voulu);
       const { entetes } = await ecrire('PUT', cle, {
         corps: ics,
         entetes: {
           'content-type': 'text/calendar; charset=utf-8',
+          'schedule-reply': 'F',
           ...(version === null ? { 'if-none-match': '*' } : siInchange(version)),
         },
       });
@@ -202,7 +205,13 @@ export function sourceCaldav(compte: CompteDav, appeler?: FetchDav): AgendaOuver
       return relu;
     },
     async retirer(cle, version) {
-      await ecrire('DELETE', cle, { entetes: siInchange(version) }).catch((erreur: unknown) => {
+      // Supprimer un rendez-vous pris au téléphone enverrait une annulation à ses invités.
+      const o = await depot.lire(cle);
+      const muet = o && o.version === version && sansCourrier(o.ics) !== o.ics;
+      const v = muet ? (await depot.poser(cle, o.ics, version)).version : version;
+      await ecrire('DELETE', cle, {
+        entetes: { ...siInchange(v), 'schedule-reply': 'F' },
+      }).catch((erreur: unknown) => {
         if (!perdu(erreur)) throw erreur;
       });
     },

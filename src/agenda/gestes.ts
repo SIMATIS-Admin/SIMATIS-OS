@@ -20,10 +20,11 @@ import {
   supprimerRedaction,
   type RedactionVue,
 } from '../messages/redaction.js';
+import { jourDe } from '../pilotage/realisees.js';
 import { canWriteReal } from '../propositions/service.js';
 import { agendaAJour } from './acces.js';
 import { DANS_L_OS } from './choix.js';
-import { periodeDe, ranger, suivreRdvOs } from './copie.js';
+import { periodeDe, ranger, suivreRdvOs, type Contexte, type Gens } from './copie.js';
 import { pendantEcriture } from './ecritures.js';
 import {
   agendaPrincipal,
@@ -32,6 +33,8 @@ import {
   ouvrirEcrivain,
   type EcrireDeps,
 } from './ecrivain.js';
+import { PARIS } from './fuseau.js';
+import { raisonDe } from './panne.js';
 import { mailDe, type Changement, type Horaire } from './prevenir.js';
 import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 import {
@@ -54,12 +57,7 @@ export type Demande = {
   saisie: SaisieEvenement;
   liens?: Liens | undefined;
 };
-type Vu = {
-  version: string;
-  portee: 'une' | 'tout';
-  // Le geste précédent sur ce rendez-vous, quand les invités n'en savent encore rien.
-  suiteDe?: string | undefined;
-};
+type Vu = { version: string; portee: 'une' | 'tout' };
 export type Resultat = {
   id: string | null;
   jeton: string;
@@ -68,33 +66,73 @@ export type Resultat = {
   // Rien n'est parti chez le fournisseur.
   dansLOs: boolean;
 };
+// Ce que les invités savent du rendez-vous ; null s'ils ne savent même pas qu'il existe.
+type Connu = Horaire & { invites: Personne[]; organisateur?: string | null };
+type Annonce = { changement: Changement; a: Personne[]; tous: Personne[]; connu: Connu | null };
 // De quoi annuler et prévenir.
 type Geste = {
   agenda: Agenda | null;
   fait: Fait | null;
-  // La fiche du rendez-vous avant le geste ; « creee » : elle est née avec lui.
-  fiche: Fiche | 'creee' | null;
-  annonce: { changement: Changement; a: Personne[]; tous: Personne[] } | null;
+  // Pour une série, la seule date changée ; '' pour tout l'événement.
+  occurrence: string;
+  // La fiche du rendez-vous avant le geste ; `creee` : elle est née avec lui, sous cet identifiant.
+  fiche: Fiche | { creee: string } | null;
+  // Les invités d'avant, quand le geste les a changés.
+  gens: Gens | null;
+  // L'événement que le geste a laissé.
+  reste: LigneEvenement | null;
+  titre: string;
+  dansLOs: boolean;
+  annonce: Annonce | null;
+  // Marc a répondu, ou un geste suivant a repris la question.
+  clos?: boolean;
+  // Le geste dont celui-ci a repris la question.
+  avant?: string | undefined;
   mail?: string;
-  enCours?: boolean;
+};
+export type Question = {
+  jeton: string;
+  // null : supprimé.
+  id: string | null;
+  qui: string[];
+  titre: string;
+  debut: string;
+  fin: string;
+  journee: boolean;
+  supprime: boolean;
+  dansLOs: boolean;
 };
 export type GestesDeps = EcrireDeps & { lots?: Lots<Geste> };
 export type Gestes = ReturnType<typeof creerGestes>;
 
 const TROP_TARD = 'Il est trop tard pour annuler ce changement ici.';
+const UNE_HEURE = 60 * 60_000;
 
-type Visible = Pick<LigneEvenement, 'titre' | 'debut' | 'fin' | 'journee' | 'lieu' | 'description'>;
+type Visible = Pick<
+  LigneEvenement,
+  'titre' | 'debut' | 'fin' | 'journee' | 'lieu' | 'description' | 'lienVisio' | 'rappelMin'
+> & { invites: Personne[] };
 // Ce que Marc a sous les yeux. Une réponse d'invité, elle, ne gêne pas un geste.
 export const empreinte = (e: Visible): string =>
   createHash('sha256')
     .update(
-      JSON.stringify([e.titre, e.debut, e.fin, e.journee, e.lieu ?? null, e.description ?? null]),
+      JSON.stringify([
+        e.titre,
+        e.debut,
+        e.fin,
+        e.journee,
+        e.lieu ?? null,
+        e.description ?? null,
+        e.lienVisio ?? null,
+        e.rappelMin ?? null,
+        e.invites.map((i) => i.adresse).sort(),
+      ]),
     )
     .digest('base64url')
     .slice(0, 16);
 
 // Un rendez-vous de l'OS que l'agenda n'a pas encore, au format d'un événement.
-export const visibleDe = (r: Fiche): Visible & Horaire => ({
+export const visibleDe = (r: Fiche): Visible => ({
   titre: r.titre,
   debut: r.debut ?? r.createdAt,
   fin: r.fin ?? r.debut ?? r.createdAt,
@@ -102,6 +140,8 @@ export const visibleDe = (r: Fiche): Visible & Horaire => ({
   lieu: r.lieu,
   description: null,
   lienVisio: r.lienVisio,
+  rappelMin: null,
+  invites: r.participants.map((adresse) => ({ adresse, nom: null })),
 });
 
 async function agendaDe(tx: Tx, id: string): Promise<Agenda | undefined> {
@@ -206,7 +246,20 @@ const horaireChange = (a: Horaire, b: Horaire) =>
   a.fin.getTime() !== b.fin.getTime() ||
   a.journee !== b.journee;
 
-export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acces }: GestesDeps) {
+// Les actions sur un même geste attendent leur tour : deux clics à la fois ne font qu'un mail.
+const files = new WeakMap<Geste, Promise<unknown>>();
+function aSonTour<T>(geste: Geste, action: () => Promise<T>): Promise<T> {
+  const suite = (files.get(geste) ?? Promise.resolve()).then(action, action);
+  files.set(geste, suite);
+  return suite;
+}
+
+export function creerGestes({
+  db,
+  realWrites,
+  lots = creerLots<Geste>(UNE_HEURE),
+  ...acces
+}: GestesDeps) {
   const dans = <T>(i: Instance, fn: (tx: Tx) => Promise<T>) => withInstance(db, i.id, fn);
 
   // Chez le fournisseur d'abord, puis dans la copie. S'il refuse, rien ne change dans l'OS.
@@ -215,6 +268,7 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
     agenda: Agenda,
     chezLui: (e: EcrivainAgenda) => Promise<LectureAgenda | 'relire'>,
     ensuite: (tx: Tx) => Promise<T>,
+    gens?: Contexte['gens'],
   ): Promise<T> {
     const ouvert = await ouvrirEcrivain({ db, realWrites, ...acces }, instance, agenda);
     try {
@@ -230,7 +284,8 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
             : lecture;
         return dans(instance, async (tx) => {
           const moi = await mesAdresses(tx);
-          if (lue) await ranger(tx, agenda, lue, { moi, maintenant, reprise: () => undefined });
+          if (lue)
+            await ranger(tx, agenda, lue, { moi, maintenant, reprise: () => undefined, gens });
           await suivreRdvOs(tx, maintenant);
           return ensuite(tx);
         });
@@ -271,10 +326,10 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
   // pas bougé ; un nouvel invité, lui, ne sait encore rien.
   async function annoncer(
     tx: Tx,
-    avant: (Horaire & { invites: Personne[]; organisateur?: string | null }) | null,
+    avant: Connu | null,
     apres: LigneEvenement | null,
     serie: boolean,
-  ): Promise<Geste['annonce']> {
+  ): Promise<Annonce | null> {
     const organisateur = (apres ?? avant)?.organisateur?.toLowerCase();
     if (organisateur && !(await mesAdresses(tx)).includes(organisateur)) return null;
     const maintenant = new Date();
@@ -290,30 +345,24 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
       changement: nouvelHoraire ? { avant, apres, serie } : { avant: null, apres, serie },
       a: nommer(a, qui),
       tous: nommer(tous, qui),
+      connu: avant,
     };
   }
 
-  // Ce que les invités connaissent du rendez-vous ; null s'ils ne savent même pas qu'il existe.
-  const connuDesInvites = (
-    instance: Instance,
-    agenda: Agenda,
-    avant: LigneEvenement,
-    suiteDe: string | undefined,
-  ): (Horaire & { invites: Personne[]; organisateur?: string | null }) | null => {
-    const g = suiteDe ? lots.voir(instance.id, suiteDe) : null;
-    if (!g?.annonce || g.mail || g.agenda?.id !== agenda.id || g.fait?.uid !== avant.uid)
-      return avant;
-    const { changement, a, tous } = g.annonce;
-    if (changement.avant) return { ...changement.avant, invites: tous };
-    // Un invité ajouté depuis : les autres, eux, sont au courant.
-    return a.length === tous.length ? null : avant;
-  };
+  // Les questions qui attendent encore la réponse de Marc.
+  const ouvertes = (instance: Instance) =>
+    lots.lister(instance.id).filter(({ lot }) => lot.annonce && !lot.mail && !lot.clos);
+  const questionSur = (instance: Instance, agenda: Agenda, uid: string, occurrence: string) =>
+    ouvertes(instance).findLast(
+      ({ lot }) =>
+        lot.agenda?.id === agenda.id && lot.fait?.uid === uid && lot.occurrence === occurrence,
+    );
 
-  const rendre = (instance: Instance, geste: Geste, id: string | null, dansLOs = false) => ({
-    id,
+  const rendre = (instance: Instance, geste: Geste): Resultat => ({
+    id: geste.reste?.id ?? null,
     jeton: lots.garder(instance.id, geste),
     prevenir: geste.annonce?.a.map((p) => p.nom ?? p.adresse) ?? null,
-    dansLOs,
+    dansLOs: geste.dansLOs,
   });
 
   const noter = (tx: Tx, action: string, evenement: string | null) =>
@@ -361,31 +410,41 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
         const debut = new Date(saisie.debut);
         const ligne = await retrouver(tx, agenda, fait!.uid, { debut });
         if (idOs && ligne) {
-          const [fiche] = await tx
-            .insert(rendezVous)
-            .values({
-              instanceId: currentInstance,
-              eventId: idOs,
-              titre: ligne.titre,
-              debut: ligne.debut,
-              fin: ligne.fin,
-              lieu: ligne.lieu,
-              lienVisio: ligne.lienVisio,
-              participants: invites.map((i) => i.adresse),
-              statut: 'rdv',
-            })
-            .onConflictDoNothing()
-            .returning({ id: rendezVous.id });
-          if (fiche) for (const [cle, cible] of client) await ajouterLien(tx, fiche.id, cle, cible);
+          const deja = await ficheDe(tx, idOs);
+          const champs = {
+            titre: ligne.titre,
+            debut: ligne.debut,
+            fin: ligne.fin,
+            lieu: ligne.lieu,
+            lienVisio: ligne.lienVisio,
+            participants: invites.map((i) => i.adresse),
+          };
+          if (deja) await tx.update(rendezVous).set(champs).where(eq(rendezVous.id, deja.id));
+          else {
+            const [fiche] = await tx
+              .insert(rendezVous)
+              .values({ ...champs, instanceId: currentInstance, eventId: idOs, statut: 'rdv' })
+              .returning({ id: rendezVous.id });
+            for (const [cle, cible] of client) await ajouterLien(tx, fiche!.id, cle, cible);
+          }
         }
         await noter(tx, 'Rendez-vous créé dans l’OS', ligne?.id ?? null);
-        const avant = ancienne && {
-          ...visibleDe(ancienne),
-          invites: ancienne.participants.map((adresse) => ({ adresse, nom: null })),
-        };
-        const annonce = ligne && (await annoncer(tx, avant, ligne, false));
-        const fiche = ancienne ?? (idOs ? 'creee' : null);
-        return rendre(instance, { agenda, fait, fiche, annonce }, ligne?.id ?? null, p.dansLOs);
+        const annonce =
+          ligne && (await annoncer(tx, ancienne && visibleDe(ancienne), ligne, false));
+        // Le même formulaire, envoyé deux fois : une seule question.
+        const deux = questionSur(instance, agenda, fait!.uid, '');
+        if (deux) lots.prendre(instance.id, deux.id);
+        return rendre(instance, {
+          agenda,
+          fait,
+          occurrence: '',
+          fiche: ancienne ?? (idOs ? { creee: idOs } : null),
+          gens: null,
+          reste: ligne,
+          titre: saisie.titre,
+          dansLOs: p.dansLOs,
+          annonce,
+        });
       },
     );
   }
@@ -405,7 +464,7 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
             isNull(agendas.supprimeLe),
           ),
         );
-      return l && { ...l, fiche: await ficheDe(tx, l.e.idOs) };
+      return l && { ...l, moi: await mesAdresses(tx), fiche: await ficheDe(tx, l.e.idOs) };
     });
     if (!vu || empreinte(vu.e) !== version) throw new ModifieAilleurs();
     return vu;
@@ -433,19 +492,18 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
   const porteeDe = (e: LigneEvenement, portee: Vu['portee']) =>
     portee === 'tout' || !e.occurrence ? ('tout' as const) : { occurrence: e.occurrence };
 
-  async function remettreFiche(tx: Tx, geste: Geste, eventId: string | null) {
-    if (geste.fiche === 'creee') {
-      if (eventId)
-        await tx
-          .delete(rendezVous)
-          .where(
-            and(
-              eq(rendezVous.instanceId, currentInstance),
-              eq(rendezVous.eventId, eventId),
-              isNull(rendezVous.compteRendu),
-              isNull(rendezVous.transcript),
-            ),
-          );
+  async function remettreFiche(tx: Tx, geste: Geste) {
+    if (geste.fiche && 'creee' in geste.fiche) {
+      await tx
+        .delete(rendezVous)
+        .where(
+          and(
+            eq(rendezVous.instanceId, currentInstance),
+            eq(rendezVous.eventId, geste.fiche.creee),
+            isNull(rendezVous.compteRendu),
+            isNull(rendezVous.transcript),
+          ),
+        );
     } else if (geste.fiche) {
       const { id, titre, debut, fin, lieu, lienVisio, participants, statut, tri } = geste.fiche;
       await tx
@@ -461,7 +519,7 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
     async modifier(
       instance: Instance,
       id: string,
-      { version, portee, suiteDe, saisie: voulue }: Vu & { saisie: Partial<SaisieEvenement> },
+      { version, portee, saisie: voulue }: Vu & { saisie: Partial<SaisieEvenement> },
     ): Promise<Resultat> {
       const saisie = voulue.invites
         ? {
@@ -477,10 +535,9 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
           return this.modifier(instance, copie.id, {
             version: empreinte(copie),
             portee,
-            suiteDe,
             saisie,
           });
-        const { debut, fin, titre, lieu, lienVisio } = visibleDe(fiche);
+        const { debut, fin, titre, lieu, lienVisio, invites } = visibleDe(fiche);
         return creerDans(
           instance,
           {
@@ -495,7 +552,7 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
               fin: fin.toISOString(),
               journee: false,
               repetition: null,
-              invites: fiche.participants.map((adresse) => ({ adresse, nom: null })),
+              invites,
               rappelMin: null,
               occupe: true,
               ...saisie,
@@ -504,13 +561,13 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
           fiche,
         );
       }
-      const { e: avant, agenda, fiche } = await regarde(instance, id, version);
+      const { e: avant, agenda, fiche, moi } = await regarde(instance, id, version);
       let fait: Fait | null = null;
       return ecrire(
         instance,
         agenda,
         async (e) => {
-          fait = await e.modifier(agenda.cle, avant, porteeDe(avant, portee), saisie);
+          fait = await e.modifier(agenda.cle, { ...avant, moi }, porteeDe(avant, portee), saisie);
           return fait.lecture;
         },
         async (tx) => {
@@ -529,30 +586,50 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
                 and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, apres.idOs)),
               );
           await noter(tx, 'Rendez-vous modifié dans l’OS', id);
+          const occurrence = portee === 'une' ? avant.occurrence : '';
           const serie = portee === 'tout' && avant.occurrence !== '';
-          const connu = connuDesInvites(instance, agenda, avant, suiteDe);
+          const precedent = questionSur(instance, agenda, avant.uid, occurrence);
+          const connu = precedent ? precedent.lot.annonce!.connu : avant;
           const annonce = apres && (await annoncer(tx, connu, apres, serie));
-          return rendre(instance, { agenda, fait, fiche, annonce }, apres?.id ?? null);
+          if (precedent) precedent.lot.clos = true;
+          return rendre(instance, {
+            agenda,
+            fait,
+            occurrence,
+            fiche,
+            gens: saisie.invites ? avant : null,
+            reste: apres,
+            titre: apres?.titre ?? avant.titre,
+            dansLOs: false,
+            annonce,
+            avant: precedent?.id,
+          });
         },
+        saisie.invites && { uid: avant.uid, garder: null },
       );
     },
 
-    async supprimer(
-      instance: Instance,
-      id: string,
-      { version, portee, suiteDe }: Vu,
-    ): Promise<Resultat> {
+    async supprimer(instance: Instance, id: string, { version, portee }: Vu): Promise<Resultat> {
       if (id.startsWith('os:')) {
         const { fiche, copie } = await regardeFiche(instance, id, version);
-        if (copie)
-          return this.supprimer(instance, copie.id, { version: empreinte(copie), portee, suiteDe });
+        if (copie) return this.supprimer(instance, copie.id, { version: empreinte(copie), portee });
         return dans(instance, async (tx) => {
           await tx
             .update(rendezVous)
             .set({ statut: 'ignore', tri: 'manuel' })
             .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.id, fiche.id)));
           await noter(tx, 'Rendez-vous supprimé dans l’OS', id);
-          return rendre(instance, { agenda: null, fait: null, fiche, annonce: null }, null);
+          return rendre(instance, {
+            agenda: null,
+            fait: null,
+            occurrence: '',
+            fiche,
+            gens: null,
+            reste: null,
+            titre: fiche.titre,
+            dansLOs: false,
+            annonce: null,
+          });
         });
       }
       const { e: avant, agenda, fiche } = await regarde(instance, id, version);
@@ -566,19 +643,34 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
         },
         async (tx) => {
           await noter(tx, 'Rendez-vous supprimé dans l’OS', id);
+          const occurrence = portee === 'une' ? avant.occurrence : '';
           const serie = portee === 'tout' && avant.occurrence !== '';
-          const connu = connuDesInvites(instance, agenda, avant, suiteDe);
+          const precedent = questionSur(instance, agenda, avant.uid, occurrence);
+          const connu = precedent ? precedent.lot.annonce!.connu : avant;
           const annonce = connu && (await annoncer(tx, connu, null, serie));
-          return rendre(instance, { agenda, fait, fiche, annonce }, null);
+          if (precedent) precedent.lot.clos = true;
+          return rendre(instance, {
+            agenda,
+            fait,
+            occurrence,
+            fiche,
+            gens: null,
+            reste: null,
+            titre: avant.titre,
+            dansLOs: false,
+            annonce,
+            avant: precedent?.id,
+          });
         },
       );
     },
 
     async annuler(instance: Instance, jeton: string): Promise<void> {
-      const geste = lots.voir(instance.id, jeton);
-      if (!geste || geste.enCours) throw new GesteImpossible(TROP_TARD);
-      geste.enCours = true;
-      try {
+      const garde = lots.voir(instance.id, jeton);
+      if (!garde) throw new GesteImpossible(TROP_TARD);
+      await aSonTour(garde, async () => {
+        const geste = lots.voir(instance.id, jeton);
+        if (!geste) throw new GesteImpossible(TROP_TARD);
         const { agenda, fait, mail } = geste;
         if (mail)
           await dans(instance, async (tx) => {
@@ -589,53 +681,117 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
             await supprimerRedaction(tx, mail);
             delete geste.mail;
           });
-        const idOs = geste.fiche === 'creee' ? `os:${fait!.uid}` : null;
         const remettre = async (tx: Tx) => {
-          await remettreFiche(tx, geste, idOs);
+          await remettreFiche(tx, geste);
           await noter(tx, 'Changement annulé dans l’agenda', null);
         };
-        if (agenda && fait) await ecrire(instance, agenda, () => fait.defaire(), remettre);
-        else await dans(instance, remettre);
+        try {
+          if (agenda && fait)
+            await ecrire(
+              instance,
+              agenda,
+              () => fait.defaire(),
+              remettre,
+              geste.gens ? { uid: fait.uid, garder: geste.gens } : undefined,
+            );
+          else await dans(instance, remettre);
+        } catch (erreur) {
+          if (!mail) throw erreur;
+          // Le mail attendait encore : il est retiré, et la question revient.
+          const raison =
+            erreur instanceof ModifieAilleurs || erreur instanceof GesteImpossible
+              ? erreur.message
+              : raisonDe(erreur);
+          throw new GesteImpossible(
+            `${raison} Le changement reste en place, et le mail à vos invités n’est pas parti.`,
+          );
+        }
         lots.prendre(instance.id, jeton);
-      } finally {
-        geste.enCours = false;
-      }
+        // Les invités ne savent toujours rien du geste d'avant.
+        const precedent = geste.avant ? lots.voir(instance.id, geste.avant) : null;
+        if (precedent) precedent.clos = false;
+      });
+    },
+
+    questions: (instance: Instance): Question[] =>
+      ouvertes(instance).map(({ id: jeton, lot }) => {
+        const { a, changement } = lot.annonce!;
+        const h = (changement.apres ?? changement.avant)!;
+        const date = (d: Date) => (h.journee ? jourDe(d, PARIS) : d.toISOString());
+        return {
+          jeton,
+          id: lot.reste?.id ?? null,
+          qui: a.map((p) => p.nom ?? p.adresse),
+          titre: lot.titre,
+          debut: date(h.debut),
+          fin: date(h.fin),
+          journee: h.journee,
+          supprime: !changement.apres,
+          dansLOs: lot.dansLOs,
+        };
+      }),
+
+    sansPrevenir(instance: Instance, jeton: string): void {
+      const geste = lots.voir(instance.id, jeton);
+      if (geste) geste.clos = true;
     },
 
     // Le mail part par la file de l'OS, dix secondes plus tard, avec l'invitation jointe.
     async prevenir(instance: Instance, jeton: string): Promise<RedactionVue> {
-      const geste = lots.voir(instance.id, jeton);
-      const { annonce, fait } = geste ?? {};
-      if (!geste || !annonce || !fait) throw new GesteImpossible(TROP_TARD);
-      return dans(instance, async (tx) => {
-        const deja = geste.mail ? await lireRedaction(tx, geste.mail) : null;
-        if (deja) return deja;
-        const [moi, mail] = [
-          await organisateurDe(tx),
-          await creerRedaction(tx, { mode: 'nouveau' }),
-        ];
-        if (!moi || !mail)
-          throw new GesteImpossible(
-            'Aucune boîte mail n’est branchée. Voyez Paramètres > Connexions.',
-          );
-        const { a, tous, changement } = annonce;
-        const qui = a.length === 1 ? (await connus(tx, a)).get(a[0]!.adresse) : undefined;
-        const bonjour =
-          a.length === 1 ? salutation(qui?.nom ?? a[0]!.nom, qui?.prenom) : 'Bonjour,';
-        await modifierRedaction(tx, mail.id, { a, ...mailDe(changement, bonjour) });
-        const methode = changement.apres ? 'REQUEST' : 'CANCEL';
-        await ajouterPiece(tx, mail.id, {
-          nom: 'invitation.ics',
-          type: `text/calendar; charset=utf-8; method=${methode}`,
-          contenu: Buffer.from(fait.invitation(methode, moi, tous)),
+      const garde = lots.voir(instance.id, jeton);
+      if (!garde) throw new GesteImpossible(TROP_TARD);
+      return aSonTour(garde, async () => {
+        const geste = lots.voir(instance.id, jeton);
+        const { annonce, fait, reste } = geste ?? {};
+        if (!geste || !annonce || !fait) throw new GesteImpossible(TROP_TARD);
+        const mail = await dans(instance, async (tx) => {
+          const deja = geste.mail ? await lireRedaction(tx, geste.mail) : null;
+          if (deja) return deja;
+          if (reste && !(await encoreLa(tx, reste))) {
+            geste.clos = true;
+            throw new GesteImpossible(
+              'Ce rendez-vous a encore changé depuis : aucun mail n’est parti. Prévenez vos invités vous-même si besoin.',
+            );
+          }
+          return preparer(tx, annonce, fait);
         });
-        const parti = await demanderEnvoi(tx, mail.id, { malgre: true });
-        if (!parti || typeof parti === 'string' || 'aConfirmer' in parti)
-          throw new GesteImpossible('Le mail n’a pas pu être préparé.');
-        if ('refus' in parti) throw new GesteImpossible(parti.refus);
         geste.mail = mail.id;
-        return parti;
+        return mail;
       });
     },
   };
+
+  async function encoreLa(tx: Tx, reste: LigneEvenement): Promise<boolean> {
+    const [e] = await tx
+      .select()
+      .from(agendaEvenements)
+      .where(
+        and(
+          eq(agendaEvenements.instanceId, currentInstance),
+          eq(agendaEvenements.id, reste.id),
+          isNull(agendaEvenements.supprimeLe),
+        ),
+      );
+    return !!e && !horaireChange(e, reste);
+  }
+
+  async function preparer(tx: Tx, { a, tous, changement }: Annonce, fait: Fait) {
+    const [moi, mail] = [await organisateurDe(tx), await creerRedaction(tx, { mode: 'nouveau' })];
+    if (!moi || !mail)
+      throw new GesteImpossible('Aucune boîte mail n’est branchée. Voyez Paramètres > Connexions.');
+    const qui = a.length === 1 ? (await connus(tx, a)).get(a[0]!.adresse) : undefined;
+    const bonjour = a.length === 1 ? salutation(qui?.nom ?? a[0]!.nom, qui?.prenom) : 'Bonjour,';
+    await modifierRedaction(tx, mail.id, { a, ...mailDe(changement, bonjour) });
+    const methode = changement.apres ? 'REQUEST' : 'CANCEL';
+    await ajouterPiece(tx, mail.id, {
+      nom: 'invitation.ics',
+      type: `text/calendar; charset=utf-8; method=${methode}`,
+      contenu: Buffer.from(fait.invitation(methode, moi, tous)),
+    });
+    const parti = await demanderEnvoi(tx, mail.id, { malgre: true });
+    if (!parti || typeof parti === 'string' || 'aConfirmer' in parti)
+      throw new GesteImpossible('Le mail n’a pas pu être préparé.');
+    if ('refus' in parti) throw new GesteImpossible(parti.refus);
+    return parti;
+  }
 }

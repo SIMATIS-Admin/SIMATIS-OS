@@ -12,10 +12,11 @@ export type Lots<T = Lot> = {
   prendre: (instanceId: string, id: string) => T | null;
   // Le même, sans le consommer.
   voir: (instanceId: string, id: string) => T | null;
+  lister: (instanceId: string) => { id: string; lot: T }[];
 };
 
 // De quoi annuler, le temps que l'écran le propose. Perdu au redémarrage : le geste, lui, reste.
-export function creerLots<T extends object = Lot>(): Lots<T> {
+export function creerLots<T extends object = Lot>(garder = GARDER): Lots<T> {
   const lots = new Map<string, { lot: T; instanceId: string; jusqua: number }>();
   const voir = (instanceId: string, id: string) => {
     const garde = lots.get(id);
@@ -27,7 +28,7 @@ export function creerLots<T extends object = Lot>(): Lots<T> {
       for (const [cle, l] of lots)
         if (l.jusqua < maintenant || lots.size >= LOTS_MAX) lots.delete(cle);
       const id = randomUUID();
-      lots.set(id, { lot, instanceId, jusqua: maintenant + GARDER });
+      lots.set(id, { lot, instanceId, jusqua: maintenant + garder });
       return id;
     },
     prendre(instanceId, id) {
@@ -36,5 +37,9 @@ export function creerLots<T extends object = Lot>(): Lots<T> {
       return lot;
     },
     voir,
+    lister: (instanceId) =>
+      [...lots].flatMap(([id, l]) =>
+        l.instanceId === instanceId && l.jusqua > Date.now() ? [{ id, lot: l.lot }] : [],
+      ),
   };
 }

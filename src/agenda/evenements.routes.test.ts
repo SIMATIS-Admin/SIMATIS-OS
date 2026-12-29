@@ -37,6 +37,7 @@ type Reponse = {
   releveLe: string;
   agendas: AgendaVue[];
   evenements: EvenementVu[];
+  questions: unknown[];
 };
 
 describe('L’écran Agenda', () => {
@@ -363,6 +364,28 @@ describe('L’écran Agenda', () => {
       expect((await semaine()).evenements).toEqual([]);
     });
 
+    it('la question sans réponse revient avec l’écran, jusqu’à ce que Marc réponde', async () => {
+      await poser({});
+      const { jeton, id } = await creer(ID, { invites: [{ adresse: LEA, nom: null }] });
+      const { questions } = await semaine();
+      expect(questions).toEqual([
+        {
+          jeton,
+          id,
+          qui: ['Léa Dupont'],
+          titre: 'Point fictif',
+          debut: le(1, 9).toISOString(),
+          fin: le(1, 10).toISOString(),
+          journee: false,
+          supprime: false,
+          dansLOs: false,
+        },
+      ]);
+      expect((await appel('POST', `agenda/gestes/${jeton}/sans-prevenir`)).code).toBe(200);
+      expect((await semaine()).questions).toEqual([]);
+      expect((await appel('POST', `agenda/gestes/${ID}/sans-prevenir`)).code).toBe(200);
+    });
+
     it('dit pourquoi : changé ailleurs, impossible, panne, saisie incomplète', async () => {
       await poser({});
       await creer(ID);
@@ -383,6 +406,12 @@ describe('L’écran Agenda', () => {
       expect((await appel('GET', `agenda/evenements/${ID}`)).code).toBe(404);
       f.source.modifier = () => Promise.reject(new GoogleError('Agenda injoignable', 503));
       expect(await change({})).toMatchObject({ code: 502, error: 'Agenda injoignable' });
+      // Une panne inattendue ne cite pas le rendez-vous.
+      f.source.modifier = () => Promise.reject(new Error('Failed query: Point fictif'));
+      expect(await change({})).toMatchObject({
+        code: 500,
+        error: 'L’OS a rencontré un problème. Réessayez dans un instant.',
+      });
       const { agendas: lus } = await semaine();
       const pierre = lus.find((a) => a.nom === 'Pierre')!.id;
       expect(

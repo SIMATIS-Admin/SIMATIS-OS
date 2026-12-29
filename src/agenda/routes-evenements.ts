@@ -86,7 +86,6 @@ const creerSchema = z
 const vu = {
   version: z.string().max(100),
   portee: z.enum(['une', 'tout']),
-  suiteDe: z.uuid().optional(),
 };
 const modifierSchema = z
   .object({ ...vu, saisie: z.object(champs).partial().strict().refine(horaireTenable, FIN_AVANT) })
@@ -143,6 +142,7 @@ export function registerEvenementsRoutes(
         ...etat,
         agendas: await listerAgendas(tx),
         evenements: await lireEcran(tx, i, lu.data, prenom),
+        questions: gestes.questions(i),
       }));
     }),
   );
@@ -220,5 +220,12 @@ export function registerEvenementsRoutes(
         return { id, envoyerLe };
       }),
     ),
+  );
+  app.post<JetonParams>(
+    '/api/i/:slug/agenda/gestes/:jeton/sans-prevenir',
+    surInstance<JetonParams>((i, request) => {
+      gestes.sansPrevenir(i, request.params.jeton);
+      return Promise.resolve({ ok: true });
+    }),
   );
 }

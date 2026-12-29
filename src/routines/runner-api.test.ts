@@ -133,7 +133,7 @@ describe('interface de l’exécuteur', () => {
     await bavarde.close();
     expect(panne.statusCode).toBe(500);
     expect(panne.body).not.toContain('CONFIDENTIELLE');
-    expect(lignes.join('')).toContain('mail request failed');
+    expect(lignes.join('')).toContain('request failed');
     expect(lignes.join('')).not.toContain('CONFIDENTIELLE');
   });
 

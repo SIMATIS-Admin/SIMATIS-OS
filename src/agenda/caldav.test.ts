@@ -193,6 +193,50 @@ describe('Agendas d’Infomaniak', () => {
     expect(lus((await lire(agenda)).objets[0]!.ics)[0]?.titre).toBe('Point fictif');
   });
 
+  it('créé au téléphone puis changé ici : le serveur n’écrit pas aux invités', async () => {
+    const a = await serveur.creerAgenda('Telephone');
+    await serveur.creerAgenda('Zoe', { qui: 'zoe' });
+    const elle = sourceCaldav({ url: serveur.url, ...comptes.zoe });
+    const chezZoe = async () => {
+      const recus: string[] = [];
+      for (const { cle } of await elle.agendas()) {
+        const l = await elle.lire(cle, { repere: null, connus: new Map() }, PERIODE);
+        if ('objets' in l) recus.push(...l.objets.map((o) => o.ics));
+      }
+      return recus.filter((o) => o.includes('UID:tel'));
+    };
+    const lire1 = async () => {
+      const [o] = (await lire(a)).objets;
+      return lireIcs(o!.ics, { ...PERIODE, moi: [], cle: o!.cle, version: o!.version })[0]!;
+    };
+    await serveur.deposer(
+      `${a}tel.ics`,
+      ics('tel').replace(
+        'SUMMARY',
+        [
+          'DTEND:20270112T100000Z',
+          'ORGANIZER:mailto:marc@pilote.example',
+          'ATTENDEE:mailto:marc@pilote.example',
+          'ATTENDEE:mailto:zoe@pilote.example',
+          'SUMMARY',
+        ].join('\r\n'),
+      ),
+    );
+    // Le téléphone, lui, laisse le serveur inviter Zoé.
+    expect((await chezZoe()).join()).toContain('20270112T090000Z');
+    const avant = await chezZoe();
+    const fait = await source().modifier(a, await lire1(), 'tout', {
+      debut: '2027-01-14T14:00:00.000Z',
+      fin: '2027-01-14T15:00:00.000Z',
+      journee: false,
+    });
+    expect(await chezZoe()).toEqual(avant);
+    await fait.defaire();
+    expect((await lire1()).debut).toEqual(new Date('2027-01-12T09:00:00Z'));
+    await source().supprimer(a, await lire1(), 'tout');
+    expect(await chezZoe()).toEqual(avant);
+  });
+
   it('un agenda partagé en lecture seule : le refus est dit simplement', async () => {
     const equipe = await serveur.creerAgenda('Fermé', { qui: 'zoe' });
     await serveur.partager(equipe, 'marc', 'read');

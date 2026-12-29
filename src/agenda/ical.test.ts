@@ -586,6 +586,16 @@ describe('invitation', () => {
     expect(envoi).toContain('mailto:zoe@acme.example');
   });
 
+  it('sans organisateur dans l’agenda (Google) : l’invitation en porte un, une seule fois', () => {
+    const sans = source.replace(/^ORGANIZER.*(\r\n .*)*\r\n/m, '');
+    for (const methode of ['REQUEST', 'CANCEL'] as const) {
+      const envoi = inviter(sans, { methode });
+      expect(envoi.match(/^ORGANIZER.*$/gm)).toEqual([
+        'ORGANIZER;CN=Marc:mailto:marc@pilote.example\r'.trim(),
+      ]);
+    }
+  });
+
   it('annulé : l’état, et un numéro plus grand que le précédent', () => {
     const envoi = inviter(changer(source, 'tout', { titre: 'Neuf' }), { methode: 'CANCEL' });
     expect(envoi).toMatch(/^METHOD:CANCEL\r$/m);

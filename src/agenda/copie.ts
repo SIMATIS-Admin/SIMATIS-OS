@@ -10,7 +10,9 @@ import {
   ne,
   notExists,
   notInArray,
+  or,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import { alias, type PgColumn } from 'drizzle-orm/pg-core';
 import { zoned } from '../connecteurs/google/creneaux.js';
@@ -80,17 +82,61 @@ function lisible<T>(v: T): T {
   return v;
 }
 
-const sansPersonne = (e: Pick<EvenementLu, 'organisateur' | 'invites' | 'maReponse'>) =>
-  !e.organisateur && e.invites.length === 0 && e.maReponse === null;
+export type Gens = Pick<EvenementLu, 'organisateur' | 'invites' | 'maReponse'>;
+const sansPersonne = (e: Gens) => !e.organisateur && e.invites.length === 0 && e.maReponse === null;
+
+// Une série n'a qu'une fiche de rendez-vous : une seule de ses dates porte l'identifiant de l'OS.
+// Rend cette date pour chaque événement, ou null si elle a été supprimée.
+async function dateReliee(tx: Tx, lus: EvenementLu[]): Promise<Map<string, string | null>> {
+  const relies = Map.groupBy(
+    lus.filter((e) => e.idOs),
+    (e) => e.uid,
+  );
+  const choisies = new Map<string, string | null>();
+  for (const [uid, dates] of relies) {
+    const idOs = dates[0]!.idOs!;
+    if (dates.length === 1 && dates[0]!.occurrence === '') {
+      choisies.set(uid, '');
+      continue;
+    }
+    const connues = await tx
+      .select({
+        occurrence: agendaEvenements.occurrence,
+        eventId: agendaEvenements.eventId,
+        debut: agendaEvenements.debut,
+      })
+      .from(agendaEvenements)
+      .where(and(eq(agendaEvenements.instanceId, currentInstance), eq(agendaEvenements.uid, uid)))
+      .orderBy(agendaEvenements.debut);
+    const la = new Set(dates.map((e) => e.occurrence));
+    const porteuses = connues.filter((e) => e.eventId === idOs);
+    const encore = porteuses.find((e) => la.has(e.occurrence));
+    if (encore) choisies.set(uid, encore.occurrence);
+    else if (porteuses.length > 0 && connues.some((e) => la.has(e.occurrence)))
+      choisies.set(uid, null);
+    else {
+      // Toute la série a bougé, ou elle vient de naître : la date la plus proche de la fiche.
+      const [fiche] = await tx
+        .select({ debut: rendezVous.debut })
+        .from(rendezVous)
+        .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, idOs)));
+      const repere = (porteuses[0]?.debut ?? fiche?.debut)?.getTime() ?? 0;
+      const ecart = (e: EvenementLu) => Math.abs(e.debut.getTime() - repere);
+      choisies.set(uid, dates.toSorted((a, b) => ecart(a) - ecart(b))[0]!.occurrence);
+    }
+  }
+  return choisies;
+}
 
 async function ecrire(
   tx: Tx,
   agenda: Agenda,
   lus: EvenementLu[],
-  { reprise }: Pick<Contexte, 'reprise'>,
+  { reprise, gens }: Pick<Contexte, 'reprise' | 'gens'>,
 ): Promise<void> {
   // Un fournisseur peut donner deux fois la même date : la dernière gagne.
   const uniques = [...new Map(lus.map((e) => [cleDe(e), e])).values()];
+  const reliees = await dateReliee(tx, uniques);
   for (const lot of lots(uniques)) {
     // Un événement déjà vu dans un autre agenda, ou chez l'ancien fournisseur, garde son identifiant.
     const connus = await tx
@@ -98,6 +144,7 @@ async function ecrire(
         uid: agendaEvenements.uid,
         occurrence: agendaEvenements.occurrence,
         eventId: agendaEvenements.eventId,
+        agendaId: agendaEvenements.agendaId,
         organisateur: agendaEvenements.organisateur,
         invites: agendaEvenements.invites,
         maReponse: agendaEvenements.maReponse,
@@ -116,12 +163,20 @@ async function ecrire(
     const dejaVus = Map.groupBy(connus, cleDe);
     const lignes = lot.map((e): Ligne => {
       const siens = dejaVus.get(cleDe(e)) ?? [reprise(e)].filter((c) => c !== undefined);
+      const reliee = e.idOs !== null && reliees.get(e.uid) === e.occurrence;
       const eventId =
-        e.idOs ??
-        siens[0]?.eventId ??
+        (reliee ? e.idOs : null) ??
+        // Une autre date de la série : l'identifiant de l'OS n'est pas le sien.
+        siens.find((c) => e.idOs === null || c.eventId !== e.idOs)?.eventId ??
         (agenda.fournisseur === 'google' ? e.cle : identifiant(e.uid, e.occurrence));
-      // Un événement importé n'a plus ses invités : l'OS garde ceux qu'il connaissait.
-      const avec = sansPersonne(e) ? siens.find((c) => !sansPersonne(c)) : undefined;
+      // Un événement importé n'a plus ses invités : l'OS garde ceux qu'il connaissait, sauf si Marc
+      // vient de les changer.
+      const ici = siens.find((c) => 'agendaId' in c && c.agendaId === agenda.id);
+      const avec = !sansPersonne(e)
+        ? undefined
+        : gens?.uid === e.uid
+          ? (gens.garder ?? undefined)
+          : (ici ?? siens.find((c) => !sansPersonne(c)));
       return {
         ...e,
         ...(avec
@@ -242,13 +297,19 @@ async function retirerObjets(
 }
 
 // `reprise` : pendant un changement de fournisseur, le même événement chez l'ancien.
-export type Contexte = { moi: string[]; maintenant: Date; reprise: Reprise };
+export type Contexte = {
+  moi: string[];
+  maintenant: Date;
+  reprise: Reprise;
+  // Un geste qui a changé les invités dit lesquels garder si l'agenda n'en rend aucun ; null : aucun.
+  gens?: { uid: string; garder: Gens | null } | undefined;
+};
 
 async function deplier(
   tx: Tx,
   agenda: Agenda,
   objets: { cle: string; version: string; ics: string }[],
-  { moi, maintenant, reprise }: Contexte,
+  { moi, maintenant, reprise, gens }: Contexte,
 ): Promise<void> {
   const periode = periodeDe(maintenant);
   for (const lot of lots(objets)) {
@@ -261,7 +322,7 @@ async function deplier(
       }
     });
     const evenements = lus.flatMap((l) => l.evenements);
-    await ecrire(tx, agenda, evenements, { reprise });
+    await ecrire(tx, agenda, evenements, { reprise, gens });
     await retirerAbsents(
       tx,
       agenda,
@@ -425,6 +486,25 @@ export async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
   const [r, e] = [rendezVous, agendaEvenements];
   // L'agenda qui n'indique pas de lieu n'efface pas celui que l'OS connaît.
   const lieu = sql`coalesce(${e.lieu}, ${r.lieu})`;
+  // Le même rendez-vous dans l'agenda d'un collègue peut dater : celui de Marc fait foi.
+  const [copie, sien] = [alias(agendaEvenements, 'copie'), alias(agendas, 'sien')];
+  const sansCopie = (parmi: SQL | undefined) =>
+    notExists(
+      tx
+        .select({ un: sql`1` })
+        .from(copie)
+        .innerJoin(sien, eq(sien.id, copie.agendaId))
+        .where(
+          and(
+            eq(copie.instanceId, currentInstance),
+            isNull(sien.supprimeLe),
+            eq(copie.idOs, r.eventId),
+            isNull(copie.supprimeLe),
+            parmi,
+          ),
+        ),
+    );
+  const aMoi = ne(agendas.sorte, 'relie');
   await tx
     .update(r)
     .set({
@@ -444,12 +524,12 @@ export async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
         isNull(e.supprimeLe),
         isNull(agendas.supprimeLe),
         ne(e.titre, ''),
+        or(aMoi, sansCopie(ne(sien.sorte, 'relie'))),
         sql`(${r.titre}, ${r.debut}, ${r.fin}, ${r.lieu}) is distinct from (${e.titre}, ${e.debut}, ${e.fin}, ${lieu})`,
       ),
     );
   // Supprimé sur le téléphone : il n'aura pas lieu, sauf si son compte rendu dit le contraire. Une
   // seule fois, au passage qui le constate : Marc peut le reprendre.
-  const [copie, sien] = [alias(agendaEvenements, 'copie'), alias(agendas, 'sien')];
   await tx
     .update(r)
     .set({ statut: 'ignore', tri: 'manuel', updatedAt: maintenant })
@@ -463,20 +543,7 @@ export async function suivreRdvOs(tx: Tx, maintenant: Date): Promise<void> {
         eq(e.supprimeLe, maintenant),
         isNull(agendas.supprimeLe),
         isNull(r.compteRendu),
-        notExists(
-          tx
-            .select({ un: sql`1` })
-            .from(copie)
-            .innerJoin(sien, eq(sien.id, copie.agendaId))
-            .where(
-              and(
-                eq(copie.instanceId, currentInstance),
-                isNull(sien.supprimeLe),
-                eq(copie.idOs, r.eventId),
-                isNull(copie.supprimeLe),
-              ),
-            ),
-        ),
+        sansCopie(or(ne(sien.sorte, 'relie'), eq(agendas.sorte, 'relie'))),
       ),
     );
 }

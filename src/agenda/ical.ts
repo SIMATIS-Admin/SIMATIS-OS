@@ -516,12 +516,7 @@ function poserInvites(
     if (voulus.has(adresse)) voulus.delete(adresse);
     else e.removeProperty(p);
   }
-  if (organisateur && !o && voulus.size > 0) {
-    const p = new ICAL.Property('organizer', e);
-    if (organisateur.nom) p.setParameter('cn', organisateur.nom);
-    p.setValue(`mailto:${organisateur.adresse}`);
-    e.addProperty(p);
-  }
+  if (organisateur && voulus.size > 0) poserOrganisateur(e, organisateur);
   for (const [adresse, nom] of voulus) {
     const p = new ICAL.Property('attendee', e);
     if (nom) p.setParameter('cn', nom);
@@ -533,6 +528,31 @@ function poserInvites(
     p.setValue(`mailto:${adresse}`);
     e.addProperty(p);
   }
+}
+
+function poserOrganisateur(e: ICAL.Component, { adresse, nom }: Personne) {
+  if (e.hasProperty('organizer')) return;
+  const p = new ICAL.Property('organizer', e);
+  if (nom) p.setParameter('cn', nom);
+  p.setValue(`mailto:${adresse}`);
+  e.addProperty(p);
+}
+
+const correspondants = (e: ICAL.Component) => [
+  ...e.getAllProperties('organizer'),
+  ...e.getAllProperties('attendee'),
+];
+// Un serveur d'agenda écrit lui-même aux invités, sauf à ceux dont on lui dit que l'OS s'occupe.
+export function sansCourrier(ics: string): string {
+  const [agenda] = lireFichier(ics);
+  let change = false;
+  for (const e of agenda!.getAllSubcomponents('vevent'))
+    for (const p of correspondants(e))
+      if (p.getFirstParameter('schedule-agent') !== 'CLIENT') {
+        p.setParameter('schedule-agent', 'CLIENT');
+        change = true;
+      }
+  return change ? `${agenda!.toString()}\r\n` : ics;
 }
 
 function poserRappel(e: ICAL.Component, minutes: number | null) {
@@ -850,8 +870,9 @@ export function invitation(
     e.removeAllSubcomponents('valarm');
     e.removeAllProperties('x-simatis-os');
     poserInvites(e, invites, organisateur);
-    for (const p of [...e.getAllProperties('attendee'), ...e.getAllProperties('organizer')])
-      p.removeParameter('schedule-agent');
+    // Google n'en écrit pas ; sans lui, la messagerie de l'invité ne lit pas l'invitation.
+    poserOrganisateur(e, organisateur);
+    for (const p of correspondants(e)) p.removeParameter('schedule-agent');
     if (methode === 'CANCEL') {
       e.updatePropertyWithValue('status', 'CANCELLED');
       marquer(e, maintenant);

@@ -227,6 +227,18 @@ const inverse = (e: EvenementGoogle, corps: Corps): Corps =>
     }),
   );
 
+// Ces champs disent-ils encore la même chose ? La réponse d'un invité ne compte pas.
+const memes = (a: EvenementGoogle, b: EvenementGoogle, champs: string[]): boolean => {
+  const dit = (e: EvenementGoogle, cle: string) => {
+    if (cle === 'attendees') return (e.attendees ?? []).map((p) => p.email?.toLowerCase()).sort();
+    const valeur = e[cle as keyof EvenementGoogle];
+    if (cle !== 'start' && cle !== 'end') return valeur ?? null;
+    const m = valeur as Moment | undefined;
+    return m?.dateTime ? new Date(m.dateTime).getTime() : (m?.date ?? null);
+  };
+  return champs.every((c) => JSON.stringify(dit(a, c)) === JSON.stringify(dit(b, c)));
+};
+
 const estSerie = (e: EvenementGoogle) => (e.recurrence?.length ?? 0) > 0;
 const rendu = (e: EvenementGoogle): LectureAgenda | 'relire' =>
   estSerie(e) ? 'relire' : { evenements: lireEvenement(e), partiel: true };
@@ -338,10 +350,32 @@ export function sourceGoogle(
         invites,
         maintenant: new Date(),
       });
+  // Annule malgré une version plus récente, si l'événement est redevenu ce que le geste en avait
+  // fait : un geste suivant a été annulé avant lui.
+  async function revenir<T>(
+    agenda: string,
+    laisse: EvenementGoogle,
+    champs: string[],
+    ecriture: (version: string | undefined) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await ecriture(laisse.etag);
+    } catch (erreur) {
+      if (!(erreur instanceof ModifieAilleurs)) throw erreur;
+      const actuel = await lireUn(agenda, laisse.id!);
+      if (!memes(actuel, laisse, champs)) throw erreur;
+      return ecriture(actuel.etag);
+    }
+  }
   // L'événement que Marc regarde, s'il n'a pas bougé, et celui à écrire : lui, ou toute sa série.
-  async function viser(agenda: string, vu: Parameters<AgendaOuvert['modifier']>[1], tout: boolean) {
+  async function viser(
+    agenda: string,
+    vu: Parameters<AgendaOuvert['modifier']>[1],
+    tout: boolean,
+    saisie: Partial<SaisieEvenement>,
+  ) {
     const e = await lireUn(agenda, vu.cle);
-    verifierInchange(vu, lireEvenement(e)[0]);
+    verifierInchange(vu, lireEvenement(e)[0], saisie);
     return tout && e.recurringEventId ? lireUn(agenda, e.recurringEventId) : e;
   }
 
@@ -373,9 +407,12 @@ export function sourceGoogle(
       };
       const e = await ecrire('POST', adresseDe(agenda), { corps }).then(
         (r) => r.json() as Promise<EvenementGoogle>,
-        (erreur: unknown) => {
-          if (erreur instanceof GoogleError && erreur.status === 409) return lireUn(agenda, cle);
-          throw erreur;
+        async (erreur: unknown) => {
+          if (!(erreur instanceof GoogleError && erreur.status === 409)) throw erreur;
+          // Envoyé deux fois : la seconde saisie corrige peut-être la première.
+          const deja = await lireUn(agenda, cle);
+          const corrige = changements(deja, lireEvenement(deja)[0]!, saisie, undefined);
+          return Object.keys(corrige).length > 0 ? changer(agenda, deja, corrige, deja.etag) : deja;
         },
       );
       return {
@@ -383,14 +420,17 @@ export function sourceGoogle(
         lecture: rendu(e),
         invitation: inviter(e),
         async defaire() {
-          await ecrire('DELETE', adresseDe(agenda, cle), { version: e.etag });
+          const champs = ['summary', 'description', 'location', 'start', 'end', 'attendees'];
+          await revenir(agenda, { ...e, id: cle }, [...champs, 'recurrence'], (version) =>
+            ecrire('DELETE', adresseDe(agenda, cle), { version }),
+          );
           return estSerie(e) ? 'relire' : parti(cle);
         },
       };
     },
     async modifier(agenda, vu, portee, saisie) {
       verifierDroit();
-      const e = await viser(agenda, vu, portee === 'tout');
+      const e = await viser(agenda, vu, portee === 'tout', saisie);
       const corps = changements(
         e,
         lireEvenement(e)[0]!,
@@ -405,7 +445,9 @@ export function sourceGoogle(
         invitation: inviter(apres),
         async defaire() {
           if (apres === e) return rendu(e);
-          const remis = await changer(agenda, e, inverse(e, corps), apres.etag);
+          const remis = await revenir(agenda, apres, Object.keys(corps), (version) =>
+            changer(agenda, e, inverse(e, corps), version),
+          );
           return estSerie(apres) ? 'relire' : rendu(remis);
         },
       };
