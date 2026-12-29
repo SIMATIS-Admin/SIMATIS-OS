@@ -4,10 +4,46 @@ import { connexions } from '../connexions/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { jourDe } from '../pilotage/realisees.js';
-import { agendaEvenements, agendas, type Agenda } from './schema.js';
+import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 
 // Une journée entière est une date : minuit en heure universelle, comme partout dans l'OS.
 const enDate = (d: Date) => new Date(`${jourDe(d)}T00:00:00Z`);
+
+type Ligne = { e: LigneEvenement; cle: string; principal: boolean };
+const versEvenement = ({ e: l, cle, principal }: Ligne): Evenement => ({
+  id: l.eventId,
+  debut: l.journee ? enDate(l.debut) : l.debut,
+  fin: l.journee ? enDate(l.fin) : l.fin,
+  titre: l.titre || '(sans titre)',
+  lieu: l.lieu,
+  participants: l.invites.map((i) => i.adresse),
+  journee: l.journee,
+  agenda: principal ? 'primary' : cle,
+  couleur: l.couleur,
+  lien: l.lien,
+  recurrent: l.occurrence !== '',
+  visio: l.lienVisio !== null,
+});
+
+// Un événement précis, sans limite de date ni de durée : il a été montré quelque part, il s'ouvre.
+export async function lireEvenement(tx: Tx, eventId: string): Promise<Evenement | null> {
+  const e = agendaEvenements;
+  const [ligne] = await tx
+    .select({ e, cle: agendas.cle, principal: agendas.principal })
+    .from(e)
+    .innerJoin(agendas, eq(agendas.id, e.agendaId))
+    .where(
+      and(
+        eq(e.instanceId, currentInstance),
+        eq(e.eventId, eventId),
+        isNull(e.supprimeLe),
+        isNull(agendas.supprimeLe),
+      ),
+    )
+    .orderBy(desc(agendas.suivi), desc(agendas.principal), asc(sql`lower(${agendas.nom})`))
+    .limit(1);
+  return ligne ? versEvenement(ligne) : null;
+}
 
 // Les événements entre deux instants, au format que l'OS lit depuis toujours.
 // `pilote` : son temps. Les copies de rendez-vous créés dans l'OS y sont, les invitations déclinées non.
@@ -38,26 +74,12 @@ export async function lireEvenements(
     )
     .orderBy(asc(e.debut), desc(agendas.principal), asc(sql`lower(${agendas.nom})`));
   const vus = new Set<string>();
-  return lignes.flatMap(({ e: l, cle, principal }) => {
+  return lignes.flatMap((ligne) => {
+    const { e: l } = ligne;
     const meme = `${l.uid}\n${l.occurrence}`;
     if (vus.has(meme) || vus.has(l.eventId)) return [];
     vus.add(meme).add(l.eventId);
-    return [
-      {
-        id: l.eventId,
-        debut: l.journee ? enDate(l.debut) : l.debut,
-        fin: l.journee ? enDate(l.fin) : l.fin,
-        titre: l.titre || '(sans titre)',
-        lieu: l.lieu,
-        participants: l.invites.map((i) => i.adresse),
-        journee: l.journee,
-        agenda: principal ? 'primary' : cle,
-        couleur: l.couleur,
-        lien: l.lien,
-        recurrent: l.occurrence !== '',
-        visio: l.lienVisio !== null,
-      },
-    ];
+    return [versEvenement(ligne)];
   });
 }
 

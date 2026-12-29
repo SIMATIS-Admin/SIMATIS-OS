@@ -79,9 +79,7 @@ export function phraseDuClient({
       titre,
       seul: null,
       ensuite: `${titre}.`,
-      bouton: prochain.lien
-        ? { texte: 'Ouvrir la fiche', geste: { genre: 'lien', lien: prochain.lien } }
-        : null,
+      bouton: { texte: 'Ouvrir la fiche', geste: { genre: 'lien', lien: prochain.lien } },
     });
   }
 

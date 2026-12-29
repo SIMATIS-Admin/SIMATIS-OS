@@ -69,7 +69,7 @@ Même en-tête, une phrase et un bouton, à la place de l'ancien écran, pour un
 
 « Plus » garde tout ce qu'offrait l'écran : État commercial, Relances, Activité récente, Prospection du jour, Enregistrements, et les contacts qui ont répondu. Les relances du client se déroulent une à une dans son espace, comme dans Mon activité.
 
-Ses rendez-vous viennent de l'agenda du pilote : son nom y figure, un de ses contacts y est invité, ou ils ont été créés dans son espace. Un titre qui nomme un autre client l'emporte sur ses invités, et un nom plus long (« Alpha Conseil ») n'est pas « Alpha ». Un rendez-vous dont l'OS n'a pas encore la fiche (au-delà de deux semaines, ou plus de deux heures) se lit sans lien. Une démonstration ne voit que son propre agenda.
+Ses rendez-vous viennent de l'agenda du pilote : son nom y figure, un de ses contacts y est invité, ou ils ont été créés dans son espace. Un titre qui nomme un autre client l'emporte sur ses invités, et un nom plus long (« Alpha Conseil ») n'est pas « Alpha ». Chaque rendez-vous mène à sa fiche, même long ou lointain : ouverte, elle se lit dans la copie de l'agenda. Une démonstration ne voit que son propre agenda.
 
 **« Relancer <prénom> »** ouvre un message prêt, écrit par l'OS et modifiable, à copier. L'OS n'envoie rien.
 

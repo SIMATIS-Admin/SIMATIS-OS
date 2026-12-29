@@ -5276,7 +5276,7 @@ export type CockpitClient = {
   selection: Pick<SelectionCockpit, 'candidats' | 'relances' | 'reporterAu'> & { enCours: null };
   attente: AttenteCockpit;
   // Sans lien, la fiche n'existe pas encore dans l'OS.
-  rdv: { titre: string; debut: string; fin: string; lien: string | null }[];
+  rdv: { titre: string; debut: string; fin: string; lien: string }[];
   // Le plan d'action validé, s'il y en a un.
   plan: {
     id: string;
