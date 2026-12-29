@@ -63,8 +63,8 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
     return { status: r.statusCode, body: r.json<T>() };
   };
   const valider = async (lundi: string) => {
-    const { body } = await api<SemaineDuCockpit>(ouvert, 'POST', 'semaine/recalculer', { lundi });
-    const choix = body.proposition.taches.map((x) => ({ id: x.id, jour: x.jour }));
+    const { body } = await api<SemaineDuCockpit>(ouvert, 'GET', `semaine?lundi=${lundi}`);
+    const choix = body.taches.map((x) => ({ id: x.id, jour: x.jour }));
     return api<SemaineDuCockpit>(ouvert, 'POST', 'semaine/valider', { lundi, taches: choix });
   };
   const tachesMission = () =>
@@ -321,10 +321,8 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
       partenaire: 'Alpes OS · Essai',
       etat: 'submitted',
     });
-    const suivante = await api<SemaineDuCockpit>(ouvert, 'POST', 'semaine/recalculer', {
-      lundi: LUNDI_SUIVANT,
-    });
-    expect(suivante.body.proposition.taches.map((x) => x.genre)).not.toContain('mission');
+    const suivante = await api<SemaineDuCockpit>(ouvert, 'GET', `semaine?lundi=${LUNDI_SUIVANT}`);
+    expect(suivante.body.taches.map((x) => x.plan?.genre)).not.toContain('mission');
   });
 
   it('voit revenir « faite » : état, lien, sujet de l’Inbox rangé dans le programme', async () => {
@@ -370,7 +368,9 @@ describe('Cockpit, lot 3b : confier la mission et la voir revenir', () => {
     maintenant = VENDREDI;
     const suivante = await valider(LUNDI_SUIVANT);
     expect(suivante.status).toBe(200);
-    expect(suivante.body.proposition.taches.map((x) => x.genre)).toContain('mission');
+    expect(suivante.body.taches.map((x) => x.titre)).toContainEqual(
+      expect.stringContaining('Confier une mission'),
+    );
     const ouvertes = (await tachesMission()).filter((x) => x.faitAt === null);
     expect(ouvertes).toHaveLength(1);
     expect(ouvertes[0]?.missionIndicateurId).toBe(indicateurId);

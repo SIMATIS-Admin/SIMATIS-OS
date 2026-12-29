@@ -7,17 +7,13 @@ import {
   fetchJourCockpit,
   lancerRoutine,
   marquerSeance,
-  marquerSujetTraite,
-  marquerTacheFaite,
   mettreEnCours,
-  remettreSujet,
   reporterTachesDuJour,
   updateTache,
   type CandidatCockpit,
   type JourCockpit,
 } from '../../api.js';
 import { texteEchecs, texteNotes, useBilanRoutines } from '../../bilanRoutines.js';
-import { enPartance, useDeparts } from '../../departs.js';
 import { Icon } from '../../icons.js';
 import { Fenetre } from '../Fenetre.js';
 import { adresseOnglet } from '../messages/onglets.js';
@@ -25,18 +21,28 @@ import { parisVersIso } from '../taches/creneaux.js';
 import { InvitationTri, ouvrirTri } from './Anciennes.js';
 import { AlerteRouge, Alertes, type Alerte } from './Alertes.js';
 import { AValider, Preparation } from './AValider.js';
-import { Carte, CarteMails } from './Carte.js';
 import { ConfierMission, MissionsConfiees } from './ConfierMission.js';
+import { Chargement, Depliant } from './Depliant.js';
 import { BoutonPhrase, EnTete } from './EnTete.js';
 import { EnCours } from './EnCours.js';
+import { cocher, datesDAvant, direFait, direReport, tachesDe } from './gestes.js';
 import { nomCourt } from './journee.js';
+import { Ligne, type GestesLigne } from './Ligne.js';
 import { adresseDe, aFaire, aPreparer, lots, lotsFinis, type LigneCockpit } from './lots.js';
 import { Cap, MaJournee } from './MaJournee.js';
 import { MenuPlus } from './MenuPlus.js';
 import { OuJenSuis, TempsParEspace } from './OuJenSuis.js';
-import { estCleSeance, heureLisible, jourEnLettres, simulee, verifier } from './outils.js';
+import {
+  dateDeReport,
+  dateLongue,
+  estCleSeance,
+  heureLisible,
+  jourEnLettres,
+  verifier,
+} from './outils.js';
 import { phrase, type Geste } from './phrase.js';
-import { Semaine } from './Semaine.js';
+import { Message } from './Message.js';
+import { adresseSemaine } from './Semaine.js';
 import { useJour } from './useJour.js';
 
 // Une information de second rang, ouverte depuis « Plus ». Son contenu ne se charge qu'à l'ouverture.
@@ -46,22 +52,6 @@ export type Rubrique = { id: string; titre: string; contenu: ReactNode };
 const MON_ACTIVITE = 'mon-activite';
 // Option qui annule un choix forcé : l'agenda redécide (`slug: null` côté serveur).
 const SELON_AGENDA = '';
-
-const dateLongue = (jour: string) => {
-  const texte = jourEnLettres(jour, { weekday: 'long', day: 'numeric', month: 'long' });
-  return texte.charAt(0).toUpperCase() + texte.slice(1);
-};
-// « à jeudi », ou « au lundi 4 janvier » quand le nom du jour ne suffit plus.
-const dateDeReport = (vers: string, jour: string) => {
-  const proche = Date.parse(vers) - Date.parse(jour) < 7 * 86_400_000;
-  const semaine = jourEnLettres(vers, { weekday: 'long' });
-  return proche
-    ? { quand: `à ${semaine}`, court: `à ${semaine}` }
-    : {
-        quand: `au ${jourEnLettres(vers, { weekday: 'long', day: 'numeric', month: 'long' })}`,
-        court: `au ${jourEnLettres(vers, { day: 'numeric', month: 'short' })}`,
-      };
-};
 
 // Jour de congé où le pilote travaille quand même : il quitte l'écran à chaque tâche, et y revient.
 const CLE_CONGE = 'cockpit:travailler';
@@ -92,7 +82,7 @@ export function Aujourdhui({
     maintenant,
     jour,
     donnees: d,
-    luLe,
+    enPlace,
     erreur,
     erreurAction,
     message,
@@ -101,25 +91,14 @@ export function Aujourdhui({
     charger,
     relire,
     agir,
-  } = useJour(slug, reprendreLeClavier);
+  } = useJour(slug, fetchJourCockpit, reprendreLeClavier);
   const [travaillerQuandMeme, setTravaillerQuandMeme] = useState(() =>
     sessionStorage.getItem(CLE_CONGE),
   );
   const [ajout, setAjout] = useState('');
   const [fenetre, setFenetre] = useState<string | null>(null);
-  // Fenêtre de la semaine : le lundi à valider, ou '' pour la semaine suivante.
-  const [semaine, setSemaine] = useState<string | null>(null);
   const [mission, setMission] = useState<CandidatCockpit | null>(null);
   const { bilan, alerte: routinesBloquees } = useBilanRoutines(slug);
-
-  // Un mail qui part n'est plus à faire ; une fois parti, le serveur le sait aussi.
-  const departs = useDeparts();
-  const partis = departs.filter((x) => x.etat === 'parti').length;
-  useEffect(() => {
-    if (partis > 0) relire().catch(() => undefined);
-  }, [partis]);
-  const partent = enPartance(departs, luLe);
-  const enPlace = (c: CandidatCockpit) => !partent.has(`${c.espace}:${c.sourceId}`);
 
   const s = d?.selection;
   const enCours = s?.enCours && enPlace(s.enCours) ? s.enCours : null;
@@ -160,52 +139,24 @@ export function Aujourdhui({
     void agir(c.id, () => mettreEnCours(slug, jour, null), { dire: () => remise(c) });
 
   const finir = (c: CandidatCockpit) => {
-    const { genre, sourceId, espace } = c;
-    // Chaque tâche ou sujet se coche dans son propre espace, pas dans Mon activité.
-    const marquer = async (fait: boolean): Promise<unknown> => {
-      if (genre === 'sujet')
-        return fait ? marquerSujetTraite(espace, sourceId) : remettreSujet(espace, sourceId);
-      if (genre === 'seance')
-        return estCleSeance(sourceId) ? marquerSeance(slug, jour, sourceId, fait) : undefined;
-      if (fait) return marquerTacheFaite(espace, sourceId);
-      return verifier(await updateTache(espace, sourceId, { fait: false }));
-    };
+    const marquer = async (fait: boolean) =>
+      c.genre !== 'seance'
+        ? cocher(c, fait)
+        : estCleSeance(c.sourceId)
+          ? marquerSeance(slug, jour, c.sourceId, fait)
+          : undefined;
     void agir(c.id, () => marquer(true), {
       genre: 'fait',
-      // En simulation, la tâche est bien faite dans l'OS, mais HubSpot la garde ouverte. La rouvrir
-      // passerait par HubSpot, donc serait refusé : pas d'« Annuler ».
-      dire: (r) =>
-        simulee(r)
-          ? { texte: `Terminé dans l'OS seulement, HubSpot n'a pas été modifié : ${c.titre}` }
-          : { texte: `Terminé : ${c.titre}`, annuler: () => marquer(false) },
+      dire: (r) => direFait(c, r, () => marquer(false)),
     });
   };
 
   const reporter = (cle: string, cartes: CandidatCockpit[]) => {
-    const taches = cartes.filter((c) => c.genre === 'tache');
+    const taches = tachesDe(cartes);
     const visees = taches.map((c) => ({ slug: c.espace, id: c.sourceId }));
-    // Une tâche candidate est échue : elle a toujours une date à rendre.
-    const avant = taches.flatMap((c) =>
-      c.echeance
-        ? [
-            {
-              slug: c.espace,
-              id: c.sourceId,
-              echeance: c.echeance,
-              choisie: c.echeanceChoisie ?? false,
-            },
-          ]
-        : [],
-    );
+    const avant = datesDAvant(taches);
     void agir(cle, () => reporterTachesDuJour(slug, jour, visees), {
-      dire: () => ({
-        texte:
-          taches.length === 1
-            ? `Reporté ${report.quand} : ${taches[0]?.titre}`
-            : `${taches.length} tâches reportées ${report.quand}`,
-        annuler: () => annulerReportDuJour(slug, jour, avant),
-        lot: taches.length > 1,
-      }),
+      dire: () => direReport(taches, report.quand, () => annulerReportDuJour(slug, jour, avant)),
     });
   };
 
@@ -292,7 +243,7 @@ export function Aujourdhui({
           {
             texte: `Semaine du ${jourEnLettres(lundi, { day: 'numeric', month: 'long' })} à valider`,
             action: 'Valider la semaine',
-            agir: () => setSemaine(lundi),
+            lien: adresseSemaine(slug, lundi),
           },
         ]
       : []),
@@ -347,38 +298,17 @@ export function Aujourdhui({
     if (g.genre === 'ligne') ouvrirLigne(g.ligne);
   };
 
-  const carte = (c: CandidatCockpit, secondaire = false) => (
-    <Carte
-      key={c.id}
-      carte={c}
-      espace={nomEspace(c.espace)}
-      report={report}
-      attente={attente[c.id] ?? null}
-      secondaire={secondaire}
-      onCommencer={commencer}
-      onFait={finir}
-      onReporter={(x) => reporter(x.id, [x])}
-      onDuree={(x, m) =>
-        void agir(x.id, () => changerDureeTache(slug, jour, { slug: x.espace, id: x.sourceId }, m))
-      }
-    />
-  );
-  const ligne = (l: LigneCockpit, secondaire = false) =>
-    l.genre === 'mails' ? (
-      <CarteMails
-        key={l.id}
-        mails={l}
-        espace={nomEspace(l.espace)}
-        report={report}
-        attente={!!attente[l.id]}
-        onLancer={() => ouvrirLigne(l)}
-        onReporter={() => reporter(l.id, l.taches)}
-      >
-        {l.taches.map((c) => carte(c, true))}
-      </CarteMails>
-    ) : (
-      carte(l, secondaire)
-    );
+  const gestes: GestesLigne = {
+    nomEspace,
+    report,
+    attente,
+    onCommencer: commencer,
+    onLancer: ouvrirLigne,
+    onFait: finir,
+    onReporter: reporter,
+    onDuree: (x, m) =>
+      void agir(x.id, () => changerDureeTache(slug, jour, { slug: x.espace, id: x.sourceId }, m)),
+  };
 
   const contenus: Record<string, { titre: string; contenu: ReactNode; large?: boolean }> = {
     ...Object.fromEntries(rubriques.map((r) => [r.id, { ...r, large: true }])),
@@ -430,7 +360,7 @@ export function Aujourdhui({
     return c ? [{ titre: c.titre, agir: () => setFenetre(id) }] : [];
   };
   const menu = [
-    { titre: 'Planifier la semaine', agir: () => setSemaine('') },
+    { titre: 'Ma semaine', agir: () => (location.hash = adresseSemaine(slug)) },
     { titre: 'Trier les tâches anciennes', agir: () => ouvrirTri(slug) },
     ...['relances', 'commercial', 'activite', 'temps', 'prospection', 'missions'].flatMap(entree),
     ...['enregistrements', 'mandat'].flatMap(entree),
@@ -501,20 +431,7 @@ export function Aujourdhui({
         />
       )}
 
-      {!s && !erreur ? (
-        <div className="aj-attente">
-          <p className="sr-only" role="status">
-            Chargement du programme du jour
-          </p>
-          <div aria-hidden="true" className="aj-attente-tete" />
-          <div aria-hidden="true" className="aj-duo">
-            <div />
-            <div />
-          </div>
-        </div>
-      ) : (
-        entete
-      )}
+      {!s && !erreur ? <Chargement texte="Chargement du programme du jour" /> : entete}
 
       {d && !off && (
         <div className="aj-duo">
@@ -541,7 +458,9 @@ export function Aujourdhui({
                 >
                   {candidats
                     .filter((c) => c.mail === 'attendue' && c.espace === p.espace)
-                    .map((c) => carte(c, true))}
+                    .map((c) => (
+                      <Ligne key={c.id} l={c} secondaire {...gestes} />
+                    ))}
                 </Preparation>
               ))}
             </AValider>
@@ -551,12 +470,18 @@ export function Aujourdhui({
                 <h3 id="aj-a-faire" ref={titreAFaire} tabIndex={-1}>
                   À faire vous-même
                 </h3>
-                <button type="button" className="aj-lien" onClick={() => setSemaine('')}>
-                  Planifier la semaine
-                </button>
+                <a className="aj-lien" href={adresseSemaine(slug)}>
+                  Ma semaine
+                </a>
               </header>
               <div className="aj-panneau">
-                {priorites.length > 0 && <ul>{priorites.map((l) => ligne(l))}</ul>}
+                {priorites.length > 0 && (
+                  <ul>
+                    {priorites.map((l) => (
+                      <Ligne key={l.id} l={l} {...gestes} />
+                    ))}
+                  </ul>
+                )}
                 <form
                   className="aj-ajout"
                   onSubmit={(e) => {
@@ -582,7 +507,9 @@ export function Aujourdhui({
               <InvitationTri slug={slug} n={d.anciennes} />
               {plusTard.length > 0 && (
                 <Depliant titre={`Plus tard (${plusTard.length})`}>
-                  {plusTard.map((l) => ligne(l, true))}
+                  {plusTard.map((l) => (
+                    <Ligne key={l.id} l={l} secondaire {...gestes} />
+                  ))}
                 </Depliant>
               )}
               {s && s.faits.length > 0 && (
@@ -609,41 +536,20 @@ export function Aujourdhui({
         </div>
       )}
 
-      {/* Toujours présente, pour que le lecteur d'écran annonce le texte qui y arrive. */}
-      <div
-        className={`aj-message${message ? ' visible' : ''}`}
-        onMouseEnter={() => setMessageTenu(true)}
-        onMouseLeave={() => setMessageTenu(false)}
-        onFocus={() => setMessageTenu(true)}
-        onBlur={() => setMessageTenu(false)}
-      >
-        <span role="status">{message?.texte}</span>
-        {message?.annuler && (
-          <button
-            type="button"
-            onClick={() => {
-              const { annuler } = message;
-              setMessageTenu(false);
-              if (annuler) void agir('annuler', annuler);
-            }}
-          >
-            Annuler
-          </button>
-        )}
-      </div>
+      <Message
+        message={message}
+        onTenir={setMessageTenu}
+        onAnnuler={() => {
+          const annuler = message?.annuler;
+          setMessageTenu(false);
+          if (annuler) void agir('annuler', annuler);
+        }}
+      />
 
       {ouverte && (
         <Fenetre titre={ouverte.titre} large={ouverte.large ?? false} onFermer={fermerFenetre}>
           {ouverte.contenu}
         </Fenetre>
-      )}
-      {semaine !== null && (
-        <Semaine
-          slug={slug}
-          {...(semaine ? { lundi: semaine } : {})}
-          onValide={() => void relire().catch(() => undefined)}
-          onFermer={() => setSemaine(null)}
-        />
       )}
       {mission && (
         <ConfierMission
@@ -658,24 +564,6 @@ export function Aujourdhui({
         />
       )}
     </section>
-  );
-}
-
-function Depliant({ titre, children }: { titre: string; children: ReactNode }) {
-  const [ouvert, setOuvert] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        className="aj-deplier"
-        aria-expanded={ouvert}
-        onClick={() => setOuvert(!ouvert)}
-      >
-        <Icon name="down" />
-        {titre}
-      </button>
-      {ouvert && <ul className="aj-panneau">{children}</ul>}
-    </>
   );
 }
 

@@ -9,11 +9,11 @@ import {
 } from 'react';
 import {
   fetchBrouillonsPrepares,
-  fetchJourCockpit,
   fetchMasqueesRelance,
   fetchTaches,
   masquerRelance,
   updateTache,
+  type AttenteCockpit,
   type CandidatCockpit,
   type PropositionItem,
 } from '../../api.js';
@@ -87,16 +87,29 @@ function Feuille({ titre, sousTitre, children, pied }: Parameters<typeof Fenetre
   );
 }
 
+// Ce qu'il faut du jour : les tâches à écrire et ce qui attend ensuite. Mon activité y nomme ses
+// mandats ; chez un client, il n'y a que lui.
+export type LireJour = (
+  slug: string,
+  jour: string,
+) => Promise<{
+  selection: { candidats: CandidatCockpit[]; enCours: CandidatCockpit | null };
+  attente: AttenteCockpit;
+  mandats?: { slug: string; nom: string }[];
+}>;
+
 // Les relances d'un lot, une personne après l'autre. L'OS prépare, le pilote relit et envoie ; un
 // mail envoyé attend trente secondes, le temps de se raviser.
 export function Enchainer({
   slug,
   lot,
   dansBoite,
+  lire: lireJour,
 }: {
   slug: string;
   lot: string;
   dansBoite: string;
+  lire: LireJour;
 }) {
   // Le jour de l'arrivée : ni minuit ni une relecture ne changent la liste en route.
   const [jour] = useState(() => jourParis(new Date().toISOString()));
@@ -120,7 +133,7 @@ export function Enchainer({
     setErreur(null);
     const lire = async () => {
       const luLe = Date.now();
-      const { selection, mandats } = await fetchJourCockpit(slug, jour);
+      const { selection, mandats = [] } = await lireJour(slug, jour);
       // Les mails qui partent restent dans la liste : « Annuler » doit y retrouver leur feuille.
       oublierPartis(luLe);
       const taches = tachesDuLot(lot, selection);
@@ -157,7 +170,7 @@ export function Enchainer({
     return () => {
       actif = false;
     };
-  }, [slug, lot, jour]);
+  }, [slug, lot, jour, lireJour]);
   useEffect(charger, [charger]);
 
   const actions = lu?.actions ?? [];
@@ -364,6 +377,7 @@ export function Enchainer({
         <Fin
           slug={slug}
           jour={jour}
+          lire={lireJour}
           lot={lot}
           dansBoite={dansBoite}
           cockpit={cockpit}
@@ -467,6 +481,7 @@ function Personne({
 function Fin({
   slug,
   jour,
+  lire,
   lot,
   dansBoite,
   cockpit,
@@ -478,6 +493,7 @@ function Fin({
 }: {
   slug: string;
   jour: string;
+  lire: LireJour;
   lot: string;
   dansBoite: string;
   cockpit: string;
@@ -495,7 +511,7 @@ function Fin({
     let actif = true;
     const luLe = Date.now();
     // Sans réponse, il reste « Revenir au Cockpit ».
-    fetchJourCockpit(slug, jour).then(
+    lire(slug, jour).then(
       (d) => {
         const partent = enPartance(enRouteMaintenant(), luLe);
         const candidats = d.selection.candidats.filter(

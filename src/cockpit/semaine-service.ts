@@ -1,15 +1,15 @@
-// La semaine du cockpit : le vendredi, l'OS propose les tâches des plans d'action à mener la
-// semaine suivante et les jours où les placer ; Marc valide, et seulement alors les tâches existent.
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+// La semaine du cockpit : les tâches ouvertes de tous les espaces, lues en direct, et les actions des
+// plans que l'OS propose d'y ajouter. Marc valide, et seulement alors les dates et les tâches s'écrivent.
+import { and, eq, inArray, isNotNull, isNull, like } from 'drizzle-orm';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import { taches } from '../crm/schema.js';
 import type { Database, Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
-import { getInstanceBySlug, listInstances, perimetre } from '../instances/service.js';
+import { listInstances, perimetre } from '../instances/service.js';
 import { agendaDuPilote } from './agenda-pilote.js';
-import { classerEvenement, estJourOff } from './agenda.js';
+import { classerEvenement, estJourOff, HORIZON_JOURS, prochainJourTravaille } from './agenda.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
 import {
   planActions,
@@ -25,37 +25,81 @@ import { lireJour } from './jours.js';
 import { indicateursEnMission } from './mission.js';
 import { mandatDuJour } from './presence.js';
 import { objectifEffectif } from './objectif.js';
+import { classerTache } from './programme.js';
 import { cockpitSemaines } from './schema.js';
+import { DUREE_RELECTURE, ficheDe, type TacheCandidate } from './selection.js';
 import {
-  capaciteDuJour,
   DUREE_TACHE_DEFAUT,
   joursOuvres,
+  libreDuJour,
+  lundiDe,
   lundiProchain,
+  placePourLesPlans,
+  placerTaches,
   prioriteDe,
   proposerSemaine,
   type ActionAPlanifier,
   type PilotageAPlanifier,
   type PropositionSemaine,
+  type TacheProposee,
+  TITRE_POINT,
 } from './semaine.js';
 import {
+  changerTaches,
   CockpitRefuse,
+  echeanceLe,
   espaceDuJour,
   mandatsDe,
   prenomDuPilote,
+  rendreDates,
+  travailDuPerimetre,
   type CockpitDeps,
+  type DateDAvant,
 } from './service.js';
 
 const FUSEAU = 'Europe/Paris';
 const HEURE_ECHEANCE = '12:00';
 const HEURE_PREPARATION = '07:45';
 
+export type JourDeSemaine = {
+  jour: string;
+  // L'espace du jour : un mandat où le pilote est présent, sinon Mon activité.
+  espace: string;
+  espaceNom: string;
+  off: boolean;
+  passe: boolean;
+  libreMinutes: number;
+  rdv: { titre: string; debut: string; lien: string }[];
+  // Les mails à écrire ou à relire, une fois par personne : ils ne se déplacent pas un par un.
+  mails: { n: number; minutes: number };
+};
+export type TacheDeSemaine = {
+  // Celui de la tâche ; d'une action de plan tant que sa tâche n'existe pas.
+  id: string;
+  espace: string;
+  nom: string;
+  titre: string;
+  minutes: number;
+  // null : pas cette semaine.
+  jour: string | null;
+  // Sa date actuelle, quand elle s'affiche un autre jour.
+  prevue?: string;
+  // Heure fixée par le pilote : elle ne se déplace pas toute seule.
+  heure?: string;
+  retard: boolean;
+  fiche?: string;
+  plan?: Pick<TacheProposee, 'actionId' | 'genre' | 'ref' | 'fin'>;
+};
 export type SemaineDuCockpit = {
   lundi: string;
   statut: 'proposee' | 'validee';
-  proposition: PropositionSemaine;
   agenda: 'ok' | 'non_configure' | 'erreur';
   valideeLe: string | null;
+  jours: JourDeSemaine[];
+  taches: TacheDeSemaine[];
 };
+type DeCote = NonNullable<PropositionSemaine['deCote']>;
+type Choix = { id: string; jour: string | null; minutes?: number | undefined };
 
 // Qui tient une action : Marc la mène, la pilote (l'équipe du client la tient, Marc en répond), ou
 // elle ne le regarde pas. Marc la mène quand une responsabilité « R » revient au camp SIMATIS ; sans
@@ -76,7 +120,7 @@ export function tenueDe(resp: { role: string; camp: string }[]): Tenue {
 // qu'elle a commencé au plus tard dans la semaine, qu'elle n'a pas de sous-actions (on prend alors
 // les sous-actions) et qu'aucune tâche ouverte ne la porte déjà. Une action pilotée suit les mêmes
 // règles, sauf qu'un rituel ou une action bloquée compte et qu'une tâche ouverte n'y change rien.
-export async function travailDuPerimetre(
+export async function travailDesPlans(
   db: Executor,
   liste: Instance[],
   lundi: string,
@@ -177,14 +221,37 @@ export async function travailDuPerimetre(
           minutes: DUREE_TACHE_DEFAUT,
         });
       }
-      const pilotees = suivies.filter((l) => tenue(l.id) === 'pilote');
+      // Encore ouverts et datés, un point ou une mission ne se proposent pas une seconde fois. Seul un
+      // point prévu avant la semaine lue peut encore se tenir à temps : celui d'après se propose.
+      const datees = await tx
+        .select({
+          titre: taches.titre,
+          indicateurId: taches.missionIndicateurId,
+          echeance: taches.echeance,
+        })
+        .from(taches)
+        .where(
+          and(
+            eq(taches.instanceId, currentInstance),
+            eq(taches.interne, true),
+            isNull(taches.planActionId),
+            isNull(taches.faitAt),
+            isNotNull(taches.echeance),
+          ),
+        );
+      const missionsPrevues = new Set(datees.map((t) => t.indicateurId));
+      const pointPrevu = datees.some(({ titre, echeance }) => {
+        const jour = echeance && jourDe(echeance, FUSEAU);
+        return titre.startsWith(TITRE_POINT) && jour && (jour < aujourdhui || jour >= lundi);
+      });
+      const pilotees = pointPrevu ? [] : suivies.filter((l) => tenue(l.id) === 'pilote');
       const planIds = [...new Set(lignes.map((l) => l.planId))];
       const reculs = [];
       // Une mission déjà ouverte sur un indicateur (lot 3b) : pas de nouvelle tâche tant qu'elle n'est pas close.
       const enMission = await indicateursEnMission(tx);
       for (const planId of planIds)
         for (const ind of await indicateursDuPlan(tx, planId, aujourdhui))
-          if (ind.favorable === false && !enMission.has(ind.id))
+          if (ind.favorable === false && !enMission.has(ind.id) && !missionsPrevues.has(ind.id))
             reculs.push({ id: ind.id, libelle: ind.libelle });
       if (pilotees.length > 0 || reculs.length > 0)
         pilotages.push({
@@ -202,61 +269,236 @@ export async function travailDuPerimetre(
   return { actions: out, pilotages };
 }
 
-async function calculer(
+const parJour = (a: { jour: string }, b: { jour: string }) => (a.jour < b.jour ? -1 : 1);
+const estMailGroupe = (t: TacheCandidate, fixe: boolean) =>
+  t.type === 'email' && !t.mission && !fixe;
+
+// Tout ce que la semaine montre. Avant la validation, l'OS replace ce qui ne tient pas et propose les
+// actions des plans ; ensuite, chaque tâche est à sa date.
+async function lire(
   db: Executor,
   propre: Instance,
   deps: CockpitDeps,
-  lundi: string,
+  demande: string | undefined,
   maintenant: Date,
-): Promise<{ proposition: PropositionSemaine; agenda: SemaineDuCockpit['agenda'] }> {
+) {
+  const aujourdhui = jourDe(maintenant, FUSEAU);
   const liste = await perimetre(db, propre);
   const mandats = mandatsDe(liste);
-  const objectif = objectifEffectif(propre.config.objectif);
-  const jours = joursOuvres(lundi);
+  const { heures } = objectifEffectif(propre.config.objectif);
+  // Assez loin pour trouver le prochain jour travaillé, et jusqu'au bout de la semaine demandée.
+  const fins = [decaler(aujourdhui, HORIZON_JOURS), ...(demande ? [decaler(demande, 7)] : [])];
+  const debuts = [aujourdhui, ...(demande ? [demande] : [])];
   const lecture = await agendaDuPilote(db, propre, liste, deps, {
-    debut: zoned(lundi, '00:00', FUSEAU),
-    fin: zoned(decaler(lundi, 7), '00:00', FUSEAU),
+    debut: zoned(debuts.sort()[0] ?? aujourdhui, '00:00', FUSEAU),
+    fin: zoned(fins.sort().at(-1) ?? aujourdhui, '00:00', FUSEAU),
     maintenant,
   });
-  const planifiables = [];
-  for (const jour of jours) {
-    const ligne = await lireJour(db, propre, jour);
+  const prenom = prenomDuPilote(deps);
+  const suivant = (jour: string) => prochainJourTravaille(jour, lecture.rdv, prenom);
+  const lundi = demande ?? lundiDe(suivant(aujourdhui));
+  const vendredi = decaler(lundi, 4);
+  // Ce qui est en retard se fait au plus tôt ce jour-là : aujourd'hui, sauf congé ou week-end.
+  const premier = suivant(decaler(aujourdhui, -1));
+
+  const ligne = await lireSemaine(db, propre, lundi);
+  const proposee = !ligne?.valideeLe;
+
+  // Ni les journées entières, ni les invitations « P - » (une présence chez un mandat n'occupe pas de
+  // créneau précis), ni les créneaux réservés ne prennent du temps.
+  const rdv = lecture.rdv.filter((e) => classerEvenement(e, prenom).genre === 'rdv');
+  const jours: JourDeSemaine[] = [];
+  for (const jour of joursOuvres(lundi)) {
     const presence = mandatDuJour(
       lecture.rdv,
       mandats.map((m) => ({ slug: m.slug, nomAgenda: m.nomAgenda ?? m.nom })),
       jour,
     );
-    // Les rendez-vous qui prennent du temps : ni les journées entières, ni les invitations « P - »
-    // (une présence chez un mandat n'occupe pas de créneau précis), ni les créneaux réservés.
-    const prenom = prenomDuPilote(deps);
-    const rdv = lecture.rdv.filter((e) => classerEvenement(e, prenom).genre === 'rdv');
-    const espace = espaceDuJour(ligne?.mandatChoisi ?? null, presence, mandats, propre);
-    planifiables.push({
+    const choisi = (await lireJour(db, propre, jour))?.mandatChoisi ?? null;
+    const espace = espaceDuJour(choisi, presence, mandats, propre);
+    const off = estJourOff(lecture.rdv, jour, prenom);
+    const passe = jour < aujourdhui;
+    const [debut, fin] = [jour, decaler(jour, 1)].map((j) => zoned(j, '00:00', FUSEAU));
+    jours.push({
       jour,
       espace,
       espaceNom: mandats.find((m) => m.slug === espace)?.nom ?? propre.nom,
-      capaciteMinutes: estJourOff(lecture.rdv, jour, prenom)
-        ? 0
-        : capaciteDuJour(jour, objectif.heures, rdv),
+      off,
+      passe,
+      libreMinutes: off || passe ? 0 : libreDuJour(jour, heures, rdv, maintenant),
+      rdv: rdv
+        .filter((e) => debut && fin && e.fin > debut && e.debut < fin)
+        .map((e) => ({
+          titre: e.titre,
+          debut: e.debut.toISOString(),
+          lien: `#/${lecture.espaces.get(e.id) ?? propre.slug}/fiche/rdv/${encodeURIComponent(e.id)}`,
+        })),
+      mails: { n: 0, minutes: 0 },
     });
   }
-  const { actions, pilotages } = await travailDuPerimetre(
-    db,
-    liste,
-    lundi,
-    jourDe(maintenant, FUSEAU),
-  );
-  return {
-    proposition: proposerSemaine({
-      lundi,
-      monActivite: propre.slug,
-      jours: planifiables,
-      actions,
-      pilotages,
-      maintenant,
-    }),
-    agenda: lecture.etat,
+  const leJour = new Map(jours.map((j) => [j.jour, j]));
+
+  const travail = await travailDuPerimetre(db, liste, decaler(lundi, 6));
+  const mails = new Map<string, Map<string, number>>();
+  const ordinaires: { t: TacheCandidate; echeance: Date; jour: string; prevue: string }[] = [];
+  const minutesDe = (t: TacheCandidate) => classerTache(t).minutes;
+  const estFixe = (t: TacheCandidate, prevue: string) => t.avecHeure && prevue >= aujourdhui;
+  for (const t of travail.taches) {
+    // L'agenda porte déjà les réunions et les déjeuners.
+    if (!t.echeance || t.type === 'reunion' || t.type === 'dejeuner') continue;
+    const prevue = jourDe(t.echeance, FUSEAU);
+    const reel = prevue < premier ? premier : prevue;
+    if (lundiDe(reel) !== lundi) continue;
+    // Une date de week-end se traite au plus tard le vendredi.
+    const jour = reel > vendredi ? vendredi : reel;
+    if (!estMailGroupe(t, estFixe(t, prevue))) {
+      ordinaires.push({ t, echeance: t.echeance, jour, prevue });
+      continue;
+    }
+    // Préparé par Claude ou dans une campagne, un mail ne demande qu'une relecture.
+    const relu = t.relance !== null || t.campagneId !== null;
+    // Un congé ne demande rien : ses mails attendent le jour ouvert suivant.
+    const ouvert = jours.find((j) => j.jour >= jour && !j.off)?.jour ?? jour;
+    const duJour = mails.get(ouvert) ?? new Map<string, number>();
+    const cle = `${t.slug}:${t.personneId ?? t.id}`;
+    duJour.set(cle, Math.max(duJour.get(cle) ?? 0, relu ? DUREE_RELECTURE : minutesDe(t)));
+    mails.set(ouvert, duJour);
+  }
+  for (const [jour, l] of mails) {
+    const j = leJour.get(jour);
+    if (j) j.mails = { n: l.size, minutes: [...l.values()].reduce((a, b) => a + b, 0) };
+  }
+
+  const places = proposee
+    ? placerTaches({
+        jours: jours.map((j) => ({
+          jour: j.jour,
+          ouvert: !j.off && !j.passe,
+          libre: j.libreMinutes - j.mails.minutes,
+        })),
+        taches: ordinaires.map(({ t, echeance, jour, prevue }) => ({
+          id: t.id,
+          jour,
+          echeance,
+          minutes: minutesDe(t),
+          fixe: estFixe(t, prevue),
+        })),
+      })
+    : new Map<string, string>();
+  const nomDe = (slug: string) => liste.find((i) => i.slug === slug)?.nom ?? slug;
+  const presenter = (t: TacheCandidate): TacheDeSemaine => {
+    const fiche = ficheDe(t);
+    return {
+      id: t.id,
+      espace: t.slug,
+      nom: nomDe(t.slug),
+      titre: t.titre,
+      minutes: minutesDe(t),
+      jour: null,
+      retard: false,
+      ...(fiche ? { fiche } : {}),
+    };
   };
+  const vues = ordinaires
+    .map(({ t, echeance, jour: effectif, prevue }) => {
+      const jour = places.get(t.id) ?? effectif;
+      return {
+        ...presenter(t),
+        jour,
+        ...(jour === prevue ? {} : { prevue }),
+        ...(estFixe(t, prevue) ? { heure: echeance.toISOString() } : {}),
+        retard: prevue < aujourdhui,
+      };
+    })
+    .sort(parJour);
+
+  const { actions, pilotages } = await travailDesPlans(db, liste, lundi, aujourdhui);
+  const occupe = (j: JourDeSemaine) =>
+    vues.reduce((n, t) => n + (t.jour === j.jour ? t.minutes : 0), j.mails.minutes);
+  const proposition = proposerSemaine({
+    lundi,
+    monActivite: propre.slug,
+    jours: jours.map((j) => ({
+      jour: j.jour,
+      espace: j.espace,
+      espaceNom: j.espaceNom,
+      capaciteMinutes: placePourLesPlans(j.libreMinutes, occupe(j)),
+    })),
+    actions,
+    pilotages,
+    maintenant,
+  });
+  // Validée, la semaine ne garde des plans que ce que le pilote y a laissé de côté.
+  const laissees = new Set(
+    ligne?.valideeLe ? ligne.proposition.taches.filter((t) => !t.tacheId).map((t) => t.id) : [],
+  );
+  const desPlans = proposition.taches
+    .filter((t) => proposee || laissees.has(t.id))
+    .map((t): TacheDeSemaine => ({
+      id: t.id,
+      espace: t.mandat,
+      nom: t.mandatNom,
+      titre: t.titre,
+      minutes: t.minutes,
+      jour: proposee ? t.jour : null,
+      retard: t.retard,
+      plan: {
+        actionId: t.actionId,
+        ref: t.ref,
+        fin: t.fin,
+        ...(t.genre ? { genre: t.genre } : {}),
+      },
+    }));
+  const deCote = proposee ? [] : await sansDate(db, liste, ligne.proposition.deCote ?? []);
+  const semaine: SemaineDuCockpit = {
+    lundi,
+    statut: proposee ? 'proposee' : 'validee',
+    agenda: lecture.etat,
+    valideeLe: ligne?.valideeLe?.toISOString() ?? null,
+    jours,
+    taches: [...vues, ...desPlans, ...deCote.map(presenter)],
+  };
+  const parId = new Map([...ordinaires.map((o) => o.t), ...deCote].map((t) => [t.id, t]));
+  return { semaine, liste, proposition, ligne, ordinaires: parId };
+}
+type Lecture = Awaited<ReturnType<typeof lire>>;
+
+// Les tâches encore ouvertes et sans date parmi celles que le pilote a mises de côté.
+async function sansDate(
+  db: Executor,
+  liste: Instance[],
+  visees: DeCote,
+): Promise<TacheCandidate[]> {
+  const out: TacheCandidate[] = [];
+  for (const { slug, id: instanceId } of liste) {
+    const ids = visees.filter((v) => v.slug === slug).map((v) => v.id);
+    if (ids.length === 0) continue;
+    const lignes = await withInstance(db, instanceId, (tx) =>
+      tx
+        .select()
+        .from(taches)
+        .where(
+          and(
+            eq(taches.instanceId, currentInstance),
+            inArray(taches.id, ids),
+            isNull(taches.faitAt),
+            isNull(taches.echeance),
+          ),
+        ),
+    );
+    out.push(
+      ...lignes.map((t): TacheCandidate => ({
+        ...t,
+        slug,
+        creeeLe: t.createdAt,
+        personneId: t.contactId,
+        campagneId: null,
+        devisId: null,
+        relance: null,
+      })),
+    );
+  }
+  return out;
 }
 
 async function lireSemaine(db: Executor, propre: Instance, lundi: string) {
@@ -269,156 +511,237 @@ async function lireSemaine(db: Executor, propre: Instance, lundi: string) {
   });
 }
 
-async function ecrireProposition(
+async function ecrireSemaine(
   db: Executor,
   propre: Instance,
   lundi: string,
-  proposition: PropositionSemaine,
+  valeurs: { proposition: PropositionSemaine; valideeLe?: Date },
 ) {
   return withInstance(db, propre.id, async (tx) => {
     await tx
       .insert(cockpitSemaines)
-      .values({ instanceId: propre.id, lundi, proposition })
+      .values({ instanceId: propre.id, lundi, ...valeurs })
       .onConflictDoUpdate({
         target: [cockpitSemaines.instanceId, cockpitSemaines.lundi],
-        set: { proposition, updatedAt: new Date() },
+        set: { ...valeurs, updatedAt: new Date() },
       });
   });
 }
 
-const vue = (
-  lundi: string,
-  proposition: PropositionSemaine,
-  agenda: SemaineDuCockpit['agenda'],
-  valideeLe: Date | null,
-): SemaineDuCockpit => ({
-  lundi,
-  statut: valideeLe ? 'validee' : 'proposee',
-  proposition,
-  agenda,
-  valideeLe: valideeLe?.toISOString() ?? null,
-});
-
-// La semaine à planifier : la validée telle quelle, sinon la proposition enregistrée, sinon une
-// proposition calculée et enregistrée (sauf agenda en erreur : on l'affiche sans la garder).
-// `recalculer` refait la proposition tant que la semaine n'est pas validée.
-export async function semaineDuCockpit(
+// `lundi` absent : la semaine du prochain jour travaillé.
+export const semaineDuCockpit = async (
   db: Executor,
   propre: Instance,
   deps: CockpitDeps,
-  lundi: string,
+  lundi: string | undefined,
   maintenant: Date,
-  recalculer = false,
-): Promise<SemaineDuCockpit> {
-  const ligne = await lireSemaine(db, propre, lundi);
-  if (ligne?.valideeLe) return vue(lundi, ligne.proposition, 'ok', ligne.valideeLe);
-  if (ligne && !recalculer) return vue(lundi, ligne.proposition, 'ok', null);
-  const { proposition, agenda } = await calculer(db, propre, deps, lundi, maintenant);
-  if (agenda !== 'erreur') await ecrireProposition(db, propre, lundi, proposition);
-  return vue(lundi, proposition, agenda, null);
+): Promise<SemaineDuCockpit> => (await lire(db, propre, deps, lundi, maintenant)).semaine;
+
+// Ce que les choix du pilote écrivent. Une tâche cochée ailleurs entre-temps n'est plus là : son
+// choix tombe. Une date inchangée ne s'écrit pas. Tout se vérifie avant la première écriture.
+function changements({ semaine, proposition, ordinaires }: Lecture, choix: Choix[]) {
+  const ouverts = new Set(semaine.jours.filter((j) => !j.off && !j.passe).map((j) => j.jour));
+  const vues = new Map(semaine.taches.map((t) => [t.id, t]));
+  const actions = new Map(proposition.taches.map((t) => [t.id, t]));
+  const aCreer: { action: TacheProposee; jour: string; minutes: number }[] = [];
+  const lot: {
+    tache: TacheCandidate;
+    patch: { echeance?: string | null; dureeMinutes?: number };
+  }[] = [];
+  for (const { id, jour, minutes } of choix) {
+    const vue = vues.get(id);
+    if (!vue) continue;
+    const tache = ordinaires.get(id);
+    const actuel = tache?.echeance ? jourDe(tache.echeance, FUSEAU) : null;
+    const ferme = jour !== null && !ouverts.has(jour);
+    // Restée où l'écran la montrait, une tâche garde sa date si elle tombe un jour de congé, ou si le
+    // pilote en a fixé l'heure (un samedi se lit au vendredi).
+    const inchange = jour === actuel || (jour === vue.jour && (ferme || vue.heure !== undefined));
+    if (ferme && !inchange)
+      throw new CockpitRefuse(
+        `« ${vue.titre} » : ce jour est passé, en congé ou hors de la semaine. Choisissez-en un autre`,
+      );
+    const action = actions.get(id);
+    if (tache) {
+      const patch = {
+        ...(inchange ? {} : { echeance: jour === null ? null : echeanceLe(jour, tache) }),
+        ...(minutes === undefined ? {} : { dureeMinutes: minutes }),
+      };
+      if (Object.keys(patch).length > 0) lot.push({ tache, patch });
+    } else if (action && jour !== null)
+      aCreer.push({ action, jour, minutes: minutes ?? action.minutes });
+  }
+  return { aCreer, lot };
 }
 
-// Valide la semaine : chaque tâche placée devient une tâche interne du mandat, liée à son action et
-// échue le jour choisi. `choix` donne le jour final de chaque tâche (null = laissée de côté) et sa
-// durée si le pilote l'a changée ; il peut différer de la proposition. Rejouable : une action qui a déjà sa tâche ouverte n'en reçoit pas
-// une seconde.
-export async function validerSemaine(
-  db: Executor,
+async function ecrire(
+  db: Database,
   propre: Instance,
+  deps: CockpitDeps,
+  { liste }: Lecture,
+  { aCreer, lot }: ReturnType<typeof changements>,
+): Promise<Map<string, { tacheId: string; jour: string; minutes: number }>> {
+  const creees = new Map<string, { tacheId: string; jour: string; minutes: number }>();
+  for (const { action, jour, minutes } of aCreer) {
+    const instance = liste.find((i) => i.slug === action.mandat);
+    if (!instance) continue;
+    const t = {
+      titre: action.titre,
+      echeance: zoned(jour, HEURE_ECHEANCE, FUSEAU).toISOString(),
+      dureeMinutes: minutes,
+    };
+    const tacheId = action.actionId
+      ? await tacheDeAction(db, instance, action.actionId, { ...t, ref: action.ref })
+      : await tacheDePilotage(db, instance, {
+          ...t,
+          ...(action.indicateurId ? { indicateurId: action.indicateurId } : {}),
+        });
+    creees.set(action.id, { tacheId, jour, minutes });
+  }
+  await changerTaches(
+    db,
+    propre,
+    deps,
+    lot.map(({ tache: { slug, id }, patch }) => ({ slug, id, patch })),
+  );
+  return creees;
+}
+const misesDeCote = (lot: ReturnType<typeof changements>['lot']) =>
+  lot.flatMap(({ tache: { slug, id }, patch }) => (patch.echeance === null ? [{ slug, id }] : []));
+
+// Valide la semaine : les dates choisies s'écrivent, et chaque action placée devient une tâche
+// interne de son mandat. Rejouable : une action qui a déjà sa tâche ouverte n'en reçoit pas une seconde.
+export async function validerSemaine(
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
   lundi: string,
-  choix: { id: string; jour: string | null; minutes?: number | undefined }[],
+  choix: Choix[],
   maintenant: Date,
 ): Promise<SemaineDuCockpit> {
-  const ligne = await lireSemaine(db, propre, lundi);
-  if (!ligne) throw new CockpitRefuse("Cette semaine n'a pas de proposition à valider");
-  if (ligne.valideeLe) throw new CockpitRefuse('Cette semaine est déjà validée');
-  const jours = new Set(joursOuvres(lundi));
-  const parId = new Map(ligne.proposition.taches.map((t) => [t.id, t]));
-  for (const c of choix) {
-    if (!parId.has(c.id)) throw new CockpitRefuse('Tâche inconnue dans cette proposition');
-    if (c.jour !== null && !jours.has(c.jour))
-      throw new CockpitRefuse('Un jour de la tâche est hors de la semaine');
-  }
-  const jourChoisi = new Map(choix.map((c) => [c.id, c.jour]));
-  const dureeChoisie = new Map(
-    choix.flatMap((c) => (c.minutes ? [[c.id, c.minutes] as const] : [])),
-  );
-  const placees = [];
-  for (const t of ligne.proposition.taches) {
-    const jour = jourChoisi.has(t.id) ? (jourChoisi.get(t.id) ?? null) : t.jour;
-    const minutes = dureeChoisie.get(t.id) ?? t.minutes;
-    const instance = jour ? await getInstanceBySlug(db, t.mandat) : null;
-    let tacheId = t.tacheId;
-    if (jour && instance && !tacheId) {
-      const echeance = zoned(jour, HEURE_ECHEANCE, FUSEAU).toISOString();
-      tacheId = t.actionId
-        ? await tacheDeAction(db, instance, t.actionId, {
-            titre: t.titre,
-            echeance,
-            dureeMinutes: minutes,
-            ref: t.ref,
-          })
-        : await tacheDePilotage(db, instance, {
-            titre: t.titre,
-            echeance,
-            dureeMinutes: minutes,
-            ...(t.indicateurId ? { indicateurId: t.indicateurId } : {}),
-          });
-    }
-    placees.push({ ...t, jour, minutes, ...(tacheId ? { tacheId } : {}) });
-  }
-  const proposition = { ...ligne.proposition, taches: placees };
-  const valideeLe = maintenant;
-  await withInstance(db, propre.id, (tx) =>
-    tx
-      .update(cockpitSemaines)
-      .set({ proposition, valideeLe, updatedAt: new Date() })
-      .where(and(eq(cockpitSemaines.instanceId, propre.id), eq(cockpitSemaines.lundi, lundi))),
-  );
-  return vue(lundi, proposition, 'ok', valideeLe);
+  const lecture = await lire(db, propre, deps, lundi, maintenant);
+  if (lecture.ligne?.valideeLe) throw new CockpitRefuse('Cette semaine est déjà validée');
+  const aFaire = changements(lecture, choix);
+  const creees = await ecrire(db, propre, deps, lecture, aFaire);
+  await ecrireSemaine(db, propre, lundi, {
+    proposition: {
+      ...lecture.proposition,
+      taches: lecture.proposition.taches.map((t) => ({
+        ...t,
+        jour: null,
+        ...(creees.get(t.id) ?? {}),
+      })),
+      deCote: misesDeCote(aFaire.lot),
+    },
+    valideeLe: maintenant,
+  });
+  return semaineDuCockpit(db, propre, deps, lundi, maintenant);
+}
+
+// Un changement dans la semaine validée : `avant` rend sa date à la tâche si le pilote annule.
+export async function changerSemaine(
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
+  c: { lundi: string; id: string; jour?: string | null | undefined; minutes?: number | undefined },
+  maintenant: Date,
+): Promise<{ semaine: SemaineDuCockpit; avant: DateDAvant[] }> {
+  const lecture = await lire(db, propre, deps, c.lundi, maintenant);
+  const { ligne, ordinaires, semaine } = lecture;
+  if (!ligne?.valideeLe) throw new CockpitRefuse('Cette semaine n’est pas encore validée');
+  const vue = semaine.taches.find((t) => t.id === c.id);
+  if (!vue) throw new CockpitRefuse('Cette tâche n’est plus à faire');
+  const echeance = ordinaires.get(c.id)?.echeance;
+  const actuel = echeance ? jourDe(echeance, FUSEAU) : null;
+  const aFaire = changements(lecture, [
+    { id: c.id, jour: c.jour === undefined ? actuel : c.jour, minutes: c.minutes },
+  ]);
+  const creees = await ecrire(db, propre, deps, lecture, aFaire);
+  const { proposition } = ligne;
+  await ecrireSemaine(db, propre, c.lundi, {
+    proposition: {
+      ...proposition,
+      taches: proposition.taches.map((t) => ({ ...t, ...(creees.get(t.id) ?? {}) })),
+      // Remise dans la semaine, une tâche a de nouveau une date : la lecture ne la compte plus ici.
+      deCote: [
+        ...new Map(
+          [...(proposition.deCote ?? []), ...misesDeCote(aFaire.lot)].map((t) => [t.id, t]),
+        ).values(),
+      ],
+    },
+  });
+  return {
+    semaine: await semaineDuCockpit(db, propre, deps, c.lundi, maintenant),
+    avant: aFaire.lot.flatMap(({ tache: t, patch }) =>
+      patch.echeance === undefined
+        ? []
+        : [
+            {
+              slug: t.slug,
+              id: t.id,
+              echeance: t.echeance?.toISOString() ?? null,
+              choisie: t.echeanceChoisie,
+            },
+          ],
+    ),
+  };
+}
+
+export async function annulerSemaine(
+  db: Database,
+  propre: Instance,
+  deps: CockpitDeps,
+  { lundi, taches: avant }: { lundi: string; taches: DateDAvant[] },
+  maintenant: Date,
+): Promise<SemaineDuCockpit> {
+  await rendreDates(db, propre, deps, avant);
+  return semaineDuCockpit(db, propre, deps, lundi, maintenant);
 }
 
 // Une tâche de pilotage ou de mission n'est liée à aucune action : cocher le point de pilotage ne
-// fait pas avancer une action que l'équipe du client tient. Rejouable : une tâche ouverte de même
-// titre est reprise.
+// fait pas avancer une action que l'équipe du client tient. Mise de côté, donc sans date, elle est
+// reprise au jour choisi plutôt que doublée.
 async function tacheDePilotage(
   db: Executor,
   instance: Instance,
   t: { titre: string; echeance: string; dureeMinutes: number; indicateurId?: string },
 ): Promise<string> {
+  const valeurs = {
+    titre: t.titre,
+    echeance: new Date(t.echeance),
+    dureeMinutes: t.dureeMinutes,
+    // Une tâche de mission porte l'indicateur : le cockpit y met le bouton « Confier ».
+    ...(t.indicateurId ? { missionIndicateurId: t.indicateurId } : {}),
+  };
   return withInstance(db, instance.id, async (tx) => {
-    const [existante] = await tx
+    const [reprise] = await tx
       .select({ id: taches.id })
       .from(taches)
       .where(
         and(
           eq(taches.instanceId, currentInstance),
-          eq(taches.titre, t.titre),
+          t.indicateurId ? eq(taches.titre, t.titre) : like(taches.titre, `${TITRE_POINT}%`),
           eq(taches.interne, true),
           isNull(taches.planActionId),
           isNull(taches.faitAt),
+          isNull(taches.echeance),
         ),
       );
-    if (existante) {
-      if (t.indicateurId)
-        await tx
-          .update(taches)
-          .set({ missionIndicateurId: t.indicateurId })
-          .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, existante.id)));
-      return existante.id;
+    if (reprise) {
+      await tx
+        .update(taches)
+        .set({ ...valeurs, avecHeure: false, updatedAt: new Date() })
+        .where(and(eq(taches.instanceId, currentInstance), eq(taches.id, reprise.id)));
+      return reprise.id;
     }
     const [ligne] = await tx
       .insert(taches)
       .values({
+        ...valeurs,
         instanceId: currentInstance,
-        titre: t.titre,
         canal: 'tache',
         type: 'tache',
-        echeance: new Date(t.echeance),
-        dureeMinutes: t.dureeMinutes,
         interne: true,
-        // Une tâche de mission porte l'indicateur : le cockpit y met le bouton « Confier ».
-        ...(t.indicateurId ? { missionIndicateurId: t.indicateurId } : {}),
       })
       .returning({ id: taches.id });
     if (!ligne) throw new Error('Tâche non créée');
@@ -470,20 +793,17 @@ export async function preparerSemaineDuVendredi(
   for (const propre of (await listInstances(db)).filter((i) => i.type === 'propre')) {
     try {
       if (await lireSemaine(db, propre, lundi)) continue;
-      const r = await semaineDuCockpit(db, propre, deps, lundi, maintenant);
-      if (r.agenda !== 'erreur') prepares += 1;
+      const { semaine, proposition } = await lire(db, propre, deps, lundi, maintenant);
+      // Agenda illisible : la minuterie réessaiera.
+      if (semaine.agenda === 'erreur') continue;
+      await ecrireSemaine(db, propre, lundi, { proposition });
+      prepares += 1;
     } catch (erreur) {
       signaler(erreur, propre.slug);
     }
   }
   return prepares;
 }
-
-// Le lundi de la semaine où tombe `jour` (un week-end renvoie le lundi qui vient).
-const lundiDe = (jour: string) => {
-  const w = new Date(`${jour}T12:00:00Z`).getUTCDay();
-  return w === 0 || w === 6 ? lundiProchain(jour) : decaler(jour, 1 - w);
-};
 
 // La semaine que le cockpit doit rappeler de valider : celle en cours, puis la suivante, si une
 // proposition existe et n'est pas validée. Rien à rappeler le week-end pour la semaine en cours.
@@ -492,8 +812,8 @@ export async function semaineAValider(
   propre: Instance,
   jour: string,
 ): Promise<string | null> {
-  const candidats = [lundiDe(jour), lundiProchain(jour)];
-  for (const lundi of [...new Set(candidats)]) {
+  const weekEnd = jour > decaler(lundiDe(jour), 4);
+  for (const lundi of [...(weekEnd ? [] : [lundiDe(jour)]), lundiProchain(jour)]) {
     const ligne = await lireSemaine(db, propre, lundi);
     if (ligne && !ligne.valideeLe) return lundi;
   }

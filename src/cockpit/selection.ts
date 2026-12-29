@@ -8,7 +8,7 @@ import { classerTache, SEANCES, type CleSeance, type TacheOuverte } from './prog
 const FUSEAU = 'Europe/Paris';
 export const DUREE_SUJET = 5;
 // Relire un mail déjà rédigé, au lieu de l'écrire.
-const DUREE_RELECTURE = 2;
+export const DUREE_RELECTURE = 2;
 
 export type TacheCandidate = TacheOuverte & {
   slug: string;

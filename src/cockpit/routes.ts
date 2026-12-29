@@ -7,13 +7,20 @@ import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug, perimetre } from '../instances/service.js';
 import { jourDe } from '../pilotage/realisees.js';
 import { annulerAnciennes, deciderAnciennes, tachesAnciennes } from './anciennes-service.js';
+import { cockpitDuClient, reporterChezLeClient } from './client.js';
 import { brouillonMission, confierMission, missionsDuPerimetre } from './mission.js';
 import { ETAPES_OBJECTIF, SOURCE_TAUX_MAX } from './objectif.js';
-import { lundiProchain } from './semaine.js';
-import { semaineAValider, semaineDuCockpit, validerSemaine } from './semaine-service.js';
+import {
+  annulerSemaine,
+  changerSemaine,
+  semaineAValider,
+  semaineDuCockpit,
+  validerSemaine,
+} from './semaine-service.js';
 import {
   annulerReport,
   changerDuree,
+  changerTaches,
   choisirMandat,
   CLES_SEANCE,
   CockpitRefuse,
@@ -23,6 +30,7 @@ import {
   lireObjectif,
   marquerSeance,
   mettreEnCours,
+  rendreDates,
   reorganiser,
   reporterTaches,
   type CockpitDeps,
@@ -87,28 +95,36 @@ const objectifSchema = z
 const jourSchema = z.object({ jour: zJour });
 const estLundi = (v: string) => jourValide(v) && new Date(`${v}T12:00:00Z`).getUTCDay() === 1;
 const zLundi = z.string().refine(estLundi, 'Un lundi est attendu, au format AAAA-MM-JJ');
-const lundiSchema = z.object({ lundi: zLundi });
+const zIdSemaine = z.string().max(120);
+const zMinutes = z.number().int().min(5).max(480);
 const validationSchema = z.object({
   lundi: zLundi,
   taches: z
-    .array(
-      z.object({
-        id: z.string().max(80),
-        jour: zJour.nullable(),
-        // Durée choisie par le pilote ; absente, celle de la proposition est gardée.
-        minutes: z.number().int().min(5).max(480).optional(),
-      }),
-    )
+    .array(z.object({ id: zIdSemaine, jour: zJour.nullable(), minutes: zMinutes.optional() }))
     .max(500),
 });
+const changementSchema = z
+  .object({
+    lundi: zLundi,
+    id: zIdSemaine,
+    jour: zJour.nullable().optional(),
+    minutes: zMinutes.optional(),
+  })
+  .refine(
+    (c) => c.jour !== undefined || c.minutes !== undefined,
+    'Un jour ou une durée est attendu',
+  );
 const mandatSchema = z.object({ jour: zJour, slug: z.string().max(80).nullable() });
 const zTache = z.object({ slug: z.string().max(80), id: z.uuid() });
 const reportSchema = z.object({ jour: zJour, taches: z.array(zTache).min(1).max(500) });
 const zAvant = z
-  .array(zTache.extend({ echeance: z.iso.datetime({ offset: true }), choisie: z.boolean() }))
+  .array(
+    zTache.extend({ echeance: z.iso.datetime({ offset: true }).nullable(), choisie: z.boolean() }),
+  )
   .min(1)
   .max(500);
 const annulationSchema = z.object({ jour: zJour, taches: zAvant });
+const annulationSemaineSchema = z.object({ lundi: zLundi, taches: zAvant });
 const decisionSchema = z.discriminatedUnion('decision', [
   z.object({ decision: z.enum(['campagne', 'etaler']) }),
   z.object({ decision: z.enum(['garder', 'cote']), tache: zTache }),
@@ -241,6 +257,60 @@ export function registerCockpitRoutes(
     }),
   );
 
+  // Le Cockpit d'un client. Ses gestes ne changent que l'OS, et que cet espace.
+  const surClient =
+    (action: (instance: Instance, request: FastifyRequest<Rt>, reply: FastifyReply) => unknown) =>
+    async (request: FastifyRequest<Rt>, reply: FastifyReply) => {
+      const instance = await getInstanceBySlug(db, request.params.slug);
+      if (!instance || instance.type === 'propre')
+        return reply.code(404).send({ error: 'Instance inconnue' });
+      try {
+        return await Promise.resolve(action(instance, request, reply));
+      } catch (e) {
+        if (e instanceof CockpitRefuse) return reply.code(400).send({ error: e.message });
+        throw e;
+      }
+    };
+  const fait = async (ecriture: Promise<void>) => {
+    await ecriture;
+    return { ok: true };
+  };
+  app.get<Rt>(
+    '/api/i/:slug/cockpit/client',
+    surClient((client) => cockpitDuClient(db, client, cockpitDeps, horloge())),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/client/reporter',
+    surClient((client, request, reply) => {
+      const p = z
+        .object({ au: zJour, taches: z.array(z.uuid()).min(1).max(500) })
+        .safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return fait(reporterChezLeClient(db, client, cockpitDeps, p.data));
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/client/reporter/annuler',
+    surClient((client, request, reply) => {
+      const p = z.object({ taches: zAvant }).safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return fait(rendreDates(db, client, cockpitDeps, p.data.taches));
+    }),
+  );
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/client/duree',
+    surClient((client, request, reply) => {
+      const p = z.object({ id: z.uuid(), minutes: zMinutes }).safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      const { id, minutes } = p.data;
+      return fait(
+        changerTaches(db, client, cockpitDeps, [
+          { slug: client.slug, id, patch: { dureeMinutes: minutes } },
+        ]),
+      );
+    }),
+  );
+
   // Les tâches anciennes, triées en une fois.
   app.get<Rt>(
     '/api/i/:slug/cockpit/anciennes',
@@ -322,24 +392,14 @@ export function registerCockpitRoutes(
     }),
   );
 
-  // La semaine à planifier (par défaut la suivante) : la proposition du vendredi, ou la semaine validée.
+  // La semaine : proposée tant qu'elle n'est pas validée, sans lundi celle du prochain jour travaillé.
   app.get<Rt>(
     '/api/i/:slug/cockpit/semaine',
     surPropre((instance, request, reply) => {
-      const maintenant = horloge();
-      const lundi = request.query.lundi ?? lundiProchain(jourDe(maintenant));
-      if (!estLundi(lundi)) return invalide(reply, 'Un lundi est attendu, au format AAAA-MM-JJ');
-      return semaineDuCockpit(db, instance, cockpitDeps, lundi, maintenant);
-    }),
-  );
-
-  app.post<Rt>(
-    '/api/i/:slug/cockpit/semaine/recalculer',
-    surPropre((instance, request, reply) => {
-      const p = lundiSchema.safeParse(request.body);
-      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
-      const maintenant = horloge();
-      return semaineDuCockpit(db, instance, cockpitDeps, p.data.lundi, maintenant, true);
+      const { lundi } = request.query;
+      if (lundi !== undefined && !estLundi(lundi))
+        return invalide(reply, 'Un lundi est attendu, au format AAAA-MM-JJ');
+      return semaineDuCockpit(db, instance, cockpitDeps, lundi, horloge());
     }),
   );
 
@@ -348,7 +408,26 @@ export function registerCockpitRoutes(
     surPropre((instance, request, reply) => {
       const p = validationSchema.safeParse(request.body);
       if (!p.success) return invalide(reply, p.error.issues[0]?.message);
-      return validerSemaine(db, instance, p.data.lundi, p.data.taches, horloge());
+      return validerSemaine(db, instance, cockpitDeps, p.data.lundi, p.data.taches, horloge());
+    }),
+  );
+
+  // Une fois la semaine validée, chaque déplacement s'écrit tout de suite, et s'annule.
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/semaine/changer',
+    surPropre((instance, request, reply) => {
+      const p = changementSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return changerSemaine(db, instance, cockpitDeps, p.data, horloge());
+    }),
+  );
+
+  app.post<Rt>(
+    '/api/i/:slug/cockpit/semaine/annuler',
+    surPropre((instance, request, reply) => {
+      const p = annulationSemaineSchema.safeParse(request.body);
+      if (!p.success) return invalide(reply, p.error.issues[0]?.message);
+      return annulerSemaine(db, instance, cockpitDeps, p.data, horloge());
     }),
   );
 

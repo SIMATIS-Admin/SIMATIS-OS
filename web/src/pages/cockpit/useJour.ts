@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchJourCockpit, type JourCockpit } from '../../api.js';
+import type { CandidatCockpit, SelectionCockpit } from '../../api.js';
+import { enPartance, useDeparts } from '../../departs.js';
 import { jourParis } from '../taches/creneaux.js';
 import { raisonDe } from './outils.js';
 
@@ -22,14 +23,18 @@ export type Agir = (
 ) => Promise<boolean>;
 
 // Le jour affiché et ce qu'on y écrit. L'écran relit le serveur après chaque geste, réussi ou non :
-// il ne montre jamais un état supposé.
-export function useJour(slug: string, onDisparu: () => void) {
+// il ne montre jamais un état supposé. `lire` ne change pas d'un rendu à l'autre.
+export function useJour<T extends { selection: Pick<SelectionCockpit, 'relances'> }>(
+  slug: string,
+  lire: (slug: string, jour: string) => Promise<T>,
+  onDisparu: () => void,
+) {
   const [maintenant, setMaintenant] = useState(() => Date.now());
   // Le jour du cockpit est celui de Paris. Il suit l'horloge : un onglet resté ouvert la nuit
   // affiche le bon jour au matin.
   const jour = jourParis(new Date(maintenant).toISOString());
   // Le jour lu reste avec ses données : passé minuit, celles de la veille ne valent plus.
-  const [lu, setLu] = useState<{ jour: string; donnees: JourCockpit; le: number } | null>(null);
+  const [lu, setLu] = useState<{ jour: string; donnees: T; le: number } | null>(null);
   const donnees = lu?.jour === jour ? lu.donnees : null;
   const [erreur, setErreur] = useState<string | null>(null);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
@@ -51,7 +56,7 @@ export function useJour(slug: string, onDisparu: () => void) {
     const numero = ++lecture.current;
     const le = Date.now();
     try {
-      const recu = await fetchJourCockpit(slug, jour);
+      const recu = await lire(slug, jour);
       if (numero !== lecture.current) return;
       setLu({ jour, donnees: recu, le });
       setErreur(null);
@@ -60,7 +65,7 @@ export function useJour(slug: string, onDisparu: () => void) {
       setErreur(raisonDe(e));
       throw e;
     }
-  }, [slug, jour]);
+  }, [slug, jour, lire]);
   const charger = useCallback(() => {
     setErreur(null);
     relire().catch(() => undefined);
@@ -91,6 +96,15 @@ export function useJour(slug: string, onDisparu: () => void) {
     const id = setInterval(() => relire().catch(() => undefined), RELECTURE_PREPARATION);
     return () => clearInterval(id);
   }, [enPreparation, relire]);
+
+  // Un mail qui part n'est plus à faire ; une fois parti, le serveur le sait aussi.
+  const departs = useDeparts();
+  const partis = departs.filter((x) => x.etat === 'parti').length;
+  useEffect(() => {
+    if (partis > 0) relire().catch(() => undefined);
+  }, [partis]);
+  const partent = enPartance(departs, lu?.le ?? 0);
+  const enPlace = (c: CandidatCockpit) => !partent.has(`${c.espace}:${c.sourceId}`);
 
   useEffect(() => {
     if (!message || messageTenu) return;
@@ -131,7 +145,7 @@ export function useJour(slug: string, onDisparu: () => void) {
     maintenant,
     jour,
     donnees,
-    luLe: lu?.le ?? 0,
+    enPlace,
     erreur,
     erreurAction,
     message,
