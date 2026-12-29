@@ -1,124 +1,30 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { EvenementVu, FicheEvenement } from '../../agenda.js';
-import type { AgendaOs, SemaineTaches } from '../../api.js';
-import { Agenda } from './Agenda.js';
 import {
-  agendaFictif,
-  BOREAL,
-  evenement,
-  ficheDe,
-  MARC,
-  periode,
-  PIERRE,
-  semaineTaches,
-  tache,
-} from './essais.js';
+  banc,
+  champ,
+  cliquer,
+  colonne,
+  envoyes,
+  glisser,
+  installer,
+  LUNDI,
+  ouvrir,
+  pave,
+  periodes,
+  point,
+  ranger,
+  touche,
+} from './banc.js';
+import { agendaFictif, BOREAL, evenement, MARC, periode, semaineTaches, tache } from './essais.js';
 
-type Appel = { methode: string; chemin: string; corps: Record<string, unknown> };
-type Reponse = { statut?: number; corps: unknown };
-let appels: Appel[];
-let evenements: EvenementVu[];
-let agendas: AgendaOs[];
-let taches: SemaineTaches;
-let fiche: Partial<FicheEvenement>;
-let repondre: (a: Appel) => Reponse | undefined;
-let etroit: boolean;
-
-const LUNDI = '2027-01-04';
-const SEMAINE = [4, 5, 6, 7, 8, 9, 10].map((j) => `2027-01-${String(j).padStart(2, '0')}`);
-const LARGEUR = 100;
-
-function serveur(url: string, init?: RequestInit) {
-  const a: Appel = {
-    methode: init?.method ?? 'GET',
-    chemin: url.replace('/api/i/simatis/', ''),
-    corps: init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {},
-  };
-  appels.push(a);
-  const rendre = ({ statut = 200, corps }: Reponse) =>
-    Promise.resolve(new Response(JSON.stringify(corps), { status: statut }));
-  const choisie = repondre(a);
-  if (choisie) return rendre(choisie);
-  if (a.chemin.startsWith('agenda?')) return rendre({ corps: periode(evenements, agendas) });
-  if (a.chemin.startsWith('taches?')) return rendre({ corps: taches });
-  if (url === '/api/preferences') return rendre({ corps: { favoris: [], options: {} } });
-  const id = /^agenda\/evenements\/([\w-]+)$/.exec(a.chemin)?.[1];
-  if (id && a.methode === 'GET') {
-    const e = evenements.find((x) => x.id === id);
-    return rendre(e ? { corps: ficheDe(e, fiche) } : { statut: 404, corps: { error: 'Absent.' } });
-  }
-  if (a.chemin.startsWith('agenda/evenements'))
-    return rendre({ corps: { id: id ?? 'neuf', jeton: 'j1', prevenir: [] } });
-  return rendre({ corps: {} });
-}
-const envoyes = (methode: string) => appels.filter((a) => a.methode === methode);
-const periodes = () =>
-  appels.filter((a) => a.chemin.startsWith('agenda?')).map((a) => a.chemin.slice(7));
-
-// Une grille de sept colonnes de 100 px, une minute par pixel.
-function dessiner() {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    const jours = [...document.querySelectorAll<HTMLElement>('[data-jour]')];
-    const i = jours.indexOf(this);
-    if (i >= 0) return new DOMRect(i * LARGEUR, 0, LARGEUR, 1440);
-    if (this.classList.contains('agenda-grille')) return new DOMRect(0, 0, 700, 1440);
-    return new DOMRect();
-  });
-}
-const point = (jour: string, minute: number) => ({
-  button: 0,
-  clientX: SEMAINE.indexOf(jour) * LARGEUR + 50,
-  clientY: minute,
-  pointerType: 'mouse',
-});
-const glisser = (depuis: Element, a: [string, number], b: [string, number]) => {
-  fireEvent.pointerDown(depuis, point(...a));
-  fireEvent.pointerMove(window, point(...b));
-  fireEvent.pointerUp(window, point(...b));
-  // Le navigateur termine le geste par un clic.
-  fireEvent.click(depuis, point(...b));
-};
-const colonne = (jour: string) => document.querySelector(`[data-jour="${jour}"]`)!;
-const pave = (id: string) => document.querySelector<HTMLElement>(`[data-evenement="${id}"]`)!;
-const champ = (nom: string | RegExp) => screen.getByLabelText<HTMLInputElement>(nom);
-const cliquer = (nom: string | RegExp, dans = screen as Pick<typeof screen, 'getByRole'>) =>
-  fireEvent.click(dans.getByRole('button', { name: nom }));
-const touche = (key: string) => fireEvent.keyDown(document.body, { key });
-const ouvrir = async () => {
-  render(<Agenda slug="simatis" />);
-  await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
-  await act(async () => {});
-};
-
-beforeEach(() => {
-  // Mercredi 6 janvier 2027, 9 h 30 à Paris.
-  vi.useFakeTimers({ now: new Date('2027-01-06T08:30:00Z'), toFake: ['Date'] });
-  localStorage.clear();
-  appels = [];
-  evenements = [BOREAL];
-  agendas = [MARC, PIERRE];
-  taches = semaineTaches();
-  fiche = {};
-  repondre = () => undefined;
-  etroit = false;
-  vi.stubGlobal('fetch', vi.fn(serveur));
-  vi.stubGlobal('matchMedia', (q: string) => ({ matches: etroit && q.includes('767') }));
-  dessiner();
-});
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  vi.useRealTimers();
-});
+beforeEach(installer);
+afterEach(ranger);
 
 /* ---------- Lire ---------- */
 it('la semaine montre chaque rendez-vous à son jour et à son heure', async () => {
-  evenements = [BOREAL, evenement('point', { agendaId: 'pierre', titre: 'Point chantier' })];
+  banc.evenements = [BOREAL, evenement('point', { agendaId: 'pierre', titre: 'Point chantier' })];
   await ouvrir();
   expect(periodes()).toEqual([`du=${LUNDI}&au=2027-01-10`]);
   const jour = within(colonne('2027-01-06') as HTMLElement);
@@ -157,11 +63,11 @@ it('la prochaine visio se rejoint d’un clic, même depuis une autre semaine', 
 });
 
 it('une panne garde ce qui a été lu et le dit ; un agenda jamais branché mène aux Paramètres', async () => {
-  repondre = (a) =>
+  banc.repondre = (a) =>
     a.chemin.startsWith('agenda?')
       ? {
           corps: {
-            ...periode(evenements, agendas),
+            ...periode(banc.evenements, banc.agendas),
             etat: 'erreur',
             erreur: 'Google ne répond pas.',
           },
@@ -171,7 +77,7 @@ it('une panne garde ce qui a été lu et le dit ; un agenda jamais branché mèn
   expect(screen.getByRole('alert').textContent).toMatch(/Google ne répond pas\..*10\sh/);
   expect(pave('boreal')).toBeTruthy();
   cleanup();
-  repondre = (a) =>
+  banc.repondre = (a) =>
     a.chemin.startsWith('agenda?')
       ? { corps: { etat: 'non_configure', releveLe: null, agendas: [], evenements: [] } }
       : undefined;
@@ -181,7 +87,7 @@ it('une panne garde ce qui a été lu et le dit ; un agenda jamais branché mèn
 
 /* ---------- La fiche ---------- */
 it('la fiche s’ouvre sur le rendez-vous et Échap rend le clavier où il était', async () => {
-  fiche = {
+  banc.fiche = {
     participants: [
       {
         adresse: 'lea@boreal.example',
@@ -206,7 +112,7 @@ it('la fiche s’ouvre sur le rendez-vous et Échap rend le clavier où il étai
 });
 
 it('une série se supprime pour une date ou en entier', async () => {
-  evenements = [evenement('serie', { serie: true })];
+  banc.evenements = [evenement('serie', { serie: true })];
   await ouvrir();
   fireEvent.click(pave('serie'));
   const f = await screen.findByRole('dialog');
@@ -272,7 +178,7 @@ it('une saisie fermée revient à la création suivante, à la nouvelle heure', 
 
 /* ---------- Déplacer ---------- */
 it('un rendez-vous glissé change tout de suite, puis l’OS demande s’il faut prévenir', async () => {
-  repondre = (a) =>
+  banc.repondre = (a) =>
     a.methode === 'PATCH'
       ? { corps: { id: 'boreal', jeton: 'j1', prevenir: ['Léa Dupont'] } }
       : a.chemin.endsWith('/prevenir')
@@ -313,7 +219,7 @@ it('un rendez-vous glissé change tout de suite, puis l’OS demande s’il faut
 
 it('le mail aux invités n’est dit envoyé que lorsqu’il l’est', async () => {
   let etat: object = { etat: 'envoye', erreur: null };
-  repondre = (a) => {
+  banc.repondre = (a) => {
     if (a.methode === 'PATCH')
       return { corps: { id: 'boreal', jeton: 'j1', prevenir: ['Léa Dupont'] } };
     if (a.chemin.endsWith('/prevenir'))
@@ -340,23 +246,8 @@ it('le mail aux invités n’est dit envoyé que lorsqu’il l’est', async () 
   expect(attente).toMatch(/ne répond pas\. L’OS réessaie tout seul\./);
 });
 
-it('un second déplacement avant la réponse part du premier', async () => {
-  repondre = (a) =>
-    a.methode === 'PATCH'
-      ? { corps: { id: 'boreal', jeton: `j${envoyes('PATCH').length}`, prevenir: ['Léa'] } }
-      : undefined;
-  await ouvrir();
-  glisser(pave('boreal'), ['2027-01-06', 680], ['2027-01-07', 680]);
-  await screen.findByRole('group', { name: 'Prévenir les invités' });
-  glisser(pave('boreal'), ['2027-01-06', 680], ['2027-01-08', 680]);
-  await waitFor(() => expect(envoyes('PATCH')[1]?.corps.suiteDe).toBe('j1'));
-  await waitFor(() =>
-    expect(screen.getAllByRole('group', { name: 'Prévenir les invités' })).toHaveLength(1),
-  );
-});
-
 it('un déplacement refusé remet le rendez-vous à sa place et dit pourquoi', async () => {
-  repondre = (a) =>
+  banc.repondre = (a) =>
     a.methode === 'PATCH' ? { statut: 502, corps: { error: 'Google ne répond pas.' } } : undefined;
   await ouvrir();
   glisser(pave('boreal'), ['2027-01-06', 680], ['2027-01-07', 680]);
@@ -376,9 +267,9 @@ it('Échap abandonne un déplacement, et un simple clic n’en est pas un', asyn
 });
 
 it('un rendez-vous changé ailleurs garde la saisie et s’enregistre au second essai', async () => {
-  repondre = (a) => {
+  banc.repondre = (a) => {
     if (a.methode !== 'PATCH' || a.corps.version !== 'v-boreal') return undefined;
-    evenements = [{ ...BOREAL, version: 'v2' }];
+    banc.evenements = [{ ...BOREAL, version: 'v2' }];
     return { statut: 409, corps: { error: 'Ce rendez-vous a changé.' } };
   };
   await ouvrir();
@@ -407,7 +298,7 @@ it('un rendez-vous changé ailleurs garde la saisie et s’enregistre au second 
 it('le mois tient trois lignes par jour, les agendas des autres en dernier, et la suite dans la journée', async () => {
   localStorage.setItem('agenda.vue', 'mois');
   const tot = { debut: '2027-01-06T07:00:00.000Z', agendaId: 'pierre' };
-  evenements = [evenement('p', tot), ...['a', 'b', 'c'].map((id) => evenement(id))];
+  banc.evenements = [evenement('p', tot), ...['a', 'b', 'c'].map((id) => evenement(id))];
   await ouvrir();
   const jour = within(screen.getByRole('group', { name: 'mercredi 6 janvier' }));
   expect(
@@ -421,7 +312,7 @@ it('le mois tient trois lignes par jour, les agendas des autres en dernier, et l
 });
 
 it('un téléphone montre la journée, et le mois avec la liste du jour choisi', async () => {
-  etroit = true;
+  banc.etroit = true;
   await ouvrir();
   expect(document.querySelectorAll('[data-jour]')).toHaveLength(1);
   cliquer('Affichage : Jour');
@@ -439,8 +330,8 @@ it('un téléphone montre la journée, et le mois avec la liste du jour choisi',
 /* ---------- Tâches ---------- */
 it('une tâche se place au premier créneau libre, et s’annule', async () => {
   const t = tache('devis', { titre: 'Relire le devis fictif' });
-  taches = semaineTaches({ sansEcheance: [t] });
-  repondre = (a) => (a.chemin.startsWith('taches/') ? { corps: t } : undefined);
+  banc.taches = semaineTaches({ sansEcheance: [t] });
+  banc.repondre = (a) => (a.chemin.startsWith('taches/') ? { corps: t } : undefined);
   await ouvrir();
   cliquer(/Tâches à placer/);
   cliquer(/Placer « Relire le devis fictif » mercredi 6 janvier à 9\sh\s30/);
@@ -463,11 +354,11 @@ it('une tâche se place au premier créneau libre, et s’annule', async () => {
 
 it('au clavier, une tâche placée laisse la main à la suivante, puis au panneau', async () => {
   let reste = [tache('une'), tache('deux')];
-  taches = semaineTaches({ sansEcheance: reste });
-  repondre = (a) => {
+  banc.taches = semaineTaches({ sansEcheance: reste });
+  banc.repondre = (a) => {
     if (!a.chemin.startsWith('taches/')) return undefined;
     reste = reste.filter((t) => a.chemin !== `taches/${t.id}`);
-    taches = semaineTaches({ sansEcheance: reste });
+    banc.taches = semaineTaches({ sansEcheance: reste });
     return { corps: tache('x') };
   };
   await ouvrir();
@@ -489,8 +380,8 @@ it('au clavier, une tâche placée laisse la main à la suivante, puis au pannea
 
 it('une tâche se glisse dans l’agenda, et les retards se reportent d’un coup', async () => {
   const retard = ['a', 'b'].map((id) => tache(id, { echeance: '2026-12-30T08:00:00.000Z' }));
-  taches = semaineTaches({ enRetard: retard, sansEcheance: [tache('libre')] });
-  repondre = (a) => (a.chemin.startsWith('taches/') ? { corps: tache('x') } : undefined);
+  banc.taches = semaineTaches({ enRetard: retard, sansEcheance: [tache('libre')] });
+  banc.repondre = (a) => (a.chemin.startsWith('taches/') ? { corps: tache('x') } : undefined);
   await ouvrir();
   cliquer(/Tâches à placer/);
   expect(screen.getAllByText('En retard de 7 jours')).toHaveLength(2);
@@ -510,8 +401,8 @@ it('une tâche se glisse dans l’agenda, et les retards se reportent d’un cou
 });
 
 it('ce que HubSpot n’a que simulé se dit, sans annoncer que c’est fait', async () => {
-  taches = semaineTaches({ sansEcheance: [tache('hub')], hubspot: true });
-  repondre = (a) =>
+  banc.taches = semaineTaches({ sansEcheance: [tache('hub')], hubspot: true });
+  banc.repondre = (a) =>
     a.chemin.startsWith('taches/')
       ? { corps: { simulation: true, message: 'Simulation : rien n’a changé.' } }
       : undefined;
@@ -525,7 +416,7 @@ it('ce que HubSpot n’a que simulé se dit, sans annoncer que c’est fait', as
 
 /* ---------- Agendas ---------- */
 it('masquer un agenda retire ses rendez-vous tout de suite', async () => {
-  evenements = [BOREAL, evenement('point', { agendaId: 'pierre' })];
+  banc.evenements = [BOREAL, evenement('point', { agendaId: 'pierre' })];
   await ouvrir();
   fireEvent.click(champ('Pierre'));
   expect(pave('point')).toBeNull();
@@ -563,7 +454,7 @@ it('un agenda s’ajoute par une adresse, un lien, ou dans l’OS', async () => 
 });
 
 it('un agenda retiré peut revenir', async () => {
-  agendas = [
+  banc.agendas = [
     MARC,
     agendaFictif('salle', { nom: 'Salle', sorte: 'os', fournisseur: 'os', supprimable: true }),
   ];

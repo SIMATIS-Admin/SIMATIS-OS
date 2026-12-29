@@ -5,6 +5,7 @@ import { agendaAJour, type AccesAgenda } from '../agenda/acces.js';
 import { poserRdv } from '../agenda/ecrivain.js';
 import { agendasEnPanne, lireEvenements } from '../agenda/lecture.js';
 import { raisonDe } from '../agenda/panne.js';
+import { agendaEvenements } from '../agenda/schema.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import {
   creerEvenement,
@@ -533,7 +534,7 @@ export async function compterATrier(db: Executor, instance: Instance, maintenant
 }
 
 // The meeting's row, created on the spot when the calendar block was never listed (a link from the
-// Agenda, a compte rendu): its title and times come with the next read of the agenda.
+// Agenda, a compte rendu): its title and times come from the OS's copy of the agenda.
 async function assurerRdv(tx: Tx, eventId: string) {
   // An `os:` id only exists once created: an invented one must not make a ghost meeting.
   if (eventId.startsWith('os:')) {
@@ -544,9 +545,21 @@ async function assurerRdv(tx: Tx, eventId: string) {
     if (!existe) throw new RdvIndisponible('Rendez-vous introuvable');
     return existe.id;
   }
+  const e = agendaEvenements;
+  const [bloc] = await tx
+    .select({ titre: e.titre, debut: e.debut, fin: e.fin, lieu: e.lieu, invites: e.invites })
+    .from(e)
+    .where(and(eq(e.instanceId, currentInstance), eq(e.eventId, eventId), isNull(e.supprimeLe)))
+    .limit(1);
+  const { invites = [], ...copie } = bloc ?? {};
   const [row] = await tx
     .insert(rendezVous)
-    .values({ instanceId: currentInstance, eventId })
+    .values({
+      instanceId: currentInstance,
+      eventId,
+      ...copie,
+      participants: invites.map((i) => i.adresse),
+    })
     .onConflictDoUpdate({
       target: [rendezVous.instanceId, rendezVous.eventId],
       set: { updatedAt: new Date() },

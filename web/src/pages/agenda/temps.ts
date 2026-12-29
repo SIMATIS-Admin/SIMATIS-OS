@@ -1,5 +1,5 @@
 import { plusJours } from '../taches/commun.js';
-import { heureParis, parisVersIso } from '../taches/creneaux.js';
+import { heureParis, jourParis, parisVersIso } from '../taches/creneaux.js';
 import { lundiDu } from '../taches/periodes.js';
 
 export type Vue = 'jour' | 'semaine' | 'mois';
@@ -39,6 +39,7 @@ export function dureeDite(minutes: number): string {
 }
 export const jourDit = (jour: string) =>
   dire(jour, { weekday: 'long', day: 'numeric', month: 'long' });
+export const quandDit = (iso: string) => `${jourDit(jourParis(iso))}, ${heureDite(minutesDe(iso))}`;
 export const jourCourt = (jour: string) =>
   dire(jour, { weekday: 'short', day: 'numeric', month: 'short' });
 export const moisDit = (jour: string) => dire(jour, { month: 'long', year: 'numeric' });

@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -5,6 +6,7 @@ import { agendaFictif, evenementFictif, fausseSource } from '../../test/evenemen
 import { GoogleError } from '../connecteurs/google/oauth.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
+import { decrireRdv } from '../conversion/rdv.js';
 import { contacts, entreprises, rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
@@ -243,6 +245,40 @@ describe('L’écran Agenda', () => {
         fin: jourDe(le(4, 0)),
       });
       expect(par.Hebdo).toMatchObject({ serie: true });
+    });
+
+    it('l’écran sait ce qui prend du temps, et un bloc défini en rendez-vous garde sa date', async () => {
+      await poser({
+        marc: [
+          evenementFictif('bloc', {
+            titre: 'Atelier fictif',
+            debut: le(0, 8),
+            fin: le(0, 12),
+            lieu: 'Salle fictive',
+          }),
+          evenementFictif('anniv', {
+            titre: 'Anniversaire',
+            debut: le(1, 0),
+            fin: le(2, 0),
+            journee: true,
+            occupe: false,
+          }),
+        ],
+      });
+      const vus = (await semaine()).evenements;
+      expect(vus.map((e) => [e.titre, e.occupe])).toEqual([
+        ['Atelier fictif', true],
+        ['Anniversaire', false],
+      ]);
+      const { rdvId } = await appel<FicheEvenement>('GET', `agenda/evenements/${vus[0]!.id}`);
+      await decrireRdv(t.app.db, siege, rdvId, 'rdv');
+      const [r] = await tx((x) => x.select().from(rendezVous).where(eq(rendezVous.eventId, rdvId)));
+      expect(r).toMatchObject({
+        titre: 'Atelier fictif',
+        debut: le(0, 8),
+        fin: le(0, 12),
+        lieu: 'Salle fictive',
+      });
     });
 
     it('les autres : un même rendez-vous une seule fois, « Occupé » quand le titre est caché', async () => {

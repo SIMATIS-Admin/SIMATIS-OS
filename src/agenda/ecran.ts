@@ -41,6 +41,8 @@ export type EvenementVu = {
   serie: boolean;
   // Du temps bloqué pour travailler, pas un rendez-vous avec quelqu'un.
   reserve: boolean;
+  // Faux : l'agenda laisse Marc libre (un anniversaire, un rappel).
+  occupe: boolean;
   // Pour les seuls agendas qui comptent.
   statut: StatutRdv | null;
   maReponse: Reponse | null;
@@ -60,7 +62,6 @@ export type FicheEvenement = EvenementVu & {
   participants: (Invite & { contact: Ref | null })[];
   repetition: Repetition | null;
   rappelMin: number | null;
-  occupe: boolean;
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
@@ -306,6 +307,7 @@ async function decrire(
         !e.journee &&
         // Sans personne, un événement qui laisse libre est du temps pour travailler.
         (genre === 'reserve' || ((long || !e.occupe) && e.invites.length === 0 && !e.lienVisio)),
+      occupe: e.occupe,
       statut: !agenda || agenda.suivi ? (statuts.get(l.rdvId) ?? null) : null,
       maReponse: aMoi ? e.maReponse : null,
       invites:
@@ -353,6 +355,7 @@ async function joursFeriesVus(tx: Tx, du: string, au: string): Promise<Evenement
       lienVisio: null,
       serie: false,
       reserve: false,
+      occupe: false,
       statut: null,
       maReponse: null,
       invites: null,
@@ -489,7 +492,6 @@ export async function lireFiche(
       participants: e.invites.map((i) => ({ ...i, contact: contactDe(i.adresse) })),
       repetition: repetitionDe(e.regle),
       rappelMin: e.rappelMin,
-      occupe: e.occupe,
       lien: e.lien,
       liens,
       compteRendu: Boolean(rdv?.compteRendu),

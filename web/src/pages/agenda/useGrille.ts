@@ -36,6 +36,16 @@ export function viser(prise: Prise, depart: Point | null, ici: Point): Visee {
   return { id: prise.id, jour: ici.jour, de, a: Math.min(JOURNEE, de + prise.a - prise.de) };
 }
 
+// Le lâcher qui termine un geste n'est pas un clic sur ce qui se trouve dessous.
+function avalerLeClic() {
+  const avaler = (clic: Event) => {
+    clic.preventDefault();
+    clic.stopPropagation();
+  };
+  window.addEventListener('click', avaler, { capture: true, once: true });
+  window.setTimeout(() => window.removeEventListener('click', avaler, true), 0);
+}
+
 // Tracer, déplacer, étirer à la souris. Au doigt, la grille défile : tout se fait par la fiche.
 export function useGrille(
   grille: RefObject<HTMLElement | null>,
@@ -95,13 +105,7 @@ export function useGrille(
         const v = derniere;
         clore();
         if (!parti) return;
-        // Ce lâcher n'est pas un clic sur ce qui se trouve dessous.
-        const avaler = (clic: Event) => {
-          clic.preventDefault();
-          clic.stopPropagation();
-        };
-        window.addEventListener('click', avaler, { capture: true, once: true });
-        window.setTimeout(() => window.removeEventListener('click', avaler, true), 0);
+        avalerLeClic();
         if (v) fini.current(prise, v);
       };
       const renoncer = () => clore();
@@ -109,6 +113,11 @@ export function useGrille(
         if (e.key !== 'Escape') return;
         e.stopPropagation();
         clore();
+        if (!parti) return;
+        // La souris est encore enfoncée : c'est son lâcher qui ne doit rien ouvrir.
+        const oublier = () => window.removeEventListener('pointerup', avalerLeClic, true);
+        window.addEventListener('pointerup', avalerLeClic, { capture: true, once: true });
+        window.addEventListener('pointerdown', oublier, { capture: true, once: true });
       };
       window.addEventListener('pointermove', bouger);
       window.addEventListener('pointerup', lacher);

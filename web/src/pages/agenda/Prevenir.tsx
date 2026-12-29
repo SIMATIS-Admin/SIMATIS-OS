@@ -8,11 +8,14 @@ const liste = (qui: string[]) =>
 // Posée à l'écart du rendez-vous, déjà dessiné à sa nouvelle place.
 export function Prevenir({
   question,
+  occupee,
   onPrevenir,
   onSans,
   onAnnuler,
 }: {
   question: Question;
+  // Une réponse est en train de partir.
+  occupee: boolean;
   onPrevenir: () => void;
   onSans: () => void;
   onAnnuler: () => void;
@@ -24,13 +27,13 @@ export function Prevenir({
         <p>Prévenir {liste(question.qui)} par mail ?</p>
       </div>
       <div className="mails-annonce-a">
-        <button type="button" onClick={onPrevenir}>
+        <button type="button" disabled={occupee} onClick={onPrevenir}>
           Prévenir
         </button>
-        <button type="button" onClick={onSans}>
+        <button type="button" disabled={occupee} onClick={onSans}>
           Ne pas prévenir
         </button>
-        <button type="button" onClick={onAnnuler}>
+        <button type="button" disabled={occupee} onClick={onAnnuler}>
           Annuler
         </button>
       </div>

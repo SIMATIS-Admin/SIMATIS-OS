@@ -104,12 +104,17 @@ export function dansCombien(iso: string, maintenant: Date): string {
   if (minutes <= 0) return 'En cours';
   return minutes < 60 ? `Dans ${minutes}\u00a0min` : 'Dans 1\u00a0h';
 }
-// La visio en cours, ou la prochaine dans l'heure.
-export const prochaineVisio = (liste: EvenementVu[], maintenant: Date): EvenementVu | null =>
+// La visio de Marc en cours, ou sa prochaine dans l'heure.
+export const prochaineVisio = (
+  liste: EvenementVu[],
+  agendas: AgendaOs[],
+  maintenant: Date,
+): EvenementVu | null =>
   liste
     .filter(
       (e) =>
         e.lienVisio &&
+        agendas.find((a) => a.id === e.agendaId)?.sorte !== 'relie' &&
         !enBandeau(e) &&
         Date.parse(e.fin) > maintenant.getTime() &&
         Date.parse(e.debut) - maintenant.getTime() <= 60 * 60_000,
