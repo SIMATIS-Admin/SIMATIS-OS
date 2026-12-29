@@ -7,6 +7,7 @@ import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { deposerSujet } from '../inbox/depot.js';
 import { sujets, type DossierRdv } from '../inbox/schema.js';
+import { sujetAvecDossierOuvert } from '../inbox/sujet-rdv.js';
 import { clos } from '../inbox/service.js';
 import type { Instance } from '../instances/schema.js';
 import {
@@ -167,7 +168,8 @@ export async function rienADecider(tx: Tx, instance: Instance, range: Range): Pr
     .update(sujets)
     .set({ statut: 'traite', issue: 'compte_rendu', ...clos('os') })
     .where(entreeIntacte(range.eventId, r?.notes ?? null));
-  if (r?.origine === 'claude')
+  // Une entrée ouverte sur ce rendez-vous porte déjà la note parmi ses cases.
+  if (r?.origine === 'claude' && !(await sujetAvecDossierOuvert(tx, range.eventId)))
     await proposerNote(
       tx,
       { instance, realWrites: false },

@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { retirerNote } from '../conversion/rdv.js';
 import { rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -105,6 +106,8 @@ export async function poserResume(
       return true;
     }
     dossier.range = true;
+    // La note devient une case de l'entrée.
+    await retirerNote(tx, range.eventId);
   }
   const texte = range?.texte ?? resume;
   const deMarc = range?.deMarc ?? false;

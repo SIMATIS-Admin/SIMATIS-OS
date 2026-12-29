@@ -322,6 +322,29 @@ describe('Le compte rendu d’une visio se range tout seul', () => {
     expect(await notes(`Visio ${v.n}`)).toHaveLength(1);
   });
 
+  it('deux enregistrements dont un seul a des suites : la note ne se demande qu’une fois', async () => {
+    const plus = { debutAt: new Date('2027-01-06T10:40:00Z') };
+    const avant = await visio();
+    await rendre(avant.session, 'Première partie.', { relance: RELANCE });
+    await rendre(await enregistrer(avant.id, plus), 'Seconde partie.');
+    expect(await notes(`Visio ${avant.n}`)).toEqual([]);
+
+    const apres = await visio();
+    await rendre(apres.session, 'Première partie.');
+    expect(await notes(`Visio ${apres.n}`)).toMatchObject([{ statut: 'proposee' }]);
+    const seconde = await enregistrer(apres.id, plus);
+    await rendre(seconde, 'Seconde partie.', { relance: RELANCE });
+    expect(await notes(`Visio ${apres.n}`)).toMatchObject([{ statut: 'ecartee' }]);
+    const [entree] = await entrees(seconde, apres.eventId);
+    await appel('POST', `sujets/${entree!.id}/compte-rendu`, {
+      eventId: apres.eventId,
+      contactId: apres.contact,
+      cerveau: true,
+    });
+    const demandees = (await notes(`Visio ${apres.n}`)).filter((n) => n.statut !== 'ecartee');
+    expect(demandees).toHaveLength(1);
+  });
+
   it('une suite déjà dans l’agenda ne demande rien', async () => {
     const debut = '2031-03-04T14:00:00.000Z';
     await tx((x) =>

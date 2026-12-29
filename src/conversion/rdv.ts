@@ -927,6 +927,12 @@ export async function retirerCompteRendu(tx: Tx, eventId: string): Promise<void>
     })
     .where(and(eq(rendezVous.instanceId, currentInstance), eq(rendezVous.eventId, eventId)));
   await tx.delete(activites).where(lHistorique(eventId));
+  await retirerNote(tx, eventId);
+}
+
+// La note n'a plus à être demandée à part.
+export async function retirerNote(tx: Tx, eventId: string): Promise<void> {
+  const maintenant = new Date();
   await tx
     .update(propositions)
     .set({ statut: 'ecartee', decidePar: 'os', decideAt: maintenant, updatedAt: maintenant })
