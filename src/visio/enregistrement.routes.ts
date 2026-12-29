@@ -386,6 +386,8 @@ const resume = (s: NonNullable<Awaited<ReturnType<typeof lireSession>>>) => ({
   // Tant que la session n'est pas finalisée : le texte déjà transcrit, pour l'affichage en direct.
   transcript: s.transcript ?? (assemblerTranscript(s.morceaux) || null),
   resume: s.resume,
+  // Le compte rendu du rendez-vous contient ce résumé, tel quel.
+  range: s.texteRange !== null && s.texteRange === s.resume,
   // Rien à rédiger : il n'a duré qu'un instant.
   court: s.statut === 'transcrit' && !s.libre && tropCourt(s),
   morceaux: s.morceaux.length,

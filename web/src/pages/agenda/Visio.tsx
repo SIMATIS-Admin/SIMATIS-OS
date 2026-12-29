@@ -205,10 +205,13 @@ function Contenu({
           )}
         </section>
         <section className="visio-notes">
-          <h3>
-            <label htmlFor="visio-notes">Mes notes</label>
-          </h3>
-          <EtatDesNotes etat={etat} />
+          <div className="visio-notes-t">
+            <h3>
+              <label htmlFor="visio-notes">Mes notes</label>
+            </h3>
+            {etat === 'garde' && <small className="muted">Notes gardées</small>}
+          </div>
+          <NotesEnPeine etat={etat} />
           <textarea
             id="visio-notes"
             className="input"
@@ -227,14 +230,14 @@ function Contenu({
           titre="Quitter la visio ?"
           onFermer={() => setQuestion(false)}
           pied={
-            <>
+            <div className="visio-sortie">
               <button type="button" className="btn" onClick={() => setQuestion(false)}>
                 Rester
               </button>
               <button type="button" className="btn primary" onClick={() => void quitter()}>
                 {direct?.pilotable ? 'Quitter et rédiger' : 'Quitter'}
               </button>
-            </>
+            </div>
           }
         >
           <p>
@@ -248,7 +251,9 @@ function Contenu({
   );
 }
 
-function EtatDesNotes({ etat }: { etat: EtatNotes }) {
+// Une réussite se lit à côté du titre, sans s'annoncer : dite à chaque pause, elle couvrirait la voix
+// de l'invité.
+function NotesEnPeine({ etat }: { etat: EtatNotes }) {
   if (typeof etat === 'object')
     return (
       <p role="alert" className="visio-alerte">
@@ -261,8 +266,7 @@ function EtatDesNotes({ etat }: { etat: EtatNotes }) {
         L’OS ne répond pas. Vos notes sont gardées sur cet appareil et partiront toutes seules.
       </p>
     );
-  // Dit à chaque pause, il couvrirait la voix de l'invité : il se lit, mais ne s'annonce pas.
-  return <p className="muted">{etat === 'garde' ? 'Notes gardées' : '\u00a0'}</p>;
+  return null;
 }
 
 function TexteEnDirect({ texte, tourne }: { texte: string | null; tourne: boolean }) {

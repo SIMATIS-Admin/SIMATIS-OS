@@ -43,6 +43,8 @@ export type FicheEvenement = EvenementVu & {
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
+  // Rangé par Claude, encore lu par personne.
+  aRelire?: boolean;
 };
 export type SaisieEvenement = {
   titre: string;

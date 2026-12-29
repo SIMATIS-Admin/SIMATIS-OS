@@ -18,6 +18,7 @@ import { zoned } from '../connecteurs/google/creneaux.js';
 import { statutsAgenda } from '../conversion/classement-rdv.js';
 import { liensDe } from '../conversion/liens-rdv.js';
 import type { StatutRdv } from '../conversion/rdv.js';
+import { nonRelu } from '../crm/compte-rendu.js';
 import { contactsParEmails } from '../crm/emails.js';
 import { contacts, entreprises, rendezVous } from '../crm/schema.js';
 import type { Tx } from '../db.js';
@@ -82,6 +83,8 @@ export type FicheEvenement = EvenementVu & {
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
+  // Rangé par Claude, encore lu par personne.
+  aRelire?: true;
 };
 
 type Fiche = typeof rendezVous.$inferSelect;
@@ -519,6 +522,7 @@ export async function lireFiche(
       lien: e.lien,
       liens,
       compteRendu: Boolean(rdv?.compteRendu),
+      ...(rdv && nonRelu(rdv) ? { aRelire: true as const } : {}),
     },
   };
 }

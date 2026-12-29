@@ -1326,6 +1326,8 @@ export type DossierRdv = {
     principal: boolean;
   }[];
   suite?: LigneSuite[];
+  // Le compte rendu est déjà sur le rendez-vous : il ne reste que la suite à décider.
+  range?: true;
 };
 // La suite déduite du compte rendu : `coche` est l'état initial de la case.
 export type LigneSuite =
@@ -1345,7 +1347,7 @@ export type LigneSuite =
   | { genre: 'relance'; titre: string; echeance: string; coche: boolean };
 export type CorpsAcquittement = {
   eventId?: string;
-  texte: string;
+  texte?: string;
   cerveau: boolean;
   contactId: string | null;
   suite?: {
@@ -1366,7 +1368,7 @@ export const fetchCandidatsRdv = (slug: string, id: string) =>
 export const compteRenduSujet = (
   slug: string,
   id: string,
-  corps: { eventId?: string; texte: string; cerveau?: boolean; contactId?: string | null },
+  corps: { eventId?: string; texte?: string; cerveau?: boolean; contactId?: string | null },
 ) => sendJson<SujetVue>('POST', sujet(slug, id, 'compte-rendu'), corps);
 export type ResultatLot = { faits: string[]; refuses: { id: string; raison: string }[] };
 export type DecisionTri = 'classer' | 'tache' | 'repondre' | 'doublon' | 'a_voir';
@@ -1498,6 +1500,8 @@ export type RendezVous = {
   lienManuel: boolean;
   opportunite: { id: string; titre: string } | null;
   compteRendu: boolean;
+  // Rangé par Claude, encore lu par personne.
+  aRelire?: boolean;
   // a_trier: not decided yet; rdv: a commercial meeting; ignore: « Pas un RDV ».
   statut: StatutRdv;
   // Classé par l'OS plutôt que par Marc : l'écran le dit et se corrige d'un clic.
@@ -1591,6 +1595,10 @@ export type SessionVisio = {
   debutAt: string;
   transcript: string | null;
   resume?: string | null;
+  // Le compte rendu du rendez-vous contient déjà ce résumé.
+  range?: boolean;
+  // Trop bref pour être résumé.
+  court?: boolean;
   morceaux: number;
   transcrits: number;
   // Présent quand la réponse vient d'un rattachement : l'identifiant du nouveau rendez-vous.
@@ -1674,7 +1682,7 @@ export type RdvFiche = {
   entreprises: { id: string; nom: string }[];
   affaires: { id: string; nom: string }[];
   participants: { email: string; contact: { id: string; nom: string } | null }[];
-  compteRendu: { texte: string; at: string | null } | null;
+  compteRendu: { texte: string; at: string | null; nonRelu?: boolean } | null;
   transcript: { texte: string; at: string | null } | null;
 };
 export const fetchRdv = (slug: string, id: string) =>
@@ -1705,6 +1713,12 @@ export const enregistrerCompteRenduRdv = (
     texte,
     ...options,
   });
+export const marquerCompteRenduRelu = (slug: string, id: string) =>
+  sendJson<{ ok: true }>(
+    'POST',
+    inst(slug, `rendez-vous/${encodeURIComponent(id)}/compte-rendu/relu`),
+    {},
+  );
 export const envoyerCompteRendu = (slug: string, rdv: RendezVous, texte: string) =>
   sendJson<{ id: string; statut: string }>(
     'POST',
@@ -1950,6 +1964,8 @@ export type Evenement = {
   texte: string | null;
   at: string;
   origine: 'hubspot' | 'os';
+  // Le rendez-vous dont Claude a rangé le compte rendu, tant que personne ne l'a relu.
+  aRelire?: string;
   compte?: string;
   mail?: {
     fil: string;

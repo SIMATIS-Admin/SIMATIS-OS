@@ -272,6 +272,8 @@ async function memoriser(tx: Tx, liste: Evenement[], emailsConnus: ReadonlySet<s
       statut: rendezVous.statut,
       tri: rendezVous.tri,
       compteRendu: rendezVous.compteRendu,
+      compteRenduOrigine: rendezVous.compteRenduOrigine,
+      compteRenduReluAt: rendezVous.compteRenduReluAt,
     });
   // Classement automatique : seulement ce que Marc n'a pas tranché, et pas un rendez-vous qui a déjà
   // son compte rendu. Le doute (a_trier) reste à confirmer ; le reste se range seul.
@@ -452,6 +454,7 @@ async function relier(
         lienManuel: manuel,
         opportunite: opp ? { id: opp.id, titre: opp.titre } : null,
         compteRendu: ligne?.compteRendu != null || faits.some((f) => f.sourceId === e.id),
+        aRelire: ligne ? nonRelu(ligne) : false,
       };
     });
   });

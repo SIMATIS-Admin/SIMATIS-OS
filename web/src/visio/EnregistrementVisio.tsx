@@ -254,7 +254,10 @@ export function EnregistrementVisio({
       session.statut === 'clos' ||
       session.relecture?.etat === 'attente' ||
       session.relecture?.etat === 'en_cours' ||
-      (session.statut === 'transcrit' && !!session.transcript && !session.resume));
+      (session.statut === 'transcrit' &&
+        !!session.transcript &&
+        !session.resume &&
+        !session.court));
   useEffect(() => {
     if (!avance || !id) return;
     const t = setInterval(() => {
@@ -403,18 +406,22 @@ export function EnregistrementVisio({
               {session.resume && <p className="fi-cr">{session.resume}</p>}
               {session.statut === 'transcrit' && !session.resume && session.transcript && (
                 <p className="small muted">
-                  {session.relecture?.etat === 'attente' ||
-                  session.relecture?.etat === 'en_cours' ||
-                  session.relecture?.etat === 'echec'
-                    ? 'Le résumé attend la relecture du texte.'
-                    : 'Résumé en préparation…'}
+                  {session.court
+                    ? 'Cet enregistrement a duré moins d’une minute : Claude n’en fait pas de résumé.'
+                    : session.relecture?.etat === 'attente' ||
+                        session.relecture?.etat === 'en_cours' ||
+                        session.relecture?.etat === 'echec'
+                      ? 'Le résumé attend la relecture du texte.'
+                      : 'Résumé en préparation…'}
                 </p>
               )}
               {!session.resume && !(session.statut === 'transcrit' && session.transcript) && (
                 <p className="muted">Pas encore de résumé.</p>
               )}
               {session.resume &&
-                (crFait ? (
+                (session.range ? (
+                  <p className="small muted">Ce résumé est dans le compte rendu du rendez-vous.</p>
+                ) : crFait ? (
                   <span role="status">Compte rendu enregistré dans le rendez-vous.</span>
                 ) : (
                   <div className="row">

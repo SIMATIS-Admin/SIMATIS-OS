@@ -5,7 +5,7 @@ import { FicheRdv } from './FicheRdv.js';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
-let compteRendu: { texte: string; at: string } | null;
+let compteRendu: { texte: string; at: string; nonRelu?: boolean } | null;
 let statut: 'a_trier' | 'rdv' | 'ignore';
 
 const rdv = () => ({
@@ -33,6 +33,7 @@ function fakeFetch(url: string, init?: { method?: string; body?: string }) {
     return json([{ id: 'e2', nom: 'Entreprise Trouvée', ville: null }]);
   if (url.endsWith('/contacts')) return json({ id: 'c9' });
   if (url.endsWith('/entreprises') && method === 'POST') return json({ id: 'e9' });
+  if (url.endsWith('/relu')) compteRendu = { ...compteRendu!, nonRelu: false };
   if (method !== 'GET') return json({ ok: true });
   return json(rdv());
 }
@@ -185,5 +186,41 @@ describe('FicheRdv', () => {
     expect(screen.getByText('Compte rendu fait')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Modifier' }));
     expect(screen.getByLabelText<HTMLTextAreaElement>('Compte rendu').value).toBe('Budget validé.');
+  });
+
+  it('dit qu’un compte rendu vient de Claude, jusqu’à ce qu’il soit relu', async () => {
+    compteRendu = {
+      texte: '**Décisions**\n- Budget fictif validé',
+      at: '2026-10-12T14:00:00.000Z',
+      nonRelu: true,
+    };
+    statut = 'rdv';
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    expect(await screen.findByText('Rédigé par Claude, non relu')).toBeTruthy();
+    expect(screen.getByText('Compte rendu à relire')).toBeTruthy();
+    expect(screen.queryByText('Compte rendu fait')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Décisions' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Marquer comme relu' }));
+    await waitFor(() => expect(screen.getByText('Compte rendu fait')).toBeTruthy());
+    expect(envoi('/rendez-vous/evt-1/compte-rendu/relu', 'POST')).toBeTruthy();
+    expect(screen.queryByText('Rédigé par Claude, non relu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Marquer comme relu' })).toBeNull();
+  });
+
+  it('montre le compte rendu rangé pendant que la page est ouverte, sans effacer ce qui est commencé', async () => {
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    await screen.findByLabelText('Compte rendu');
+    compteRendu = { texte: 'Texte rangé.', at: '2026-10-12T14:00:00.000Z', nonRelu: true };
+    fireEvent.click(screen.getByRole('button', { name: 'C’est un RDV' }));
+    expect(await screen.findByText('Texte rangé.')).toBeTruthy();
+    expect(screen.queryByLabelText('Compte rendu')).toBeNull();
+    cleanup();
+    compteRendu = null;
+    render(<FicheRdv slug="simatis" id="evt-1" />);
+    fireEvent.change(await screen.findByLabelText('Compte rendu'), { target: { value: 'Moi' } });
+    compteRendu = { texte: 'Texte rangé.', at: '2026-10-12T14:00:00.000Z', nonRelu: true };
+    fireEvent.click(screen.getByRole('button', { name: 'C’est un RDV' }));
+    await screen.findByText('Compte rendu à relire');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Compte rendu').value).toBe('Moi');
   });
 });

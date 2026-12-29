@@ -111,6 +111,18 @@ it('la fiche s’ouvre sur le rendez-vous et Échap rend le clavier où il étai
   expect(document.activeElement).toBe(pave('boreal'));
 });
 
+it('mène au compte rendu que Claude a rangé, à relire', async () => {
+  banc.evenements = [evenement('boreal', { statut: 'rdv', rdvId: 'os:v1' })];
+  banc.fiche = { compteRendu: true, aRelire: true };
+  await ouvrir();
+  fireEvent.click(pave('boreal'));
+  const f = await screen.findByRole('dialog');
+  fireEvent.click(await within(f).findByRole('button', { name: 'Autres actions' }));
+  expect(
+    within(f).getByRole('link', { name: 'Relire le compte rendu' }).getAttribute('href'),
+  ).toContain('/fiche/rdv/');
+});
+
 it('une série se supprime pour une date ou en entier', async () => {
   banc.evenements = [evenement('serie', { serie: true })];
   await ouvrir();

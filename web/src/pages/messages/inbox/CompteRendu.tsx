@@ -160,7 +160,8 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
   const envoyer = useEnvoi();
   const { slug } = s.instance;
   const depart = s.compteRenduPrepare?.texte ?? '';
-  const { texte, ecrire, etat } = useBrouillon(depart);
+  const { texte, ecrire, etat, modifie } = useBrouillon(depart);
+  const range = dossier.range === true;
   const [edition, setEdition] = useState(false);
   const [eventId, setEventId] = useState(dossier.rdv?.eventId ?? NOUVEAU);
   const [candidats, setCandidats] = useState<Rdv[] | null>(null);
@@ -191,26 +192,33 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
       else parts.relance = { titre: l.titre, echeance: l.echeance };
     }
     const corps: CorpsAcquittement = {
-      ...(eventId ? { eventId } : {}),
-      texte,
+      // Déjà rangé : son rendez-vous est connu, et son texte ne repart que corrigé.
+      ...(eventId && !range ? { eventId } : {}),
+      ...(range && !modifie ? {} : { texte }),
       cerveau,
       contactId: contactId || null,
       ...(retenues.length > 0 ? { suite: parts } : {}),
     };
     const cree = [
+      !range ? 'compte rendu rangé' : modifie && 'compte rendu corrigé',
       parts.diagnostic && 'diagnostic créé',
       parts.rdv && 'rendez-vous ajouté',
       parts.relance && 'tâche créée',
     ].filter(Boolean);
     envoyer(
       () => compteRenduSujet(slug, s.id, corps),
-      `${['compte rendu rangé', ...cree].join(', ')}.`,
+      `${cree.join(', ') || (cerveau ? 'écrit dans le second cerveau' : 'rien d’ajouté')}.`,
     );
   };
 
   return (
     <>
-      {choisirRdv ? (
+      {range ? (
+        <p className="inbox-info">
+          <Icon name="check" />
+          <span>Compte rendu rangé{dossier.rdv && ` sur ${dit(dossier.rdv)}`}</span>
+        </p>
+      ) : choisirRdv ? (
         <ChoixRdv liste={connus} choix={eventId} onChoix={setEventId} />
       ) : (
         <p className="inbox-info">
@@ -314,7 +322,15 @@ export function SuiteVisio({ dossier }: { dossier: DossierRdv }) {
       </ul>
       <Pied alerte={texte.trim() ? null : 'Le compte rendu est vide.'}>
         <Principal icone="check" disabled={!texte.trim()} onClick={valider}>
-          {n > 1 ? `Valider ces ${n} choix` : n ? 'Valider ce choix' : 'Ranger le compte rendu'}
+          {n > 1
+            ? `Valider ces ${n} choix`
+            : n
+              ? 'Valider ce choix'
+              : !range
+                ? 'Ranger le compte rendu'
+                : modifie
+                  ? 'Ranger la correction'
+                  : 'Ne rien ajouter'}
         </Principal>
         <DejaFait />
       </Pied>

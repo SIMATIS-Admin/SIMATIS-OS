@@ -598,8 +598,11 @@ export function RendezVous({ slug, ouvrir }: { slug: string; ouvrir?: string }) 
                       <div className="small muted">Classé automatiquement</div>
                     )}
                     {r.compteRendu && (
-                      <div className="small" style={{ color: 'var(--green)' }}>
-                        Compte rendu fait
+                      <div
+                        className="small"
+                        style={{ color: r.aRelire ? 'var(--amber)' : 'var(--green)' }}
+                      >
+                        {r.aRelire ? 'Compte rendu à relire' : 'Compte rendu fait'}
                       </div>
                     )}
                   </div>

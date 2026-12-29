@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createContact,
   enregistrerCompteRenduRdv,
   fetchRdv,
   lierRdv,
+  marquerCompteRenduRelu,
   trierRdv,
   type KindFiche,
   type RdvFiche,
@@ -16,6 +17,7 @@ import { NouveauContact } from './Contacts.js';
 import { NouvelleEntreprise } from './Entreprises.js';
 import { LierExistant } from './liens/CarteLiens.js';
 import { OutilsConnexes } from './commercial/OutilsConnexes.js';
+import { CompteRenduRendu } from './messages/inbox/CompteRenduRendu.js';
 import { PreparationPanel, quand } from './RendezVous.js';
 import { useLibelles } from '../shell/essentiel.js';
 
@@ -210,43 +212,56 @@ function CompteRendu({
 }: {
   slug: string;
   rdv: RdvFiche;
-  onDone: () => void;
+  onDone: () => Promise<void>;
   onMessage: (m: string | null) => void;
 }) {
   const { deBoite, dansBoite } = useLibelles();
-  const [texte, setTexte] = useState(rdv.compteRendu?.texte ?? '');
-  const [edition, setEdition] = useState(!rdv.compteRendu);
-  const [tache, setTache] = useState(!rdv.compteRendu);
+  const garde = rdv.compteRendu;
+  // Null tant que rien n'est écrit ici : le compte rendu que Claude range entre-temps s'affiche.
+  const [saisie, setSaisie] = useState<string | null>(null);
+  const texte = saisie ?? garde?.texte ?? '';
+  const edition = !garde || saisie !== null;
+  const [tache, setTache] = useState(!garde);
   const [cerveau, setCerveau] = useState(true);
   const [busy, setBusy] = useState(false);
-  const enregistrer = () => {
+  const modifier = useRef<HTMLButtonElement>(null);
+  const agir = (geste: Promise<unknown>, apres: () => void) => {
     setBusy(true);
-    enregistrerCompteRenduRdv(slug, rdv, texte, {
-      proposerTache: tache,
-      versCerveau: cerveau,
-    }).then(
+    geste
+      .then(async () => {
+        await onDone();
+        apres();
+      })
+      .catch((e: unknown) => onMessage(erreurDe(e)))
+      .finally(() => setBusy(false));
+  };
+  const enregistrer = () =>
+    agir(
+      enregistrerCompteRenduRdv(slug, rdv, texte, { proposerTache: tache, versCerveau: cerveau }),
       () => {
-        setBusy(false);
-        setEdition(false);
+        setSaisie(null);
         onMessage(
           cerveau
             ? `Compte rendu enregistré. Une note pour le second cerveau attend ${dansBoite}.`
             : 'Compte rendu enregistré.',
         );
-        onDone();
-      },
-      (e: unknown) => {
-        setBusy(false);
-        onMessage(erreurDe(e));
       },
     );
-  };
+  // Le bouton disparaît : le clavier reprend sur celui d'à côté.
+  const relu = () => agir(marquerCompteRenduRelu(slug, rdv.id), () => modifier.current?.focus());
   return (
     <section className="panel">
       <div className="panel-h">
         <h2>Compte rendu</h2>
-        {rdv.compteRendu && !edition && (
-          <button className="btn sm" onClick={() => setEdition(true)}>
+        {garde && !edition && (
+          <button
+            ref={modifier}
+            className="btn sm"
+            onClick={() => {
+              setSaisie(garde.texte);
+              setTache(false);
+            }}
+          >
             Modifier
           </button>
         )}
@@ -256,11 +271,11 @@ function CompteRendu({
           <>
             <textarea
               className="input"
-              rows={8}
+              rows={garde ? 18 : 8}
               aria-label="Compte rendu"
               placeholder="Besoin, interlocuteurs, décisions, échéances…"
               value={texte}
-              onChange={(e) => setTexte(e.target.value)}
+              onChange={(e) => setSaisie(e.target.value)}
             />
             <label className="check">
               <input type="checkbox" checked={tache} onChange={(e) => setTache(e.target.checked)} />
@@ -274,7 +289,7 @@ function CompteRendu({
               />
               <span>Envoyer aussi vers le second cerveau (via {deBoite})</span>
             </label>
-            <div>
+            <div className="row">
               <button
                 className="btn primary"
                 disabled={busy || !texte.trim()}
@@ -282,10 +297,29 @@ function CompteRendu({
               >
                 Enregistrer le compte rendu
               </button>
+              {garde && (
+                <button className="btn" onClick={() => setSaisie(null)}>
+                  Annuler
+                </button>
+              )}
             </div>
           </>
         ) : (
-          <p className="fi-cr">{rdv.compteRendu?.texte}</p>
+          <>
+            {garde.nonRelu && (
+              <p className="small muted">
+                <Icon name="spark" /> Rédigé par Claude, non relu
+              </p>
+            )}
+            <CompteRenduRendu texte={garde.texte} />
+            {garde.nonRelu && (
+              <div>
+                <button className="btn go" disabled={busy} onClick={relu}>
+                  Marquer comme relu
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>
@@ -296,9 +330,11 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
   const [rdv, setRdv] = useState<RdvFiche | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [rubrique, setRubrique] = useState('compte-rendu');
-  const load = useCallback(() => {
-    fetchRdv(slug, id).then(setRdv, (e: unknown) => setMessage(erreurDe(e)));
-  }, [slug, id]);
+  const relire = useCallback(
+    () => fetchRdv(slug, id).then(setRdv, (e: unknown) => setMessage(erreurDe(e))),
+    [slug, id],
+  );
+  const load = useCallback(() => void relire(), [relire]);
   useEffect(load, [load]);
 
   if (!rdv)
@@ -337,7 +373,9 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
                 Lien de la visio
               </a>
             )}
-            {rdv.compteRendu ? (
+            {rdv.compteRendu?.nonRelu ? (
+              <span className="badge amber">Compte rendu à relire</span>
+            ) : rdv.compteRendu ? (
               <span className="badge green">Compte rendu fait</span>
             ) : rdv.statut === 'ignore' ? (
               <span className="badge">Pas un RDV</span>
@@ -443,10 +481,9 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
           )}
           <div hidden={rubrique === 'preparation'}>
             <CompteRendu
-              key={rdv.compteRendu?.at ?? 'nouveau'}
               slug={slug}
               rdv={rdv}
-              onDone={load}
+              onDone={relire}
               onMessage={setMessage}
             />
             {rdv.transcript && (

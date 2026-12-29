@@ -5,6 +5,7 @@ import { RendezVous } from './RendezVous.js';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
+let ajoutes: object[] = [];
 
 const bloc = (id: string, titre: string, statut: string, extra: object = {}) => ({
   id,
@@ -36,6 +37,7 @@ const reponse = () => ({
       reunionWispr: { sujetId: 's9', titre: 'Réunion fictive', resume: 'Résumé fictif Wispr.' },
     }),
     bloc('b5', 'Dentiste fictif', 'ignore'),
+    ...ajoutes,
   ],
 });
 
@@ -57,6 +59,15 @@ describe('RendezVous list', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('signale le compte rendu que Claude a rangé et que personne n’a lu', async () => {
+    ajoutes = [bloc('b6', 'Visio fictive', 'rdv', { compteRendu: true, aRelire: true })];
+    render(<RendezVous slug="simatis" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Rendez-vous (3)' }));
+    ajoutes = [];
+    expect(screen.getAllByText('Compte rendu à relire')).toHaveLength(1);
+    expect(screen.getAllByText('Compte rendu fait')).toHaveLength(1);
   });
 
   it('opens on the blocks to sort, with a count on each tab', async () => {

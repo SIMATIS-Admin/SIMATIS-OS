@@ -154,9 +154,11 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
                   <a className="mails-item" href={vers('rdv', fiche.rdvId)}>
                     <Icon name="file" />
                     <span>
-                      {fiche.compteRendu
-                        ? 'Voir le compte rendu'
-                        : 'Préparer, écrire le compte rendu'}
+                      {fiche.aRelire
+                        ? 'Relire le compte rendu'
+                        : fiche.compteRendu
+                          ? 'Voir le compte rendu'
+                          : 'Préparer, écrire le compte rendu'}
                     </span>
                   </a>
                 )}
