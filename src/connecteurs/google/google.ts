@@ -26,7 +26,7 @@ export type Message = {
 };
 
 export const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const CALENDAR = 'https://www.googleapis.com/calendar/v3';
+export const CALENDAR = 'https://www.googleapis.com/calendar/v3';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const DOCS = 'https://docs.googleapis.com/v1/documents';
@@ -564,7 +564,7 @@ export type Evenement = {
 };
 
 // Google Agenda's fixed event palette (colorId 1 to 11), so a meeting keeps its Google colour.
-const COULEURS_EVENEMENT: Record<string, string> = {
+export const COULEURS_EVENEMENT: Record<string, string> = {
   '1': '#7986cb',
   '2': '#33b679',
   '3': '#8e24aa',
@@ -579,7 +579,7 @@ const COULEURS_EVENEMENT: Record<string, string> = {
 };
 
 // Marks the Google copy of a meeting created in the OS, so reading the agenda can skip it.
-const CLE_RDV_OS = 'simatisOs';
+export const CLE_RDV_OS = 'simatisOs';
 
 export type EcritureAgenda = {
   // `lienVisio` n'apparaît que si une visio a été demandée.
