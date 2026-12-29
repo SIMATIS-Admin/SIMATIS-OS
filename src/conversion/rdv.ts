@@ -10,6 +10,7 @@ import {
   type GoogleOptions,
 } from '../connecteurs/google/google.js';
 import { CALENDAR_EVENTS_SCOPE, scopeAccorde } from '../connecteurs/google/oauth.js';
+import { connexions } from '../connexions/schema.js';
 import type { ConnexionDeps } from '../connexions/service.js';
 import type { SyncCtx } from '../connexions/types.js';
 import {
@@ -185,8 +186,14 @@ export async function creerRendezVousDansTx(
   const eventId = `os:${randomUUID()}`;
   const invites = [...new Set((saisie.invites ?? []).map((e) => e.trim().toLowerCase()))];
   const secrets = deps ? await loadInstanceSecrets(deps.secretsDir, instance.slug) : {};
+  const [connexion] = await tx
+    .select({ fournisseur: connexions.fournisseur })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
   const branche =
     !!deps &&
+    // L'agenda de Marc est ailleurs : une copie chez Google ne serait vue par personne.
+    connexion?.fournisseur !== 'infomaniak-agenda' &&
     !!secrets.GOOGLE_REFRESH_TOKEN &&
     scopeAccorde(secrets.GOOGLE_SCOPE, CALENDAR_EVENTS_SCOPE);
   const [ligne] = await tx

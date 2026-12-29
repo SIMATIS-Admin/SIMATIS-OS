@@ -6,8 +6,10 @@ import { rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { manquants } from './bascule.js';
+import { GoogleError } from '../connecteurs/google/oauth.js';
+import { manquants, passageVers } from './bascule.js';
 import { passageAgenda } from './copie.js';
+import { DavError } from './dav.js';
 import { lireEvenements, listerAgendas } from './lecture.js';
 import { agendas } from './schema.js';
 import type { EvenementLu } from './types.js';
@@ -26,8 +28,21 @@ describe('Passer de Google à Infomaniak', () => {
 
   const dans = <T>(fn: Parameters<typeof withInstance<T>>[2], i = siege) =>
     withInstance(t.app.db, i.id, fn);
-  const passer = (f: typeof g, quand = MAINTENANT, i = siege, suivis = ['moi@exemple.example']) =>
-    passageAgenda(t.app.db, i, f.source, { maintenant: quand, suivis });
+  const passer = (
+    f: typeof g,
+    quand = MAINTENANT,
+    i = siege,
+    plus: { suivis?: string[]; confirme?: boolean } = {},
+  ) =>
+    passageAgenda(t.app.db, i, f.source, {
+      maintenant: quand,
+      suivis: ['moi@exemple.example'],
+      ...plus,
+    });
+  const attente = (i = siege, vers: 'google' | 'infomaniak' = 'infomaniak') =>
+    dans((tx) => passageVers(tx, vers, MAINTENANT), i);
+  const cocher = (cle: string, suivi: boolean) =>
+    t.owner.db.update(agendas).set({ suivi }).where(eq(agendas.cle, cle));
   const lire = (i = siege) =>
     dans(
       (tx) =>
@@ -152,9 +167,15 @@ describe('Passer de Google à Infomaniak', () => {
 
   it('coupure au milieu : Google sert encore, le passage suivant finit', async () => {
     await passer(g);
-    k.contenu.set(PERSO, new Error('Infomaniak 503'));
+    k.contenu.set(PRINCIPAL, new DavError('Infomaniak 503', 503));
     await passer(k, plusTard(5));
     expect((await lire()).map((e) => e.id)).toEqual(['g1', 'g3', 'os:1']);
+    expect(await attente()).toEqual({
+      vers: 'infomaniak',
+      restants: ['Mon agenda'],
+      total: 3,
+      repris: 3,
+    });
     const restants = async () =>
       (
         await dans((tx) =>
@@ -165,9 +186,10 @@ describe('Passer de Google à Infomaniak', () => {
         )
       ).map((a) => a.fournisseur);
     expect(await restants()).toContain('google');
-    k.contenu.set(PERSO, { evenements: [] });
+    k.contenu.set(PRINCIPAL, { evenements: [] });
     await passer(k, plusTard(10));
     expect(new Set(await restants())).toEqual(new Set(['infomaniak']));
+    expect(await attente()).toBeNull();
     expect((await lire()).map((e) => e.id)).toEqual(['g1', 'g3', 'os:1']);
   });
 
@@ -176,7 +198,7 @@ describe('Passer de Google à Infomaniak', () => {
     const passe = evenementFictif('g6', { debut: jour(5), titre: 'Déjà passé' });
     chezGoogle(reunion, oublie, passe);
     await passer(g);
-    expect(await dans((tx) => manquants(tx, MAINTENANT))).toEqual({ n: 0, premiers: [] });
+    expect(await dans((tx) => manquants(tx, MAINTENANT))).toMatchObject({ n: 0, premiers: [] });
     await dans((tx) =>
       tx.insert(rendezVous).values({
         instanceId: siege.id,
@@ -190,6 +212,7 @@ describe('Passer de Google à Infomaniak', () => {
     k.contenu.set(COPIE, { evenements: [importe(reunion)] });
     await passer(k, plusTard(5));
     expect(await dans((tx) => manquants(tx, MAINTENANT))).toEqual({
+      de: 'google',
       n: 1,
       premiers: [{ titre: 'Ajouté depuis', debut: jour(21) }],
     });
@@ -233,12 +256,121 @@ describe('Passer de Google à Infomaniak', () => {
     expect((await lire()).map((e) => e.id)).toEqual(['g1', 'g3']);
   });
 
-  it('mandat : seul l’agenda principal est copié, les autres attendent un choix', async () => {
+  it('retour à Google : dit ce qui n’a été noté que chez Infomaniak', async () => {
+    await passer(g);
+    await passer(k, plusTard(5));
+    const neuf = importe(evenementFictif('neuf', { debut: jour(22), titre: 'Noté depuis' }));
+    k.contenu.set(COPIE, { evenements: [reunion, occurrence, deLOs].map((e) => importe(e)) });
+    k.contenu.set(PRINCIPAL, { evenements: [neuf] });
+    await passer(k, plusTard(10));
+    await passer(g, plusTard(15));
+    expect(await dans((tx) => manquants(tx, MAINTENANT))).toEqual({
+      de: 'infomaniak',
+      n: 1,
+      premiers: [{ titre: 'Noté depuis', debut: jour(22) }],
+    });
+  });
+
+  it('un agenda qui ne se lit jamais ne retient pas le passage', async () => {
+    await passer(g);
+    k.etat.agendas.push(agendaFictif('/c/partage/', { nom: 'Partagé', aMoi: false }));
+    k.contenu.set('/c/partage/', new DavError('Infomaniak 403', 403));
+    await passer(k, plusTard(5));
+    // Ce qui change ensuite sur le téléphone se voit.
+    k.contenu.set(COPIE, { evenements: [importe(reunion, { debut: jour(18) })] });
+    await passer(k, plusTard(10));
+    expect((await lire()).map((e) => [e.id, e.debut])).toEqual([['g1', jour(18)]]);
+    expect((await vus()).map((a) => a.nom)).not.toContain('Marc');
+  });
+
+  it('un agenda coché jamais lu retient le passage, jusqu’à ce que Marc le décoche', async () => {
+    await cocherPerso();
+    k.contenu.set(PERSO, new DavError('Infomaniak 404', 404));
+    await passer(k, plusTard(5));
+    expect(await attente()).toMatchObject({ restants: ['Perso'] });
+    await cocher(PERSO, false);
+    await passer(k, plusTard(10));
+    expect(await attente()).toBeNull();
+  });
+  const cocherPerso = async () => {
+    await passer(g);
+    await cocher('perso', true);
+  };
+
+  it('Infomaniak presque vide : Google reste, jusqu’à ce que Marc confirme', async () => {
+    await passer(g);
+    k.contenu.set(COPIE, { evenements: [importe(reunion)] });
+    for (const minutes of [5, 10]) await passer(k, plusTard(minutes));
+    expect((await lire()).map((e) => e.id)).toEqual(['g1', 'g3', 'os:1']);
+    expect(await attente()).toEqual({ vers: 'infomaniak', restants: [], total: 3, repris: 1 });
+    expect((await dans((tx) => manquants(tx, MAINTENANT))).n).toBe(0);
+    await passer(k, plusTard(15), siege, { confirme: true });
+    expect(await attente()).toBeNull();
+    expect((await lire()).map((e) => e.id)).toEqual(['g1']);
+    expect((await dans((tx) => manquants(tx, MAINTENANT))).n).toBe(2);
+  });
+
+  it('copie refaite sous une autre adresse : elle prend la suite', async () => {
+    await passer(g);
+    await passer(k, plusTard(5));
+    const [refaite, equipe] = ['/c/AB1/copie-2/', '/c/zoe/'];
+    const memes = { evenements: [reunion, occurrence, deLOs].map((e) => importe(e)) };
+    k.etat.agendas = [
+      ...k.etat.agendas.filter((a) => a.cle !== COPIE),
+      agendaFictif(refaite, { nom: 'Copie Google' }),
+      // Zoé est invitée aux mêmes rendez-vous : son agenda ne devient pas celui de Marc.
+      agendaFictif(equipe, { nom: 'Zoé', aMoi: false }),
+    ];
+    k.contenu.set(equipe, memes);
+    k.contenu.set(refaite, new DavError('Infomaniak 503', 503));
+    await passer(k, plusTard(10));
+    // En attendant, l'OS ne dit pas que tout va bien.
+    expect((await dans((tx) => manquants(tx, MAINTENANT))).n).toBe(3);
+    k.contenu.set(refaite, memes);
+    await passer(k, plusTard(15));
+    expect((await lire()).map((e) => e.id)).toEqual(['g1', 'g3', 'os:1']);
+    expect((await vus()).filter((a) => a.suivi).map((a) => a.nom)).toEqual([
+      'Mon agenda',
+      'Copie Google',
+    ]);
+    expect((await dans((tx) => manquants(tx, MAINTENANT))).n).toBe(0);
+  });
+
+  it('ancien agenda supprimé après la nouvelle copie : elle prend la suite aussi', async () => {
+    await passer(g);
+    await passer(k, plusTard(5));
+    const refaite = '/c/AB1/copie-2/';
+    k.contenu.set(refaite, { evenements: [reunion, occurrence, deLOs].map((e) => importe(e)) });
+    k.etat.agendas.push(agendaFictif(refaite, { nom: 'Copie Google 2' }));
+    await passer(k, plusTard(10));
+    // Les mêmes rendez-vous comptent déjà par l'autre : rien de plus à cocher.
+    expect((await vus()).filter((a) => a.suivi).map((a) => a.nom)).not.toContain('Copie Google 2');
+    k.etat.agendas = k.etat.agendas.filter((a) => a.cle !== COPIE);
+    await passer(k, plusTard(15));
+    expect((await lire()).map((e) => e.id)).toEqual(['g1', 'g3', 'os:1']);
+  });
+
+  it('retour à Google : un agenda déjà lu autrefois est à relire avant de finir', async () => {
+    await passer(g);
+    await passer(k, plusTard(5));
+    g.contenu.set('moi@exemple.example', new GoogleError('Google 503', 503));
+    await passer(g, plusTard(10));
+    expect(await attente(siege, 'google')).toMatchObject({ vers: 'google', restants: ['Marc'] });
+  });
+
+  it('mandat : l’agenda qui porte les rendez-vous est à cocher, Google sert en attendant', async () => {
     await passer(g, MAINTENANT, mandat);
-    k.contenu.set(PRINCIPAL, { evenements: [importe(reunion)] });
     await passer(k, plusTard(5), mandat);
-    expect((await vus(mandat)).filter((a) => a.suivi).map((a) => a.nom)).toEqual(['Mon agenda']);
-    expect((await lire(mandat)).map((e) => e.id)).toEqual(['g1']);
     expect(k.demandes.map((d) => d.agenda)).toEqual([PRINCIPAL]);
+    expect((await lire(mandat)).map((e) => e.id)).toEqual(['g1', 'g3', 'os:1']);
+    expect(await attente(mandat)).toMatchObject({ total: 3, repris: 0 });
+    await cocher(COPIE, true);
+    await passer(k, plusTard(10), mandat);
+    expect(await attente(mandat)).toBeNull();
+    expect((await lire(mandat)).map((e) => e.id)).toEqual(['g1', 'g3', 'os:1']);
+    expect((await vus(mandat)).filter((a) => a.suivi).map((a) => a.nom)).toEqual([
+      'Mon agenda',
+      'Copie Google',
+    ]);
   });
 });

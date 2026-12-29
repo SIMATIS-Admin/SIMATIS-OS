@@ -1,5 +1,6 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
+import { alias, type PgColumn } from 'drizzle-orm/pg-core';
+import { connexions } from '../connexions/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
@@ -66,60 +67,174 @@ export async function reprendre(tx: Tx, avant: Agenda[]): Promise<Reprise> {
   return (e) => restants.get(parHeures(e))?.shift();
 }
 
-// Après un relevé complet : l'agenda qui porte les rendez-vous qui comptaient compte à son tour, puis
-// ceux de l'ancien fournisseur se retirent.
+// Passé depuis plus longtemps, un rendez-vous n'a plus de compte rendu à attendre.
+const UN_MOIS = 30 * 86_400_000;
+const [nouveau, ancien, compte, celuiDuCompte] = [
+  alias(agendaEvenements, 'nouveau'),
+  alias(agendaEvenements, 'ancien'),
+  alias(agendaEvenements, 'compte'),
+  alias(agendas, 'celui_du_compte'),
+];
+// Le même rendez-vous, dans un agenda coché qui existe toujours.
+const compteDeja = (tx: Tx, eventId: PgColumn) =>
+  exists(
+    tx
+      .select({ un: sql`1` })
+      .from(compte)
+      .innerJoin(celuiDuCompte, eq(celuiDuCompte.id, compte.agendaId))
+      .where(
+        and(
+          eq(compte.instanceId, currentInstance),
+          eq(compte.eventId, eventId),
+          eq(celuiDuCompte.suivi, true),
+          isNull(celuiDuCompte.supprimeLe),
+        ),
+      ),
+  );
+
+// Un agenda à Marc qui porte les rendez-vous d'un agenda coché disparu compte à sa place. Seulement
+// à sa première lecture, ou quand l'autre disparaît : ensuite, le choix de Marc reste.
+export async function prendreLaSuite(
+  tx: Tx,
+  fournisseur: Fournisseur,
+  { premiers, disparus }: { premiers: string[]; disparus: string[] },
+  maintenant: Date,
+): Promise<void> {
+  if (premiers.length === 0 && disparus.length === 0) return;
+  const parti = alias(agendas, 'parti');
+  await tx
+    .update(agendas)
+    .set({ suivi: true })
+    .where(
+      and(
+        vivants(fournisseur),
+        eq(agendas.suivi, false),
+        eq(agendas.sorte, 'moi'),
+        inArray(
+          agendas.id,
+          tx
+            .select({ id: nouveau.agendaId })
+            .from(nouveau)
+            .innerJoin(ancien, eq(ancien.eventId, nouveau.eventId))
+            .innerJoin(parti, eq(parti.id, ancien.agendaId))
+            .where(
+              and(
+                eq(nouveau.instanceId, currentInstance),
+                eq(ancien.instanceId, currentInstance),
+                eq(parti.suivi, true),
+                isNotNull(parti.supprimeLe),
+                isNull(nouveau.supprimeLe),
+                gt(nouveau.fin, new Date(maintenant.getTime() - UN_MOIS)),
+                or(inArray(nouveau.agendaId, premiers), inArray(ancien.agendaId, disparus)),
+                not(compteDeja(tx, nouveau.eventId)),
+              ),
+            ),
+        ),
+      ),
+    );
+}
+
+export type Passage = {
+  vers: Fournisseur;
+  // Les agendas cochés du nouveau fournisseur qui n'ont jamais pu être lus.
+  restants: string[];
+  // Les rendez-vous à venir de l'ancien, et combien le nouveau en a.
+  total: number;
+  repris: number;
+};
+
+// Tant que les agendas des deux fournisseurs sont là, l'ancien sert encore.
+export async function passageEnCours(tx: Tx, maintenant: Date): Promise<Passage | null> {
+  const [c] = await tx
+    .select({ fournisseur: connexions.fournisseur })
+    .from(connexions)
+    .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
+  return c
+    ? passageVers(tx, c.fournisseur === 'infomaniak-agenda' ? 'infomaniak' : 'google', maintenant)
+    : null;
+}
+
+export async function passageVers(
+  tx: Tx,
+  vers: Fournisseur,
+  maintenant: Date,
+): Promise<Passage | null> {
+  const avant = await anciens(tx, vers);
+  if (avant.length === 0) return null;
+  const restants = await tx
+    .select({ nom: agendas.nom, nomChoisi: agendas.nomChoisi })
+    .from(agendas)
+    .where(and(vivants(vers), eq(agendas.suivi, true), isNull(agendas.releveLe)))
+    .orderBy(asc(agendas.nom));
+  const chezLui = alias(agendas, 'chez_lui');
+  const lignes = await tx
+    .selectDistinct({
+      eventId: ancien.eventId,
+      repris: sql<boolean>`exists (${tx
+        .select({ un: sql`1` })
+        .from(nouveau)
+        .innerJoin(chezLui, eq(chezLui.id, nouveau.agendaId))
+        .where(
+          and(
+            eq(nouveau.instanceId, currentInstance),
+            eq(nouveau.eventId, ancien.eventId),
+            eq(chezLui.fournisseur, vers),
+            isNull(chezLui.supprimeLe),
+          ),
+        )})`,
+    })
+    .from(ancien)
+    .where(
+      and(
+        eq(ancien.instanceId, currentInstance),
+        inArray(
+          ancien.agendaId,
+          avant.filter((a) => a.suivi).map((a) => a.id),
+        ),
+        isNull(ancien.supprimeLe),
+        gt(ancien.fin, maintenant),
+        sql`${ancien.maReponse} is distinct from 'non'`,
+      ),
+    );
+  return {
+    vers,
+    restants: restants.map((a) => a.nomChoisi ?? a.nom),
+    total: lignes.length,
+    repris: lignes.filter((l) => l.repris).length,
+  };
+}
+
+// Un nouvel agenda presque vide est plus souvent une copie pas encore faite qu'un choix.
+export const peutFinir = (p: Passage, confirme: boolean): boolean =>
+  p.restants.length === 0 && (confirme || p.repris * 2 >= p.total);
+
+// Les agendas de l'ancien fournisseur se retirent ; ceux qui portent la suite comptent à leur tour.
 export async function terminer(
   tx: Tx,
   fournisseur: Fournisseur,
   avant: Agenda[],
   maintenant: Date,
 ): Promise<void> {
-  if (avant.length === 0) return;
-  const suivis = avant.filter((a) => a.suivi).map((a) => a.id);
-  if (suivis.length > 0) {
-    const [nouveau, ancien] = [
-      alias(agendaEvenements, 'nouveau'),
-      alias(agendaEvenements, 'ancien'),
-    ];
-    await tx
-      .update(agendas)
-      .set({ suivi: true })
-      .where(
-        and(
-          vivants(fournisseur),
-          eq(agendas.suivi, false),
-          inArray(
-            agendas.id,
-            tx
-              .select({ id: nouveau.agendaId })
-              .from(nouveau)
-              .innerJoin(ancien, eq(ancien.eventId, nouveau.eventId))
-              .where(
-                and(
-                  eq(nouveau.instanceId, currentInstance),
-                  eq(ancien.instanceId, currentInstance),
-                  isNull(nouveau.supprimeLe),
-                  isNull(ancien.supprimeLe),
-                  inArray(ancien.agendaId, suivis),
-                ),
-              ),
-          ),
-        ),
-      );
-  }
   await tx
     .update(agendas)
     .set({ supprimeLe: maintenant })
     .where(vivants(autre(fournisseur)));
+  await prendreLaSuite(
+    tx,
+    fournisseur,
+    { premiers: [], disparus: avant.map((a) => a.id) },
+    maintenant,
+  );
 }
 
-// Les rendez-vous à venir de l'ancien fournisseur que le nouveau n'a jamais donnés.
+// Les rendez-vous à venir de l'ancien fournisseur qui ne comptent plus nulle part. Un rendez-vous
+// supprimé depuis, dans un agenda qui compte, ne manque pas.
 export async function manquants(
   tx: Tx,
   maintenant: Date,
-): Promise<{ n: number; premiers: { titre: string; debut: Date }[] }> {
-  const [actuel] = await tx
-    .select({ fournisseur: agendas.fournisseur })
+): Promise<{ de: Fournisseur; n: number; premiers: { titre: string; debut: Date }[] }> {
+  const vivantsIci = await tx
+    .selectDistinct({ fournisseur: agendas.fournisseur })
     .from(agendas)
     .where(
       and(
@@ -127,40 +242,26 @@ export async function manquants(
         inArray(agendas.fournisseur, ['google', 'infomaniak']),
         isNull(agendas.supprimeLe),
       ),
-    )
-    .limit(1);
-  if (actuel?.fournisseur !== 'infomaniak') return { n: 0, premiers: [] };
-  const [e, ailleurs, sien] = [
-    agendaEvenements,
-    alias(agendaEvenements, 'ailleurs'),
-    alias(agendas, 'sien'),
-  ];
+    );
+  const de = vivantsIci.some((a) => a.fournisseur === 'google') ? 'infomaniak' : 'google';
+  // Aucun, ou les deux : pas de passage terminé.
+  if (vivantsIci.length !== 1) return { de, n: 0, premiers: [] };
   const lignes = await tx
-    .selectDistinctOn([e.debut, e.eventId], { titre: e.titre, debut: e.debut })
-    .from(e)
-    .innerJoin(agendas, eq(agendas.id, e.agendaId))
+    .selectDistinctOn([ancien.debut, ancien.eventId], { titre: ancien.titre, debut: ancien.debut })
+    .from(ancien)
+    .innerJoin(agendas, eq(agendas.id, ancien.agendaId))
     .where(
       and(
-        eq(e.instanceId, currentInstance),
-        eq(agendas.fournisseur, 'google'),
+        eq(ancien.instanceId, currentInstance),
+        eq(agendas.fournisseur, de),
         isNotNull(agendas.supprimeLe),
         eq(agendas.suivi, true),
-        isNull(e.supprimeLe),
-        gt(e.fin, maintenant),
-        sql`${e.maReponse} is distinct from 'non'`,
-        sql`not exists (${tx
-          .select({ un: sql`1` })
-          .from(ailleurs)
-          .innerJoin(sien, eq(sien.id, ailleurs.agendaId))
-          .where(
-            and(
-              eq(ailleurs.instanceId, currentInstance),
-              eq(ailleurs.eventId, e.eventId),
-              ne(sien.fournisseur, 'google'),
-            ),
-          )})`,
+        isNull(ancien.supprimeLe),
+        gt(ancien.fin, maintenant),
+        sql`${ancien.maReponse} is distinct from 'non'`,
+        not(compteDeja(tx, ancien.eventId)),
       ),
     )
-    .orderBy(asc(e.debut), asc(e.eventId));
-  return { n: lignes.length, premiers: lignes.slice(0, 5) };
+    .orderBy(asc(ancien.debut), asc(ancien.eventId));
+  return { de, n: lignes.length, premiers: lignes.slice(0, 5) };
 }

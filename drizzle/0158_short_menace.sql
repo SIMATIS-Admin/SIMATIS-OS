@@ -87,4 +87,6 @@ CREATE UNIQUE INDEX "agenda_objets_cle_idx" ON "agenda_objets" USING btree ("age
 CREATE UNIQUE INDEX "agendas_cle_idx" ON "agendas" USING btree ("instance_id","fournisseur","cle");--> statement-breakpoint
 CREATE POLICY "agenda_evenements_instance_isolation" ON "agenda_evenements" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "agenda_objets_instance_isolation" ON "agenda_objets" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "agendas_instance_isolation" ON "agendas" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);
+CREATE POLICY "agendas_instance_isolation" ON "agendas" AS PERMISSIVE FOR ALL TO public USING (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid) WITH CHECK (instance_id = nullif(current_setting('app.instance_id', true), '')::uuid);--> statement-breakpoint
+-- Rien n'est encore copié : le premier relevé est à faire tout de suite.
+UPDATE "connexions" SET "derniere_synchro" = NULL, "derniere_tentative" = NULL, "derniere_erreur" = NULL WHERE "kind" = 'agenda';

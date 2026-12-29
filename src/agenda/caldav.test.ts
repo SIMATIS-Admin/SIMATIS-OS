@@ -192,6 +192,38 @@ describe('Agendas d’Infomaniak', () => {
       expect(boucle.appels.length).toBeLessThan(10);
     });
 
+    it('un événement que le serveur ne rend pas est redemandé au relevé suivant', async () => {
+      const objet = (href: string, props: string) =>
+        `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+      const version = '<d:getetag>"1"</d:getetag>';
+      const liste = (jeton: string) =>
+        reponse(
+          multistatus(
+            `${objet('/c/un.ics', version)}${objet('/c/deux.ics', version)}<d:sync-token>${jeton}</d:sync-token>`,
+          ),
+        );
+      const contenu = objet('/c/un.ics', `${version}<c:calendar-data>X</c:calendar-data>`);
+      const manque = (statut: string) =>
+        reponse(
+          multistatus(
+            `${contenu}<d:response><d:href>/c/deux.ics</d:href><d:status>HTTP/1.1 ${statut}</d:status></d:response>`,
+          ),
+        );
+      const { s } = seul(
+        'https://agenda.example/',
+        liste('t2'),
+        manque('503 Service Unavailable'),
+        liste('t2'),
+        manque('404 Not Found'),
+      );
+      const depuis = { repere: 't1', connus: new Map<string, string>() };
+      expect(await s.lire('/c/', depuis, PERIODE)).toMatchObject({ repere: 't1', retires: [] });
+      expect(await s.lire('/c/', depuis, PERIODE)).toMatchObject({
+        repere: 't2',
+        retires: ['/c/deux.ics'],
+      });
+    });
+
     it('une réponse abîmée est une panne, pas un agenda vide', async () => {
       for (const corps of ['<html><body>Maintenance</body></html>', '<d:multistatus', ''])
         await expect(seul('https://agenda.example/', reponse(corps)).s.agendas()).rejects.toThrow(

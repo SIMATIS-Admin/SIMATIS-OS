@@ -91,11 +91,71 @@ describe('Paramètres > Connexions > Agenda', () => {
     expect(screen.getByLabelText<HTMLInputElement>(/Marc/).checked).toBe(true);
   });
 
-  it('un agenda illisible le dit à côté de son nom', async () => {
-    liste.push(agenda('ancien', { nom: 'Ancien', suivi: true, erreur: 'Not Found' }));
+  it('un agenda pas relu dit pourquoi, à côté de son nom', async () => {
+    liste.push(
+      agenda('ancien', { nom: 'Ancien', suivi: true, erreur: 'Google ne répond pas (503).' }),
+    );
     montrer();
     const ligne = (await screen.findByLabelText(/Ancien/)).closest('li')!;
-    expect(within(ligne).getByText(/illisible, à décocher s’il n’existe plus/)).toBeTruthy();
+    expect(within(ligne).getByText(/pas relu : Google ne répond pas \(503\)\./)).toBeTruthy();
+  });
+
+  it('passage retenu par un agenda : lequel, et quoi faire', async () => {
+    etat = { passage: { vers: 'infomaniak', restants: ['Équipe'], total: 4, repris: 4 } };
+    montrer({
+      fournisseur: 'infomaniak-agenda',
+      derniereErreur: 'Le changement d’agenda n’est pas fini.',
+    });
+    expect(
+      await screen.findByText(
+        /Vos rendez-vous viennent encore de Google Agenda : « Équipe » n’a pas encore pu être lu chez Infomaniak\. S’il ne sert plus, décochez-le\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /quand même/ })).toBeNull();
+    expect(screen.queryByText(/Le changement d’agenda n’est pas fini/)).toBeNull();
+    // Un accès refusé, lui, se dit toujours.
+    cleanup();
+    montrer({
+      fournisseur: 'infomaniak-agenda',
+      etat: 'erreur',
+      derniereErreur: 'Infomaniak refuse.',
+    });
+    expect(await screen.findByText(/Dernière lecture : Infomaniak refuse\./)).toBeTruthy();
+  });
+
+  it('copie presque vide : explique, et ne passe que si Marc confirme', async () => {
+    etat = { passage: { vers: 'infomaniak', restants: [], total: 40, repris: 3 } };
+    montrer({ fournisseur: 'infomaniak-agenda' });
+    expect(
+      await screen.findByText(
+        /Vos rendez-vous viennent encore de Google Agenda : Infomaniak n’a que 3 de vos 40 rendez-vous à venir\. Cochez l’agenda qui les porte, ou recopiez-les\./,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Passer quand même à Infomaniak' }));
+    await waitFor(() => expect(trouver('POST', '/api/i/pilote/agendas/passage')).toBeTruthy());
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+  });
+
+  it('copie sans aucun rendez-vous : la phrase reste juste', async () => {
+    etat = { passage: { vers: 'google', restants: [], total: 1, repris: 0 } };
+    montrer();
+    expect(
+      await screen.findByText(
+        /viennent encore d’Infomaniak : Google Agenda n’a pas votre rendez-vous à venir\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Passer quand même à Google Agenda' })).toBeTruthy();
+  });
+
+  it('retour à Google : dit ce qui n’est que chez Infomaniak', async () => {
+    const premiers = [{ titre: 'Point fictif', debut: '2027-01-12T09:00:00Z' }];
+    etat = { manquants: { de: 'infomaniak', n: 1, premiers } };
+    montrer();
+    expect(
+      await screen.findByText(
+        /Un rendez-vous à venir d’Infomaniak n’est pas dans Google Agenda : Point fictif \(mardi 12 janvier\)\. Ajoutez-le/,
+      ),
+    ).toBeTruthy();
   });
 
   it('dit de quand date la lecture, et relit à la demande', async () => {
@@ -159,7 +219,7 @@ describe('Paramètres > Connexions > Agenda', () => {
 
   it('dit quels rendez-vous à venir manquent chez Infomaniak', async () => {
     const premiers = [{ titre: 'Point fictif', debut: '2027-01-12T09:00:00Z' }];
-    etat = { manquants: { n: 1, premiers } };
+    etat = { manquants: { de: 'google', n: 1, premiers } };
     montrer({ fournisseur: 'infomaniak-agenda' });
     expect(
       await screen.findByText(
@@ -167,7 +227,7 @@ describe('Paramètres > Connexions > Agenda', () => {
       ),
     ).toBeTruthy();
     cleanup();
-    etat = { manquants: { n: 7, premiers } };
+    etat = { manquants: { de: 'google', n: 7, premiers } };
     montrer({ fournisseur: 'infomaniak-agenda' });
     expect(await screen.findByText(/^7 rendez-vous à venir .* janvier\)… Recopiez/)).toBeTruthy();
   });

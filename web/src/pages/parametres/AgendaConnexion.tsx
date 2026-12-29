@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   ajouterAgendaGoogle,
   brancherAgendaInfomaniak,
+  confirmerPassageAgenda,
   fetchAgendas,
   revenirAgendaGoogle,
   saveReglages,
@@ -10,6 +11,7 @@ import {
   type AgendaOs,
   type AgendasReponse,
   type ConnexionInfo,
+  type FournisseurAgenda,
 } from '../../api.js';
 import { Tip } from '../widgets.js';
 import { depuis, Echec, messageDe, Verrou } from './communs.js';
@@ -19,6 +21,13 @@ const DROITS: Record<AgendaOs['droits'], string> = {
   lecture: 'lecture',
   occupe: 'heures prises seulement',
 };
+
+const NOMS: Record<FournisseurAgenda, { nom: string; de: string; chez: string }> = {
+  google: { nom: 'Google Agenda', de: 'de Google Agenda', chez: 'dans Google Agenda' },
+  infomaniak: { nom: 'Infomaniak', de: 'd’Infomaniak', chez: 'chez Infomaniak' },
+};
+const autre = (f: FournisseurAgenda): FournisseurAgenda =>
+  f === 'google' ? 'infomaniak' : 'google';
 
 const jourCourt = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', {
@@ -181,6 +190,54 @@ function ChangerDeFournisseur({
   );
 }
 
+// L'ancien agenda sert encore : dit pourquoi, et comment en sortir.
+function PassageEnAttente({
+  passage: { vers, restants, total, repris },
+  occupe,
+  onConfirmer,
+}: {
+  passage: NonNullable<AgendasReponse['passage']>;
+  occupe: boolean;
+  onConfirmer: () => void;
+}) {
+  const { nom, chez } = NOMS[vers];
+  const debut = `Vos rendez-vous viennent encore ${NOMS[autre(vers)].de} : `;
+  if (restants.length > 0) {
+    const pluriel = restants.length > 1;
+    return (
+      <div className="alert amber">
+        <div>
+          {debut}
+          {restants.map((n) => `« ${n} »`).join(', ')}{' '}
+          {pluriel ? 'n’ont pas encore pu être lus' : 'n’a pas encore pu être lu'} {chez}.{' '}
+          {pluriel ? 'S’ils ne servent plus, décochez-les.' : 'S’il ne sert plus, décochez-le.'}
+        </div>
+      </div>
+    );
+  }
+  const avoir =
+    total === 1
+      ? 'n’a pas votre rendez-vous à venir'
+      : repris === 0
+        ? `n’a aucun de vos ${total} rendez-vous à venir`
+        : `n’a que ${repris} de vos ${total} rendez-vous à venir`;
+  return (
+    <div className="alert amber">
+      <div className="stack" style={{ gap: 8 }}>
+        <span>
+          {debut}
+          {nom} {avoir}. Cochez l’agenda qui les porte, ou recopiez-les.
+        </span>
+        <div>
+          <button className="btn sm" disabled={occupe} onClick={onConfirmer}>
+            Passer quand même à {nom}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AgendaConnexion({
   slug,
   c,
@@ -231,7 +288,13 @@ export function AgendaConnexion({
       setIdentifiant('');
     });
   const agendas = lus?.agendas ?? [];
-  const { n: absents, premiers } = lus?.manquants ?? { n: 0, premiers: [] };
+  const { de, n: absents, premiers } = lus?.manquants ?? { de: 'google', n: 0, premiers: [] };
+  const passage = lus?.passage;
+  const confirmer = () =>
+    void faire(async () => {
+      setLus(await confirmerPassageAgenda(slug));
+      onChange();
+    });
   const probleme = c.derniereErreur ?? (lus && 'erreur' in lus ? lus.erreur : null);
   return (
     <div className="panel-b stack">
@@ -261,7 +324,7 @@ export function AgendaConnexion({
                       {a.principal ? ' (principal)' : ''}
                       <small className="muted">
                         {' · '}
-                        {a.erreur ? 'illisible, à décocher s’il n’existe plus' : DROITS[a.droits]}
+                        {a.erreur ? `pas relu : ${a.erreur}` : DROITS[a.droits]}
                       </small>
                     </span>
                   </label>
@@ -327,16 +390,24 @@ export function AgendaConnexion({
         </button>
       </div>
       {error && <Echec>{error}</Echec>}
-      {probleme && probleme !== error && <Echec>Dernière lecture : {probleme}</Echec>}
+      {/* Le changement en attente est déjà expliqué plus bas ; un accès refusé, non. */}
+      {probleme && probleme !== error && !(passage && c.etat === 'ok') && (
+        <Echec>Dernière lecture : {probleme}</Echec>
+      )}
+      {passage && <PassageEnAttente passage={passage} occupe={occupe} onConfirmer={confirmer} />}
       {absents > 0 && (
         <div className="alert amber">
           <div>
             {absents > 1
-              ? `${absents} rendez-vous à venir de Google Agenda ne sont pas chez Infomaniak`
-              : 'Un rendez-vous à venir de Google Agenda n’est pas chez Infomaniak'}{' '}
+              ? `${absents} rendez-vous à venir ${NOMS[de].de} ne sont pas ${NOMS[autre(de)].chez}`
+              : `Un rendez-vous à venir ${NOMS[de].de} n’est pas ${NOMS[autre(de)].chez}`}{' '}
             : {premiers.map((r) => `${r.titre || 'sans titre'} (${jourCourt(r.debut)})`).join(', ')}
-            {absents > premiers.length ? '…' : '.'} Recopiez votre agenda chez Infomaniak, ou
-            revenez à Google Agenda.
+            {absents > premiers.length ? '…' : '.'}{' '}
+            {de === 'google'
+              ? 'Recopiez votre agenda chez Infomaniak, ou revenez à Google Agenda.'
+              : absents > 1
+                ? 'Ajoutez-les dans Google Agenda.'
+                : 'Ajoutez-le dans Google Agenda.'}
           </div>
         </div>
       )}
