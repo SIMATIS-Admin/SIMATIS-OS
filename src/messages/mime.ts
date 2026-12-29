@@ -58,7 +58,18 @@ export const nettoyerExtrait = (extrait: string) =>
 const estPiece = (p: Partie) => !!p.nom || (p.type.startsWith('image/') && p.cid !== null);
 
 // Une pièce peut être un mail transféré, qui a ses propres parties : on n'y descend pas.
-export const piecesDe = (p: Partie): Partie[] => (estPiece(p) ? [p] : p.parties.flatMap(piecesDe));
+const parmi = (p: Partie, garde: (p: Partie) => boolean): Partie[] =>
+  garde(p) ? [p] : p.parties.flatMap((enfant) => parmi(enfant, garde));
+
+const AGENDA = /^(text\/calendar|application\/ics)$/i;
+export const estInvitation = ({ type, nom }: Pick<Partie, 'type' | 'nom'>) =>
+  AGENDA.test(type) || /\.ics$/i.test(nom);
+// Outlook glisse l'invitation parmi les versions du texte, sans lui donner de nom. Gmail l'y met
+// aussi, mais la joint en plus.
+export function piecesDe(mail: Partie): Partie[] {
+  const pieces = parmi(mail, estPiece);
+  return pieces.some(estInvitation) ? pieces : parmi(mail, (p) => estPiece(p) || estInvitation(p));
+}
 
 // Bien des messageries donnent un Content-ID à toutes leurs pièces, PDF compris : seule compte
 // l'image que le texte cite.
@@ -73,7 +84,7 @@ function placee({ type, cid }: Partie, html: string | null): boolean {
 export const piecesLues = (mail: Partie, html: string | null): PieceLue[] =>
   piecesDe(mail).map((p) => ({
     cle: p.cle,
-    nom: p.nom || 'image',
+    nom: p.nom || (estInvitation(p) ? 'invitation.ics' : 'image'),
     type: p.type,
     taille: p.taille,
     cid: placee(p, html) ? p.cid : null,
