@@ -5,16 +5,22 @@ import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
+import { boiteDe } from '../messages/boite.js';
+import { nomExpediteur } from '../messages/expediteur.js';
 import { mailBoites } from '../messages/schema.js';
 import { canWriteReal } from '../propositions/service.js';
 import { connexionAgenda, ouvrirSelon, type AccesAgenda } from './acces.js';
+import { ranger } from './copie.js';
 import { ecrivainIcs, type Depot } from './ecriture.js';
+import { pendantEcriture } from './ecritures.js';
 import { agendaObjets, agendas, type Agenda } from './schema.js';
 import {
   GesteImpossible,
   ModifieAilleurs,
   type AgendaOuvert,
   type EcrivainAgenda,
+  type Personne,
+  type SaisieEvenement,
 } from './types.js';
 
 export type EcrireDeps = AccesAgenda & { db: Executor; realWrites: boolean };
@@ -82,6 +88,13 @@ function depotDansLOs(db: Executor, instance: Instance, agenda: Agenda): Depot {
   };
 }
 
+export async function organisateurDe(tx: Tx): Promise<Personne | null> {
+  const boite = await boiteDe(tx);
+  if (boite) return { adresse: boite.adresse, nom: await nomExpediteur(tx, boite.adresse) };
+  const [adresse] = await mesAdresses(tx);
+  return adresse ? { adresse, nom: null } : null;
+}
+
 // De quoi écrire dans cet agenda, si c'est permis.
 export async function ouvrirEcrivain(
   { db, realWrites, ...acces }: EcrireDeps,
@@ -95,4 +108,30 @@ export async function ouvrirEcrivain(
   const c = await withInstance(db, instance.id, connexionAgenda);
   if (!c) throw new GesteImpossible('Aucun agenda n’est branché. Voyez Paramètres > Connexions.');
   return (acces.ouvrir ?? ouvrirSelon(acces))(instance, c);
+}
+
+// Un rendez-vous de l'OS, dans l'agenda de Marc et dans la copie, sans attendre le prochain relevé.
+export async function poserRdv(
+  tx: Tx,
+  instance: Instance,
+  deps: Omit<EcrireDeps, 'db'>,
+  { idOs, saisie }: { idOs: string; saisie: SaisieEvenement },
+): Promise<void> {
+  const agenda = await agendaPrincipal(tx);
+  if (!agenda) throw new GesteImpossible('Aucun agenda n’a encore été lu.');
+  const ecrivain = await ouvrirEcrivain({ ...deps, db: tx }, instance, agenda);
+  const organisateur = saisie.invites.length > 0 ? await organisateurDe(tx) : null;
+  await pendantEcriture(agenda.id, async () => {
+    const { lecture } = await ecrivain.creer(agenda.cle, saisie, {
+      id: randomUUID(),
+      idOs,
+      organisateur,
+    });
+    if (lecture === 'relire') return;
+    await ranger(tx, agenda, lecture, {
+      moi: await mesAdresses(tx),
+      maintenant: new Date(),
+      reprise: () => undefined,
+    });
+  });
 }

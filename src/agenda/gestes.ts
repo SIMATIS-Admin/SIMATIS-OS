@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { ajouterLien, verifierCible, type CibleRdv } from '../conversion/liens-rdv.js';
 import { contactsParEmails } from '../crm/emails.js';
 import { contacts, opportunites, rendezVous } from '../crm/schema.js';
@@ -9,8 +9,6 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
 import { salutation } from '../mail/gabarit.js';
-import { boiteDe } from '../messages/boite.js';
-import { nomExpediteur } from '../messages/expediteur.js';
 import { creerLots, type Lots } from '../messages/lots.js';
 import {
   ajouterPiece,
@@ -26,7 +24,13 @@ import { canWriteReal } from '../propositions/service.js';
 import { agendaAJour } from './acces.js';
 import { periodeDe, ranger, suivreRdvOs } from './copie.js';
 import { pendantEcriture } from './ecritures.js';
-import { agendaPrincipal, mesAdresses, ouvrirEcrivain, type EcrireDeps } from './ecrivain.js';
+import {
+  agendaPrincipal,
+  mesAdresses,
+  organisateurDe,
+  ouvrirEcrivain,
+  type EcrireDeps,
+} from './ecrivain.js';
 import { mailDe, type Changement, type Horaire } from './prevenir.js';
 import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 import {
@@ -310,16 +314,12 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
         liens,
         [...qui.values()].map((c) => c.id),
       );
-      const boite = await boiteDe(tx);
       return {
         agenda: dansLOs ? await agendaDansLOs(tx) : voulu,
         dansLOs,
         client,
         invites: nommer(saisie.invites, qui),
-        organisateur: boite && {
-          adresse: boite.adresse,
-          nom: await nomExpediteur(tx, boite.adresse),
-        },
+        organisateur: await organisateurDe(tx),
       };
     });
     const { agenda, client, invites } = p;
@@ -577,8 +577,11 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
       return dans(instance, async (tx) => {
         const deja = geste.mail ? await lireRedaction(tx, geste.mail) : null;
         if (deja) return deja;
-        const [boite, mail] = [await boiteDe(tx), await creerRedaction(tx, { mode: 'nouveau' })];
-        if (!boite || !mail)
+        const [moi, mail] = [
+          await organisateurDe(tx),
+          await creerRedaction(tx, { mode: 'nouveau' }),
+        ];
+        if (!moi || !mail)
           throw new GesteImpossible(
             'Aucune boîte mail n’est branchée. Voyez Paramètres > Connexions.',
           );
@@ -588,7 +591,6 @@ export function creerGestes({ db, realWrites, lots = creerLots<Geste>(), ...acce
           a.length === 1 ? salutation(qui?.nom ?? a[0]!.nom, qui?.prenom) : 'Bonjour,';
         await modifierRedaction(tx, mail.id, { a, ...mailDe(changement, bonjour) });
         const methode = changement.apres ? 'REQUEST' : 'CANCEL';
-        const moi = { adresse: boite.adresse, nom: await nomExpediteur(tx, boite.adresse) };
         await ajouterPiece(tx, mail.id, {
           nom: 'invitation.ics',
           type: `text/calendar; charset=utf-8; method=${methode}`,

@@ -14,6 +14,7 @@ import {
   rdvEntreprises,
   rendezVous,
 } from '../crm/schema.js';
+import { creerRendezVousOs } from '../conversion/rdv.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
@@ -331,6 +332,32 @@ describe('Gestes sur l’agenda', () => {
     const d = await deplacer(eventId, a(6));
     expect(f.fichiers.size).toBe(1);
     expect(await lignes()).toMatchObject([{ id: d.id, eventId, debut: dans(6) }]);
+  });
+
+  it('créé ailleurs dans l’OS (visio, Inbox) : dans l’agenda Infomaniak aussitôt', async () => {
+    const nouveau = (realWrites = true) =>
+      creerRendezVousOs(
+        t.app.db,
+        siege,
+        {
+          titre: 'Point visio',
+          debut: DEBUT.toISOString(),
+          dureeMinutes: 45,
+          invites: [LEA.adresse],
+        },
+        { realWrites, ...acces() },
+      );
+    const r = await nouveau();
+    expect(r.google).toBe('ok');
+    expect(await lignes()).toMatchObject([
+      { eventId: r.id, agenda: 'Marc', titre: 'Point visio', invites: [{ adresse: LEA.adresse }] },
+    ]);
+    expect((await nouveau(false)).google).toBe('simulation');
+    f.source.creer = () => Promise.reject(new GoogleError('Panne', 503));
+    expect((await nouveau()).google).toBe('erreur');
+    expect(await lignes()).toHaveLength(1);
+    // Le rendez-vous, lui, n'est jamais perdu.
+    expect(await tx((x) => x.$count(rendezVous))).toBe(3);
   });
 
   describe('prévenir', () => {

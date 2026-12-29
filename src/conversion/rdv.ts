@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agendaAJour, type AccesAgenda } from '../agenda/acces.js';
+import { poserRdv } from '../agenda/ecrivain.js';
 import { agendasEnPanne, lireEvenements } from '../agenda/lecture.js';
+import { raisonDe } from '../agenda/panne.js';
 import { zoned } from '../connecteurs/google/creneaux.js';
 import {
   creerEvenement,
@@ -166,7 +168,7 @@ export async function creerRendezVousOs(
   db: Executor,
   instance: Instance,
   saisie: z.infer<typeof rdvOsSchema>,
-  deps?: ConnexionDeps & GoogleOptions,
+  deps?: ConnexionDeps & GoogleOptions & Pick<AccesAgenda, 'ouvrir'>,
 ): Promise<{ id: string; google: CopieAgenda }> {
   const { id, google } = await withInstance(db, instance.id, (tx) =>
     creerRendezVousDansTx(tx, instance, saisie, deps),
@@ -180,7 +182,7 @@ export async function creerRendezVousDansTx(
   tx: Tx,
   instance: Instance,
   saisie: z.infer<typeof rdvOsSchema>,
-  deps?: ConnexionDeps & GoogleOptions,
+  deps?: ConnexionDeps & GoogleOptions & Pick<AccesAgenda, 'ouvrir'>,
 ): Promise<{ id: string; ligneId: string; google: CopieAgenda; lienVisio: string | null }> {
   const debut = new Date(saisie.debut);
   const fin = new Date(debut.getTime() + saisie.dureeMinutes * 60_000);
@@ -193,8 +195,6 @@ export async function creerRendezVousDansTx(
     .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
   const branche =
     !!deps &&
-    // L'agenda de Marc est ailleurs : une copie chez Google ne serait vue par personne.
-    connexion?.fournisseur !== 'infomaniak-agenda' &&
     !!secrets.GOOGLE_REFRESH_TOKEN &&
     scopeAccorde(secrets.GOOGLE_SCOPE, CALENDAR_EVENTS_SCOPE);
   const [ligne] = await tx
@@ -223,6 +223,34 @@ export async function creerRendezVousDansTx(
     google,
     lienVisio,
   });
+  if (deps && connexion?.fournisseur === 'infomaniak-agenda') {
+    if (!canWriteReal(instance, deps.realWrites)) return resultat('simulation');
+    try {
+      await poserRdv(tx, instance, deps, {
+        idOs: eventId,
+        saisie: {
+          titre: saisie.titre,
+          description: null,
+          lieu: saisie.lieu || null,
+          debut: debut.toISOString(),
+          fin: fin.toISOString(),
+          journee: false,
+          repetition: null,
+          invites: invites.map((adresse) => ({ adresse, nom: null })),
+          rappelMin: null,
+          occupe: true,
+          lienVisio: null,
+        },
+      });
+      return resultat('ok');
+    } catch (error) {
+      await logEvent(tx, {
+        acteur: 'os',
+        action: `Rendez-vous non copié dans l’agenda : ${raisonDe(error)}`,
+      });
+      return resultat('erreur');
+    }
+  }
   if (!branche || !deps) return resultat('indisponible');
   const ctx: SyncCtx = {
     instance,
