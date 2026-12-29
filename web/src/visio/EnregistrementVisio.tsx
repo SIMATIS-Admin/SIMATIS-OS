@@ -115,7 +115,7 @@ function Rattacher({
 
   if (!ouvert) {
     return (
-      <div className="row">
+      <div className="fi-note-actions">
         <button className="btn" onClick={() => setOuvert(true)}>
           Rattacher à un autre rendez-vous
         </button>
@@ -150,7 +150,7 @@ function Rattacher({
               ))}
             </select>
           </label>
-          <div className="row">
+          <div className="fi-note-actions">
             <button
               className="btn primary"
               disabled={!choix || busy}
@@ -186,7 +186,7 @@ function Rattacher({
               onChange={(e) => setDebut(e.target.value)}
             />
           </label>
-          <div className="row">
+          <div className="fi-note-actions">
             <button
               className="btn primary"
               disabled={!titre.trim() || !debut || busy}
@@ -382,7 +382,7 @@ export function EnregistrementVisio({
               onChange={(e) => setEdition({ ...edition, transcript: e.target.value })}
             />
           </label>
-          <div className="row">
+          <div className="fi-note-actions">
             <button className="btn primary" onClick={enregistrer}>
               Enregistrer les modifications
             </button>
@@ -424,7 +424,7 @@ export function EnregistrementVisio({
                 ) : crFait ? (
                   <span role="status">Compte rendu enregistré dans le rendez-vous.</span>
                 ) : (
-                  <div className="row">
+                  <div className="fi-note-actions">
                     <button className="btn go" onClick={utiliserCommeCompteRendu}>
                       Enregistrer comme compte rendu
                     </button>
@@ -450,7 +450,7 @@ export function EnregistrementVisio({
                 (transcriptFait ? (
                   <span role="status">Transcript enregistré dans le rendez-vous.</span>
                 ) : (
-                  <div className="row">
+                  <div className="fi-note-actions">
                     <button
                       className="btn go"
                       disabled={
@@ -466,7 +466,7 @@ export function EnregistrementVisio({
                 ))}
             </>
           )}
-          <div className="row">
+          <div className="fi-note-actions">
             {session.statut === 'transcrit' && (
               <button
                 className="btn"

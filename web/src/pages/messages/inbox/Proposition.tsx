@@ -3,6 +3,7 @@ import { decider as deciderProposition, type PropositionItem } from '../../../ap
 import { htmlSur } from '../../../html.js';
 import { enTete, quandLong } from '../textes.js';
 import { Champ } from './CompteRendu.js';
+import { CompteRenduRendu } from './CompteRenduRendu.js';
 import { Pied, Principal, useDecision, useEnvoi } from './Pied.js';
 import { pourQuand } from './regles.js';
 
@@ -41,9 +42,9 @@ function decision(type: string): [valider: string, ecarter: string, suite: strin
   if (type.startsWith('partenaire.'))
     return ['Envoyer au partenaire', 'Écarter', 'Le partenaire reçoit ce contenu tel quel.'];
   return [
-    'Enregistrer en brouillon',
+    'Ajouter au second cerveau',
     'Écarter',
-    'Vous relirez cette note dans le second cerveau avant qu’elle compte.',
+    'Elle y arrive en brouillon : vous la relirez là-bas avant qu’elle compte.',
   ];
 }
 
@@ -163,7 +164,7 @@ export function Proposition({ p }: { p: PropositionItem }) {
       )}
       {p.type === 'note.second_cerveau' && (
         <>
-          <p className="inbox-entier">{str(c.texte)}</p>
+          <CompteRenduRendu texte={str(c.texte)} />
           <Faits l={[['Destination', str(c.destination)]]} />
         </>
       )}

@@ -888,6 +888,17 @@ export async function proposerNote(
   { eventId, titre, texte, accorde, deClaude = false }: NoteCompteRendu,
 ): Promise<void> {
   const [enAttente] = await tx.select().from(propositions).where(noteQuiAttend(eventId)).limit(1);
+  // La personne du rendez-vous : l'Inbox dit de qui parle la note.
+  const [avec] = await tx
+    .select({ contactId: activites.contactId })
+    .from(activites)
+    .where(
+      and(
+        eq(activites.instanceId, currentInstance),
+        eq(activites.source, 'rdv'),
+        eq(activites.sourceId, eventId),
+      ),
+    );
   const attendre = deClaude && !accorde && (await niveauAction(tx, 'cerveau')) === 'L3';
   // The compte rendu is saved whatever the autonomy says about the second brain.
   const note =
@@ -900,6 +911,7 @@ export async function proposerNote(
         texte: texte.slice(0, NOTE_MAX),
         origine: 'Compte rendu de rendez-vous',
         rdv: eventId,
+        contactId: avec?.contactId ?? null,
       },
       ...(attendre ? { niveau: 'L2' as const } : {}),
     }).catch((error: unknown) => {

@@ -289,7 +289,7 @@ function CompteRendu({
               />
               <span>Envoyer aussi vers le second cerveau (via {deBoite})</span>
             </label>
-            <div className="row">
+            <div className="fi-note-actions">
               <button
                 className="btn primary"
                 disabled={busy || !texte.trim()}
@@ -306,11 +306,7 @@ function CompteRendu({
           </>
         ) : (
           <>
-            {garde.nonRelu && (
-              <p className="small muted">
-                <Icon name="spark" /> Rédigé par Claude, non relu
-              </p>
-            )}
+            {garde.nonRelu && <p className="small muted">Rédigé par Claude, non relu</p>}
             <CompteRenduRendu texte={garde.texte} />
             {garde.nonRelu && (
               <div>
@@ -480,12 +476,7 @@ export function FicheRdv({ slug, id }: { slug: string; id: string }) {
             </section>
           )}
           <div hidden={rubrique === 'preparation'}>
-            <CompteRendu
-              slug={slug}
-              rdv={rdv}
-              onDone={relire}
-              onMessage={setMessage}
-            />
+            <CompteRendu slug={slug} rdv={rdv} onDone={relire} onMessage={setMessage} />
             {rdv.transcript && (
               <section className="panel" aria-label="Transcript du rendez-vous">
                 <div className="panel-h">

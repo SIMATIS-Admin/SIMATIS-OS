@@ -149,7 +149,9 @@ describe('Le compte rendu d’une visio se range tout seul', () => {
     ]);
     expect(await entrees(v.session, v.eventId)).toEqual([]);
     // Le second cerveau attend toujours son accord.
-    expect(await notes(`Visio ${v.n}`)).toMatchObject([{ statut: 'proposee' }]);
+    expect(await notes(`Visio ${v.n}`)).toMatchObject([
+      { statut: 'proposee', contenu: { contactId: v.contact } },
+    ]);
     expect((await fiche(v.eventId)).compteRendu).toMatchObject({ nonRelu: true });
   });
 
