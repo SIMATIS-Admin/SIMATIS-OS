@@ -50,11 +50,14 @@ export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   adresse: 'moi@exemple.example',
   copies: 120,
   nonCopies: 0,
+  sansOriginal: null,
+  seulIci: 0,
   total: 120,
   releveLe: new Date().toISOString(),
   erreur: null,
   aReconnecter: false,
   classement: { possible: true, raison: null, enAttente: 0 },
+  bascule: null,
   ...plus,
 });
 export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => ({

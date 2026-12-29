@@ -14,6 +14,7 @@ import { startPlanification } from './routines/planification.js';
 import { startRelevePartenaires } from './partenaires/releve.js';
 import { startPartagePlan } from './plan-action/partage-minuterie.js';
 import { startEnvois } from './messages/envoi.js';
+import { startOriginaux } from './messages/originaux.js';
 import { startCopieMails, technique } from './messages/passage.js';
 import { startReports } from './messages/reporter.js';
 import { ouvrirBoite } from './messages/routes.js';
@@ -60,6 +61,7 @@ const app = buildApp({
   visioNomHote: config.visioNomHote,
   cockpitPrenom: config.cockpitPrenom,
   secretsDir: config.secretsDir,
+  mailsDir: config.mailsDir,
   sitePlan:
     config.site && config.sitePlanToken
       ? { url: config.site.url, token: config.sitePlanToken }
@@ -98,6 +100,7 @@ let stopScheduler = () => {};
 let stopPlanification = () => {};
 let stopPassagesLinkedin = () => {};
 let stopCopieMails = () => {};
+let stopOriginaux = () => {};
 let stopEnvois = () => Promise.resolve();
 let stopReports = () => Promise.resolve();
 let stopReleveSite = () => {};
@@ -135,21 +138,29 @@ try {
     },
     onError: (err, slug) => app.log.warn({ err, slug }, 'linkedin pass failed'),
   });
+  const ouvrir = ouvrirBoite(db, config.secretsDir, { mailsDir: config.mailsDir });
   stopCopieMails = startCopieMails(db, {
-    ouvrir: ouvrirBoite(db, config.secretsDir),
+    ouvrir,
     onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail copy pass failed'),
   });
   stopEnvois = startEnvois(db, {
     secretsDir: config.secretsDir,
     realWrites: config.realWrites,
-    ouvrir: ouvrirBoite(db, config.secretsDir),
+    ouvrir,
     onError: (err) => app.log.warn({ probleme: technique(err) }, 'mail sending pass failed'),
   });
   stopReports = startReports(db, {
     realWrites: config.realWrites,
-    ouvrir: ouvrirBoite(db, config.secretsDir),
+    ouvrir,
     onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail filing pass failed'),
   });
+  if (config.mailsDir) {
+    stopOriginaux = startOriginaux(db, {
+      dossier: config.mailsDir,
+      ouvrir,
+      onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail originals pass failed'),
+    });
+  }
   if (config.relaisUrl) {
     stopRelevePartenaires = startRelevePartenaires(db, {
       url: config.relaisUrl,
@@ -228,6 +239,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopPlanification();
     stopPassagesLinkedin();
     stopCopieMails();
+    stopOriginaux();
     const envoisFinis = Promise.all([stopEnvois(), stopReports()]);
     stopReleveSite();
     stopPartagePlan();

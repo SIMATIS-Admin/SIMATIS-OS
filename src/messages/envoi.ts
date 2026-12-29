@@ -134,6 +134,8 @@ async function rassembler(tx: Tx, r: Redaction) {
     pieces,
     images: placees.filter((p) => r.citation.includes(`cid:${p.cid}`)),
     threadId: fil?.cle,
+    // Les mails d'origine n'ont pas encore leur clé chez Infomaniak.
+    enBascule: boite.basculeAt !== null,
   };
 }
 
@@ -143,7 +145,7 @@ async function composerRedaction(
   source: () => Promise<SourceMail>,
   maintenant: Date,
 ): Promise<MailBrut> {
-  const { de, signature, pieces, images, threadId } = recu;
+  const { de, signature, pieces, images, threadId, enBascule } = recu;
   // Ce qui vient d'un mail transféré ou cité se relit chez le fournisseur, message par message.
   const distantes = [...pieces, ...images].flatMap(({ cle, cleMessage }) =>
     cle && cleMessage ? [{ cle, cleMessage }] : [],
@@ -156,6 +158,11 @@ async function composerRedaction(
   }
   const relu = (p: { cle: string | null; cleMessage: string | null }) =>
     octets.get(`${p.cleMessage} ${p.cle}`);
+  if (enBascule && distantes.some((d) => !relu(d)))
+    throw new EnvoiRefuse(
+      'Vos mails sont en train de passer chez Infomaniak : celui-ci partira juste après.',
+      'reessayer',
+    );
   const mail: AComposer = {
     de,
     a: r.a,

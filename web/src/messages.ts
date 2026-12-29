@@ -143,6 +143,13 @@ export type ColonneMails = {
   brouillons: number;
   libelles: LibelleMail[];
 };
+// Le passage de la copie, de Gmail à Infomaniak. null : rien à en dire.
+export type EtatBascule =
+  | null
+  | { etat: 'possible' }
+  | { etat: 'autre_adresse'; adresse: string }
+  | { etat: 'en_cours'; vus: number }
+  | { etat: 'finie'; retrouves: number; gardes: number; ranges: number; le: string };
 export type EtatBoite =
   | { etat: 'indisponible'; raison: 'espace' | 'connexion' }
   | { etat: 'a_copier'; adresse: string | null }
@@ -151,6 +158,10 @@ export type EtatBoite =
       adresse: string;
       copies: number;
       nonCopies: number;
+      // Mails dont les pièces ne sont pas encore gardées dans l'OS ; null : il ne les garde pas.
+      sansOriginal: number | null;
+      // Mails restés chez Gmail au moment de la bascule.
+      seulIci: number;
       total: number;
       releveLe: string | null;
       erreur: string | null;
@@ -158,6 +169,7 @@ export type EtatBoite =
       // Archiver, jeter, libeller. `raison` : pourquoi non, ou pourquoi pas encore chez le
       // fournisseur ; `enAttente` : les mails qu'il n'a pas encore reçus.
       classement: { possible: boolean; raison: string | null; enAttente: number };
+      bascule: EtatBascule;
     };
 export type BoiteCopiee = Extract<EtatBoite, { copies: number }>;
 
@@ -166,6 +178,13 @@ const mails = (slug: string, suite = '') => `/api/i/${encodeURIComponent(slug)}/
 export const fetchEtatBoite = (slug: string) => request<EtatBoite>(mails(slug, '/etat'));
 export const copierBoite = (slug: string) =>
   request<EtatBoite>(mails(slug, '/boite'), { method: 'POST' });
+// `quandMeme` : même si les nouveaux mails n'arrivent pas encore chez Infomaniak.
+export const basculerBoite = (slug: string, quandMeme: boolean) =>
+  request<EtatBoite>(mails(slug, '/bascule'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ quandMeme }),
+  });
 // Relève la boîte tout de suite, sans attendre le passage de la minute.
 export const actualiserBoite = (slug: string) =>
   request<EtatBoite>(mails(slug, '/actualiser'), { method: 'POST' });
@@ -230,6 +249,15 @@ export const modifierLibelle = (slug: string, id: string, l: Partial<ReglagesLib
 export const supprimerLibelle = (slug: string, id: string) =>
   request<object>(libelle(slug, id), { method: 'DELETE' });
 export const fetchFiltres = (slug: string) => request<FiltreMail[]>(mails(slug, '/filtres'));
+// D'après les libellés que les mails portent déjà.
+export type FiltrePropose = {
+  de: string;
+  libelle: { id: string; nom: string };
+  horsBoite: boolean;
+  mails: number;
+};
+export const fetchFiltresProposes = (slug: string) =>
+  request<FiltrePropose[]>(mails(slug, '/filtres/proposes'));
 // Combien de conversations déjà reçues répondent à ce critère.
 export const essayerFiltre = (slug: string, f: Pick<NouveauFiltreMail, 'de' | 'objet'>) =>
   request<{ conversations: number }>(mails(slug, '/filtres/essai'), envoi('POST', f));
@@ -239,6 +267,9 @@ export const creerFiltre = (slug: string, f: NouveauFiltreMail) =>
 export const supprimerFiltre = (slug: string, id: string) =>
   request<object>(mails(slug, `/filtres/${encodeURIComponent(id)}`), { method: 'DELETE' });
 
+// La conversation d'un fil, tel que le reste de l'OS le connaît.
+export const fetchFilMail = (slug: string, cle: string) =>
+  request<{ id: string }>(mails(slug, `/fil?cle=${encodeURIComponent(cle)}`));
 const conversation = (slug: string, id: string) =>
   mails(slug, `/conversations/${encodeURIComponent(id)}`);
 export const fetchConversation = (slug: string, id: string) =>

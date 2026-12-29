@@ -1,8 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Icon } from '../../icons.js';
 import { Modal } from '../Overlay.js';
 import { Annonce } from './Annonce.js';
-import type { BoiteCopiee, FiltreMails, VueMails } from '../../messages.js';
+import { Bandeaux, Parametres } from './Bandeaux.js';
+import type { FiltreMails, VueMails } from '../../messages.js';
 import { raccourcis } from './GestesMail.js';
 import { Raccourcis } from './Raccourcis.js';
 import { useGestes } from './useGestes.js';
@@ -10,12 +10,11 @@ import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
 import { Lecture } from './Lecture.js';
 import { Liste, Silhouettes } from './Liste.js';
 import { adresseMails } from './onglets.js';
-import { nombre, pluriel, quandLong } from './textes.js';
 import { estCopiee } from './copie.js';
 import { Fenetre } from './redaction/Fenetre.js';
 import { useEnvois } from './redaction/useEnvois.js';
 import { Filtre } from './Filtres.js';
-import { Libelles } from './Libelles.js';
+import { Libelles, type DepartLibelles } from './Libelles.js';
 import { Signatures } from './Signatures.js';
 import type { Boite } from './useBoite.js';
 import { usePages } from './usePages.js';
@@ -33,24 +32,9 @@ type Props = {
 
 type Reglage =
   | { ecran: 'signatures' }
-  | { ecran: 'libelles'; nouveau: boolean }
+  | { ecran: 'libelles'; depart?: DepartLibelles }
   // Pour cette adresse, s'il y en a une.
   | { ecran: 'filtre'; de: string };
-
-const CLE_CLASSER = 'simatis.mails.classer-dans-gmail';
-function dejaVu(): boolean {
-  try {
-    return localStorage.getItem(CLE_CLASSER) !== null;
-  } catch {
-    return true;
-  }
-}
-
-const Parametres = ({ slug }: { slug: string }) => (
-  <a className="btn" href={`#/${slug}/parametres`}>
-    Ouvrir les paramètres
-  </a>
-);
 
 export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const { etat, colonne } = boite;
@@ -99,7 +83,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
     return etat.raison === 'connexion' ? (
       <div className="messages-vide">
         <h2>Aucune boîte n’est branchée sur cet espace</h2>
-        <p>Connectez votre compte Google pour lire vos mails ici.</p>
+        <p>Branchez-la dans les paramètres pour lire vos mails ici.</p>
         <Parametres slug={slug} />
       </div>
     ) : (
@@ -132,7 +116,12 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         onFermer={fermer}
         onEcrire={() => void envois.nouveau()}
         onSignatures={() => setReglage({ ecran: 'signatures' })}
-        onLibelles={possible ? (nouveau) => setReglage({ ecran: 'libelles', nouveau }) : undefined}
+        onLibelles={
+          possible
+            ? (nouveau) =>
+                setReglage({ ecran: 'libelles', depart: nouveau ? 'nouveau' : undefined })
+            : undefined
+        }
       />
       {colonneOuverte && (
         <button
@@ -158,7 +147,12 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         ouverte={conversation}
         bandeaux={
           <>
-            <Bandeaux slug={slug} etat={etat} />
+            <Bandeaux
+              slug={slug}
+              etat={etat}
+              basculer={boite.basculer}
+              onFiltres={() => setReglage({ ecran: 'libelles', depart: 'filtres' })}
+            />
             {pont}
           </>
         }
@@ -212,7 +206,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           <Libelles
             slug={slug}
             libelles={libelles}
-            nouveau={reglage.nouveau}
+            depart={reglage.depart}
             onChange={boite.actualiser}
             onFiltrer={() => setReglage({ ecran: 'filtre', de: '' })}
           />
@@ -282,88 +276,5 @@ function ACopier({ adresse, copier }: { adresse: string | null; copier: Boite['c
         </p>
       )}
     </div>
-  );
-}
-
-const Bandeau = ({
-  genre = '',
-  icone = 'info',
-  titre,
-  children,
-  action,
-}: {
-  genre?: string;
-  icone?: string;
-  titre?: string;
-  children: ReactNode;
-  action?: ReactNode;
-}) => (
-  <div className={`mails-bandeau ${genre}`}>
-    <Icon name={icone} />
-    <div>
-      {titre && <b>{titre}</b>}
-      <p>{children}</p>
-    </div>
-    {action}
-  </div>
-);
-
-function Bandeaux({ slug, etat }: { slug: string; etat: BoiteCopiee }) {
-  const [vu, setVu] = useState(dejaVu);
-  const compris = () => {
-    try {
-      localStorage.setItem(CLE_CLASSER, 'vu');
-    } catch {
-      // Fenêtre privée : le rappel reviendra à la prochaine visite.
-    }
-    setVu(true);
-  };
-  const panne = etat.erreur !== null || etat.aReconnecter;
-  const { possible, raison, enAttente } = etat.classement;
-  return (
-    <>
-      {!possible && !vu && (
-        <Bandeau
-          action={
-            <button type="button" className="btn sm" onClick={compris}>
-              Compris
-            </button>
-          }
-        >
-          Vous écrivez, répondez et mettez en attente d’ici. Archiver, supprimer et classer arrivent
-          avec Infomaniak : en attendant, cela se fait dans Gmail.
-        </Bandeau>
-      )}
-      {possible && raison && <Bandeau>{raison}</Bandeau>}
-      {possible && !raison && enAttente > 0 && !panne && (
-        <Bandeau>
-          {pluriel(enAttente, 'mail classé', 'mails classés')} ici{' '}
-          {enAttente > 1 ? 'ne le sont' : 'ne l’est'} pas encore dans votre boîte. L’OS réessaie
-          tout seul.
-        </Bandeau>
-      )}
-      {panne && (
-        <Bandeau
-          genre="attention"
-          icone="alerte"
-          titre={(etat.erreur ?? 'Aucune boîte n’est branchée sur cet espace').replace(/\.$/, '')}
-          action={etat.aReconnecter && <Parametres slug={slug} />}
-        >
-          {etat.copies === 0
-            ? 'L’OS réessaie tout seul.'
-            : `Vous lisez la copie de l’OS${etat.releveLe ? `, à jour ${quandLong(etat.releveLe).replace(/^(\d)/, 'le $1')}` : ''}.`}
-        </Bandeau>
-      )}
-      {!panne && etat.etat === 'copie' && etat.copies < etat.total && (
-        <Bandeau
-          titre={`Première copie de votre boîte : ${nombre(etat.copies)} mail${etat.copies > 1 ? 's' : ''} sur ${nombre(etat.total)}`}
-          action={
-            <progress value={etat.copies} max={etat.total} aria-label="Avancement de la copie" />
-          }
-        >
-          Les plus récents arrivent d’abord. Vous pouvez déjà lire.
-        </Bandeau>
-      )}
-    </>
   );
 }

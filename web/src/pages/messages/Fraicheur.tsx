@@ -57,6 +57,13 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
                 {pluriel(etat.nonCopies, 'mail non copié', 'mails non copiés')}. L’OS réessaie seul.
               </>
             )}
+            {etat.sansOriginal !== null && etat.sansOriginal > 0 && (
+              <>
+                <br />
+                {pluriel(etat.sansOriginal, 'mail reste', 'mails restent')} à garder en entier,
+                pièces jointes comprises.
+              </>
+            )}
           </p>
         }
         entrees={[{ titre: 'Arrêter et effacer la copie', agir: () => setEffacer(true) }]}
@@ -71,12 +78,22 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
       >
         <Icon name="refresh" />
       </button>
-      {effacer && <Effacer boite={boite} onClose={() => setEffacer(false)} />}
+      {effacer && (
+        <Effacer seulIci={etat.seulIci} boite={boite} onClose={() => setEffacer(false)} />
+      )}
     </div>
   );
 }
 
-function Effacer({ boite, onClose }: { boite: Boite; onClose: () => void }) {
+function Effacer({
+  seulIci,
+  boite,
+  onClose,
+}: {
+  seulIci: number;
+  boite: Boite;
+  onClose: () => void;
+}) {
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState('');
   const confirmer = async () => {
@@ -97,6 +114,14 @@ function Effacer({ boite, onClose }: { boite: Boite; onClose: () => void }) {
   return (
     <Modal title="Effacer la copie ?" onClose={onClose}>
       <p>La copie sera effacée de l’OS. Vos mails restent dans votre boîte.</p>
+      {seulIci > 0 && (
+        <p>
+          <b>
+            {pluriel(seulIci, 'mail n’est pas', 'mails ne sont pas')} chez Infomaniak : l’OS n’en
+            gardera rien.
+          </b>
+        </p>
+      )}
       {refus && (
         <p role="alert" className="mails-erreur">
           {refus}

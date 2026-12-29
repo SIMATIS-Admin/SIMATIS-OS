@@ -14,6 +14,7 @@ describe('loadConfig', () => {
       port: 3000,
       logLevel: 'info',
       secretsDir: './secrets/instances',
+      mailsDir: null,
       realWrites: false,
       visioNomHote: 'Simatis',
       cockpitPrenom: 'Marc',
@@ -144,6 +145,7 @@ describe('loadConfig', () => {
       LOG_LEVEL: 'debug',
       APP_DB_ROLE: 'app_test',
       SECRETS_DIR: '/app/secrets/instances',
+      MAILS_DIR: '/mails',
       REAL_WRITES: 'on',
     });
     expect(config).toMatchObject({
@@ -152,6 +154,7 @@ describe('loadConfig', () => {
       logLevel: 'debug',
       appDbRole: 'app_test',
       secretsDir: '/app/secrets/instances',
+      mailsDir: '/mails',
       realWrites: true,
       visioNomHote: 'Simatis',
       cockpitPrenom: 'Marc',

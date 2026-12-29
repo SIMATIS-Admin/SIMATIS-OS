@@ -3,10 +3,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { connexions } from '../connexions/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
+import { rangerMessages, recalculer } from '../messages/copie.js';
+import { boiteDe, creerBoite } from '../messages/passage.js';
 import { actualiserLinkedin } from './linkedin.js';
 import {
   demanderLectureLinkedin,
@@ -105,13 +108,38 @@ describe('LinkedIn : lecture du libellé', () => {
     expect(rows).toEqual([{ titre: 'Message LinkedIn de Paul Fictif', origine: 'linkedin' }]);
   });
 
-  it('refuses a mailbox that is not Gmail and an instance that is not the pilot’s own', async () => {
-    await expect(lireLinkedin(t.app.db, sansGmail, dir, { fetch })).rejects.toBeInstanceOf(
-      LinkedinIndisponible,
+  it('refuses Infomaniak without a copy and an instance that is not the pilot’s own', async () => {
+    await expect(lireLinkedin(t.app.db, sansGmail, dir, { fetch })).rejects.toThrow(
+      new LinkedinIndisponible('Copiez d’abord votre boîte dans Messages.'),
     );
     await expect(lireLinkedin(t.app.db, mandat, dir, { fetch })).rejects.toBeInstanceOf(
       LinkedinIndisponible,
     );
+  });
+
+  it('lit la copie de l’OS dès qu’elle est à jour, chez Google comme chez Infomaniak', async () => {
+    const lus = urls.length;
+    for (const instance of [propre, sansGmail]) {
+      const fournisseur = instance === propre ? 'gmail' : 'infomaniak';
+      await creerBoite(t.app.db, instance, 'moi@exemple.example', fournisseur);
+      await withInstance(t.app.db, instance.id, async (tx) => {
+        const boite = (await boiteDe(tx))!;
+        const mail = messageFictif('g1', {
+          recuLe: new Date(Date.now() - 3_600_000),
+          de: { nom: 'LinkedIn', adresse: 'messaging-digest-noreply@linkedin.com' },
+          objet: 'Paul Fictif vous a envoyé un message',
+        });
+        await recalculer(tx, boite, await rangerMessages(tx, boite, [mail], new Date()));
+      });
+    }
+    await t.owner.pool.query('update mail_boites set copie_finie_at = now(), releve_at = now()');
+    // Déjà déposée sous cette clé quand elle venait de Gmail : elle ne revient pas.
+    expect(await lireLinkedin(t.app.db, propre, dir, { fetch })).toEqual({ lues: 1, nouveaux: 0 });
+    expect(await lireLinkedin(t.app.db, sansGmail, dir, { fetch })).toEqual({
+      lues: 1,
+      nouveaux: 1,
+    });
+    expect(urls).toHaveLength(lus);
   });
 });
 

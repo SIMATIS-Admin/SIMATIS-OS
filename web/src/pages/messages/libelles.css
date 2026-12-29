@@ -172,6 +172,30 @@
   height: 18px;
   accent-color: var(--teal);
 }
+.libelles-proposes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+.libelles-proposes legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.libelles-proposes .libelles-case span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.libelles-proposes .btn {
+  margin-top: 6px;
+}
 @media (max-width: 767px) {
   .libelles .input {
     font-size: 16px;

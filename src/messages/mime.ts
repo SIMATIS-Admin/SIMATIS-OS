@@ -26,6 +26,20 @@ export function decoderTexte(octets: Buffer, jeu: string | undefined): string {
   }
 }
 
+// Le contenu d'une partie, d'après l'encodage qu'elle annonce.
+export function decoder(octets: Buffer, encodage: string | undefined): Buffer {
+  const nom = encodage?.toLowerCase();
+  if (nom === 'base64') return Buffer.from(octets.toString('latin1'), 'base64');
+  if (nom !== 'quoted-printable') return octets;
+  return Buffer.from(
+    octets
+      .toString('latin1')
+      .replace(/=[ \t]*\r?\n/g, '')
+      .replace(/=([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))),
+    'latin1',
+  );
+}
+
 const echapper = (texte: string) =>
   texte.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 

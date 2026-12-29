@@ -46,8 +46,9 @@ export async function deposerSujet(
   tx: Tx,
   d: DepotSujet,
 ): Promise<{ statut: 'cree' | 'existant'; id: string }> {
-  // The link is opened by a click in the OS: only a web address, never javascript: or data:.
-  if (d.lien && !/^https?:\/\//i.test(d.lien)) {
+  // The link is opened by a click in the OS: a web address or a page of the OS, never javascript:
+  // or data:.
+  if (d.lien && !/^(https?:\/\/|#\/)/i.test(d.lien)) {
     throw new SujetInvalide('Lien invalide : une adresse web (http ou https) est attendue');
   }
   // Foreign keys alone would accept a contact or company of another instance.

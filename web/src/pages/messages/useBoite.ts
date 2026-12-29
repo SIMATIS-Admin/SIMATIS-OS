@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   actualiserBoite,
+  basculerBoite,
   copierBoite,
   effacerBoite,
   fetchColonneMails,
@@ -11,8 +12,9 @@ import {
 import { estCopiee, retenirCopie } from './copie.js';
 
 const MINUTE = 60_000;
-// Juste après la demande de copie, les premiers mails arrivent en quelques secondes.
-const PREMIERS_MAILS = 5_000;
+// Juste après la demande de copie, les premiers mails arrivent en quelques secondes ; un changement de
+// messagerie prend quelques minutes.
+const VITE = 5_000;
 
 export type Boite = {
   etat: EtatBoite | null;
@@ -22,6 +24,8 @@ export type Boite = {
   tour: number;
   actualiser: () => Promise<void>;
   copier: () => Promise<void>;
+  // Passe la copie de Gmail à Infomaniak.
+  basculer: (quandMeme: boolean) => Promise<void>;
   // Relève la boîte chez son fournisseur, puis relit la copie.
   relever: () => Promise<void>;
   effacer: () => Promise<void>;
@@ -55,6 +59,13 @@ export function useBoite(slug: string, actif: boolean): Boite {
     retenirCopie(slug, estCopiee(e));
     if (monte.current) setEtat(e);
   }, [slug]);
+  const basculer = useCallback(
+    async (quandMeme: boolean) => {
+      const e = await basculerBoite(slug, quandMeme);
+      if (monte.current) setEtat(e);
+    },
+    [slug],
+  );
   const relever = useCallback(async () => {
     await actualiserBoite(slug);
     await actualiser();
@@ -72,13 +83,14 @@ export function useBoite(slug: string, actif: boolean): Boite {
     };
   }, [actif, actualiser]);
 
-  const rapide = estCopiee(etat) && etat.copies === 0 && !etat.erreur;
+  const rapide =
+    estCopiee(etat) && (etat.copies === 0 || etat.bascule?.etat === 'en_cours') && !etat.erreur;
   useEffect(() => {
     if (!actif) return;
     const siVisible = () => {
       if (document.visibilityState === 'visible') void actualiser();
     };
-    const minuteur = window.setInterval(siVisible, rapide ? PREMIERS_MAILS : MINUTE);
+    const minuteur = window.setInterval(siVisible, rapide ? VITE : MINUTE);
     document.addEventListener('visibilitychange', siVisible);
     return () => {
       window.clearInterval(minuteur);
@@ -86,5 +98,5 @@ export function useBoite(slug: string, actif: boolean): Boite {
     };
   }, [actif, actualiser, rapide]);
 
-  return { etat, colonne, echec, tour, actualiser, copier, relever, effacer };
+  return { etat, colonne, echec, tour, actualiser, copier, basculer, relever, effacer };
 }
