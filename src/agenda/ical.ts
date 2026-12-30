@@ -930,6 +930,17 @@ export function retirerOccurrence(ics: string, occurrence: string, maintenant: D
   return finir(agenda);
 }
 
+// Google et Outlook ignorent CONFERENCE : sans le lieu ni les notes, l'invité n'a le lien que dans
+// le mail, pas dans son agenda.
+function montrerVisio(e: ICAL.Component) {
+  const lien = lienVisioDe(e);
+  if (!lien) return;
+  if (!texteDe(e, 'location')) poser(e, 'location', lien);
+  const notes = texteDe(e, 'description');
+  if (!notes?.includes(lien))
+    poser(e, 'description', [`Rejoindre la visio : ${lien}`, notes].filter(Boolean).join('\n\n'));
+}
+
 // Ce que reçoit un invité : l'événement (ou une seule de ses dates), sans ce qui ne regarde que Marc.
 export function invitation(
   ics: string,
@@ -970,6 +981,7 @@ export function invitation(
     }
     // À version égale, une messagerie garde la dernière envoyée.
     e.updatePropertyWithValue('dtstamp', maintenantUtc(maintenant));
+    montrerVisio(e);
     if (aRepondre) redemander(e);
   }
   agenda.updatePropertyWithValue('method', methode);
