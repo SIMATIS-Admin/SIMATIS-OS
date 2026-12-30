@@ -889,7 +889,7 @@ export function DevisEditeur({
                       void transmettreDevis(slug, id).then(
                         () =>
                           setMessage(
-                            'Envoi proposé : validez-le dans l’Inbox. Un brouillon Gmail avec le PDF sera créé et une relance programmée à J+10.',
+                            'Envoi proposé : validez-le dans l’Inbox. Un brouillon de mail avec le PDF sera créé et une relance programmée à J+10.',
                           ),
                         err,
                       )

@@ -213,6 +213,35 @@ describe('Gestes sur les mails', () => {
     });
   });
 
+  it('range dans un libellé : la conversation le porte, et quitte la boîte et l’attente', async () => {
+    await ranger(mail('1', 'devis', { libelles: ['Perso'], lu: true }));
+    await faire(['devis'], { geste: 'attente', jusqua: a(JOUR) });
+    const ids = await dans((tx) => tx.select().from(mailLibelles));
+    const id = (nom: string) => ids.find((l) => l.nom === nom)!.id;
+    const fait = await faire(['devis'], {
+      geste: 'libeller',
+      ajouter: [id('Clients')],
+      retirer: [id('Perso')],
+      horsBoite: true,
+    });
+    expect(await etats()).toEqual({ 1: '#Clients à pousser' });
+    expect((await vue('attente')).reste).toEqual([]);
+    await dans((tx) => remettre(tx, fait, a(5000)));
+    expect(await etats()).toEqual({ 1: 'boite #Perso à pousser' });
+    expect((await vue('attente')).reste).toEqual(['devis']);
+  });
+
+  it('laisse dans la boîte ce qu’on range dans un libellé disparu', async () => {
+    await ranger(mail('1', 'devis', { lu: true }));
+    await faire(['devis'], {
+      geste: 'libeller',
+      ajouter: [crypto.randomUUID()],
+      retirer: [],
+      horsBoite: true,
+    });
+    expect(await etats()).toEqual({ 1: 'boite' });
+  });
+
   it('annule exactement un lot, même quand ses mails n’étaient pas au même endroit', async () => {
     await ranger(
       mail('1', 'a', { libelles: ['Clients'], suivi: true }),

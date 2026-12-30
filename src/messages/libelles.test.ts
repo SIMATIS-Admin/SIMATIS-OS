@@ -20,6 +20,12 @@ describe('Libellés', () => {
     withInstance(t.app.db, siege.id, fn);
   const creer = (nom: string, fond: string | null = null) =>
     dans((tx) => creerLibelle(tx, { nom, fond }));
+  const affaireAvec = (entreprise: string) =>
+    fabrique(t).insere(siege, 'opportunites', 'titre, etape, entreprise_id', [
+      'Affaire fictive',
+      'qualification',
+      entreprise,
+    ]);
   const vus = async () => (await dans((tx) => colonne(tx))).libelles;
   const noms = async () => (await vus()).map((l) => l.nom);
   // Ce que rend la boîte Infomaniak : un libellé par dossier.
@@ -44,10 +50,18 @@ describe('Libellés', () => {
 
   it('crée un libellé, relié d’office à l’entreprise du même nom', async () => {
     const acme = await fabrique(t).entreprise(siege, 'Acmé');
+    await affaireAvec(acme);
     const { id } = await creer('  Clients /  Acme ', '#3f7cac');
     expect(await vus()).toMatchObject([
       { id, nom: 'Clients/Acme', fond: '#3f7cac', entreprise: { id: acme }, conversations: 0 },
     ]);
+  });
+
+  it('ne prend pas pour un client une entreprise sans affaire', async () => {
+    await fabrique(t).entreprise(siege, 'Caisse fictive');
+    await creer('Caisse fictive');
+    await relire('Caisse fictive', 'Clients/Caisse fictive');
+    expect((await vus()).map((l) => l.entreprise)).toEqual([null, null]);
   });
 
   it('refuse un nom vide, déjà pris, réservé, ou que la boîte ne saurait pas écrire', async () => {

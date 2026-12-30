@@ -226,6 +226,14 @@ function useCampagne(): ReponseCampagne | null {
   return reponse;
 }
 
+// L'entrée peut venir d'un autre espace, donc d'une autre boîte : son lien seul dit laquelle.
+const BOITES: Record<string, string> = {
+  'mail.google.com': 'Gmail',
+  'mail.infomaniak.com': 'Infomaniak',
+};
+const nomDeLaBoite = (lien: string | null) =>
+  BOITES[lien?.split('/')[2] ?? ''] ?? 'votre messagerie';
+
 export function ReponseMail() {
   const { s, occupe } = useDecision();
   const prete = s.reponsePreparee;
@@ -237,7 +245,8 @@ export function ReponseMail() {
   const fil = s.conversation && adresseMail(s.instance.slug, s.conversation);
   const campagne = useCampagne();
   const lien = lienWeb(s.lien);
-  const source = s.origine === 'messagerie' ? 'Répondre dans Gmail' : 'Ouvrir la source';
+  const source =
+    s.origine === 'messagerie' ? `Répondre dans ${nomDeLaBoite(lien)}` : 'Ouvrir la source';
 
   const prendre = async (ouvrir: string | null) => {
     setAlerte(null);
@@ -290,7 +299,11 @@ export function ReponseMail() {
     decision = (
       <>
         <Principal icone="copier" disabled={!texte.trim()} onClick={() => void prendre(lien)}>
-          {copie ? 'Réponse copiée' : lien ? 'Copier et ouvrir Gmail' : 'Copier la réponse'}
+          {copie
+            ? 'Réponse copiée'
+            : lien
+              ? `Copier et ouvrir ${nomDeLaBoite(lien)}`
+              : 'Copier la réponse'}
         </Principal>
         <DejaFait />
       </>
@@ -342,8 +355,8 @@ export function ReponseMail() {
             fil
               ? 'Elle se corrige dans vos mails'
               : brouillon
-                ? 'Elle se corrige dans Gmail'
-                : 'À coller dans Gmail'
+                ? `Elle se corrige dans ${nomDeLaBoite(brouillon)}`
+                : `À coller dans ${nomDeLaBoite(lien)}`
           }
           onChange={fil || brouillon ? undefined : ecrire}
         >

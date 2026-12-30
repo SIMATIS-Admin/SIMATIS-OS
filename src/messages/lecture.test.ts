@@ -89,6 +89,7 @@ describe('Lecture des mails', () => {
   });
   beforeEach(async () => {
     await t.owner.pool.query('delete from mail_boites');
+    await t.owner.pool.query('delete from opportunites');
     await t.owner.pool.query('delete from entreprises');
     source = new FausseBoite();
     await creerBoite(t.app.db, siege, MOI);
@@ -358,11 +359,16 @@ describe('Lecture des mails', () => {
   });
 
   it('relie d’office un libellé au nom exact d’une seule entreprise, à son arrivée', async () => {
-    const f = fabrique(t);
-    const acme = await f.entreprise(siege, 'Société Acmé');
-    await f.entreprise(siege, 'Homonyme');
-    await f.entreprise(siege, 'homonyme');
-    await f.entreprise(autre, 'Ailleurs');
+    const client = async (i: Instance, nom: string) => {
+      const id = await fabrique(t).entreprise(i, nom);
+      const affaire = ['Affaire fictive', 'qualification', id];
+      await fabrique(t).insere(i, 'opportunites', 'titre, etape, entreprise_id', affaire);
+      return id;
+    };
+    const acme = await client(siege, 'Société Acmé');
+    await client(siege, 'Homonyme');
+    await client(siege, 'homonyme');
+    await client(autre, 'Ailleurs');
     const libelles = [
       libelle('L1', 'Clients/société acme'),
       libelle('L2', 'Homonyme'),
@@ -384,7 +390,7 @@ describe('Lecture des mails', () => {
     // Délié à la main, ou entreprise créée plus tard : la copie ne revient pas dessus.
     const id = (await dans((tx) => colonne(tx, MAINTENANT))).libelles[1]!.id;
     await dans((tx) => modifierLibelle(tx, id, { entrepriseId: null }));
-    await f.entreprise(siege, 'Projets');
+    await client(siege, 'Projets');
     await ranger([], libelles);
     expect((await liens()).map(([, e]) => e)).toEqual([null, null, null, null]);
   });

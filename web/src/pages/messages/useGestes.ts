@@ -52,9 +52,14 @@ export function useGestes(slug: string, { actualiser }: Boite, couvrir: Pages['c
     [slug, actualiser],
   );
 
-  // `muet` : l'OS l'a fait de lui-même, le pilote n'a rien demandé.
+  // `muet` : l'OS l'a fait de lui-même, le pilote n'a rien demandé. `vers` : le libellé où il a rangé.
   const faire = useCallback(
-    async (lignes: LigneMail[], geste: GesteMail, muet = false): Promise<boolean> => {
+    async (
+      lignes: LigneMail[],
+      geste: GesteMail,
+      muet = false,
+      vers?: string,
+    ): Promise<boolean> => {
       const lots: string[] = [];
       let faits = 0;
       let refus: string | undefined;
@@ -80,7 +85,7 @@ export function useGestes(slug: string, { actualiser }: Boite, couvrir: Pages['c
       }
       void actualiser();
       if (!muet) {
-        const texte = faits > 0 ? dit(geste, faits, new Date()) : '';
+        const texte = faits > 0 ? dit(geste, faits, new Date(), vers) : '';
         // Une étoile se voit : elle laisse en place ce qui s'annule encore.
         if (texte || refus !== undefined)
           annoncer({

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FiltreMails, GesteMail, VueMails } from '../../messages.js';
 import { ligneMail } from './essais.js';
-import { actions, dansLaVue, dit, effet, gesteDe, quitte } from './gestesMails.js';
+import { actions, dansLaVue, dit, effet, gesteDe, gesteDuDepot, quitte } from './gestesMails.js';
 
 const MAINTENANT = new Date('2026-12-28T09:00:00Z');
 const DEMAIN = '2026-12-29T07:00:00.000Z';
 const HIER = '2026-12-27T07:00:00.000Z';
+const RANGER: GesteMail = { geste: 'libeller', ajouter: ['z'], retirer: [], horsBoite: true };
 const vue = (v: VueMails, filtre: FiltreMails = 'tous') => ({ vue: v, filtre, q: '' });
 const reste = (ligne: Parameters<typeof ligneMail>[1], geste: GesteMail, demande = vue('boite')) =>
   dansLaVue(effet(ligneMail('a', ligne), geste), demande, MAINTENANT);
@@ -30,6 +31,11 @@ describe('Gestes sur les mails', () => {
       'y',
       'z',
     ]);
+    expect(effet({ ...l, enBoite: true }, RANGER)).toMatchObject({
+      libelles: ['x', 'y', 'z'],
+      enBoite: false,
+      attente: null,
+    });
     expect(effet(l, { geste: 'attente', jusqua: DEMAIN }).attente).toBe(DEMAIN);
   });
 
@@ -89,6 +95,40 @@ describe('Gestes sur les mails', () => {
     expect(gesteDe('boite', true)).toEqual({ geste: 'boite' });
   });
 
+  it('un mail lâché se range là où on le lâche, et quitte l’endroit d’où il vient', () => {
+    const depot = (
+      vers: VueMails,
+      ici: VueMails | null = 'boite',
+      ...lignes: Parameters<typeof ligneMail>[1][]
+    ) =>
+      gesteDuDepot(
+        vers,
+        (lignes.length > 0 ? lignes : [{}]).map((l, i) => ligneMail(String(i), l)),
+        ici,
+        MAINTENANT,
+      );
+    expect(depot('l:z')).toEqual(RANGER);
+    // Depuis un autre libellé, il en change. Depuis une recherche, il garde les siens.
+    expect(depot('l:z', 'l:x')).toEqual({ ...RANGER, retirer: ['x'] });
+    expect(depot('l:z', null)).toEqual(RANGER);
+    expect(depot('corbeille')).toEqual({ geste: 'corbeille' });
+    expect(depot('spam')).toEqual({ geste: 'spam' });
+    expect(depot('tous')).toEqual({ geste: 'archiver' });
+    expect(depot('suivis')).toEqual({ geste: 'suivre' });
+    expect(depot('boite', 'l:x', { enBoite: false })).toEqual({ geste: 'boite' });
+    expect(depot('boite', 'tous', { enBoite: false }, {})).toEqual({ geste: 'boite' });
+    expect(depot('boite', 'corbeille', { corbeille: true })).toEqual({ geste: 'restaurer' });
+    expect(depot('boite', 'spam', { spam: true })).toEqual({ geste: 'pas_spam' });
+    // Rien à y faire : l'endroit n'accepte pas le mail.
+    expect(depot('boite')).toBeNull();
+    expect(depot('l:x', 'l:x')).toBeNull();
+    expect(depot('boite', 'l:x', {})).toBeNull();
+    expect(depot('suivis', 'boite', { suivi: true })).toBeNull();
+    expect(depot('tous', 'l:x', { enBoite: false })).toBeNull();
+    expect(depot('l:z', 'corbeille', { corbeille: true })).toBeNull();
+    for (const v of ['attente', 'envoyes', 'brouillons'] as const) expect(depot(v), v).toBeNull();
+  });
+
   it('dit ce qui vient d’être fait, au singulier et au pluriel', () => {
     const un = (g: GesteMail, n = 1) => dit(g, n, MAINTENANT);
     expect(un({ geste: 'archiver' })).toBe('Conversation archivée.');
@@ -105,6 +145,8 @@ describe('Gestes sur les mails', () => {
       'Conversation remise dans la boîte de réception.',
     );
     expect(un({ geste: 'libeller', ajouter: ['x'], retirer: [] })).toBe('Libellés changés.');
+    expect(dit(RANGER, 1, MAINTENANT, 'Banque')).toBe('Conversation rangée dans « Banque ».');
+    expect(dit(RANGER, 2, MAINTENANT, 'Banque')).toBe('2 conversations rangées dans « Banque ».');
     // L'étoile change sous les yeux : l'annoncer n'apprendrait rien.
     expect(un({ geste: 'suivre' })).toBe('');
   });
@@ -115,6 +157,7 @@ describe('Gestes sur les mails', () => {
     expect(quitte({ geste: 'attente', jusqua: null })).toBe(false);
     expect(quitte({ geste: 'lu' })).toBe(false);
     expect(quitte({ geste: 'libeller', ajouter: ['x'], retirer: [] })).toBe(false);
+    expect(quitte(RANGER)).toBe(true);
     expect(quitte({ geste: 'suivre' })).toBe(false);
   });
 });

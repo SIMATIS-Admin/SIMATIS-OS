@@ -38,7 +38,12 @@ const demandeSchema = z.object({ ids: z.array(z.uuid()).min(1).max(CONVERSATIONS
   z.discriminatedUnion('geste', [
     z.object({ geste: z.enum(SIMPLES) }),
     z
-      .object({ geste: z.literal('libeller'), ajouter: libelles, retirer: libelles })
+      .object({
+        geste: z.literal('libeller'),
+        ajouter: libelles,
+        retirer: libelles,
+        horsBoite: z.boolean().default(false),
+      })
       .refine((d) => d.ajouter.length + d.retirer.length > 0),
     z.object({
       geste: z.literal('attente'),

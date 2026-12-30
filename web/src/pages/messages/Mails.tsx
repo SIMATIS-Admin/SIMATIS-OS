@@ -6,6 +6,7 @@ import { Bandeaux, Parametres } from './Bandeaux.js';
 import type { FiltreMails, VueMails } from '../../messages.js';
 import { raccourcis } from './GestesMail.js';
 import { Raccourcis } from './Raccourcis.js';
+import type { Glisse } from './glisser.js';
 import { useGestes } from './useGestes.js';
 import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
 import { Lecture } from './Lecture.js';
@@ -47,6 +48,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
     setFiltre('tous');
   }
   const [colonneOuverte, setColonneOuverte] = useState(false);
+  const [glisse, setGlisse] = useState<Glisse | null>(null);
   const boutonColonne = useRef<HTMLButtonElement>(null);
   const demande = { ...liste, filtre };
   const copiee = estCopiee(etat);
@@ -116,6 +118,8 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         vue={liste.q ? null : liste.vue}
         colonne={colonne}
         ouverte={colonneOuverte}
+        glisse={glisse}
+        onLacher={() => setGlisse(null)}
         onFermer={fermer}
         onEcrire={() => void envois.nouveau()}
         onSignatures={() => setReglage({ ecran: 'signatures' })}
@@ -163,6 +167,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         colonneOuverte={colonneOuverte}
         onColonne={() => setColonneOuverte(true)}
         onFiltre={setFiltre}
+        onGlisser={setGlisse}
       />
       {conversation && (
         <Lecture

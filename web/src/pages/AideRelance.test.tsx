@@ -408,7 +408,7 @@ describe('AideRelance', () => {
     expect(api.decider).not.toHaveBeenCalled();
 
     api.envoyerMailRelanceProspection.mockResolvedValue({ simulation: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Créer le brouillon Gmail' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Créer le brouillon' }));
     await waitFor(() =>
       expect(api.envoyerMailRelanceProspection).toHaveBeenCalledWith(
         'simatis',

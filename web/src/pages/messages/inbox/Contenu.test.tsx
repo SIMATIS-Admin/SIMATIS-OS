@@ -83,16 +83,36 @@ describe('Inbox : ce que montre chaque nature', () => {
     await waitFor(() => expect(copier).toHaveBeenCalledWith('Bonjour Camille, jeudi me va.'));
   });
 
-  it('mail sans brouillon : répondre dans Gmail, ou dire que c’est fait', async () => {
+  it('mail sans brouillon : répondre dans sa boîte, ou dire que c’est fait', async () => {
     const s = await ouvrir({
       type: 'mail_a_repondre',
       origine: 'messagerie',
       lien: 'https://mail.exemple.example/m1',
     });
-    expect(principal().textContent).toContain('Répondre dans Gmail');
+    expect(principal().textContent).toContain('Répondre dans votre messagerie');
     expect(principal().getAttribute('href')).toBe('https://mail.exemple.example/m1');
     fireEvent.click(bouton('C’est déjà fait', pied()));
     expect(await partie(s, '/ranger')).toEqual({ lignes: [{ id: 'a', rangement: 'fait' }] });
+  });
+
+  it('nomme la boîte où mène le lien, jamais une autre', async () => {
+    for (const [lien, nom] of [
+      ['https://mail.infomaniak.com/', 'Infomaniak'],
+      ['https://mail.google.com/mail/#all/1', 'Gmail'],
+      ['https://mail.exemple.example/m1', 'votre messagerie'],
+    ] as const) {
+      const mail = { type: 'mail_a_repondre', origine: 'messagerie', lien } as const;
+      await ouvrir({ ...mail, reponsePreparee: preparee() });
+      expect(principal().textContent).toBe(`Copier et ouvrir ${nom}`);
+      expect(document.body.textContent).toContain(`À coller dans ${nom}`);
+      cleanup();
+      await ouvrir(mail);
+      expect(principal().textContent).toContain(`Répondre dans ${nom}`);
+      cleanup();
+      await ouvrir({ ...mail, reponsePreparee: preparee({ lienBrouillon: lien }) });
+      expect(document.body.textContent).toContain(`Elle se corrige dans ${nom}`);
+      cleanup();
+    }
   });
 
   it('mail copié dans l’OS : la réponse se relit et part des mails', async () => {

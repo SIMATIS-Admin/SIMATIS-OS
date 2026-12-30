@@ -895,7 +895,7 @@ function VoletAction({
                     onClick={() => void deposer()}
                     disabled={enCours || cree}
                   >
-                    Créer le brouillon Gmail
+                    Créer le brouillon
                   </button>
                 )}
                 {email && (
