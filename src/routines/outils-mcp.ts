@@ -10,6 +10,7 @@ import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { libelleCreneau, refusCreneauPasse } from '../mail/creneaux-cites.js';
 import { registerTool, type ToolCtx } from '../mcp/tools.js';
+import { heureDejaProposee } from '../messages/heure-proposee.js';
 import { messagerieDeLecture } from '../messages/messagerie.js';
 import { refusCloture } from '../pilotage/brief.js';
 import { jourDe } from '../pilotage/realisees.js';
@@ -496,7 +497,7 @@ registerTool({
 registerTool({
   name: 'proposer_rendez_vous',
   description:
-    "Propose de créer un rendez-vous (titre, début, durée, lieu, contact) quand une réponse ou un mail accepte un créneau. Il attend la validation du pilote dans le Cockpit : tant qu'il n'a pas validé, rien n'est écrit dans l'OS ni dans l'agenda. La date est celle que le mail confirme, jamais une date devinée.",
+    "Propose de créer un rendez-vous (titre, début, durée, lieu, contact) quand une réponse ou un mail accepte un créneau. Il attend la validation du pilote dans le Cockpit : tant qu'il n'a pas validé, rien n'est écrit dans l'OS ni dans l'agenda. La date est celle que le mail confirme, jamais une date devinée. Réponse `ignore` : Mails le propose déjà au pilote sur la conversation, il n'y a rien à faire.",
   input: z.object({
     titre: z.string().trim().min(1).max(300),
     debut: z.iso.datetime({ offset: true }).describe('Début, avec le fuseau horaire'),
@@ -506,8 +507,11 @@ registerTool({
     executionId: execution,
   }),
   scope: 'instance',
-  handler: async (ctx, input) =>
-    propose(
+  handler: async (ctx, input) => {
+    const debut = new Date(input.debut);
+    if (await heureDejaProposee(ctx.tx, debut, input.contactId ?? null))
+      return { statut: 'ignore' as const, raison: 'déjà proposé dans Mails, ou dans l’agenda' };
+    return propose(
       ctx.tx,
       { instance: ctx.instance, realWrites: ctx.deps.realWrites, secretsDir: ctx.deps.secretsDir },
       {
@@ -515,14 +519,15 @@ registerTool({
         auteur: ctx.acteur,
         contenu: {
           titre: input.titre,
-          debut: new Date(input.debut).toISOString(),
+          debut: debut.toISOString(),
           dureeMinutes: input.dureeMinutes,
           lieu: input.lieu ?? null,
           contactId: input.contactId ?? null,
           origine: 'Routine Claude',
         },
       },
-    ),
+    );
+  },
 });
 
 registerTool({

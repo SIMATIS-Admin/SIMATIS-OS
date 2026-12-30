@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type RefObject,
+} from 'react';
 import { Icon } from '../../../icons.js';
 import { Claude } from './Rangement.js';
 import type { Assistant, Portee } from './useAssistant.js';
@@ -31,7 +38,8 @@ export function Consigne({
   const derniere = useRef('');
   const ici = useRef<HTMLInputElement>(null);
   const saisie = champ ?? ici;
-  useEffect(() => {
+  // Avant l'affichage, sinon le champ se montre vide un instant.
+  useLayoutEffect(() => {
     if (garde) setTexte(garde);
   }, [garde]);
 

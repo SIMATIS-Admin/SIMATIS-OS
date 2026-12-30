@@ -633,6 +633,7 @@ export function Lecture({
           entreprise={
             libelles.find((l) => ligne.libelles.includes(l.id) && l.entreprise)?.entreprise?.id
           }
+          mail={objetDe(ligne)}
           fiche={fiche}
           demandee={demandee}
           onFermer={() => montrer(false)}

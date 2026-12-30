@@ -21,7 +21,16 @@ import { actions, enAttente, quitte } from './gestesMails.js';
 import { jourDit, retours } from './inbox/regles.js';
 import { adresseMail } from './onglets.js';
 import { estDouteux, estProgramme } from './redaction/useEnvois.js';
-import { interlocuteur, nombre, nomDe, objetDe, pluriel, quandCourt, quandLong } from './textes.js';
+import {
+  interlocuteur,
+  laisseDepuis,
+  nombre,
+  nomDe,
+  objetDe,
+  pluriel,
+  quandCourt,
+  quandLong,
+} from './textes.js';
 import type { Gestes } from './useGestes.js';
 import { useGlisser } from './useGlisser.js';
 import type { DemandeListe, Pages } from './usePages.js';
@@ -40,6 +49,7 @@ function Ligne({
   libelles,
   tous,
   archive,
+  brouillons,
   reponse,
   possible,
   coche,
@@ -53,6 +63,8 @@ function Ligne({
   libelles: LibelleMail[];
   tous: LibelleMail[];
   archive: boolean;
+  // Dans la vue Brouillons.
+  brouillons: boolean;
   // Une réponse attend dans cette conversation : préparée par Claude, ou commencée.
   reponse: 'prete' | 'commencee' | undefined;
   possible: boolean;
@@ -76,6 +88,7 @@ function Ligne({
     .sort((a, b) => Number(!a.entreprise) - Number(!b.entreprise))
     .slice(0, 2);
   const noms = libelles.map((x) => x.nom).join(', ');
+  const laisse = brouillons && l.brouillonLe && laisseDepuis(l.brouillonLe, maintenant);
   return (
     <li
       data-ligne={l.id}
@@ -111,6 +124,7 @@ function Ligne({
               {reponse === 'prete' ? 'Réponse prête' : 'Brouillon'}
             </span>
           )}
+          {laisse && <span className="mails-note commencee">{laisse}</span>}
           {enAttente(l, maintenant) ? (
             <span className="mails-note attente">
               <Icon name="clock" />
@@ -190,6 +204,7 @@ function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => 
   const qui = [...r.a, ...r.cc, ...r.cci].map(nomDe).join(', ');
   const programme = estProgramme(r);
   const quand = programme ? r.envoyerLe! : r.modifieLe;
+  const laisse = r.etat === 'brouillon' && !programme && !r.claude && laisseDepuis(r.modifieLe);
   return (
     <li className="mails-ligne mails-ecrite">
       <button type="button" data-mail={`ecrit-${r.id}`} onClick={onReprendre}>
@@ -202,6 +217,7 @@ function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => 
         </span>
         <span className="mails-marques">
           {programme && <span className="mails-note">{quandLong(quand)}</span>}
+          {laisse && <span className="mails-note commencee">{laisse}</span>}
           {r.etat === 'echec' && <span className="mails-note commencee">Pas parti</span>}
           {estDouteux(r) && <span className="mails-note commencee">À vérifier</span>}
           {r.pieces.length > 0 && (
@@ -453,6 +469,7 @@ export function Liste({
           creer={gestes.creer}
           faire={(geste) => faire([l], geste)}
           reponse={reponses.get(l.id)}
+          brouillons={vue === 'brouillons'}
           archive={q !== '' || vue === 'tous' || vue.startsWith('l:')}
           libelles={libelles.filter((x) => l.libelles.includes(x.id) && `l:${x.id}` !== vue)}
         />

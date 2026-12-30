@@ -623,17 +623,15 @@ function Messagerie({
           </select>
         </label>
       </div>
-      {c.fournisseur === 'gmail' ? (
-        <>
-          <Verrou>Brouillons créés sans signature : Gmail ajoute la vôtre.</Verrou>
-          <Verrou>Aucun envoi direct : vous envoyez depuis Gmail.</Verrou>
-        </>
-      ) : (
-        <>
-          <Verrou>Brouillons créés sans signature : ajoutez la vôtre avant d'envoyer.</Verrou>
-          <Verrou>Aucun envoi direct : vous envoyez depuis votre messagerie Infomaniak.</Verrou>
-        </>
-      )}
+      <Verrou>
+        {c.fournisseur === 'gmail'
+          ? 'Brouillons créés sans signature : Gmail ajoute la vôtre.'
+          : "Brouillons créés sans signature : ajoutez la vôtre avant d'envoyer."}
+      </Verrou>
+      <Verrou>
+        L’OS envoie un mail à votre clic, ou par un envoi automatique que vous avez activé. Si les
+        écritures réelles sont fermées, rien ne part.
+      </Verrou>
       {c.derniereErreur && (
         <p className="small" style={{ color: 'var(--red)' }}>
           Dernière erreur : {c.derniereErreur}

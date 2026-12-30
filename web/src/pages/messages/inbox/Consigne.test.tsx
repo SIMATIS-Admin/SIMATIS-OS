@@ -143,7 +143,16 @@ describe('Inbox : demander à Claude', () => {
     ];
     ouvrir(trois(), () => reponses.shift()!);
     await demander('Occupe-toi de lui');
+    // Dès que la réponse s'affiche : un champ d'abord vide se lirait comme un texte perdu.
+    const lus: (string | undefined)[] = [];
+    const veille = new MutationObserver(() => {
+      if (!screen.queryByText('De quel client parlez-vous ?')) return;
+      lus.push(document.querySelector<HTMLInputElement>('.inbox-consigne input')?.value);
+    });
+    veille.observe(document.body, { childList: true, subtree: true });
     const r = await screen.findByRole('region', { name: 'Claude n’a pas compris' });
+    veille.disconnect();
+    expect(lus[0]).toBe('Occupe-toi de lui');
     expect(within(r).getByText('De quel client parlez-vous ?')).toBeTruthy();
     expect((await champ()).value).toBe('Occupe-toi de lui');
     await demander('Occupe-toi de Camille');

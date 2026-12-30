@@ -27,6 +27,7 @@ export const ligneMail = (id: string, plus: Partial<LigneMail> = {}): LigneMail 
   spam: false,
   corbeille: false,
   attente: null,
+  brouillonLe: null,
   aCreer: null,
   pieces: false,
   libelles: [],

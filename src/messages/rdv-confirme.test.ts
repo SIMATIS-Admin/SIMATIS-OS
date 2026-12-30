@@ -2,15 +2,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { messageFictif } from '../../test/message-fictif.js';
 import { agendaEvenements, agendas } from '../agenda/schema.js';
+import { configureConnexion } from '../connexions/service.js';
+import { contacts } from '../crm/schema.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { rangerMessages, recalculer } from './copie.js';
+import { heureDejaProposee } from './heure-proposee.js';
 import { conversation, pageMails, sansReponse } from './lecture.js';
 import { boiteDe, creerBoite } from './passage.js';
 import { confirmationDe, type MailLu } from './rdv-confirme.js';
-import { mailConversations, mailRedactions } from './schema.js';
+import { mailBoites, mailConversations, mailRedactions } from './schema.js';
 import type { MessageLu } from './types.js';
 
 const MOI = 'moi@exemple.example';
@@ -215,6 +218,53 @@ describe('Une heure confirmée dans une conversation', () => {
     await poser({ ...avecElle, organisateur: INES.adresse });
     expect(await vue()).toBeNull();
     expect(await aCreer()).toBeNull();
+  });
+
+  describe('une routine lit la même heure', () => {
+    const proposee = (debut = JEUDI, contactId: string | null = null) =>
+      dans((tx) => heureDejaProposee(tx, new Date(debut), contactId, MAINTENANT));
+    const contact = (email: string) =>
+      dans(async (tx) => {
+        const [c] = await tx
+          .insert(contacts)
+          .values({ instanceId: currentInstance, nom: 'Contact fictif', email })
+          .returning({ id: contacts.id });
+        return c!.id;
+      });
+    beforeEach(async () => {
+      await dans((tx) => configureConnexion(tx, { kind: 'messagerie', fournisseur: 'gmail' }));
+      await t.owner.db
+        .update(mailBoites)
+        .set({ copieFinieAt: MAINTENANT, releveAt: MAINTENANT, fournisseur: 'gmail' });
+      await ranger(recu('m1', 'Jeudi à 10 h me convient.'));
+    });
+
+    it('la conversation la propose déjà ; une autre heure non', async () => {
+      expect(await proposee()).toBe(true);
+      expect(await proposee('2027-01-07T10:00:00.000Z')).toBe(false);
+    });
+
+    it('pour la même personne seulement, quand la routine dit de qui il s’agit', async () => {
+      const elle = await contact(INES.adresse);
+      expect(await proposee(JEUDI, elle)).toBe(true);
+      expect(await proposee(JEUDI, await contact('autre@acme.example'))).toBe(false);
+    });
+
+    it('le rendez-vous est déjà dans l’agenda', async () => {
+      await poser(avecElle);
+      await ranger(envoye('m2', 'Parfait, à jeudi.', '2027-01-05T08:00:00Z'));
+      expect(await proposee()).toBe(true);
+    });
+
+    it('Marc a répondu sans créer le rendez-vous : la routine peut le proposer', async () => {
+      await ranger(envoye('m2', 'Parfait, à jeudi.', '2027-01-05T08:00:00Z'));
+      expect(await proposee()).toBe(false);
+    });
+
+    it('sans copie à jour des mails, la routine propose comme avant', async () => {
+      await t.owner.db.update(mailBoites).set({ copieFinieAt: null });
+      expect(await proposee()).toBe(false);
+    });
   });
 });
 

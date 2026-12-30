@@ -17,7 +17,7 @@ const MESSAGERIE_LINKEDIN = 'https://www.linkedin.com/messaging/';
 // les formes connues, et sans nom l'entrée reste utile avec son aperçu.
 const FORMES = [
   /(?:message de|message from)\s+(.+?)\s*$/i,
-  /^(.+?)\s+(?:vous a envoyé|sent you)(?=\s)/i,
+  /^(.+?)\s+(?:vous a envoyé|vient de vous envoyer|sent you)(?=\s)/i,
 ];
 
 export function expediteurLinkedin(objet: string | null): string | null {

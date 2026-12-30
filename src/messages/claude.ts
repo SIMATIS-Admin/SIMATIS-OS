@@ -155,6 +155,45 @@ export async function poserReponses(tx: Tx): Promise<number> {
   return posees;
 }
 
+// La réponse d'une routine à un mail sans entrée d'Inbox. Faux : le pilote a commencé la sienne ou en
+// demande une à Claude, une autre répond déjà au dernier mail reçu, ou il l'a jetée depuis.
+export async function preparerDansMails(
+  tx: Tx,
+  c: Pick<typeof mailConversations.$inferSelect, 'id' | 'dernierAt' | 'reponsePrepareeAt'>,
+  texte: string,
+): Promise<boolean> {
+  const [commencee] = await tx
+    .select()
+    .from(mailRedactions)
+    .where(
+      and(
+        deLInstance,
+        eq(mailRedactions.conversationId, c.id),
+        enReponse,
+        ne(mailRedactions.etat, 'envoye'),
+      ),
+    )
+    .limit(1)
+    .for('update');
+  const jetee = !commencee && c.reponsePrepareeAt !== null && c.reponsePrepareeAt >= c.dernierAt;
+  const garde =
+    commencee &&
+    (!commencee.claudeAt ||
+      commencee.claudeAt >= c.dernierAt ||
+      !['brouillon', 'echec'].includes(commencee.etat));
+  const [demande] = await tx.select().from(mailDemandes).where(celleDe(c.id));
+  if (jetee || garde || (demande && attendue(demande))) return false;
+  const messageId = await dernierMail(tx, c.id);
+  const posee = messageId && (await creerRedaction(tx, { mode: 'repondre', messageId }));
+  if (!posee) return false;
+  await ecrire(tx, posee.id, enHtml(texte));
+  await tx
+    .update(mailConversations)
+    .set({ reponsePrepareeAt: new Date() })
+    .where(and(eq(mailConversations.instanceId, currentInstance), eq(mailConversations.id, c.id)));
+  return true;
+}
+
 // La réponse est chez son destinataire : l'entrée de l'Inbox est réglée, et garde ce qui est parti.
 export async function classerSujets(tx: Tx, conversationId: string, corps: string): Promise<void> {
   const classes = await tx

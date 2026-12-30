@@ -4,8 +4,10 @@ import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import { technique } from '../db/technique.js';
+import { rejoindreMails, rendreALInbox } from '../inbox/dans-mails.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
+import { suivreArrivees } from './arrivees.js';
 import { boiteDe } from './boite.js';
 import { poserReponses } from './claude.js';
 import {
@@ -86,6 +88,7 @@ export async function effacerBoite(db: Database, instance: Instance): Promise<vo
           ? 'Un mail écrit ici n’est pas encore parti. Envoyez-le ou supprimez-le d’abord.'
           : `${n} mails écrits ici ne sont pas encore partis. Envoyez-les ou supprimez-les d’abord.`,
       );
+    await rendreALInbox(tx);
     await tx.delete(mailBoites).where(eq(mailBoites.instanceId, currentInstance));
   });
 }
@@ -96,7 +99,7 @@ async function unPassage(
   boite: Boite,
   source: SourceMail,
   maintenant: Date,
-): Promise<void> {
+): Promise<string | null> {
   // Chaque écriture relit la boîte sous verrou : effacée ou passée ailleurs entre-temps, il s'arrête là.
   const ecrire = <T>(fn: (tx: Tx, b: Boite) => Promise<T>): Promise<T> =>
     withInstance(db, instance.id, async (tx) => {
@@ -119,7 +122,7 @@ async function unPassage(
 
   if (source.fournisseur !== boite.fournisseur) {
     await ecrire((tx) => maj(tx, { erreur: AUTRE_FOURNISSEUR, aReconnecter: true }));
-    return;
+    return null;
   }
   const parPassage = source.lot ?? LOT;
   const profil = await source.profil();
@@ -130,7 +133,7 @@ async function unPassage(
         aReconnecter: true,
       }),
     );
-    return;
+    return null;
   }
 
   const depuisLibelles = maintenant.getTime() - (boite.libellesAt?.getTime() ?? 0);
@@ -317,7 +320,17 @@ async function unPassage(
       aReconnecter: false,
     });
   });
+  // La copie est faite : une panne de l'Inbox ou de la prospection se journalise sans la retarder.
+  let ennui: string | null = null;
+  for (const suite of [rejoindreMails, suivreArrivees])
+    try {
+      await ecrire<unknown>((tx) => suite(tx));
+    } catch (erreur) {
+      if (erreur instanceof CopieEffacee) throw erreur;
+      ennui = technique(erreur);
+    }
   await lireInvitationsRecues(ecrire, source, maintenant);
+  return ennui;
 }
 
 const enCours = new Map<string, Promise<string | null>>();
@@ -360,7 +373,7 @@ export async function passer(
     .catch(() => undefined)
     .then(() => unPassage(db, instance, boite, source, maintenant))
     .then(
-      () => null,
+      (ennui) => ennui,
       async (erreur: unknown) => {
         if (erreur instanceof CopieEffacee) return null;
         const connue = erreur instanceof SourceIndisponible;

@@ -6,12 +6,17 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { buildApp } from '../app.js';
+import { zoned } from '../connecteurs/google/creneaux.js';
 import { contacts, entreprises, opportunites, taches } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
 import { createInstance, getInstanceBySlug } from '../instances/service.js';
 import { createToken, resolveToken } from '../mcp/tokens.js';
+import { rangerMessages, recalculer } from '../messages/copie.js';
+import { boiteDe, creerBoite } from '../messages/passage.js';
+import { decaler, jourDe } from '../pilotage/realisees.js';
 import { PARTAGE_OUTILS_LECTURE, tour, WISPR_OUTILS_LECTURE } from '../runner/runner.js';
 import { heurePrevue, planifier } from './planification.js';
 import { DejaEnCours, demanderExecution, getExecution, terminerExecution } from './service.js';
@@ -220,6 +225,40 @@ describe('Routines Claude', () => {
       debut: '1999-01-01T10:00:00+01:00',
     });
     expect(refus.isError).toBe(true);
+  });
+
+  it('proposer_rendez_vous : rien si Mails propose déjà cette heure sur la conversation', async () => {
+    const i = await createInstance(t.owner.db, { slug: 'heure', nom: 'Heure', type: 'propre' });
+    await creerBoite(t.app.db, i, 'moi@exemple.example');
+    const jour = decaler(jourDe(new Date()), 5);
+    const debut = zoned(jour, '10:00', 'Europe/Paris');
+    const enClair = debut.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'Europe/Paris',
+    });
+    await withInstance(t.app.db, i.id, async (tx) => {
+      const boite = (await boiteDe(tx))!;
+      const recuLe = new Date(Date.now() - 3_600_000);
+      const mail = messageFictif('h1', { recuLe, texte: `Le ${enClair} à 10 h me convient.` });
+      await recalculer(tx, boite, await rangerMessages(tx, boite, [mail], new Date()));
+    });
+    await t.owner.pool.query('update mail_boites set copie_finie_at = now(), releve_at = now()');
+    const { token } = await createToken(t.owner.db, {
+      nom: 'heure',
+      portee: 'instance',
+      instanceSlug: 'heure',
+    });
+    const client = await connect(token);
+    const proposer = async (heure: Date) =>
+      (
+        await call(client, 'proposer_rendez_vous', {
+          titre: 'Point fictif',
+          debut: heure.toISOString(),
+        })
+      ).json<{ statut: string }>().statut;
+    expect(await proposer(debut)).toBe('ignore');
+    expect(await proposer(new Date(debut.getTime() + 3_600_000))).toBe('proposee');
   });
 
   it('stops a run when the instance has no messaging, with the reason in the report', async () => {

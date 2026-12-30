@@ -1,4 +1,18 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, not, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { contactEmails, entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -45,6 +59,8 @@ export type LigneMail = {
   corbeille: boolean;
   // Date de retour d'une conversation mise en attente. Passée : elle est revenue.
   attente: string | null;
+  // De quand date le brouillon qu'elle contient.
+  brouillonLe: string | null;
   // L'heure qu'un client a confirmée, tant que le rendez-vous n'est pas dans l'agenda.
   aCreer: string | null;
   pieces: boolean;
@@ -122,18 +138,25 @@ const dansLaBoite = (maintenant: Date): SQL =>
     or(eq(mailConversations.enBoite, true), revenue(maintenant)),
   )!;
 
-// Le dernier mot vient d'une personne qui s'adresse au pilote, il y a peu, et le pilote n'a pas dit
-// qu'il n'y avait rien à répondre depuis.
-const attend = (maintenant: Date): SQL =>
+// Le dernier mot vient d'une personne qui s'adresse au pilote, il y a peu ou signalé par une routine,
+// et le pilote n'a pas dit qu'il n'y avait rien à répondre depuis.
+export const attend = (maintenant: Date): SQL =>
   and(
     dansLaBoite(maintenant),
     eq(mailConversations.attendReponse, true),
-    gte(mailConversations.dernierAt, new Date(maintenant.getTime() - JOURS_A_REPONDRE * JOUR)),
+    or(
+      gte(mailConversations.dernierAt, new Date(maintenant.getTime() - JOURS_A_REPONDRE * JOUR)),
+      isNotNull(mailConversations.signaleeAt),
+    ),
     or(
       isNull(mailConversations.sansReponseAt),
       lt(mailConversations.sansReponseAt, mailConversations.dernierAt),
     ),
   )!;
+
+// Le pilote a dit, depuis le dernier mail, qu'il n'y répondrait pas, ou pas tout de suite.
+export const decidee = (maintenant: Date): SQL =>
+  or(gte(mailConversations.sansReponseAt, mailConversations.dernierAt), enAttente(maintenant))!;
 
 function dansLaVue(vue: VueMails, maintenant: Date): SQL {
   switch (vue) {
@@ -180,6 +203,11 @@ const colonnesLigne = {
   corbeille: mailConversations.corbeille,
   attente: mailConversations.attenteJusqua,
   pieces: mailConversations.pieces,
+  // Noms écrits en clair : dans une requête à une table, drizzle retire celui de la table.
+  brouillonAt: sql<string | Date | null>`case when ${mailConversations.brouillon} then (
+    select max(m.recu_le) from mail_messages m
+    where m.conversation_id = mail_conversations.id
+      and 'brouillons' = any(m.emplacements) and not 'corbeille' = any(m.emplacements)) end`,
 };
 
 async function lireLignes(
@@ -224,8 +252,9 @@ async function lireLignes(
     const c = confirmees.get(id);
     return c && !c.evenement ? c.debut.toISOString() : null;
   };
-  return lignes.map(({ dernierAt, nonLus, attente, aRepondre, ...l }) => ({
+  return lignes.map(({ dernierAt, nonLus, attente, aRepondre, brouillonAt, ...l }) => ({
     ...l,
+    brouillonLe: brouillonAt && new Date(brouillonAt).toISOString(),
     aCreer: aRepondre ? aCreer(l.id) : null,
     dernierLe: dernierAt.toISOString(),
     attente: attente?.toISOString() ?? null,

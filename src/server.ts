@@ -10,6 +10,7 @@ import { createDb } from './db.js';
 import './connexions/index.js';
 import { startScheduler } from './connexions/service.js';
 import { startPassagesLinkedin } from './inbox/linkedin-passages.js';
+import { startComptesRendus } from './inbox/rdv-passes.js';
 import { startPlanification } from './routines/planification.js';
 import { startRelevePartenaires } from './partenaires/releve.js';
 import { startPartagePlan } from './plan-action/partage-minuterie.js';
@@ -102,6 +103,7 @@ let stopScheduler = () => {};
 let stopPlanification = () => {};
 let stopPassagesLinkedin = () => {};
 let stopAgendas = () => {};
+let stopComptesRendus = () => {};
 let stopCopieMails = () => {};
 let stopOriginaux = () => {};
 let stopEnvois = () => Promise.resolve();
@@ -144,6 +146,12 @@ try {
   stopAgendas = startAgendas(db, {
     secretsDir: config.secretsDir,
     onError: (err, slug) => app.log.warn({ probleme: technique(err), slug }, 'agenda pass failed'),
+  });
+  stopComptesRendus = startComptesRendus(db, {
+    secretsDir: config.secretsDir,
+    prenom: config.cockpitPrenom,
+    onError: (err, slug) =>
+      app.log.warn({ probleme: technique(err), slug }, 'meeting report pass failed'),
   });
   const ouvrir = ouvrirBoite(db, config.secretsDir, { mailsDir: config.mailsDir });
   stopCopieMails = startCopieMails(db, {
@@ -246,6 +254,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopPlanification();
     stopPassagesLinkedin();
     stopAgendas();
+    stopComptesRendus();
     stopCopieMails();
     stopOriginaux();
     const envoisFinis = Promise.all([stopEnvois(), stopReports()]);

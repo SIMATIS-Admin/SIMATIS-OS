@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../icons.js';
 import type { CommandeAutis } from '../../visio/volet.js';
 import type { EnDirect } from './useDirect.js';
@@ -27,7 +27,8 @@ const depuis = (secondes: number) =>
 function GardeClavier({ etape, children }: { etape: string; children: ReactNode }) {
   const zone = useRef<HTMLDivElement>(null);
   const dedans = useRef(false);
-  useEffect(() => {
+  // Avant l'affichage : après, une touche pressée dans l'intervalle n'irait nulle part.
+  useLayoutEffect(() => {
     if (dedans.current && document.activeElement === document.body)
       zone.current?.querySelector('button')?.focus();
   }, [etape]);

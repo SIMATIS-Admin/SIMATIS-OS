@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { poserReponses } from '../messages/claude.js';
+import { preparerMail } from './dans-mails.js';
 import { SujetInvalide } from './depot.js';
 import { sujets } from './schema.js';
 
@@ -43,6 +44,10 @@ export async function preparerReponse(
       ),
     )
     .returning({ id: sujets.id });
-  if (maj) await poserReponses(tx);
-  return { statut: maj ? 'enregistree' : 'introuvable' };
+  if (maj) {
+    await poserReponses(tx);
+    return { statut: 'enregistree' };
+  }
+  const preparee = await preparerMail(tx, cle, reponse.texte);
+  return { statut: preparee ? 'enregistree' : 'introuvable' };
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ajouterEmailContact,
   ApiError,
+  createTache,
   fetchContacts,
   type FicheDetail,
   type TacheVue,
@@ -10,6 +11,7 @@ import { Icon } from '../../icons.js';
 import type { ContactConversation, LigneMail } from '../../messages.js';
 import { NouveauContact } from '../Contacts.js';
 import { Modal } from '../Overlay.js';
+import { EditionTache } from '../taches/Edition.js';
 import { adresseMail } from './onglets.js';
 import { enTete, initiales, objetDe, pluriel, quandCourt, quandLong } from './textes.js';
 import { affairesOuvertes, type FicheContact } from './useFiche.js';
@@ -22,6 +24,8 @@ type Props = {
   autres?: LigneMail[];
   // Entreprise proposée à la création du contact.
   entreprise?: string | undefined;
+  // Le mail auquel répondre plus tard : sans lui, la fiche ne propose pas de tâche.
+  mail?: string;
   fiche: FicheContact;
   // Ouverte d'un clic : le clavier la suit, car elle peut couvrir ce qui l'a ouverte.
   demandee: boolean;
@@ -33,6 +37,7 @@ type Props = {
 };
 
 const TACHES = 4;
+const TITRE_MAX = 300;
 const minuit = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 const joursDeRetard = (t: TacheVue) =>
   t.echeance ? Math.round((minuit(new Date()) - minuit(new Date(t.echeance))) / 86_400_000) : 0;
@@ -56,13 +61,14 @@ export function Volet({
   objet,
   autres = [],
   entreprise,
+  mail,
   fiche,
   demandee,
   onFermer,
   choisir: enregistrer,
   relire,
 }: Props) {
-  const [fenetre, setFenetre] = useState<'creer' | 'adresse' | 'choisir' | null>(null);
+  const [fenetre, setFenetre] = useState<'creer' | 'adresse' | 'choisir' | 'tache' | null>(null);
   const [message, setMessage] = useState('');
   const [refus, setRefus] = useState(false);
   const fermer = useRef<HTMLButtonElement>(null);
@@ -172,7 +178,14 @@ export function Volet({
         )}
         {contact.etat === 'connu' && (
           <>
-            <Connu slug={slug} id={contact.id} nom={contact.nom} lue={fiche} autres={autres} />
+            <Connu
+              slug={slug}
+              id={contact.id}
+              nom={contact.nom}
+              lue={fiche}
+              autres={autres}
+              {...(mail === undefined ? {} : { onTache: () => setFenetre('tache') })}
+            />
             <footer>
               <button type="button" className="mails-lien" onClick={() => setFenetre('choisir')}>
                 Ce n’est pas la bonne personne
@@ -193,6 +206,26 @@ export function Volet({
           {...(entreprise ? { entrepriseParDefaut: entreprise } : {})}
           onClose={() => setFenetre(null)}
           onCreated={cree}
+        />
+      )}
+      {fenetre === 'tache' && contact.etat === 'connu' && (
+        <EditionTache
+          tache={null}
+          hubspot={false}
+          slug={slug}
+          initial={{
+            titre: `Répondre à ${contact.nom} : ${mail ?? ''}`.slice(0, TITRE_MAX),
+            echeance: null,
+            contact: { id: contact.id, nom: contact.nom },
+          }}
+          onClose={() => setFenetre(null)}
+          onSave={async (saisie) => {
+            const r = await createTache(slug, saisie);
+            setFenetre(null);
+            setRefus(false);
+            setMessage('simulation' in r ? r.message : 'Tâche ajoutée.');
+            fiche.recharger();
+          }}
         />
       )}
       {(fenetre === 'choisir' || fenetre === 'adresse') && (
@@ -234,12 +267,14 @@ function Connu({
   nom,
   lue,
   autres,
+  onTache,
 }: {
   slug: string;
   id: string;
   nom: string;
   lue: FicheContact;
   autres: LigneMail[];
+  onTache?: () => void;
 }) {
   const { fiche, etapes, echec, recharger } = lue;
   const adresse = (kind: string, cle: string) =>
@@ -273,7 +308,13 @@ function Connu({
         </>
       )}
       {fiche && (
-        <Suivi fiche={fiche} etapes={etapes} adresse={adresse} complete={adresse('contact', id)} />
+        <Suivi
+          fiche={fiche}
+          etapes={etapes}
+          adresse={adresse}
+          complete={adresse('contact', id)}
+          {...(onTache ? { onTache } : {})}
+        />
       )}
       {autres.length > 0 && (
         <Rubrique titre="Autres mails">
@@ -304,11 +345,13 @@ function Suivi({
   etapes,
   adresse,
   complete,
+  onTache,
 }: {
   fiche: FicheDetail;
   etapes: Record<string, string>;
   adresse: (kind: string, cle: string) => string;
   complete: string;
+  onTache?: () => void;
 }) {
   const affaires = affairesOuvertes(fiche);
   const maintenant = new Date().toISOString();
@@ -352,6 +395,11 @@ function Suivi({
           <a className="mails-lien" href={complete}>
             et {pluriel(cachees, 'autre', 'autres')}
           </a>
+        )}
+        {onTache && (
+          <button type="button" className="mails-lien" onClick={onTache}>
+            Ajouter une tâche
+          </button>
         )}
       </Rubrique>
     </>
