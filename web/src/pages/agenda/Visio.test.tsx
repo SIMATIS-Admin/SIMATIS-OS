@@ -396,8 +396,16 @@ it('le clavier garde sa place quand les boutons d’Autis changent', async () =>
   expect(document.activeElement).toBe(bouton('Enregistrer avec Autis'));
   presser('Enregistrer avec Autis');
   presser('Accord obtenu, enregistrer');
+  // Dès que le bouton change, sans attendre : une touche pressée aussitôt doit trouver sa place.
+  const places: (Element | null)[] = [];
+  const veille = new MutationObserver(() => {
+    if (screen.queryByText(/Autis enregistre/)) places.push(document.activeElement);
+  });
+  veille.observe(document.body, { childList: true, subtree: true });
   direct = DIRECT;
   await screen.findByText(/Autis enregistre/, {}, { timeout: 5_000 });
+  veille.disconnect();
+  expect(places[0]).toBe(bouton('Mettre en pause'));
   expect(document.activeElement).toBe(bouton('Mettre en pause'));
 });
 
