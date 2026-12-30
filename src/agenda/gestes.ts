@@ -84,11 +84,12 @@ export type Resultat = {
 // Ce que les invités savent du rendez-vous ; null s'ils ne savent même pas qu'il existe.
 type Connu = Horaire & { invites: Personne[]; organisateur?: string | null };
 type Annonce = { changement: Changement; a: Personne[]; tous: Personne[]; connu: Connu | null };
+const HEURE = 3_600_000;
 // De quoi annuler et prévenir.
 type Geste = {
   agenda: Agenda | null;
-  // L'agenda d'où le geste a pris l'événement, et lequel c'était.
-  repris?: { source: Agenda; id: string };
+  // L'agenda d'où le geste a pris l'événement, lequel c'était, et ce que Marc y changeait.
+  repris?: { source: Agenda; id: string; saisie: string };
   fait: Fait | null;
   // Pour une série, la seule date changée ; '' pour tout l'événement.
   occurrence: string;
@@ -293,8 +294,8 @@ export function creerGestes({
     {
       gens,
       source,
-      reprise = () => undefined,
-    }: Partial<Pick<Contexte, 'gens' | 'reprise'>> & { source?: Agenda | undefined } = {},
+      dates,
+    }: Pick<Contexte, 'gens' | 'dates'> & { source?: Agenda | undefined } = {},
   ): Promise<T> {
     const ouvert = await ouvrirEcrivain({ db, realWrites, ...acces }, instance, agenda);
     try {
@@ -309,7 +310,13 @@ export function creerGestes({
                 .catch(() => null)
             : lecture;
         return dans(instance, async (tx) => {
-          const contexte = { moi: await mesAdresses(tx), maintenant, reprise, gens };
+          const contexte = {
+            moi: await mesAdresses(tx),
+            maintenant,
+            reprise: () => undefined,
+            gens,
+            dates,
+          };
           if (lue) await ranger(tx, agenda, lue, contexte);
           if (source && lecture !== 'relire' && lecture.source)
             await ranger(tx, source, lecture.source, { ...contexte, gens: undefined });
@@ -727,7 +734,14 @@ export function creerGestes({
     ): Promise<Resultat> {
       return lUneApresLAutre(`${instance.id} ${id}`, async () => {
         const deja = lots.lister(instance.id).findLast(({ lot }) => lot.repris?.id === id);
-        if (deja) return resultat(deja.id, deja.lot);
+        if (deja) {
+          // Rendre le premier résultat ferait annoncer un horaire que l'agenda n'a pas.
+          if (deja.lot.repris!.saisie !== JSON.stringify(saisie))
+            throw new GesteImpossible(
+              'Ce rendez-vous est déjà converti, sans vos derniers changements. Fermez cette fenêtre et modifiez-le dans l’agenda.',
+            );
+          return resultat(deja.id, deja.lot);
+        }
         const { e: avant, agenda: source, fiche, moi } = await regarde(instance, id, version);
         // Les invités s'écrivent à part, avec leurs réponses.
         const { invites: choisis, ...champs } = saisie;
@@ -759,6 +773,15 @@ export function creerGestes({
           champs.description === undefined ? avant.description : champs.description,
         );
         const sansMeet = champs.lienVisio !== undefined && estMeet(avant.lienVisio);
+        // Une série décalée : ses dates changent de clé, d'un écart qui varie d'une heure entre été et hiver.
+        const ecart =
+          champs.debut && avant.occurrence
+            ? Date.parse(champs.debut) - Date.parse(avant.occurrence)
+            : 0;
+        const memeDate = (ancienne: string, nouvelle: string) =>
+          ecart === 0
+            ? ancienne === nouvelle
+            : Math.abs(Date.parse(ancienne) + ecart - Date.parse(nouvelle)) <= HEURE;
         let fait: Fait | null = null;
         return ecrire(
           instance,
@@ -809,7 +832,7 @@ export function creerGestes({
             const annonce = reste && (await annoncer(tx, null, reste, reste.occurrence !== ''));
             return rendre(instance, {
               agenda: principal,
-              repris: { source, id },
+              repris: { source, id, saisie: JSON.stringify(saisie) },
               fait,
               occurrence: '',
               fiche,
@@ -826,7 +849,10 @@ export function creerGestes({
           {
             source,
             // Ses dates gardent leur identifiant, et avec lui leurs comptes rendus.
-            reprise: (e) => dates.find((d) => d.occurrence === e.occurrence),
+            dates: {
+              uid,
+              avant: (occurrence) => dates.find((d) => memeDate(d.occurrence, occurrence)),
+            },
             gens: { uid, garder: null },
           },
         );

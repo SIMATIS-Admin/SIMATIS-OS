@@ -155,8 +155,9 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
   ): Promise<Echec | null> => {
     const { titre, lienVisio } = versEvenement(s);
     const saisie = changements(e.base, s);
-    // La salle de Google ne change que si ses invités reçoivent la nouvelle.
-    const garde = mail === null && s.courrier!.nature === 'visio' && !s.lienVisio.trim();
+    // Le lien de Google ne change que si ses invités l'apprennent, ou si Marc l'a changé lui-même.
+    const memeNature = s.courrier!.nature === e.base.courrier!.nature;
+    const garde = mail === null && memeNature && !s.lienVisio.trim();
     if (meet && !garde) saisie.lienVisio = lienVisio;
     const refus = await inviter(
       () =>

@@ -6,6 +6,7 @@ import {
   getTableColumns,
   gt,
   inArray,
+  isNotNull,
   isNull,
   ne,
   notExists,
@@ -132,8 +133,19 @@ async function ecrire(
   tx: Tx,
   agenda: Agenda,
   lus: EvenementLu[],
-  { reprise, gens }: Pick<Contexte, 'reprise' | 'gens'>,
+  { reprise, gens, dates }: Pick<Contexte, 'reprise' | 'gens' | 'dates'>,
 ): Promise<void> {
+  // Une conversion annulée a laissé ses dates ici, avec les identifiants de ce moment-là.
+  if (dates)
+    await tx
+      .delete(agendaEvenements)
+      .where(
+        and(
+          eq(agendaEvenements.agendaId, agenda.id),
+          eq(agendaEvenements.uid, dates.uid),
+          isNotNull(agendaEvenements.supprimeLe),
+        ),
+      );
   // Un fournisseur peut donner deux fois la même date : la dernière gagne.
   const uniques = [...new Map(lus.map((e) => [cleDe(e), e])).values()];
   const reliees = await dateReliee(tx, uniques);
@@ -162,7 +174,10 @@ async function ecrire(
       .orderBy(agendaEvenements.createdAt);
     const dejaVus = Map.groupBy(connus, cleDe);
     const lignes = lot.map((e): Ligne => {
-      const siens = dejaVus.get(cleDe(e)) ?? [reprise(e)].filter((c) => c !== undefined);
+      const siens =
+        dates?.uid === e.uid
+          ? [dates.avant(e.occurrence)].filter((c) => c !== undefined)
+          : (dejaVus.get(cleDe(e)) ?? [reprise(e)].filter((c) => c !== undefined));
       const reliee = e.idOs !== null && reliees.get(e.uid) === e.occurrence;
       const eventId =
         (reliee ? e.idOs : null) ??
@@ -303,13 +318,16 @@ export type Contexte = {
   reprise: Reprise;
   // Un geste qui a changé les invités dit lesquels garder si l'agenda n'en rend aucun ; null : aucun.
   gens?: { uid: string; garder: Gens | null } | undefined;
+  // Une conversion peut décaler la série : elle seule sait quelle date chacune était.
+  dates?: { uid: string; avant: (occurrence: string) => LigneEvenement | undefined } | undefined;
 };
+type LigneEvenement = typeof agendaEvenements.$inferSelect;
 
 async function deplier(
   tx: Tx,
   agenda: Agenda,
   objets: { cle: string; version: string; ics: string }[],
-  { moi, maintenant, reprise, gens }: Contexte,
+  { moi, maintenant, ...contexte }: Contexte,
 ): Promise<void> {
   const periode = periodeDe(maintenant);
   for (const lot of lots(objets)) {
@@ -322,7 +340,7 @@ async function deplier(
       }
     });
     const evenements = lus.flatMap((l) => l.evenements);
-    await ecrire(tx, agenda, evenements, { reprise, gens });
+    await ecrire(tx, agenda, evenements, contexte);
     await retirerAbsents(
       tx,
       agenda,

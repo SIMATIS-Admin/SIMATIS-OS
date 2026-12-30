@@ -275,6 +275,51 @@ describe('Convertir un ancien rendez-vous de Google', () => {
     expect(fiches).toMatchObject([{ statut: 'rdv', compteRendu: 'Déjà écrit.' }]);
   });
 
+  it.each([25, 7 * 24])(
+    'une série décalée de %i heures garde l’identifiant de chaque date, et son compte rendu',
+    async (heures) => {
+      const avant = await importer();
+      const e = avant[1]!;
+      const plus = (d: Date) => new Date(d.getTime() + heures * H);
+      await convertir(e.id, {
+        debut: plus(e.debut).toISOString(),
+        fin: plus(e.fin).toISOString(),
+        journee: false,
+      });
+      const apres = await lignes('Marc');
+      const connus = new Map(avant.map((x) => [plus(x.debut).getTime(), x.eventId]));
+      expect(apres.length).toBeGreaterThan(1);
+      for (const x of apres) expect(x.eventId).toBe(connus.get(x.debut.getTime()));
+      // Le relevé suivant n'y change rien.
+      await agendaAJour(t.app.db, siege, acces(), { force: true });
+      expect((await lignes('Marc')).map((x) => x.eventId)).toEqual(apres.map((x) => x.eventId));
+    },
+  );
+
+  it('décalée, annulée, puis convertie telle quelle : chaque date retrouve son identifiant', async () => {
+    const avant = await importer();
+    const e = avant[1]!;
+    const plus = (d: Date) => new Date(d.getTime() + 7 * 24 * H).toISOString();
+    const { jeton } = await convertir(e.id, {
+      debut: plus(e.debut),
+      fin: plus(e.fin),
+      journee: false,
+    });
+    await g.annuler(siege, jeton);
+    expect((await lignes()).map((x) => x.eventId)).toEqual(avant.map((x) => x.eventId));
+    await convertir(e.id);
+    expect((await lignes('Marc')).map((x) => x.eventId)).toEqual(avant.map((x) => x.eventId));
+  });
+
+  it('redemandée avec d’autres changements : refusée, plutôt que d’annoncer un faux horaire', async () => {
+    const [e] = await importer();
+    const version = empreinte(e!);
+    await g.convertir(siege, e!.id, { version });
+    await expect(
+      g.convertir(siege, e!.id, { version, saisie: { titre: 'Autre' } }),
+    ).rejects.toThrow('déjà converti');
+  });
+
   it('sans invité : rien à annoncer', async () => {
     const [e] = await importer({ invites: [], repetition: null });
     expect(await convertir(e!.id)).toMatchObject({ prevenir: null });

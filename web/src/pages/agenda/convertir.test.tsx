@@ -127,6 +127,26 @@ it('convertir sans envoyer garde Google Meet et ne prévient personne', async ()
   expect(gestes('prevenir')).toHaveLength(0);
 });
 
+it('sur place avec un lien Meet : le mail donne l’adresse, pas une visio', async () => {
+  const surPlace = { titre: 'P - Simatis x Boréal Fictive', lieu: '12 rue Fictive, Valence' };
+  poser(AVEC_CLAIRE, { ...SERIE, ...surPlace });
+  repondreA('convertir');
+  await ouvrirConversion();
+  expect(mail()).toContain('notre rendez-vous du');
+  expect(mail()).toContain('12 rue Fictive, Valence');
+  expect(mail()).not.toContain('visio');
+  cliquer('Convertir sans envoyer');
+  await waitFor(() => expect(gestes('convertir')).toHaveLength(1));
+  expect(gestes('convertir')[0]!.corps.saisie).toEqual({});
+});
+
+it('une visio dont le lieu dit « Google Meet » reste une visio', async () => {
+  poser(AVEC_CLAIRE, { ...SERIE, lieu: 'Google Meet' });
+  await ouvrirConversion();
+  expect(mail()).toContain('visio');
+  expect(screen.getByText(/remplace Google Meet/)).toBeTruthy();
+});
+
 it('un lien Teams reste le même, avec ou sans envoi', async () => {
   poser(AVEC_CLAIRE, { ...SERIE, lienVisio: 'https://teams.exemple.example/reunion' });
   repondreA('convertir');

@@ -96,10 +96,15 @@ export function saisieDe(f: FicheEvenement): Saisie {
   };
 }
 
+// Un vrai lieu, et pas « Google Meet », « Visio » ou un lien.
+const AILLEURS = /^(?!.*(?:https?:|meet|visio|teams|zoom|en ligne)).*\S/i;
 // Un rendez-vous que ses invités connaissent déjà, avec le mail qui le leur renvoie.
 export function saisieInvitee(f: FicheEvenement, deja: 'remplacee' | 'renvoyee'): Saisie {
   const s = saisieDe(f);
-  const nature = s.lienVisio ? 'visio' : 'rdv';
+  // Google ajoute un lien Meet même aux rendez-vous sur place.
+  const lettre = /^\s*([VPT])\s*-/i.exec(f.titre)?.[1]?.toUpperCase();
+  const surPlace = lettre ? lettre !== 'V' : AILLEURS.test(s.lieu);
+  const nature = s.lienVisio && !surPlace ? 'visio' : 'rdv';
   const repris = deja === 'remplacee';
   const meet = repris && estMeet(f.lienVisio);
   const description = repris ? sansInvitesGoogle(s.description) : s.description;
