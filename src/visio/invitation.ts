@@ -15,6 +15,10 @@ export type Invitation = {
   theme: string;
   lieu: string;
   rythme: Rythme | null;
+  // Le dernier jour d'une répétition ; null sans fin.
+  jusquau: string | null;
+  // Le client en a déjà une : celle-ci prend sa place, ou la même repart.
+  deja: 'remplacee' | 'renvoyee' | null;
   // Null : l'OS juge d'après `confirme`.
   convenu: boolean | null;
   accord: boolean;
@@ -22,11 +26,20 @@ export type Invitation = {
 
 export const ACCORD =
   'Avec votre accord, j’enregistrerai notre échange pour en écrire le compte rendu.';
+const REMPLACE =
+  'Je change d’outil d’agenda : cette invitation remplace la précédente. Pouvez-vous l’accepter à nouveau, pour la garder dans votre agenda ?';
 const RYTHMES: Record<Rythme, string> = {
   semaine: 'puis chaque semaine',
   quinzaine: 'puis tous les quinze jours',
   mois: 'puis chaque mois',
 };
+
+// « 24 juin 2027 » : la fin d'une série tombe souvent une autre année.
+export const rythmeDit = (rythme: Rythme, jusquau: string | null): string =>
+  RYTHMES[rythme] +
+  (jusquau
+    ? ` jusqu’au ${dire(jusquau, { day: 'numeric', month: 'long', year: 'numeric' }).replace(/^1 /, '1er ')}`
+    : '');
 
 const dire = (jour: string, options: Intl.DateTimeFormatOptions) =>
   new Date(`${jour}T12:00:00Z`).toLocaleDateString('fr-FR', { ...options, timeZone: 'UTC' });
@@ -54,7 +67,7 @@ function morceaux(i: Invitation) {
   const bientot = i.leJourMeme ? 'À tout à l’heure,' : `À ${semaine(i.quand.jour)},`;
   return {
     salut: i.prenom ? `Bonjour ${i.prenom},` : 'Bonjour,',
-    quand: quandDit(i.quand) + (i.rythme ? `, ${RYTHMES[i.rythme]}` : ''),
+    quand: quandDit(i.quand) + (i.rythme ? `, ${rythmeDit(i.rythme, i.jusquau)}` : ''),
     lieu: i.nature === 'rdv' && i.lieu.trim() ? `, ${i.lieu.trim()}` : '',
     theme: theme ? ` : ${theme}` : '',
     fin: estConvenu(i) ? bientot : 'Bien à vous,',
@@ -64,6 +77,8 @@ function morceaux(i: Invitation) {
 function annonce(i: Invitation): string {
   const { quand, lieu, theme } = morceaux(i);
   const visio = i.nature === 'visio';
+  if (i.deja === 'renvoyee')
+    return `Je vous renvoie l’invitation à ${visio ? 'notre visio' : 'notre rendez-vous'} du ${quand}${lieu}${theme}.\n\nPouvez-vous l’accepter, pour la garder dans votre agenda ?`;
   if (estConvenu(i))
     return visio
       ? `Comme convenu ensemble, voici ci-dessous le lien pour notre visio du ${quand}${theme}.`
@@ -77,7 +92,13 @@ function annonce(i: Invitation): string {
 const demande = (i: Invitation) => i.nature === 'visio' && i.accord;
 export function rediger(i: Invitation): string {
   const { salut, fin } = morceaux(i);
-  return [salut, annonce(i), ...(demande(i) ? [ACCORD] : []), fin].join('\n\n');
+  return [
+    salut,
+    annonce(i),
+    ...(i.deja === 'remplacee' ? [REMPLACE] : []),
+    ...(demande(i) ? [ACCORD] : []),
+    fin,
+  ].join('\n\n');
 }
 
 export const objet = (i: Invitation): string => {

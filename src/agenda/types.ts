@@ -124,13 +124,23 @@ export type Cible = Pick<
   };
 export type Personne = { adresse: string; nom: string | null };
 export type Methode = 'REQUEST' | 'CANCEL';
+// `uid` : l'identité que les invités connaissent, si l'agenda en a une autre. `aRepondre` : leur
+// messagerie leur demande à nouveau s'ils viennent.
+export type Envoi = { uid?: string | undefined; aRepondre?: boolean | undefined };
+// `source` : ce que perd, ou retrouve, l'agenda d'où vient un événement repris.
+export type Ecriture = LectureAgenda & { source?: LectureAgenda };
 export type Fait = {
   uid: string;
   // Ce que la copie doit retenir. « relire » : une série a bougé, seul le fournisseur sait comment.
-  lecture: LectureAgenda | 'relire';
+  lecture: Ecriture | 'relire';
   // L'invitation à joindre au mail, quand Marc choisit de prévenir.
-  invitation: (methode: Methode, organisateur: Personne, invites: Personne[]) => string;
-  defaire: () => Promise<LectureAgenda | 'relire'>;
+  invitation: (
+    methode: Methode,
+    organisateur: Personne,
+    invites: Personne[],
+    envoi?: Envoi,
+  ) => string;
+  defaire: () => Promise<Ecriture | 'relire'>;
 };
 // Écrit chez le fournisseur, sans jamais prévenir personne. L'événement est relu juste avant :
 // `ModifieAilleurs` plutôt que d'écraser un changement que Marc n'a pas vu.
@@ -148,6 +158,19 @@ export type EcrivainAgenda = {
     saisie: Partial<SaisieEvenement>,
   ): Promise<Fait>;
   supprimer(agenda: string, cible: Cible, portee: Portee): Promise<Fait>;
+  // De quoi renvoyer l'invitation de l'événement ou de toute sa série, sans rien y changer.
+  relire(agenda: string, cible: Cible): Promise<Fait>;
+  // Prend l'événement, ou toute sa série, dans un autre agenda du même compte.
+  adopter?(
+    agenda: string,
+    cible: Cible,
+    o: {
+      uid: string;
+      organisateur: Personne | null;
+      invites: Invite[];
+      saisie: Partial<Omit<SaisieEvenement, 'invites'>>;
+    },
+  ): Promise<Fait>;
   // Garde l'événement d'un autre organisateur, avec la réponse de Marc. `ics` : l'invitation reçue ;
   // `cle` : l'événement, si l'agenda l'a déjà ; `id` : le nom à lui donner sinon.
   repondre(

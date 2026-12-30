@@ -1,3 +1,5 @@
+import { estMeet, sansBlocMeet, sansInvitesGoogle } from '../../../../src/agenda/traces-google.js';
+import { lireTitre } from '../../../../src/visio/nomenclature.js';
 import type { FicheEvenement, Repetition, SaisieEvenement } from '../../agenda.js';
 import type { AgendaOs } from '../../api.js';
 import { plusJours } from '../taches/commun.js';
@@ -91,6 +93,36 @@ export function saisieDe(f: FicheEvenement): Saisie {
     description: texteDe(f.description),
     rappelMin: f.rappelMin,
     courrier: null,
+  };
+}
+
+// Un vrai lieu, et pas « Google Meet », « Visio » ou un lien.
+const AILLEURS = /^(?!.*(?:https?:|meet|visio|teams|zoom|en ligne)).*\S/i;
+// Un rendez-vous que ses invités connaissent déjà, avec le mail qui le leur renvoie.
+export function saisieInvitee(f: FicheEvenement, deja: 'remplacee' | 'renvoyee'): Saisie {
+  const s = saisieDe(f);
+  // Google ajoute un lien Meet même aux rendez-vous sur place.
+  const lettre = /^\s*([VPT])\s*-/i.exec(f.titre)?.[1]?.toUpperCase();
+  const surPlace = lettre ? lettre !== 'V' : AILLEURS.test(s.lieu);
+  const nature = s.lienVisio && !surPlace ? 'visio' : 'rdv';
+  const repris = deja === 'remplacee';
+  const meet = repris && estMeet(f.lienVisio);
+  const description = repris ? sansInvitesGoogle(s.description) : s.description;
+  return {
+    ...s,
+    genre: 'rdv',
+    // Vide : une nouvelle salle.
+    lienVisio: meet ? '' : s.lienVisio,
+    lieu: meet && estMeet(s.lieu) ? '' : s.lieu,
+    description: (meet ? sansBlocMeet(description) : description) ?? '',
+    courrier: {
+      ...nouveauCourrier(nature),
+      theme: lireTitre(f.titre)?.motif ?? '',
+      convenu: true,
+      deja,
+      // Demandé la première fois.
+      accord: repris,
+    },
   };
 }
 

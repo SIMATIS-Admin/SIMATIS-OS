@@ -34,7 +34,7 @@ describe('Créneaux libres', () => {
     );
     expect(vus).toEqual([
       { id: 't', nom: 'Tâche t', de: 540, a: 585 },
-      { id: 'boreal', nom: 'Boréal Énergie', de: 660, a: 720 },
+      { id: 'boreal', nom: 'V - Boréal Énergie x SIMATIS - Point d’étape', de: 660, a: 720 },
     ]);
   });
 

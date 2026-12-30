@@ -48,7 +48,7 @@ export function occupations(
     } else if ((estAutrui(agenda) && !agenda?.suivi) || agenda?.genre === 'feries') return [];
     const entiere = auJour(e, jour) ? { de: 0, a: JOURNEE } : null;
     const part = e.journee ? entiere : partDuJour(e, jour);
-    return part ? [{ id: e.id, nom: e.client?.nom ?? e.titre, ...part }] : [];
+    return part ? [{ id: e.id, nom: e.titre, ...part }] : [];
   });
   const faire = taches.flatMap((t) => {
     if (t.fait || !t.avecHeure || !t.echeance || jourParis(t.echeance) !== jour) return [];

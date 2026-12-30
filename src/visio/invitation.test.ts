@@ -22,6 +22,8 @@ const base: Invitation = {
   theme: '',
   lieu: '',
   rythme: null,
+  jusquau: null,
+  deja: null,
   convenu: null,
   accord: true,
 };
@@ -49,6 +51,36 @@ describe('rediger', () => {
       ),
     );
   });
+  it('une série dit quand elle s’arrête', () => {
+    const texte = rediger(inv({ rythme: 'semaine', jusquau: '2027-06-24' }));
+    expect(texte).toContain('à 9 h, puis chaque semaine jusqu’au 24 juin 2027.');
+    // Cette fin n'est pas une date fausse.
+    expect(dateFausse(texte, inv({ rythme: 'semaine', jusquau: '2027-06-24' }))).toBeNull();
+    expect(rediger(inv({ rythme: 'mois', jusquau: '2027-07-01' }))).toContain(
+      'puis chaque mois jusqu’au 1er juillet 2027.',
+    );
+  });
+
+  it('remplace une invitation déjà reçue, ou la renvoie', () => {
+    const place = inv({ nature: 'rdv', convenu: true });
+    expect(rediger({ ...place, deja: 'remplacee' })).toBe(
+      lignes(
+        'Bonjour Claire,',
+        'Comme convenu ensemble, je vous confirme notre rendez-vous du jeudi 7 janvier à 9 h.',
+        'Je change d’outil d’agenda : cette invitation remplace la précédente. Pouvez-vous l’accepter à nouveau, pour la garder dans votre agenda ?',
+        'À jeudi,',
+      ),
+    );
+    expect(rediger({ ...place, deja: 'renvoyee', rythme: 'semaine', accord: false })).toBe(
+      lignes(
+        'Bonjour Claire,',
+        'Je vous renvoie l’invitation à notre rendez-vous du jeudi 7 janvier à 9 h, puis chaque semaine.',
+        'Pouvez-vous l’accepter, pour la garder dans votre agenda ?',
+        'À jeudi,',
+      ),
+    );
+  });
+
   it('dit le thème, la répétition, la demi-heure et le premier du mois', () => {
     const texte = rediger(
       inv({

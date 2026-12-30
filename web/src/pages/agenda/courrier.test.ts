@@ -40,9 +40,12 @@ it('le nom dans l’agenda suit la personne et le thème, jusqu’à ce que Marc
   expect(titreAuto(s)).toBe('V - Boréal Fictive x Simatis');
   const deux = regler(s, {}, { theme: ' Point d’étape ' });
   expect(versEvenement(deux).titre).toBe('V - Boréal Fictive x Simatis - Point d’étape');
-  // Sans entreprise connue, la personne ; sur place, le client seul.
+  // Sans entreprise connue, la personne ; sur place ou au téléphone, une autre lettre.
   expect(titreAuto(regler(s, { invites: [HUGO] }))).toBe('V - Hugo Fictif x Simatis');
-  expect(titreAuto(regler(deux, {}, { nature: 'rdv' }))).toBe('Boréal Fictive - Point d’étape');
+  const surPlace = regler(deux, {}, { nature: 'rdv' });
+  expect(titreAuto(surPlace)).toBe('P - Boréal Fictive x Simatis - Point d’étape');
+  expect(titreAuto(regler(surPlace, { lieu: 'Par téléphone' }))).toMatch(/^T - Boréal Fictive x/);
+  expect(titreAuto(regler(surPlace, { lieu: '4 rue du Télégraphe' }))).toMatch(/^P - /);
   expect(versEvenement(regler(deux, { titre: 'À ma façon' })).titre).toBe('À ma façon');
   // L'hôte n'a pas pu être lu.
   expect(titreAuto(regler(s, {}, { connus: { ...CONNUS, hote: '' } }))).toBe('V - Boréal Fictive');

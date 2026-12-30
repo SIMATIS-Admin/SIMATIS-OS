@@ -10,7 +10,7 @@ import {
 import { CALENDAR_EVENTS_SCOPE, GoogleError, scopeAccorde } from '../connecteurs/google/oauth.js';
 import type { SyncCtx } from '../connexions/types.js';
 import { PARIS } from './fuseau.js';
-import { dejaParti, pasDInvitation, verifierInchange } from './ecriture.js';
+import { dejaParti, inchange, pasDInvitation, verifierInchange } from './ecriture.js';
 import {
   ecrireIcs,
   invitation,
@@ -387,8 +387,9 @@ export function sourceGoogle(
   // Calculée à la demande : elle ne doit pas faire passer pour raté un changement déjà écrit.
   const inviter =
     (e: EvenementGoogle): Fait['invitation'] =>
-    (methode, organisateur, invites) =>
+    (methode, organisateur, invites, envoi) =>
       invitation(enIcs(e, lireEvenement(e)[0]!), {
+        ...envoi,
         methode,
         organisateur,
         invites,
@@ -513,6 +514,15 @@ export function sourceGoogle(
         lecture: estSerie(e) ? 'relire' : parti(vu.cle),
         invitation: inviter(e),
         defaire: async () => rendu(await changer(agenda, e, { status: 'confirmed' })),
+      };
+    },
+    async relire(agenda, vu) {
+      const e = await viser(agenda, vu, true, {});
+      return {
+        uid: vu.uid,
+        lecture: inchange,
+        invitation: inviter(e),
+        defaire: () => Promise.resolve(inchange),
       };
     },
     async repondre(agenda, { ics, cle, moi, reponse }) {

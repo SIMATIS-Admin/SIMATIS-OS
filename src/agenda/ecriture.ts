@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import {
+  adopterIcs,
   ecrireIcs,
   invitation,
   lireIcs,
@@ -92,10 +94,13 @@ const parti = (cle: string): LectureAgenda => ({
   repere: null,
   partiel: true,
 });
+// Rien n'a changé.
+export const inchange: LectureAgenda = { evenements: [], partiel: true };
 const inviter =
   (ics: string, portee: Portee): Fait['invitation'] =>
-  (methode, organisateur, invites) =>
+  (methode, organisateur, invites, envoi) =>
     invitation(ics, {
+      ...envoi,
       methode,
       occurrence: portee === 'tout' ? undefined : portee.occurrence,
       organisateur,
@@ -142,6 +147,25 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
   }
   const remettre = async (laisse: ObjetLu, ics: string, debut: Date) =>
     range(await depot.poser(laisse.cle, ics, await versionDe(laisse, debut)));
+  // Pose l'un, puis retire l'autre : à aucun moment l'événement ne manque.
+  async function echanger(ancien: ObjetLu, cle: string, ics: string): Promise<ObjetLu> {
+    const pose = await depot.poser(cle, ics, null).catch(async (erreur: unknown) => {
+      // Resté d'un essai interrompu.
+      const deja = erreur instanceof ModifieAilleurs ? await depot.lire(cle) : null;
+      if (!deja) throw erreur;
+      return depot.poser(cle, ics, deja.version);
+    });
+    try {
+      await depot.retirer(ancien.cle, ancien.version);
+    } catch (erreur) {
+      // Le serveur n'a pas répondu, mais il a pu le faire : le nouveau ne repart que si l'ancien est là.
+      if (await depot.lire(ancien.cle)) {
+        await depot.retirer(pose.cle, pose.version);
+        throw erreur;
+      }
+    }
+    return pose;
+  }
   return {
     async creer(agenda, saisie, { id, idOs, organisateur }) {
       const cle = `${agenda.replace(/\/$/, '')}/${id}.ics`;
@@ -206,6 +230,41 @@ export function ecrivainIcs(depot: Depot): EcrivainAgenda {
         ...fait,
         lecture: range(apres),
         defaire: () => remettre(apres, avant.ics, vu.debut),
+      };
+    },
+
+    async relire(_agenda, vu) {
+      const o = await depot.lire(vu.cle);
+      if (!o) throw new ModifieAilleurs();
+      verifier(vu, o);
+      return {
+        uid: vu.uid,
+        lecture: inchange,
+        invitation: inviter(o.ics, 'tout'),
+        defaire: () => Promise.resolve(inchange),
+      };
+    },
+
+    async adopter(agenda, vu, { uid, organisateur, invites, saisie }) {
+      const avant = await depot.lire(vu.cle);
+      if (!avant) throw new ModifieAilleurs();
+      verifier(vu, avant, saisie);
+      const maintenant = new Date();
+      const repris = adopterIcs(avant.ics, { uid, organisateur, invites, maintenant });
+      const ics = modifierIcs(repris, 'tout', saisie, maintenant, vu.occurrence || undefined);
+      // Toujours le même nom : repris deux fois, il n'y en a qu'un.
+      const nom = createHash('sha256').update(uid).digest('hex').slice(0, 32);
+      const cle = `${agenda.replace(/\/$/, '')}/${nom}.ics`;
+      const apres = await echanger(avant, cle, ics);
+      return {
+        uid,
+        lecture: { ...range(apres), source: parti(avant.cle) },
+        invitation: inviter(apres.ics, 'tout'),
+        async defaire() {
+          const actuel = { ...apres, version: await versionDe(apres, vu.debut) };
+          const remis = await echanger(actuel, avant.cle, avant.ics);
+          return { ...parti(cle), source: range(remis) };
+        },
       };
     },
 

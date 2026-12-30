@@ -4,7 +4,7 @@ import type { AgendaOs, TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { teinteLibelle } from '../messages/textes.js';
 import type { Place } from './disposer.js';
-import { annonceDe, detailDe, nomDe, teinteDe, type Part } from './evenements.js';
+import { annonceDe, plage, teinteDe, type Part } from './evenements.js';
 import { heureDite, jourDit } from './temps.js';
 
 const RUBAN = 26;
@@ -19,6 +19,8 @@ export const poser = ({ de, a, colonne, colonnes, rubans }: Place): CSSPropertie
   };
 };
 const COURT = 30;
+// Le nom prend souvent deux lignes : en dessous, le lieu serait coupé.
+const AVEC_LIEU = 75;
 
 type Props = {
   e: EvenementVu;
@@ -62,13 +64,13 @@ export function Pave({ e, agenda, place, passe, ouvert, bouge, onOuvrir, onPrend
       <b>
         <Couleur e={e} />
         {e.statut === 'a_trier' && <Icon name="alerte" />}
-        {nomDe(e)}
+        {e.titre}
       </b>
       <span>
         {e.lienVisio && <Icon name="camera" />}
-        {detailDe(e)}
+        {plage(e)}
       </span>
-      {e.lieu && place.a - place.de >= 60 && <span>{e.lieu}</span>}
+      {e.lieu && place.a - place.de >= AVEC_LIEU && <span>{e.lieu}</span>}
       {onPrendre && (
         <i className="agenda-poignee" onPointerDown={(ev) => onPrendre(ev, 'etirer')} />
       )}
@@ -93,7 +95,7 @@ export function Ruban({
         right: place.colonne * RUBAN + 1,
         ...teinter(teinteDe(e, agenda)),
       }}
-      title={`${agenda?.nom ?? ''} : ${nomDe(e)}, ${detailDe(e)}`}
+      title={`${agenda?.nom ?? ''} : ${e.titre}, ${plage(e)}`}
       aria-label={annonceDe(e, agenda?.nom)}
       aria-haspopup="dialog"
       aria-expanded={ouvert}

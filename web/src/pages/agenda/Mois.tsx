@@ -3,7 +3,7 @@ import type { AgendaOs, TacheVue } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { jourParis } from '../taches/creneaux.js';
 import { Couleur, teinter } from './Evenement.js';
-import { annonceDe, auJour, enBandeau, estAutrui, heureDe, nomDe, teinteDe } from './evenements.js';
+import { annonceDe, auJour, enBandeau, estAutrui, heureDe, teinteDe } from './evenements.js';
 import { heureDite, jourDit, minutesDe, moisDit } from './temps.js';
 
 const SEMAINE = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
@@ -78,12 +78,12 @@ export function Mois(p: Props) {
         aria-label={annonceDe(e!, a && !a.principal ? a.nom : undefined)}
         aria-haspopup="dialog"
         aria-expanded={p.ouvert === cle}
-        title={liste ? undefined : nomDe(e!)}
+        title={liste ? undefined : e!.titre}
         onClick={(ev) => p.onOuvrir(e!, ev.currentTarget)}
       >
         {heure >= 0 ? <time>{heureDe(e!)}</time> : liste && <time>Journée</time>}
         <Couleur e={e!} />
-        <b>{nomDe(e!)}</b>
+        <b>{e!.titre}</b>
       </button>
     );
   };

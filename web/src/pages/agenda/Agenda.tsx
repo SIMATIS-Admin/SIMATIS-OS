@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ajouterAgenda,
   fetchPeriode,
+  convertirEvenement,
   modifierEvenement,
   reglerAgenda,
   remettreAgenda,
@@ -24,7 +25,7 @@ import { useActivites } from '../taches/useActivites.js';
 import { AjoutAgenda } from './AjoutAgenda.js';
 import { Barre } from './Barre.js';
 import { Colonne, type ReglageAgenda } from './Colonne.js';
-import { dansCombien, heureDe, motifDe, nomDe, prochaineVisio } from './evenements.js';
+import { dansCombien, heureDe, prochaineVisio } from './evenements.js';
 import { Fiche } from './Fiche.js';
 import { Formulaire } from './Formulaire.js';
 import { DUREE_TACHE, Grille } from './Grille.js';
@@ -45,7 +46,7 @@ import {
   titrePeriode,
   type Vue,
 } from './temps.js';
-import { useEdition } from './useEdition.js';
+import { converti, useEdition } from './useEdition.js';
 import { useGestes } from './useGestes.js';
 import { useGrille, type Prise, type Visee } from './useGrille.js';
 import { raison, useEcran, useMaintenant, useRelu } from './useRelu.js';
@@ -242,8 +243,20 @@ export function Agenda({
     setOuvert(null);
     const refus = await gestes.geste(
       () => supprimerEvenement(slug, e.id, { version: e.version, portee }),
-      portee === 'tout' && e.serie ? 'Série supprimée.' : `${nomDe(e)} : supprimé.`,
+      portee === 'tout' && e.serie ? 'Série supprimée.' : `${e.titre} : supprimé.`,
       { id: e.id, provisoire: null },
+    );
+    if (refus) dire({ texte: '', refus: refus.texte });
+  };
+
+  const convertir = async (f: FicheEvenement) => {
+    setOuvert(null);
+    // Personne à prévenir : il n'y a rien à relire.
+    if (f.participants.length > 0) return saisies.reinviter(f, 'convertir');
+    const refus = await gestes.geste(
+      () => convertirEvenement(slug, f.id, { version: f.version, saisie: {} }),
+      converti(f.titre, f.serie),
+      { id: f.id },
     );
     if (refus) dire({ texte: '', refus: refus.texte });
   };
@@ -266,8 +279,8 @@ export function Agenda({
     const refus = await gestes.geste(
       () => modifierEvenement(slug, e.id, { version: e.version, portee: 'une', saisie: horaire }),
       etire
-        ? `${nomDe(e)} se termine à ${heureDite(minutesDe(fin))}.`
-        : `${nomDe(e)} : ${quandDit(debut)}, au lieu de ${quandDit(e.debut)}.`,
+        ? `${e.titre} se termine à ${heureDite(minutesDe(fin))}.`
+        : `${e.titre} : ${quandDit(debut)}, au lieu de ${quandDit(e.debut)}.`,
       { id: e.id, provisoire: horaire },
     );
     if (refus) dire({ texte: '', refus: refus.texte });
@@ -509,10 +522,7 @@ export function Agenda({
             {suivante && (
               <div className="agenda-suivant">
                 <span>{dansCombien(suivante.debut, maintenant)}</span>
-                <b>
-                  {nomDe(suivante)}
-                  {motifDe(suivante) && `, ${motifDe(suivante)}`}
-                </b>
+                <b>{suivante.titre}</b>
                 <span className="agenda-large">{heureDe(suivante)}</span>
                 <Rejoindre slug={slug} rdvId={suivante.rdvId} lien={suivante.lienVisio!} />
               </div>
@@ -606,13 +616,18 @@ export function Agenda({
             setOuvert(null);
             saisies.modifier(f);
           }}
+          onConvertir={(f) => void convertir(f)}
+          onRenvoyer={(f) => {
+            setOuvert(null);
+            saisies.reinviter(f, 'renvoyer');
+          }}
           onSupprimer={(e, portee) => void supprimer(e, portee)}
           onTrie={() => void relire(true)}
         />
       )}
       {formulaire &&
         (edition.saisie.courrier ? (
-          <Invitation {...formulaire} key={edition.id} etroit={etroit} />
+          <Invitation {...formulaire} key={edition.id} invite={edition.invite} etroit={etroit} />
         ) : (
           <Formulaire
             {...formulaire}

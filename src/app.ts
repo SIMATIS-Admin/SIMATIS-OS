@@ -116,7 +116,7 @@ export function buildApp({
   backupStatusFile = './backup-status/last.json',
   lectureRole = 'simatis_app_lecture',
   realWrites = false,
-  visioNomHote = 'Simatis',
+  visioNomHote = 'SIMATIS',
   cockpitPrenom = 'Marc',
   secretsDir = './secrets/instances',
   mailsDir = null,

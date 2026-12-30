@@ -67,7 +67,7 @@ it('changer de semaine pendant qu’un déplacement s’enregistre ne vide pas l
   cliquer('Semaine suivante');
   await waitFor(() => expect(pave('suivant')).toBeTruthy());
   finir();
-  await screen.findByText(/^Boréal Énergie : /);
+  await screen.findByText(/^V - Boréal Énergie x SIMATIS - Point d’étape : /);
   expect(pave('suivant')).toBeTruthy();
   expect(champ('Marc')).toBeTruthy();
 });

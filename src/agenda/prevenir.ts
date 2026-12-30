@@ -1,10 +1,13 @@
 import { bouton, echapper } from '../mail/gabarit.js';
 import { jourDe } from '../pilotage/realisees.js';
+import { rythmeDit } from '../visio/invitation.js';
 import { PARIS } from './fuseau.js';
+import { repetitionDe } from './ical.js';
 import type { LigneEvenement } from './schema.js';
 import type { MaReponse } from './types.js';
 
-export type Horaire = Pick<LigneEvenement, 'debut' | 'fin' | 'journee' | 'lieu' | 'lienVisio'>;
+export type Horaire = Pick<LigneEvenement, 'debut' | 'fin' | 'journee' | 'lieu' | 'lienVisio'> &
+  Partial<Pick<LigneEvenement, 'regle'>>;
 // `avant` null : nouveau rendez-vous. `apres` null : annulé.
 export type Changement = { avant: Horaire | null; apres: Horaire | null; serie: boolean };
 
@@ -25,10 +28,18 @@ const jour = (d: Date) =>
     .replace(/ 1 /, ' 1er ');
 const quand = (h: Horaire) => (h.journee ? jour(h.debut) : `${jour(h.debut)} à ${heure(h.debut)}`);
 
+// « , puis chaque semaine jusqu’au 24 juin 2027 »
+function rythme(h: Horaire, serie: boolean): string {
+  if (!serie) return '';
+  const r = repetitionDe(h.regle ?? null);
+  return `, ${r ? rythmeDit(r.rythme, r.jusquau) : 'puis les dates suivantes'}`;
+}
+
 function phrase({ avant, apres, serie }: Changement): string {
   const nom = serie ? 'Notre rendez-vous régulier' : 'Notre rendez-vous';
   const suite = serie ? ', et les suivants avec lui' : '';
-  if (!avant) return `Je vous confirme notre rendez-vous du ${quand(apres!)}.`;
+  if (!avant)
+    return `Je vous confirme ${nom.toLowerCase()} du ${quand(apres!)}${rythme(apres!, serie)}.`;
   const lui = `${nom} du ${quand(avant)}`;
   if (!apres) return `${lui} est annulé${suite}.`;
   const memeJour = jourDe(avant.debut) === jourDe(apres.debut);
@@ -81,7 +92,8 @@ function periode(h: Horaire): string {
 }
 
 // Le mail que Marc a relu, puis ce qui doit rester juste quoi qu'il ait écrit : la salle et la date.
-export function corpsDuPilote(texte: string, h: Horaire): string {
+export function corpsDuPilote(texte: string, { avant, apres, serie }: Changement): string {
+  const h = (apres ?? avant)!;
   const paragraphes = texte
     .trim()
     .replace(/(\d) h(?: (\d\d))?(?!\p{L}|\d)/gu, (_, heure, minutes) =>
@@ -89,7 +101,7 @@ export function corpsDuPilote(texte: string, h: Horaire): string {
     )
     .split(/\n\s*\n/)
     .map((p) => `<p>${echapper(p.trim()).replace(/\n/g, '<br>')}</p>`);
-  const date = periode(h).replace(/^./, (l) => l.toUpperCase());
+  const date = (periode(h) + rythme(h, serie)).replace(/^./, (l) => l.toUpperCase());
   return [
     ...paragraphes,
     ...(h.lienVisio ? [bouton('Rejoindre la visio', h.lienVisio)] : []),

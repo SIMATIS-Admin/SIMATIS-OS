@@ -8,7 +8,9 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { rangerMessages, recalculer } from '../messages/copie.js';
 import { boiteDe, creerBoite } from '../messages/passage.js';
+import { evenementFictif } from '../../test/evenement-fictif.js';
 import { decrireInvites } from './invites.js';
+import { agendaEvenements, agendas } from './schema.js';
 
 const CLAIRE = 'claire@boreal.example';
 
@@ -62,6 +64,33 @@ describe('Ce que l’OS sait des personnes à inviter', () => {
       ],
       themes: ['liste des clients', 'Date de la réunion'],
     });
+  });
+
+  it('l’entreprise comme Marc l’écrit dans son dernier titre', async () => {
+    await tx(async (x) => {
+      const [a] = await x
+        .insert(agendas)
+        .values({
+          instanceId: siege.id,
+          sorte: 'moi',
+          fournisseur: 'infomaniak',
+          cle: 'marc',
+          nom: 'Marc',
+          droits: 'modification',
+        })
+        .returning();
+      const titres = ['P - boreal fictive x SIMATIS', 'V - BORÉAL Fictive x SIMATIS - Bilan'];
+      await x.insert(agendaEvenements).values(
+        [...titres, 'V - Boréalis x SIMATIS'].map((titre, n) => ({
+          ...evenementFictif(`e${n}`, { titre, debut: new Date(`2027-01-1${n}T09:00:00Z`) }),
+          instanceId: siege.id,
+          agendaId: a!.id,
+          eventId: `e${n}`,
+        })),
+      );
+    });
+    expect((await decrire(CLAIRE)).gens[0]!.entreprise).toBe('BORÉAL Fictive');
+    await tx((x) => x.delete(agendas));
   });
 
   it('sans fiche : le nom vu dans les mails ; inconnue : rien d’inventé', async () => {

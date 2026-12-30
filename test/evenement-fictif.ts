@@ -51,6 +51,8 @@ export function fausseSource(fournisseur: AgendaOuvert['fournisseur'] = 'google'
   // Ce que l'OS y a écrit, ou ce que l'essai y pose comme si un téléphone l'avait fait.
   const fichiers = new Map<string, ObjetLu>();
   let version = 0;
+  // Le prochain retrait échoue : refusé, ou fait sans que la réponse arrive.
+  const pannes = { retrait: null as 'refus' | 'reponse perdue' | null };
   const depot: Depot = {
     lire: (cle) => Promise.resolve(fichiers.get(cle) ?? null),
     poser(cle, ics, attendue) {
@@ -62,8 +64,10 @@ export function fausseSource(fournisseur: AgendaOuvert['fournisseur'] = 'google'
     },
     retirer(cle, attendue) {
       if (fichiers.get(cle)?.version !== attendue) return Promise.reject(new ModifieAilleurs());
-      fichiers.delete(cle);
-      return Promise.resolve();
+      const panne = pannes.retrait;
+      pannes.retrait = null;
+      if (panne !== 'refus') fichiers.delete(cle);
+      return panne ? Promise.reject(new Error('Panne fictive')) : Promise.resolve();
     },
   };
   const contenu = new Map<string, LectureAgenda | Error>();
@@ -80,5 +84,5 @@ export function fausseSource(fournisseur: AgendaOuvert['fournisseur'] = 'google'
       return l instanceof Error ? Promise.reject(l) : Promise.resolve(l);
     },
   };
-  return { source, contenu, demandes, etat, fichiers };
+  return { source, contenu, demandes, etat, fichiers, pannes };
 }

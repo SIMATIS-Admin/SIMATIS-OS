@@ -25,7 +25,7 @@ const schema = z.object({
   SECRETS_DIR: z.string().min(1).default('./secrets/instances'),
   REAL_WRITES: z.enum(['off', 'on']).default('off'),
   // Nom de l'hôte dans le titre des visios (« V - Client x Hôte »), propre au déploiement.
-  VISIO_NOM_HOTE: z.preprocess(vide, z.string().trim().min(1).default('Simatis')),
+  VISIO_NOM_HOTE: z.preprocess(vide, z.string().trim().min(1).default('SIMATIS')),
   // Prénom du pilote dans les titres de son agenda (« B - Marc » = créneau réservé), lu par le cockpit.
   COCKPIT_PRENOM: z.preprocess(vide, z.string().trim().min(1).default('Marc')),
   // Originaux des mails, pièces comprises. Vide : l'OS ne garde que le texte.

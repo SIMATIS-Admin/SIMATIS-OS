@@ -16,7 +16,7 @@ describe('loadConfig', () => {
       secretsDir: './secrets/instances',
       mailsDir: null,
       realWrites: false,
-      visioNomHote: 'Simatis',
+      visioNomHote: 'SIMATIS',
       cockpitPrenom: 'Marc',
       backupStatusFile: './backup-status/last.json',
       site: null,
@@ -156,7 +156,7 @@ describe('loadConfig', () => {
       secretsDir: '/app/secrets/instances',
       mailsDir: '/mails',
       realWrites: true,
-      visioNomHote: 'Simatis',
+      visioNomHote: 'SIMATIS',
       cockpitPrenom: 'Marc',
     });
   });

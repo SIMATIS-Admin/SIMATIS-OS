@@ -57,20 +57,8 @@ export const teinteDe = (e: EvenementVu, a: AgendaOs | undefined) =>
 export const estAutrui = (a: AgendaOs | undefined) =>
   a !== undefined && (a.sorte === 'relie' || a.genre === 'salle');
 
-// « Point d'étape » se lit après l'heure ; un sigle garde ses capitales.
-const adoucir = (texte: string) =>
-  /^\p{Lu}\p{Ll}/u.test(texte) ? texte.charAt(0).toLowerCase() + texte.slice(1) : texte;
-
 export const heureDe = (e: Horaire) => heureDite(minutesDe(e.debut));
 export const plage = (e: Horaire) => `${heureDe(e)} – ${heureDite(minutesDe(e.fin) || JOURNEE)}`;
-export const nomDe = (e: Pick<EvenementVu, 'client' | 'titre'>) => e.client?.nom ?? e.titre;
-export const motifDe = (e: Pick<EvenementVu, 'client' | 'motif'>) =>
-  e.client && e.motif ? adoucir(e.motif) : null;
-export const detailDe = (e: EvenementVu) => {
-  if (!e.client) return plage(e);
-  const motif = motifDe(e);
-  return motif ? `${heureDe(e)}, ${motif}` : heureDe(e);
-};
 
 export function quandDe(e: Horaire): string {
   if (!enBandeau(e))
@@ -86,8 +74,7 @@ export function quandDe(e: Horaire): string {
 // Ce que dit un pavé à qui ne le voit pas.
 export const annonceDe = (e: EvenementVu, de?: string): string =>
   [
-    nomDe(e),
-    motifDe(e),
+    e.titre,
     quandDe(e),
     e.lieu,
     e.lienVisio && 'visio',
