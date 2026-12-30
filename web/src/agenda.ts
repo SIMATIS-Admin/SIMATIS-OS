@@ -43,6 +43,8 @@ export type FicheEvenement = EvenementVu & {
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
+  // Venu de l'ancien agenda Google : il peut passer dans l'agenda principal.
+  aConvertir: boolean;
   // Rangé par Claude, encore lu par personne.
   aRelire?: boolean;
 };
@@ -118,6 +120,14 @@ export const modifierEvenement = (
 ) => request<ResultatGeste>(evenement(slug, id), envoi('PATCH', demande));
 export const supprimerEvenement = (slug: string, id: string, demande: Vu) =>
   request<ResultatGeste>(evenement(slug, id), envoi('DELETE', demande));
+// Avec toute sa série. `saisie` : ce que Marc y change au passage.
+export const convertirEvenement = (
+  slug: string,
+  id: string,
+  demande: { version: string; saisie: Partial<SaisieEvenement> },
+) => request<ResultatGeste>(`${evenement(slug, id)}/convertir`, envoi('POST', demande));
+export const renvoyerEvenement = (slug: string, id: string, version: string) =>
+  request<ResultatGeste>(`${evenement(slug, id)}/renvoyer`, envoi('POST', { version }));
 export const annulerGesteAgenda = (slug: string, jeton: string) =>
   request<object>(inst(slug, `agenda/gestes/${jeton}/annuler`), envoi('POST'));
 // Le mail que Marc a relu ; sans lui, l'OS écrit le sien.

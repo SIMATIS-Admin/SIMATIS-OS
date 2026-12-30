@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
-import { ACCORD, estConvenu } from '../../../../src/visio/invitation.js';
+import { ACCORD, estConvenu, rythmeDit } from '../../../../src/visio/invitation.js';
 import { fetchInvites, type MailInvitation, type Portee } from '../../agenda.js';
 import {
   fetchSignatures,
@@ -36,12 +36,15 @@ import {
   type Courrier,
 } from './courrier.js';
 import { agendasPossibles, versEvenement, type Saisie } from './saisie.js';
+import type { Invite } from './useEdition.js';
 
 type Props = {
   slug: string;
   depart: Saisie;
   // Une saisie laissée en plan, remise dans le formulaire.
   reprise: boolean;
+  // Un rendez-vous que ses invités connaissent déjà.
+  invite?: Invite | undefined;
   // Ce qui manque d'emblée pour inviter.
   manque?: string | null | undefined;
   etroit: boolean;
@@ -62,14 +65,19 @@ type Props = {
 
 // Le second clic d'un double clic ne vaut pas une réponse à ce qui vient de s'afficher.
 const REPIT = 600;
+const TITRES = {
+  convertir: 'Convertir en rendez-vous OS',
+  renvoyer: 'Renvoyer l’invitation',
+};
 
 // Une fenêtre, deux moitiés : les réglages, et le mail tel qu'il sera reçu.
 export function Invitation(p: Props) {
-  const { slug, etroit, agendas, maintenant } = p;
+  const { slug, etroit, agendas, maintenant, invite } = p;
+  const renvoi = invite?.acte === 'renvoyer';
   const [s, setS] = useState(p.depart);
   // Une date à moitié tapée est vide : le mail garde la précédente.
   const [sansJour, setSansJour] = useState(false);
-  const [volet, setVolet] = useState<'details' | 'mail'>('details');
+  const [volet, setVolet] = useState<'details' | 'mail'>(renvoi ? 'mail' : 'details');
   // Nulles tant qu'elles ne sont pas lues : le serveur mettra celle par défaut.
   const [signatures, setSignatures] = useState<SignatureProspection[] | null>(null);
   const [aide, setAide] = useState(false);
@@ -145,17 +153,18 @@ export function Invitation(p: Props) {
     setVolet('mail');
     affichee.current = performance.now();
   };
+  const sinon = invite ? 'convertissez' : 'enregistrez';
   const enregistrer = async (envoyer: boolean) => {
     if (enCours || sansJour) return;
     setErreur(null);
     const fausse = s.invites.find((i) => !valable(i.adresse));
     if (fausse) return versAvec(`L’adresse ${fausse.adresse} n’est pas complète.`);
-    if (envoyer && seul) return versAvec('Choisissez qui inviter, ou enregistrez sans envoyer.');
+    if (envoyer && seul) return versAvec(`Choisissez qui inviter, ou ${sinon} sans envoyer.`);
     const lien = visio && s.lienVisio.trim();
     if (lien && !/^https:\/\/\S+$/.test(lien))
       return setErreur('Le lien de la visio doit commencer par https://.');
     if (envoyer && !texteDuMail(s).trim()) {
-      setErreur('Écrivez le message, ou enregistrez sans envoyer.');
+      setErreur(renvoi ? 'Écrivez le message.' : `Écrivez le message, ou ${sinon} sans envoyer.`);
       setVolet('mail');
       message.current?.focus();
       return;
@@ -200,14 +209,21 @@ export function Invitation(p: Props) {
   const reprendre = sansJour ? null : heureReprise(s);
   const prenom = invitationDe(s).prenom;
   const qui = prenom ?? (s.invites.length > 1 ? 'vos invités' : 'votre invité');
-  const date = quandDe(versEvenement(s)).replace(/^./, (l) => l.toUpperCase());
-  const principal = !ecritAQuelquun ? 'Enregistrer' : versLeMail ? 'Voir le mail' : 'Envoyer';
+  const { repetition: r } = s;
+  const date =
+    quandDe(versEvenement(s)).replace(/^./, (l) => l.toUpperCase()) +
+    (r ? `, ${rythmeDit(r.rythme, r.jusquau)}` : '');
+  const garder = invite ? 'Convertir' : 'Enregistrer';
+  const principal = !ecritAQuelquun ? garder : versLeMail ? 'Voir le mail' : 'Envoyer';
 
   return (
     <>
-      <Modal title={visio ? 'Nouvelle visio' : 'Nouveau rendez-vous'} onClose={() => p.onFermer(s)}>
+      <Modal
+        title={invite ? TITRES[invite.acte] : visio ? 'Nouvelle visio' : 'Nouveau rendez-vous'}
+        onClose={() => p.onFermer(s)}
+      >
         <form
-          className="agenda-form inviter"
+          className={`agenda-form inviter${renvoi ? ' seul' : ''}`}
           onSubmit={soumettre}
           // Entrée dans un champ ferait partir un mail à un client.
           onKeyDown={(e) => {
@@ -223,7 +239,18 @@ export function Invitation(p: Props) {
               </button>
             </p>
           )}
-          {etroit && (
+          {invite && (
+            <p className="agenda-reprise">
+              {renvoi
+                ? 'Rien ne change dans l’agenda. '
+                : 'La nouvelle invitation prend la place de l’ancienne chez vos invités. '}
+              {invite.serie && 'Toute la série est concernée.'}
+              {invite.meet && visio && !s.lienVisio.trim() && (
+                <> Une salle kMeet remplace Google Meet si vous envoyez l’invitation.</>
+              )}
+            </p>
+          )}
+          {etroit && !renvoi && (
             <Segment
               nom="Partie affichée"
               choix={[
@@ -234,7 +261,7 @@ export function Invitation(p: Props) {
               onChoisir={setVolet}
             />
           )}
-          <div className="inviter-details" hidden={etroit && volet !== 'details'}>
+          <div className="inviter-details" hidden={renvoi || (etroit && volet !== 'details')}>
             <Segment
               nom="Comment"
               choix={[
@@ -302,11 +329,13 @@ export function Invitation(p: Props) {
                   onEcrire={(titre) => poser({ titre })}
                 />
               </label>
-              <ChampAgenda
-                possibles={possibles}
-                choisi={choisi}
-                onChoisir={(agendaId) => poser({ agendaId })}
-              />
+              {!invite && (
+                <ChampAgenda
+                  possibles={possibles}
+                  choisi={choisi}
+                  onChoisir={(agendaId) => poser({ agendaId })}
+                />
+              )}
             </div>
             <ChampsQuand s={montree} poser={poser} rappel={RAPPEL} sansJournee={visio} />
             {reprendre && (
@@ -327,13 +356,16 @@ export function Invitation(p: Props) {
                 lue={p.lue}
                 visible={p.visible}
                 maintenant={maintenant}
-                sauf={null}
+                sauf={invite?.id ?? null}
                 onHeure={(de) => poser({ de })}
               />
             )}
-            <div className="agenda-deux">
-              <ChampsRepetition s={s} poser={poser} />
-            </div>
+            {/* Une répétition que l'OS ne sait pas écrire se garde telle quelle. */}
+            {!(invite?.serie && p.depart.repetition === null) && (
+              <div className="agenda-deux">
+                <ChampsRepetition s={s} poser={poser} />
+              </div>
+            )}
             {visio ? (
               <div>
                 <label className="check">
@@ -402,18 +434,20 @@ export function Invitation(p: Props) {
                 </button>
               )}
             </div>
-            <div className="inviter-creneau">
-              <span id="inviter-creneau">Ce créneau est</span>
-              <Segment
-                nom="Ce créneau est"
-                choix={[
-                  ['convenu', 'Déjà convenu'],
-                  ['propose', 'Une proposition'],
-                ]}
-                valeur={estConvenu(invitationDe(s)) ? 'convenu' : 'propose'}
-                onChoisir={(v) => ecrire({ convenu: v === 'convenu' })}
-              />
-            </div>
+            {!invite && (
+              <div className="inviter-creneau">
+                <span id="inviter-creneau">Ce créneau est</span>
+                <Segment
+                  nom="Ce créneau est"
+                  choix={[
+                    ['convenu', 'Déjà convenu'],
+                    ['propose', 'Une proposition'],
+                  ]}
+                  valeur={estConvenu(invitationDe(s)) ? 'convenu' : 'propose'}
+                  onChoisir={(v) => ecrire({ convenu: v === 'convenu' })}
+                />
+              </div>
+            )}
             {montrees.length > 0 && (
               <div className="inviter-alerte" role="alert" tabIndex={-1} ref={alerte}>
                 {montrees.map((a) => (
@@ -484,19 +518,25 @@ export function Invitation(p: Props) {
             <button type="submit" className="btn primary" disabled={enCours || sansJour}>
               {principal === 'Envoyer' && <Icon name="send" />}
               {enCours
-                ? 'Enregistrement…'
+                ? renvoi
+                  ? 'Envoi…'
+                  : invite
+                    ? 'Conversion…'
+                    : 'Enregistrement…'
                 : principal === 'Envoyer'
-                  ? 'Envoyer l’invitation'
+                  ? renvoi
+                    ? 'Renvoyer l’invitation'
+                    : 'Envoyer l’invitation'
                   : principal}
             </button>
-            {ecritAQuelquun && !(etroit && volet === 'mail') && (
+            {ecritAQuelquun && !renvoi && !(etroit && volet === 'mail') && (
               <button
                 type="button"
                 className="btn"
                 disabled={enCours || sansJour}
                 onClick={() => void enregistrer(false)}
               >
-                Enregistrer sans envoyer
+                {garder} sans envoyer
               </button>
             )}
           </footer>

@@ -3,12 +3,10 @@ import { agendaFictif, BOREAL, evenement, MARC, PIERRE } from './essais.js';
 import {
   annonceDe,
   dansCombien,
-  detailDe,
   enBandeau,
   estAutrui,
   joursCouverts,
   MARINE,
-  nomDe,
   partDuJour,
   prochaineVisio,
   quandDe,
@@ -36,14 +34,9 @@ describe('Ce qu’un rendez-vous montre', () => {
     expect(enBandeau(BOREAL)).toBe(false);
   });
 
-  it('le client d’abord, puis l’heure et le motif', () => {
-    expect(nomDe(BOREAL)).toBe('Boréal Énergie');
-    expect(net(detailDe(BOREAL))).toBe('11 h, point d’étape');
-    const interne = evenement('i', { titre: 'Entretien annuel' });
-    expect([nomDe(interne), net(detailDe(interne))]).toEqual(['Entretien annuel', '11 h – 12 h']);
-    expect(net(detailDe({ ...BOREAL, motif: 'RH' }))).toBe('11 h, RH');
+  it('le titre exact d’abord, puis l’horaire', () => {
     expect(net(annonceDe({ ...BOREAL, maReponse: 'attente' }))).toBe(
-      'Boréal Énergie, point d’étape, mercredi 6 janvier, 11 h à 12 h, visio, sans réponse de votre part',
+      'V - Boréal Énergie x SIMATIS - Point d’étape, mercredi 6 janvier, 11 h à 12 h, visio, sans réponse de votre part',
     );
   });
 

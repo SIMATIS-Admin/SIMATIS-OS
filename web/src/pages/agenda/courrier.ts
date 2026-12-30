@@ -12,7 +12,7 @@ import {
   type Invitation,
   type Quand,
 } from '../../../../src/visio/invitation.js';
-import { titreVisio } from '../../../../src/visio/nomenclature.js';
+import { nommerRdv } from '../../../../src/visio/nomenclature.js';
 import { nouvelleSalle } from '../../../../src/visio/salle.js';
 import type { InvitesConnus, LiensRdv } from '../../agenda.js';
 import { jourParis } from '../taches/creneaux.js';
@@ -27,6 +27,8 @@ export type Courrier = {
   theme: string;
   // Null : l'OS juge d'après l'heure que le client avait donnée.
   convenu: boolean | null;
+  // Les invités ont déjà une invitation à ce rendez-vous.
+  deja: Invitation['deja'];
   confirme: Quand | null;
   // Le mail reçu auquel l'invitation répond, et à qui.
   reponse: { messageId: string; objet: string; a: string[] } | null;
@@ -58,6 +60,7 @@ export const nouveauCourrier = (
   nature,
   theme: '',
   convenu: propose ? false : null,
+  deja: null,
   confirme,
   reponse,
   fiche,
@@ -71,6 +74,7 @@ export const nouveauCourrier = (
 const connu = (c: Courrier, adresse: string) =>
   c.connus?.gens.find((g) => g.adresse === adresse.trim().toLowerCase());
 
+const AU_TELEPHONE = /(?<!\p{L})t[ée]l(?:[ée]phone)?(?!\p{L})/iu;
 // Le nom du rendez-vous dans l'agenda, tant que Marc n'en a pas écrit un.
 export function titreAuto(s: Saisie): string {
   const c = s.courrier;
@@ -82,9 +86,10 @@ export function titreAuto(s: Saisie): string {
   const client = gens.find((g) => g.entreprise)?.entreprise ?? gens.find((g) => g.nom)?.nom;
   if (!client) return '';
   const theme = c.theme.trim();
-  if (c.nature === 'visio' && c.connus.hote)
-    return titreVisio({ entreprise: client, hote: c.connus.hote, motif: theme });
-  return [c.nature === 'visio' ? `V - ${client}` : client, theme].filter(Boolean).join(' - ');
+  const lettre = c.nature === 'visio' ? 'V' : AU_TELEPHONE.test(s.lieu) ? 'T' : 'P';
+  if (c.connus.hote)
+    return nommerRdv({ lettre, entreprise: client, hote: c.connus.hote, motif: theme });
+  return [`${lettre} - ${client}`, theme].filter(Boolean).join(' - ');
 }
 
 export function invitationDe(s: Saisie): Invitation {
@@ -101,6 +106,8 @@ export function invitationDe(s: Saisie): Invitation {
     theme: c.theme,
     lieu: s.lieu,
     rythme: s.repetition?.rythme ?? null,
+    jusquau: s.repetition?.jusquau ?? null,
+    deja: c.deja,
     convenu: c.convenu ?? (pourUnAutre ? false : null),
     accord: c.accord,
   };

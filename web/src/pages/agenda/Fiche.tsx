@@ -8,7 +8,7 @@ import {
 import { trierRdv, type AgendaOs } from '../../api.js';
 import { Icon } from '../../icons.js';
 import { Choix, Menu } from '../messages/Menu.js';
-import { nomDe, motifDe, quandDe, teinteDe } from './evenements.js';
+import { quandDe, teinteDe } from './evenements.js';
 import { Rejoindre } from './Rejoindre.js';
 import { texteDe } from './saisie.js';
 import { dureeDite, jourCourt } from './temps.js';
@@ -26,6 +26,13 @@ const RYTHMES = {
   mois: 'Chaque mois',
 };
 const MARGE = 12;
+// Un rendez-vous de l'OS sans agenda n'a jamais eu d'invitation ; un ancien se convertit d'abord.
+const peutRenvoyer = (f: FicheEvenement) =>
+  f.organise &&
+  f.modifiable &&
+  f.agenda !== null &&
+  !f.aConvertir &&
+  Date.parse(f.fin) > Date.now();
 
 type Props = {
   slug: string;
@@ -35,6 +42,8 @@ type Props = {
   depuis: HTMLElement;
   onFermer: () => void;
   onModifier: (f: FicheEvenement) => void;
+  onConvertir: (f: FicheEvenement) => void;
+  onRenvoyer: (f: FicheEvenement) => void;
   onSupprimer: (e: EvenementVu, portee: Portee) => void;
   onTrie: () => void;
 };
@@ -101,7 +110,6 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
       setEchec(raison(x));
     }
   };
-  const motif = motifDe(e);
   const vers = (kind: string, id: string) => `#/${slug}/fiche/${kind}/${encodeURIComponent(id)}`;
   const lien = (kind: string) => (r: { id: string; nom: string }) => (
     <a key={r.id} href={vers(kind, r.id)}>
@@ -132,7 +140,7 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
       ref={boite}
       className="agenda-fiche"
       role="dialog"
-      aria-label={nomDe(e)}
+      aria-label={e.titre}
       tabIndex={-1}
       onKeyDown={(ev) => {
         if (ev.key !== 'Escape') return;
@@ -142,10 +150,7 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
     >
       <header>
         <i className="agenda-client" style={{ background: teinteDe(e, agenda) }} />
-        <h2>
-          {nomDe(e)}
-          {motif && <small>{motif}</small>}
-        </h2>
+        <h2>{e.titre}</h2>
         {fiche && (
           <Menu nom="Autres actions" icone="points" droite>
             {(fermerMenu) => (
@@ -212,6 +217,18 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
           </button>
         </div>
       )}
+      {fiche?.aConvertir && (
+        <div className="agenda-tri">
+          <p>
+            {fiche.serie
+              ? 'Cette série vient de Google Agenda.'
+              : 'Ce rendez-vous vient de Google Agenda.'}
+          </p>
+          <button type="button" className="btn" onClick={() => p.onConvertir(fiche)}>
+            Convertir en rendez-vous OS
+          </button>
+        </div>
+      )}
       <ul>
         {ligne(
           'clock',
@@ -233,16 +250,23 @@ export function Fiche({ slug, e, agenda, depuis, ...p }: Props) {
         {fiche && fiche.participants.length > 0
           ? ligne(
               'users',
-              fiche.participants.map((x) => (
-                <span key={x.adresse} className="agenda-invite" title={x.adresse}>
-                  {x.contact ? (
-                    <a href={vers('contact', x.contact.id)}>{x.contact.nom}</a>
-                  ) : (
-                    (x.nom ?? x.adresse)
-                  )}
-                  <small className={`rep-${x.reponse}`}>{REPONSES[x.reponse]}</small>
-                </span>
-              )),
+              <>
+                {fiche.participants.map((x) => (
+                  <span key={x.adresse} className="agenda-invite" title={x.adresse}>
+                    {x.contact ? (
+                      <a href={vers('contact', x.contact.id)}>{x.contact.nom}</a>
+                    ) : (
+                      (x.nom ?? x.adresse)
+                    )}
+                    <small className={`rep-${x.reponse}`}>{REPONSES[x.reponse]}</small>
+                  </span>
+                ))}
+                {peutRenvoyer(fiche) && (
+                  <button type="button" className="lien" onClick={() => p.onRenvoyer(fiche)}>
+                    Renvoyer l’invitation
+                  </button>
+                )}
+              </>,
             )
           : null}
         {crm && crm.length > 0 && ligne('building', <span className="agenda-liens">{crm}</span>)}

@@ -934,6 +934,12 @@
 .inviter > :is(.agenda-reprise, .agenda-refus, .inviter-choix, footer) {
   grid-column: 1 / -1;
 }
+.inviter.seul {
+  grid-template-columns: minmax(0, 1fr);
+}
+.modal:has(> * > .inviter.seul) {
+  width: min(640px, calc(100% - 32px));
+}
 .inviter-details {
   display: grid;
   align-content: start;

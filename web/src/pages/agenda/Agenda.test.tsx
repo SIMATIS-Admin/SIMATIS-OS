@@ -167,7 +167,7 @@ it('tracer un créneau ouvre le formulaire à cette heure, et l’enregistre', a
 it('le formulaire dit ce qui gêne et propose une heure libre', async () => {
   await ouvrir();
   fireEvent.click(colonne('2027-01-06'), { clientY: 680 });
-  expect(screen.getByText(/En même temps que Boréal Énergie, 11\sh/)).toBeTruthy();
+  expect(screen.getByText(/En même temps que V - Boréal Énergie x SIMATIS.*, 11\sh/)).toBeTruthy();
   const libre = within(document.querySelector<HTMLElement>('.agenda-aussi')!).getAllByRole(
     'button',
   )[0]!;

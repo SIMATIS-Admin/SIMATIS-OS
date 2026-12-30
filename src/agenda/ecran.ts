@@ -35,6 +35,7 @@ import { PARIS } from './fuseau.js';
 import { empreinte } from './empreinte.js';
 import { visibleDe } from './gestes.js';
 import { repetitionDe } from './ical.js';
+import { aConvertir } from './origine.js';
 import { agendaEvenements, agendas, type Agenda, type LigneEvenement } from './schema.js';
 import type { Invite, Repetition, Reponse } from './types.js';
 
@@ -83,6 +84,8 @@ export type FicheEvenement = EvenementVu & {
   lien: string | null;
   liens: { contacts: Ref[]; entreprises: Ref[]; affaires: Ref[] };
   compteRendu: boolean;
+  // Venu de l'ancien agenda Google : il peut passer dans l'agenda principal.
+  aConvertir: boolean;
   // Rangé par Claude, encore lu par personne.
   aRelire?: true;
 };
@@ -522,6 +525,10 @@ export async function lireFiche(
       lien: e.lien,
       liens,
       compteRendu: Boolean(rdv?.compteRendu),
+      aConvertir:
+        ligne !== null &&
+        agenda !== null &&
+        (await aConvertir(tx, ligne, agenda, await mesAdresses(tx), new Date())) !== null,
       ...(rdv && nonRelu(rdv) ? { aRelire: true as const } : {}),
     },
   };

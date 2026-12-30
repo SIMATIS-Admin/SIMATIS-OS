@@ -16,7 +16,7 @@ import { listerAgendas } from './lecture.js';
 import { PanneAgenda, raisonDe } from './panne.js';
 import type { AgendaDeps, SurInstance } from './routes.js';
 import type { Agenda, LigneEvenement } from './schema.js';
-import { GesteImpossible, ModifieAilleurs } from './types.js';
+import { GesteImpossible, ModifieAilleurs, type SaisieEvenement } from './types.js';
 
 type SlugParams = { Params: { slug: string }; Body: unknown; Querystring: unknown };
 type IdParams = { Params: { slug: string; id: string }; Body: unknown };
@@ -100,6 +100,8 @@ const modifierSchema = z
   .object({ ...vu, saisie: z.object(champs).partial().strict().refine(horaireTenable, FIN_AVANT) })
   .strict();
 const supprimerSchema = z.object(vu).strict();
+const convertirSchema = modifierSchema.omit({ portee: true });
+const renvoyerSchema = supprimerSchema.omit({ portee: true });
 
 const prevenirSchema = z
   .object({
@@ -134,6 +136,12 @@ function refus(erreur: z.ZodError): string {
   return LIBELLES[String(i?.path[1])] ?? 'Rendez-vous incomplet ou invalide.';
 }
 
+// Seulement les champs que l'écran a envoyés.
+const donnes = (saisie: z.infer<typeof modifierSchema>['saisie']) =>
+  Object.fromEntries(
+    Object.entries(saisie).filter(([, v]) => v !== undefined),
+  ) as Partial<SaisieEvenement>;
+
 const connu = (id: string) => id.startsWith('os:') || z.uuid().safeParse(id).success;
 
 export function registerEvenementsRoutes(
@@ -141,7 +149,7 @@ export function registerEvenementsRoutes(
   deps: AgendaDeps,
   surInstance: SurInstance,
 ): void {
-  const { db, realWrites = false, prenom = 'Marc', hote = 'Simatis' } = deps;
+  const { db, realWrites = false, prenom = 'Marc', hote = 'SIMATIS' } = deps;
   const acces = accesDe(deps);
   const gestes = creerGestes({ db, realWrites, ...acces });
 
@@ -218,7 +226,7 @@ export function registerEvenementsRoutes(
       return tenter(reply, () =>
         gestes.modifier(i, request.params.id, {
           ...reste,
-          saisie: Object.fromEntries(Object.entries(saisie).filter(([, v]) => v !== undefined)),
+          saisie: donnes(saisie),
         }),
       );
     }),
@@ -231,6 +239,30 @@ export function registerEvenementsRoutes(
         return reply.code(404).send({ error: 'Ce rendez-vous n’est plus dans l’agenda.' });
       if (!lu.success) return reply.code(400).send({ error: 'Suppression incomplète.' });
       return tenter(reply, () => gestes.supprimer(i, request.params.id, lu.data));
+    }),
+  );
+  // Un ancien rendez-vous de Google passe dans l'agenda de l'OS, avec toute sa série.
+  app.post<IdParams>(
+    '/api/i/:slug/agenda/evenements/:id/convertir',
+    surInstance<IdParams>((i, request, reply) => {
+      const lu = convertirSchema.safeParse(request.body);
+      if (!z.uuid().safeParse(request.params.id).success)
+        return reply.code(404).send({ error: 'Ce rendez-vous n’est plus dans l’agenda.' });
+      if (!lu.success) return reply.code(400).send({ error: refus(lu.error) });
+      const { version, saisie } = lu.data;
+      return tenter(reply, () =>
+        gestes.convertir(i, request.params.id, { version, saisie: donnes(saisie) }),
+      );
+    }),
+  );
+  app.post<IdParams>(
+    '/api/i/:slug/agenda/evenements/:id/renvoyer',
+    surInstance<IdParams>((i, request, reply) => {
+      const lu = renvoyerSchema.safeParse(request.body);
+      if (!z.uuid().safeParse(request.params.id).success)
+        return reply.code(404).send({ error: 'Ce rendez-vous n’est plus dans l’agenda.' });
+      if (!lu.success) return reply.code(400).send({ error: 'Demande incomplète.' });
+      return tenter(reply, () => gestes.renvoyer(i, request.params.id, lu.data));
     }),
   );
   app.post<JetonParams>(

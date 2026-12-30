@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react';
+import { estMeet } from '../../../../src/agenda/traces-google.js';
 import {
+  convertirEvenement,
   creerEvenement,
   fetchEvenement,
   modifierEvenement,
   nouvelId,
+  renvoyerEvenement,
   type FicheEvenement,
   type MailInvitation,
   type Portee,
@@ -15,6 +18,7 @@ import {
   nouvelleSaisie,
   retouches,
   saisieDe,
+  saisieInvitee,
   versEvenement,
   type Depart,
   type Saisie,
@@ -33,9 +37,21 @@ export type Edition = {
   // Une saisie laissée en plan, remise dans le formulaire.
   reprise: boolean;
   modifie?: { id: string; version: string; serie: boolean };
+  // Un rendez-vous déjà annoncé : converti, ou seulement annoncé à nouveau.
+  invite?: Invite;
+};
+export type Invite = {
+  acte: 'convertir' | 'renvoyer';
+  id: string;
+  version: string;
+  serie: boolean;
+  // Sa visio était chez Google Meet.
+  meet: boolean;
 };
 // `ferme` : ce qui se dit quand le formulaire n'est plus là pour montrer le refus.
 type Echec = { texte: string; ferme?: string };
+export const converti = (titre: string, serie: boolean) =>
+  `${titre} : ${serie ? 'toute la série est' : 'il est'} dans votre agenda OS.`;
 // Rien n'a bougé depuis l'ouverture : il n'y a rien à garder.
 const sansConnus = (s: Saisie) =>
   JSON.stringify({ ...s, courrier: s.courrier && { ...s.courrier, connus: null } });
@@ -60,14 +76,22 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
   const garder = (e: Edition, s: Saisie) => {
     // Une création se garde entière : son mail parle de l'heure qu'elle avait.
     const commencee = estCommencee(s) && sansConnus(s) !== sansConnus(e.base);
-    const change = e.modifie ? retouches(e.base, s) : commencee ? s : {};
+    // Le nom que l'OS remplit s'écrit : comparé à celui du rendez-vous, il n'est pas un changement.
+    const sienne = { ...s, titre: versEvenement(s).titre };
+    const change = e.modifie
+      ? retouches(e.base, s)
+      : e.invite
+        ? retouches(e.base, { ...sienne, courrier: { ...s.courrier!, connus: null } })
+        : commencee
+          ? s
+          : {};
     if (Object.keys(change).length === 0) brouillons.delete(e.cle);
     else brouillons.set(e.cle, change);
   };
   const ouvrir = (
     cle: string,
     base: Saisie,
-    { modifie, depart }: { modifie?: Edition['modifie']; depart?: Depart } = {},
+    { modifie, invite, depart }: Pick<Edition, 'modifie' | 'invite'> & { depart?: Depart } = {},
   ) => {
     const avant = brouillons.get(cle);
     // « La reprendre » n'a plus rien à reprendre.
@@ -80,9 +104,11 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
     const horaire = propose ? {} : { jour, jourFin, de, duree, agendaId };
     const { confirme = null, reponse = null } = base.courrier ?? {};
     const refaite = (): Saisie =>
-      cle === base.genre
-        ? regler(saisie, horaire, nature ? { nature } : {})
-        : regler(saisie, {}, { confirme, reponse });
+      invite
+        ? saisie
+        : cle === base.genre
+          ? regler(saisie, horaire, nature ? { nature } : {})
+          : regler(saisie, {}, { confirme, reponse });
     setEdition({
       cle,
       id: nouvelId(),
@@ -90,6 +116,7 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
       saisie: modifie ? saisie : refaite(),
       reprise: avant !== undefined,
       ...(modifie ? { modifie } : {}),
+      ...(invite ? { invite } : {}),
     });
   };
 
@@ -97,7 +124,55 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
   const reprendre = (e: Edition, s: Saisie) => {
     if (ouverte.current) return garder(e, s);
     brouillons.delete(e.cle);
-    setEdition({ cle: e.cle, id: nouvelId(), base: e.base, saisie: s, reprise: true });
+    const { cle, base, invite } = e;
+    setEdition({
+      ...{ cle, id: nouvelId(), base, saisie: s, reprise: true },
+      ...(invite ? { invite } : {}),
+    });
+  };
+
+  // Changé ailleurs entre-temps : la saisie reste, et s'appuiera sur le rendez-vous à jour.
+  const rattraper = async (e: Edition, id: string, encore: string): Promise<Echec> => {
+    const f = await fetchEvenement(slug, id).catch(() => null);
+    if (!f) return { texte: 'Ce rendez-vous n’est plus dans l’agenda.' };
+    const { version } = f;
+    setEdition((o) => {
+      if (o?.id !== e.id) return o;
+      return {
+        ...o,
+        ...(o.modifie ? { modifie: { ...o.modifie, version } } : {}),
+        ...(o.invite ? { invite: { ...o.invite, version } } : {}),
+      };
+    });
+    return { texte: `Ce rendez-vous a changé ailleurs entre-temps. ${encore}` };
+  };
+
+  const renvoyer = async (
+    e: Edition,
+    { acte, id, version, serie, meet }: Invite,
+    s: Saisie,
+    mail: MailInvitation | null,
+  ): Promise<Echec | null> => {
+    const { titre, lienVisio } = versEvenement(s);
+    const saisie = changements(e.base, s);
+    // La salle de Google ne change que si ses invités reçoivent la nouvelle.
+    const garde = mail === null && s.courrier!.nature === 'visio' && !s.lienVisio.trim();
+    if (meet && !garde) saisie.lienVisio = lienVisio;
+    const refus = await inviter(
+      () =>
+        acte === 'convertir'
+          ? convertirEvenement(slug, id, { version, saisie })
+          : renvoyerEvenement(slug, id, version),
+      acte === 'convertir' ? converti(titre, serie) : 'Invitation prête.',
+      mail,
+      () => reprendre(e, s),
+    );
+    if (refus?.perdue)
+      return {
+        texte: `L’OS n’a pas répondu. Vous pouvez recommencer${acte === 'convertir' ? ' : le rendez-vous ne sera pas converti deux fois' : ''}.`,
+        ferme: `« ${titre} » : ${refus.texte}`,
+      };
+    return refus?.ailleurs ? rattraper(e, id, 'Vérifiez-le, puis recommencez.') : refus;
   };
 
   // `mail` absent : l'OS demandera s'il faut prévenir. Null : non.
@@ -107,7 +182,8 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
     portee: Portee,
     mail?: MailInvitation | null,
   ): Promise<Echec | null> => {
-    const { id, modifie } = e;
+    const { id, modifie, invite } = e;
+    if (invite) return renvoyer(e, invite, s, mail ?? null);
     const nomme = (texte: string) => `« ${versEvenement(s).titre} » : ${texte}`;
     if (!modifie) {
       const saisie = versEvenement(s);
@@ -145,14 +221,7 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
     );
     if (refus?.perdue) return { texte: refus.texte, ferme: nomme(refus.texte) };
     if (!refus?.ailleurs) return refus;
-    // La saisie reste : elle s'appuiera sur le rendez-vous tel qu'il est maintenant.
-    const f = await fetchEvenement(slug, modifie.id).catch(() => null);
-    if (!f) return { texte: 'Ce rendez-vous n’est plus dans l’agenda.' };
-    setEdition((o) => (o?.id === id ? { ...o, modifie: { ...modifie, version: f.version } } : o));
-    return {
-      texte:
-        'Ce rendez-vous a changé ailleurs entre-temps. Enregistrez à nouveau pour garder vos changements.',
-    };
+    return rattraper(e, modifie.id, 'Enregistrez à nouveau pour garder vos changements.');
   };
 
   return {
@@ -162,6 +231,14 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
       ouvrir(cle, nouvelleSaisie(genre, depart), { depart }),
     modifier: (f: FicheEvenement) =>
       ouvrir(f.id, saisieDe(f), { modifie: { id: f.id, version: f.version, serie: f.serie } }),
+    // Rouvre l'invitation d'un rendez-vous que ses invités ont déjà.
+    reinviter: (f: FicheEvenement, acte: Invite['acte']) =>
+      ouvrir(`${acte}:${f.id}`, saisieInvitee(f, acte === 'convertir' ? 'remplacee' : 'renvoyee'), {
+        invite: {
+          ...{ acte, id: f.id, version: f.version, serie: f.serie },
+          meet: acte === 'convertir' && estMeet(f.lienVisio),
+        },
+      }),
     vider: () => {
       if (!edition) return;
       brouillons.delete(edition.cle);
@@ -199,7 +276,11 @@ export function useEdition(slug: string, { geste, inviter, dire }: ReturnType<ty
         const { titre } = versEvenement(s);
         const quoi = refus.ferme ?? `« ${titre} » n’est pas enregistré. ${refus.texte}`;
         const bouton = e.cle === s.genre ? 'Créer' : 'Visio';
-        const retour = e.modifie ? 'quand vous le modifierez' : `avec le bouton ${bouton}`;
+        const retour = e.modifie
+          ? 'quand vous le modifierez'
+          : e.invite
+            ? 'quand vous le rouvrirez'
+            : `avec le bouton ${bouton}`;
         dire({ texte: '', refus: `${quoi} Votre saisie reviendra ${retour}.` });
       }
       return refus?.texte ?? null;

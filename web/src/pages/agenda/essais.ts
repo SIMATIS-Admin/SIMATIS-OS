@@ -69,6 +69,7 @@ export const ficheDe = (e: EvenementVu, plus: Partial<FicheEvenement> = {}): Fic
   lien: null,
   liens: { contacts: [], entreprises: [], affaires: [] },
   compteRendu: false,
+  aConvertir: false,
   ...plus,
 });
 

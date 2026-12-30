@@ -5,6 +5,8 @@ import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { prenomDe } from '../mail/gabarit.js';
 import { mailConversations } from '../messages/schema.js';
+import { lireTitre } from '../visio/nomenclature.js';
+import { agendaEvenements } from './schema.js';
 
 export type InviteDecrit = {
   adresse: string;
@@ -18,6 +20,30 @@ const PREFIXES = /^\s*(?:(?:re|rép|tr|fwd?)\s*:\s*)+/i;
 const D_AGENDA =
   /^(?:accepté|refusé|à confirmer|provisoire|invitation|annulé|rendez-vous|notre (?:visio|rendez-vous))(?!\p{L})/iu;
 const THEMES = 2;
+const TITRES = 500;
+
+const cleDe = (nom: string) =>
+  nom
+    .normalize('NFD')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .toLowerCase();
+// Les clients comme Marc les écrit dans ses titres : la fiche, elle, peut être en minuscules.
+async function commeMarcLesEcrit(tx: Tx): Promise<Map<string, string>> {
+  const e = agendaEvenements;
+  const titres = await tx
+    .select({ titre: e.titre })
+    .from(e)
+    .where(and(eq(e.instanceId, currentInstance), sql`${e.titre} ~* '^\\s*[VPTB]\\s*-.*\\sx\\s'`))
+    .groupBy(e.titre)
+    .orderBy(sql`max(${e.debut}) desc`)
+    .limit(TITRES);
+  const ecrits = new Map<string, string>();
+  for (const { titre } of titres) {
+    const client = lireTitre(titre)?.client;
+    if (client && !ecrits.has(cleDe(client))) ecrits.set(cleDe(client), client);
+  }
+  return ecrits;
+}
 
 // De quoi saluer les invités, nommer le rendez-vous, et proposer de quoi parler.
 export async function decrireInvites(
@@ -60,6 +86,7 @@ export async function decrireInvites(
     echanges
       .flatMap((e) => e.interlocuteurs)
       .find((i) => i.nom && i.adresse.toLowerCase() === adresse)?.nom ?? null;
+  const ecrits = fiches.some((f) => f.entreprise) ? await commeMarcLesEcrit(tx) : null;
   const gens = voulues.map((adresse) => {
     const fiche = fiches.find((f) => f.id === ids.get(adresse));
     const nom = fiche?.nom ?? nomVu(adresse);
@@ -67,7 +94,9 @@ export async function decrireInvites(
       adresse,
       nom,
       prenom: fiche?.prenom?.trim() || (nom && prenomDe(nom)) || null,
-      entreprise: fiche?.entreprise ?? null,
+      entreprise: fiche?.entreprise
+        ? (ecrits?.get(cleDe(fiche.entreprise)) ?? fiche.entreprise)
+        : null,
     };
   });
   const themes = new Map<string, string>();

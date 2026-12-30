@@ -218,7 +218,9 @@ it('une salle : libre ou non, et Marc aussi', async () => {
       target: { value },
     });
   dans('salle');
-  expect(dispo()).toMatch(/Salle du haut est libre .* Vous avez Boréal Énergie, 11\sh – 12\sh\./);
+  expect(dispo()).toMatch(
+    /Salle du haut est libre .* Vous avez V - Boréal Énergie x SIMATIS.*, 11\sh – 12\sh\./,
+  );
   const heures = within(document.querySelector<HTMLElement>('.agenda-aussi')!)
     .getAllByRole('button')
     .map((b) => b.textContent.replace(/\s/g, ' '));

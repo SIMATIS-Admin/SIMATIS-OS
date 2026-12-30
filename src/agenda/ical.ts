@@ -3,6 +3,7 @@ import { auMur, deNom, fuseauDe, paris, PARIS, type Fuseau } from './fuseau.js';
 import {
   GesteImpossible,
   IcsIllisible,
+  type Envoi,
   type EvenementLu,
   type Invite,
   type MaReponse,
@@ -698,6 +699,40 @@ export function ecrireIcs(
   return finir(agenda);
 }
 
+// Plus que les versions qu'un même rendez-vous a pu avoir avant sa reprise.
+const AVANCE = 100;
+// L'identité que les invités lui connaissent, dans une version plus récente que la leur : leur
+// agenda le met à jour au lieu d'en ajouter un second.
+function reprendreIdentite(e: ICAL.Component, uid: string) {
+  if (texteDe(e, 'uid') === uid) return;
+  e.updatePropertyWithValue('uid', uid);
+  e.updatePropertyWithValue('sequence', numeroDe(e) + AVANCE);
+}
+
+// Un événement importé sans ses invités, tel qu'il était avant l'import.
+export function adopterIcs(
+  ics: string,
+  {
+    uid,
+    organisateur,
+    invites,
+    maintenant,
+  }: { uid: string; organisateur: Personne | null; invites: Invite[]; maintenant: Date },
+): string {
+  const { agenda, maitre, exceptions } = ouvrir(ics);
+  const reponses = new Map(invites.map((i) => [i.adresse.toLowerCase(), i.reponse]));
+  for (const e of [maitre, ...exceptions]) {
+    reprendreIdentite(e, uid);
+    poserInvites(e, invites, organisateur);
+    for (const p of e.getAllProperties('attendee')) {
+      const reponse = reponses.get(adresseDe(p) ?? '');
+      if (reponse) p.setParameter('partstat', PARTSTATS[reponse]);
+    }
+    marquer(e, maintenant);
+  }
+  return finir(agenda);
+}
+
 function ouvrir(ics: string) {
   const [agenda] = lireFichier(ics);
   const vevents = agenda!.getAllSubcomponents('vevent');
@@ -728,7 +763,10 @@ function redemander(e: ICAL.Component) {
   const o = e.getFirstProperty('organizer');
   const lui = o && adresseDe(o);
   for (const p of e.getAllProperties('attendee'))
-    if (!estLieu(p) && adresseDe(p) !== lui) p.setParameter('partstat', 'NEEDS-ACTION');
+    if (!estLieu(p) && adresseDe(p) !== lui) {
+      p.setParameter('partstat', 'NEEDS-ACTION');
+      p.setParameter('rsvp', 'TRUE');
+    }
 }
 
 function changerDates(e: ICAL.Component, s: Partial<SaisieEvenement>) {
@@ -901,13 +939,15 @@ export function invitation(
     organisateur,
     invites,
     maintenant,
+    uid,
+    aRepondre = false,
   }: {
     methode: Methode;
     occurrence?: string | undefined;
     organisateur: Personne;
     invites: Personne[];
     maintenant: Date;
-  },
+  } & Envoi,
 ): string {
   const { agenda, maitre, debut, exceptionDe } = ouvrir(ics);
   if (occurrence) {
@@ -922,19 +962,25 @@ export function invitation(
     // Google n'en écrit pas ; sans lui, la messagerie de l'invité ne lit pas l'invitation.
     poserOrganisateur(e, organisateur);
     for (const p of correspondants(e)) p.removeParameter('schedule-agent');
+    if (uid) reprendreIdentite(e, uid);
     if (methode === 'CANCEL') {
       e.updatePropertyWithValue('status', 'CANCELLED');
       marquer(e, maintenant);
+      continue;
     }
+    // À version égale, une messagerie garde la dernière envoyée.
+    e.updatePropertyWithValue('dtstamp', maintenantUtc(maintenant));
+    if (aRepondre) redemander(e);
   }
   agenda.updatePropertyWithValue('method', methode);
   return finir(agenda);
 }
 
-const PARTSTATS: Record<MaReponse, string> = {
+const PARTSTATS: Record<Reponse, string> = {
   oui: 'ACCEPTED',
   peut_etre: 'TENTATIVE',
   non: 'DECLINED',
+  attente: 'NEEDS-ACTION',
 };
 function poserMaReponse(e: ICAL.Component, moi: string[], reponse: MaReponse): ICAL.Property {
   let p = e.getAllProperties('attendee').find((a) => moi.includes(adresseDe(a) ?? ''));

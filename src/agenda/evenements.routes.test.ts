@@ -498,6 +498,28 @@ describe('L’écran Agenda', () => {
       expect((await change({ saisie: { debut: le(1, 9).toISOString() } })).code).toBe(400);
     });
 
+    it('renvoie une invitation ; ne convertit que ce qui vient de Google', async () => {
+      const { id } = await creer(ID, { invites: [{ adresse: LEA, nom: null }] });
+      const sur = `agenda/evenements/${id}`;
+      const { version, aConvertir } = await appel<FicheEvenement>('GET', sur);
+      expect(aConvertir).toBe(false);
+      expect(await appel('POST', `${sur}/renvoyer`, { version })).toMatchObject({
+        code: 200,
+        id,
+        prevenir: ['Léa Dupont'],
+      });
+      expect(await appel('POST', `${sur}/convertir`, { version, saisie: {} })).toMatchObject({
+        code: 400,
+        error: 'Ce rendez-vous ne se convertit pas.',
+      });
+      expect((await appel('POST', `${sur}/convertir`, { version })).code).toBe(400);
+      expect((await appel('POST', `${sur}/renvoyer`, {})).code).toBe(400);
+      for (const acte of ['convertir', 'renvoyer'])
+        expect(
+          (await appel('POST', `agenda/evenements/os:x/${acte}`, { version, saisie: {} })).code,
+        ).toBe(404);
+    });
+
     it('les personnes à inviter, et le nom de celui qui invite', async () => {
       expect(await appel('POST', 'agenda/invites', { adresses: [LEA] })).toMatchObject({
         code: 200,

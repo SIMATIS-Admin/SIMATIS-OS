@@ -9,7 +9,6 @@ import {
   auJour,
   enBandeau,
   estAutrui,
-  nomDe,
   partDuJour,
   teinteDe,
   type Part,
@@ -216,11 +215,11 @@ export function Grille(props: Props) {
             aria-label={annonceDe(e, agendaDe(e)?.nom)}
             aria-haspopup="dialog"
             aria-expanded={ouvert === e.id}
-            title={nomDe(e)}
+            title={e.titre}
             onClick={(ev) => onOuvrir(e, ev.currentTarget)}
           >
             <Couleur e={e} />
-            {nomDe(e)}
+            {e.titre}
           </button>
         ))}
         {siens.length > BANDEAU_MAX && (
