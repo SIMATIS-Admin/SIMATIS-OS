@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, max, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, max, notInArray, sql } from 'drizzle-orm';
 import { baseVivante } from '../base-vivante/schema.js';
 import { contacts } from '../crm/schema.js';
 import type { Executor } from '../db.js';
@@ -163,10 +163,52 @@ async function marquerRepondue(tx: Executor, o: Occurrence): Promise<void> {
     );
 }
 
+// Le premier mail d'une campagne n'a pas de fil quand l'OS l'écrit : il se retrouve parmi les mails
+// partis depuis, au même destinataire et avec le même objet. Un objet retouché avant l'envoi le perd.
+async function rattacherEnvois(tx: Executor, boite: Boite): Promise<void> {
+  const [o, b] = [prospectionOccurrences, prospectionBrouillons];
+  const partis = await tx
+    .selectDistinctOn([o.id], { id: o.id, fil: mailConversations.cleFil })
+    .from(o)
+    .innerJoin(
+      b,
+      and(
+        eq(b.instanceId, o.instanceId),
+        sql`${b.campagneId}::text = ${o.lot}`,
+        eq(b.touche, o.touche),
+        eq(b.contactNom, o.contactNom),
+      ),
+    )
+    .innerJoin(
+      mailMessages,
+      and(
+        eq(mailMessages.instanceId, o.instanceId),
+        sql`lower(${mailMessages.objet}) = lower(${b.objet})`,
+        sql`'envoyes' = any(${mailMessages.emplacements})`,
+        sql`${mailMessages.recuLe} >= ${o.createdAt} - interval '10 minutes'`,
+        sql`exists (select 1 from jsonb_array_elements(${mailMessages.a}) as dest
+          where lower(dest->>'adresse') = lower(${b.contactEmail}))`,
+      ),
+    )
+    .innerJoin(mailConversations, eq(mailConversations.id, mailMessages.conversationId))
+    .where(
+      and(
+        eq(o.instanceId, currentInstance),
+        eq(mailConversations.boiteId, boite.id),
+        isNull(o.threadId),
+        gte(o.createdAt, new Date(Date.now() - JOURS_MAX * 86400_000)),
+      ),
+    )
+    .orderBy(o.id, mailMessages.recuLe);
+  for (const { id, fil } of partis)
+    await tx.update(o).set({ threadId: fil, updatedAt: new Date() }).where(eq(o.id, id));
+}
+
 // Les réponses arrivées dans la copie des mails. Celle d'un robot (absence du bureau) n'en est pas
 // une. À plusieurs relances dans le même fil, c'est la dernière partie avant la réponse qui l'a eue ;
 // un brouillon compte à défaut, l'OS n'a pas toujours vu partir le mail.
 export async function reconnaitreReponses(tx: Executor, boite: Boite): Promise<number> {
+  await rattacherEnvois(tx, boite);
   const ouvertes = await tx
     .select()
     .from(prospectionOccurrences)

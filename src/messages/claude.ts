@@ -155,8 +155,8 @@ export async function poserReponses(tx: Tx): Promise<number> {
   return posees;
 }
 
-// La réponse d'une routine à un mail sans entrée d'Inbox. Faux : le pilote a commencé la sienne, ou a
-// jeté celle-ci depuis le dernier mail reçu.
+// La réponse d'une routine à un mail sans entrée d'Inbox. Faux : le pilote a commencé la sienne ou en
+// demande une à Claude, une autre répond déjà au dernier mail reçu, ou il l'a jetée depuis.
 export async function preparerDansMails(
   tx: Tx,
   c: Pick<typeof mailConversations.$inferSelect, 'id' | 'dernierAt' | 'reponsePrepareeAt'>,
@@ -176,9 +176,13 @@ export async function preparerDansMails(
     .limit(1)
     .for('update');
   const jetee = !commencee && c.reponsePrepareeAt !== null && c.reponsePrepareeAt >= c.dernierAt;
-  const duPilote =
-    commencee && (!commencee.claudeAt || !['brouillon', 'echec'].includes(commencee.etat));
-  if (jetee || duPilote) return false;
+  const garde =
+    commencee &&
+    (!commencee.claudeAt ||
+      commencee.claudeAt >= c.dernierAt ||
+      !['brouillon', 'echec'].includes(commencee.etat));
+  const [demande] = await tx.select().from(mailDemandes).where(celleDe(c.id));
+  if (jetee || garde || (demande && attendue(demande))) return false;
   const messageId = await dernierMail(tx, c.id);
   const posee = messageId && (await creerRedaction(tx, { mode: 'repondre', messageId }));
   if (!posee) return false;

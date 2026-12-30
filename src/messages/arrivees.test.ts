@@ -10,7 +10,12 @@ import { actualiserLinkedin } from '../inbox/linkedin.js';
 import { sujets } from '../inbox/schema.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { prospectionOccurrences, prospectionSuiviFroid } from '../prospection/schema.js';
+import {
+  prospectionBrouillons,
+  prospectionCampagnes,
+  prospectionOccurrences,
+  prospectionSuiviFroid,
+} from '../prospection/schema.js';
 import { notificationsLinkedin } from './linkedin.js';
 import { creerBoite, passer } from './passage.js';
 
@@ -39,12 +44,33 @@ describe('Un mail copié met à jour l’Inbox et la prospection au même passag
   });
   afterAll(() => t.drop());
   beforeEach(async () => {
-    for (const table of [sujets, prospectionOccurrences, prospectionSuiviFroid, baseVivante])
+    for (const table of [
+      sujets,
+      prospectionCampagnes,
+      prospectionOccurrences,
+      prospectionSuiviFroid,
+      baseVivante,
+    ])
       await t.owner.db.delete(table);
     await t.owner.pool.query('delete from mail_boites');
     source = new FausseBoite();
     n = 0;
     await creerBoite(t.app.db, siege, MOI);
+  });
+
+  it('une panne de la prospection n’arrête pas la copie des mails', async () => {
+    source.recevoir(messageFictif('m1'));
+    await t.owner.pool.query('alter table prospection_occurrences rename to indisponible');
+    try {
+      const probleme = await passer(t.app.db, siege, source, new Date());
+      expect(probleme).toMatch(/42P01/);
+    } finally {
+      await t.owner.pool.query('alter table indisponible rename to prospection_occurrences');
+    }
+    const { rows } = await t.owner.pool.query(
+      'select echecs, erreur, releve_at is not null as relevee from mail_boites',
+    );
+    expect(rows).toEqual([{ echecs: 0, erreur: null, relevee: true }]);
   });
 
   describe('LinkedIn', () => {
@@ -144,6 +170,68 @@ describe('Un mail copié met à jour l’Inbox et la prospection au même passag
       source.recevoir(reponse(plus));
       await passe();
       expect(await etats()).toEqual({ [id]: 'envoye' });
+    });
+
+    describe('dont l’envoi n’a pas gardé son fil', () => {
+      const PAUL = { nom: 'Paul Fictif', adresse: 'Paul@acme.example' };
+      const lot = (touche: number, objet: string) =>
+        dans(async (tx) => {
+          const [campagne] = await tx
+            .insert(prospectionCampagnes)
+            .values({
+              instanceId: currentInstance,
+              mode: 'froid',
+              statut: 'terminee',
+              reglage: {
+                offre: 'vma',
+                creneaux: false,
+                signatureId: null,
+                suivi: { type: 'courte' },
+                touchesMax: 3,
+              },
+            })
+            .returning({ id: prospectionCampagnes.id });
+          await tx.insert(prospectionBrouillons).values({
+            instanceId: currentInstance,
+            campagneId: campagne!.id,
+            contactNom: 'Paul Fictif',
+            contactEmail: 'paul@acme.example',
+            objet,
+            touche,
+            etat: 'cree',
+          });
+          return campagne!.id;
+        });
+      const parti = (cle: string, objet: string, heures: number) =>
+        messageFictif(cle, {
+          cleFil: `fil-gmail-${cle}`,
+          de: { nom: null, adresse: MOI },
+          a: [PAUL],
+          objet,
+          recuLe: ilYA(heures),
+          emplacements: ['envoyes'],
+        });
+
+      it('le mail parti se retrouve par son destinataire et son objet', async () => {
+        const id = await occurrence({ threadId: null, lot: await lot(1, 'Vos ventes de janvier') });
+        source.recevoir(parti('p1', 'Vos ventes de janvier', 47));
+        await passe();
+        expect(await etats()).toEqual({ [id]: 'envoye' });
+        source.recevoir(reponse({ cleFil: 'fil-gmail-p1', de: PAUL }));
+        await passe();
+        expect(await etats()).toEqual({ [id]: 'reponse' });
+      });
+
+      it('un autre mail à la même personne, ou plus ancien, n’est pas l’envoi', async () => {
+        const id = await occurrence({ threadId: null, lot: await lot(1, 'Vos ventes de janvier') });
+        source.recevoir(parti('p1', 'Tout autre chose', 47));
+        source.recevoir(parti('p2', 'Vos ventes de janvier', 24 * 30));
+        source.recevoir(reponse({ cleFil: 'fil-gmail-p1', de: PAUL }));
+        await passe();
+        expect(await etats()).toEqual({ [id]: 'envoye' });
+        const [o] = await dans((tx) => tx.select().from(prospectionOccurrences));
+        expect(o!.threadId).toBeNull();
+      });
     });
 
     it('un rendez-vous obtenu reste un rendez-vous', async () => {

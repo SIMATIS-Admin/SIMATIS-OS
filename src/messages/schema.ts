@@ -104,6 +104,8 @@ export const mailConversations = pgTable(
     attenteJusqua: date('attente_jusqua'),
     // La routine a préparé une réponse à cette date : jetée, elle ne revient pas avant un nouveau mail.
     reponsePrepareeAt: date('reponse_preparee_at'),
+    // Une routine l'a signalée au pilote : elle reste à répondre, même après trente jours.
+    signaleeAt: date('signalee_at'),
     contactId: uuid('contact_id').references(() => contacts.id),
   },
   (t) => [

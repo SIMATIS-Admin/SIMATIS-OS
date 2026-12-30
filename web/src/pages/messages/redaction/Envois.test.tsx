@@ -310,6 +310,7 @@ describe('Écrire depuis les Mails', () => {
     vi.mocked(fetchRedactions).mockResolvedValue([
       redactionMail({ id: 'v', objet: 'Ancien', modifieLe: ilYA(6) }),
       redactionMail({ id: 'n', objet: 'Récent', modifieLe: ilYA(1) }),
+      redactionMail({ id: 'c', objet: 'De Claude', modifieLe: ilYA(6), claude: true }),
       redactionMail({
         id: 'p',
         objet: 'Programmé',
@@ -329,6 +330,8 @@ describe('Écrire depuis les Mails', () => {
     expect(ligne('Ancien').textContent).toContain('Laissé depuis 6 jours');
     expect(ligne('De Gmail').textContent).toContain('Laissé depuis 5 jours');
     expect(ligne('Récent').textContent).not.toContain('Laissé');
+    // Écrit par Claude : Marc ne l'a jamais commencé.
+    expect(ligne('De Claude').textContent).not.toContain('Laissé');
     expect(ligne('Programmé').textContent).not.toContain('Laissé');
   });
 });

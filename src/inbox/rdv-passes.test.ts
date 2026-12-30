@@ -171,6 +171,8 @@ describe('Inbox : le compte rendu d’un rendez-vous passé se demande tout seul
       {
         sourceId: 'agenda:e1',
         source: 'routine',
+        // Rien n'a été enregistré : l'Inbox ne doit pas dire « Visio enregistrée ».
+        origine: 'agenda',
         statut: 'a_traiter',
         brouillon: 'Budget à confirmer.',
         echeance: new Date('2027-01-08T12:00:00Z'),
@@ -278,6 +280,52 @@ describe('Inbox : le compte rendu d’un rendez-vous passé se demande tout seul
     await t.owner.db
       .update(enregistrementsVisio)
       .set({ statut: 'transcrit', transcript: '', finAt: MAINTENANT });
+    expect(await passer()).toBe(1);
+  });
+
+  describe('enregistré sans choisir le rendez-vous', () => {
+    const libre = async (debut: number, plus: Parameters<typeof enregistre>[2] = {}) => {
+      const debutAt = new Date(MAINTENANT.getTime() - 3 * HEURE + debut * MINUTE);
+      const rdv = await fiche(siege, {
+        eventId: 'os:libre',
+        source: 'visio-libre',
+        debut: debutAt,
+      });
+      await enregistre(siege, rdv, { debutAt, ...plus });
+    };
+
+    it.each([
+      ['un peu avant l’heure', -10],
+      ['en cours de réunion', 40],
+    ])('%s : le résumé arrive tout seul, rien à demander', async (_cas, debut) => {
+      await agenda(mandat);
+      await libre(debut);
+      expect(await passer()).toBe(0);
+    });
+
+    it.each<[string, number, Parameters<typeof enregistre>[2]]>([
+      ['bien avant ou après', 61, {}],
+      ['mais vide', 0, { transcript: '' }],
+    ])('%s : l’Inbox le demande', async (_cas, debut, plus) => {
+      await agenda(mandat);
+      await libre(debut, plus);
+      expect(await passer()).toBe(1);
+    });
+  });
+
+  it('un rendez-vous qui se répète : rien, sauf si Marc l’a défini comme rendez-vous', async () => {
+    await agenda(mandat, { plus: { occurrence: '2027-01-07T12:00:00Z' } });
+    expect(await passer()).toBe(0);
+    await fiche(mandat, { tri: 'manuel' });
+    expect(await passer()).toBe(1);
+  });
+
+  it('écarté à la main dans un espace : écarté partout', async () => {
+    await agenda(siege);
+    await agenda(mandat);
+    await fiche(mandat, { statut: 'ignore', tri: 'manuel' });
+    expect(await passer()).toBe(0);
+    await t.owner.db.update(rendezVous).set({ tri: 'auto' });
     expect(await passer()).toBe(1);
   });
 

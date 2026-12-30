@@ -204,7 +204,7 @@ function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => 
   const qui = [...r.a, ...r.cc, ...r.cci].map(nomDe).join(', ');
   const programme = estProgramme(r);
   const quand = programme ? r.envoyerLe! : r.modifieLe;
-  const laisse = r.etat === 'brouillon' && !programme && laisseDepuis(r.modifieLe);
+  const laisse = r.etat === 'brouillon' && !programme && !r.claude && laisseDepuis(r.modifieLe);
   return (
     <li className="mails-ligne mails-ecrite">
       <button type="button" data-mail={`ecrit-${r.id}`} onClick={onReprendre}>

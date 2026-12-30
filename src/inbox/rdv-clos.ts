@@ -37,6 +37,23 @@ export async function evenementsRediges(tx: Tx, eventIds: string[]): Promise<Set
   return new Set(lignes.map((l) => l.eventId));
 }
 
+// Ceux que le pilote a écartés lui-même, et non le tri automatique : ils le sont dans tous ses espaces.
+export async function evenementsEcartes(tx: Tx, eventIds: string[]): Promise<Set<string>> {
+  if (eventIds.length === 0) return new Set();
+  const lignes = await tx
+    .select({ eventId: rendezVous.eventId })
+    .from(rendezVous)
+    .where(
+      and(
+        eq(rendezVous.instanceId, currentInstance),
+        inArray(rendezVous.eventId, eventIds),
+        eq(rendezVous.statut, 'ignore'),
+        eq(rendezVous.tri, 'manuel'),
+      ),
+    );
+  return new Set(lignes.map((l) => l.eventId));
+}
+
 export async function sansRendezVousClos(
   tx: Tx,
   rdvs: RendezVousPasse[],
@@ -48,7 +65,7 @@ export async function sansRendezVousClos(
   return rdvs.filter((r) => !clos.has(r.eventId));
 }
 
-// Les créneaux (plus de 2 h) que le pilote a lui-même définis comme rendez-vous, parmi ces
+// Les créneaux (plus de 2 h) ou les séries que le pilote a lui-même définis comme rendez-vous, parmi ces
 // événements : ils se traitent comme les autres rendez-vous (liste, compte rendu à rédiger).
 export async function creneauxDefinisRdv(tx: Tx, eventIds: string[]): Promise<Set<string>> {
   if (eventIds.length === 0) return new Set();

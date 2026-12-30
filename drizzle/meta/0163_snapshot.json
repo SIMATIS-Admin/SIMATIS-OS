@@ -1,5 +1,5 @@
 {
-  "id": "34427781-70c3-4ccb-8bf5-4e9f8cddb211",
+  "id": "2c236842-7dde-4ed5-8fc7-9dad2d60203b",
   "prevId": "4d54f1d0-a576-424c-ba6c-bab63a865164",
   "version": "7",
   "dialect": "postgresql",
@@ -13118,6 +13118,12 @@
         },
         "reponse_preparee_at": {
           "name": "reponse_preparee_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signalee_at": {
+          "name": "signalee_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

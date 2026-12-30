@@ -367,10 +367,11 @@ export async function supprimerRedaction(tx: Tx, id: string): Promise<boolean> {
     .returning({
       sujetId: mailRedactions.sujetId,
       conversationId: mailRedactions.conversationId,
+      claudeAt: mailRedactions.claudeAt,
     });
   // Jetée par le pilote, la réponse préparée ne doit pas revenir.
   const preparees = faites.flatMap((r) => r.sujetId ?? []);
-  const fils = faites.flatMap((r) => (r.sujetId && r.conversationId) || []);
+  const fils = faites.flatMap((r) => ((r.sujetId || r.claudeAt) && r.conversationId) || []);
   if (fils.length > 0)
     await tx
       .update(mailConversations)

@@ -1,8 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
-import { poserReponses, preparerDansMails } from '../messages/claude.js';
-import { conversationARepondre } from './dans-mails.js';
+import { poserReponses } from '../messages/claude.js';
+import { preparerMail } from './dans-mails.js';
 import { SujetInvalide } from './depot.js';
 import { sujets } from './schema.js';
 
@@ -48,7 +48,6 @@ export async function preparerReponse(
     await poserReponses(tx);
     return { statut: 'enregistree' };
   }
-  const conversation = await conversationARepondre(tx, cle);
-  const preparee = conversation && (await preparerDansMails(tx, conversation, reponse.texte));
+  const preparee = await preparerMail(tx, cle, reponse.texte);
   return { statut: preparee ? 'enregistree' : 'introuvable' };
 }

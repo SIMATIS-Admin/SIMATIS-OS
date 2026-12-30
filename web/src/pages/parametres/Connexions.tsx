@@ -629,8 +629,8 @@ function Messagerie({
           : "Brouillons créés sans signature : ajoutez la vôtre avant d'envoyer."}
       </Verrou>
       <Verrou>
-        L’OS envoie un mail à votre clic, ou par un envoi automatique que vous avez activé.
-        Écritures réelles fermées, rien ne part.
+        L’OS envoie un mail à votre clic, ou par un envoi automatique que vous avez activé. Si les
+        écritures réelles sont fermées, rien ne part.
       </Verrou>
       {c.derniereErreur && (
         <p className="small" style={{ color: 'var(--red)' }}>

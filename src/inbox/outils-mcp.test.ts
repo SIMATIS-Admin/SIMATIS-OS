@@ -18,6 +18,7 @@ import { rangerMessages, recalculer } from '../messages/copie.js';
 import { boiteDe, creerBoite } from '../messages/passage.js';
 import { demanderExecution, getExecution } from '../routines/service.js';
 import { enregistrementsVisio } from '../visio/schema.js';
+import { memeBoiteCopiee, rejoindreMails } from './dans-mails.js';
 import { deposerSujet } from './depot.js';
 import { attribuerReunion, deposerReunion } from './reunions.js';
 import type { SujetTraite } from './report.js';
@@ -120,7 +121,8 @@ describe('Inbox : outils MCP', () => {
       await configureConnexion(tx, { kind: 'messagerie', fournisseur: 'gmail' });
       const boite = (await boiteDe(tx))!;
       const m = messageFictif('m-mails', { cleFil: 'fil-dans-mails', recuLe: new Date() });
-      await recalculer(tx, boite, await rangerMessages(tx, boite, [m], new Date()));
+      const autre = messageFictif('m-mandat', { cleFil: 'fil-du-mandat', recuLe: new Date() });
+      await recalculer(tx, boite, await rangerMessages(tx, boite, [m, autre], new Date()));
     });
     await t.owner.pool.query('update mail_boites set copie_finie_at = now(), releve_at = now()');
     const perso = await clientDe('simatis');
@@ -139,6 +141,27 @@ describe('Inbox : outils MCP', () => {
     });
     const { rows } = await t.owner.pool.query('select id from sujets where source_id = $1', [cle]);
     expect(rows).toEqual([]);
+    // Un mandat branché sur la même boîte : Marc y lit déjà ce mail, et y trouve la réponse préparée.
+    const aqua = await clientDe('aquaterra');
+    expect((await call('deposer_sujet', sujet(cle), aqua)).json()).toEqual({
+      statut: 'existant',
+      ou: 'mails',
+    });
+    const autreCle = 'gmail:fil-du-mandat';
+    expect((await call('deposer_sujet', sujet(autreCle), aqua)).json()).toEqual({
+      statut: 'cree',
+      ou: 'mails',
+    });
+    expect(
+      (await call('preparer_reponse', { cle: autreCle, texte: 'Du mandat.' }, aqua)).json(),
+    ).toEqual({ statut: 'enregistree' });
+    const { rows: preparees } = await t.owner.pool.query<{ corps: string }>(
+      `select r.corps from mail_redactions r
+       join mail_conversations c on c.id = r.conversation_id where c.cle_fil = 'fil-du-mandat'`,
+    );
+    expect(preparees).toEqual([{ corps: '<p>Du mandat.</p>' }]);
+    expect(await memeBoiteCopiee(t.app.db, aquaterra, 'MOI@exemple.example')).toBe(true);
+    expect(await memeBoiteCopiee(t.app.db, aquaterra, 'autre@exemple.example')).toBe(false);
     // Un brouillon oublié se voit dans Mails, à sa date.
     const brouillon = (n: number) => sujet(`brouillon:${n}`, { type: 'brouillon_non_envoye' });
     expect((await call('deposer_sujet', brouillon(1), perso)).json()).toEqual({
@@ -148,6 +171,16 @@ describe('Inbox : outils MCP', () => {
     await t.owner.pool.query("update mail_boites set releve_at = now() - interval '2 days'");
     expect((await call('deposer_sujet', brouillon(2), perso)).json()).toMatchObject({
       statut: 'cree',
+    });
+    // La copie arrêtée, l'Inbox prend le relais ; reprise puis arrêtée encore, la même entrée revient.
+    const relais = (await call('deposer_sujet', sujet(cle), perso)).json<{ id: string }>();
+    expect(relais).toMatchObject({ statut: 'cree' });
+    await t.owner.pool.query('update mail_boites set releve_at = now()');
+    expect(await withInstance(t.app.db, siege.id, rejoindreMails)).toBe(1);
+    await t.owner.pool.query("update mail_boites set releve_at = now() - interval '2 days'");
+    expect((await call('deposer_sujet', sujet(cle), perso)).json()).toEqual(relais);
+    expect((await call('deposer_sujet', sujet(cle), perso)).json()).toMatchObject({
+      statut: 'existant',
     });
     await t.owner.pool.query('delete from mail_boites');
   });

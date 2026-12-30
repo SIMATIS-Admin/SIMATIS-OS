@@ -100,7 +100,13 @@ async function fusionner(tx: Tx, vers: string, depuis: string[]): Promise<void> 
   const [garde, ...autres] = choix.sort((a, b) => Number(b.id === vers) - Number(a.id === vers));
   if (!garde) return;
   const premier = <
-    K extends 'sansReponseAt' | 'attenteAt' | 'attenteJusqua' | 'reponsePrepareeAt' | 'contactId',
+    K extends
+      | 'sansReponseAt'
+      | 'attenteAt'
+      | 'attenteJusqua'
+      | 'reponsePrepareeAt'
+      | 'signaleeAt'
+      | 'contactId',
   >(
     k: K,
   ) => [garde, ...autres].find((c) => c[k] !== null)?.[k] ?? null;
@@ -111,6 +117,7 @@ async function fusionner(tx: Tx, vers: string, depuis: string[]): Promise<void> 
       attenteAt: premier('attenteAt'),
       attenteJusqua: premier('attenteJusqua'),
       reponsePrepareeAt: premier('reponsePrepareeAt'),
+      signaleeAt: premier('signaleeAt'),
       contactId: premier('contactId'),
     })
     .where(eq(mailConversations.id, vers));

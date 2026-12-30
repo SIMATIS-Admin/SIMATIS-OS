@@ -5,9 +5,9 @@ import { configureConnexion } from '../connexions/service.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { poserReponses } from '../messages/claude.js';
+import { demanderAClaude, poserReponses, recevoirDeClaude } from '../messages/claude.js';
 import { rangerMessages, recalculer } from '../messages/copie.js';
-import { boiteDe, creerBoite } from '../messages/passage.js';
+import { boiteDe, creerBoite, effacerBoite } from '../messages/passage.js';
 import {
   creerRedaction,
   listerRedactions,
@@ -16,7 +16,7 @@ import {
 } from '../messages/redaction.js';
 import type { MessageLu } from '../messages/types.js';
 import { prospectionOccurrences } from '../prospection/schema.js';
-import { deposerMail, rejoindreMails } from './dans-mails.js';
+import { deposerMail, filsDecides, rejoindreMails, rouvrirSortie } from './dans-mails.js';
 import { deposerSujet } from './depot.js';
 import { preparerReponse } from './reponse-preparee.js';
 import { sujetsTraites } from './report.js';
@@ -119,6 +119,75 @@ describe('Inbox : un mail à répondre se traite dans Mails', () => {
   it('ne prépare rien pour un mail déjà réglé dans l’Inbox', async () => {
     const { id } = await entree();
     await marquerTraite(t.app.db, siege, id);
+    expect(await deposer()).toBe('existant');
+  });
+
+  describe('ce que Marc a décidé dans Mails', () => {
+    it.each([
+      ['« Pas de réponse à faire »', 'sans_reponse_at = now()'],
+      ['mis en attente', "attente_at = dernier_at, attente_jusqua = now() + interval '3 days'"],
+    ])('%s : la routine ne le redemande pas', async (_cas, valeurs) => {
+      await deposer();
+      await t.owner.pool.query(`update mail_conversations set ${valeurs}`);
+      expect(await deposer()).toBe('existant');
+      expect(await dans(filsDecides)).toEqual(new Set(['fil-fictif-1']));
+    });
+
+    it('vaut jusqu’au prochain mail reçu', async () => {
+      await t.owner.pool.query('update mail_conversations set sans_reponse_at = now()');
+      await recevoir('m2', { recuLe: new Date(Date.now() + 1000) });
+      expect(await deposer()).toBe('cree');
+      expect(await dans(filsDecides)).toEqual(new Set());
+    });
+  });
+
+  describe('après trente jours sans réponse', () => {
+    const vieillir = () =>
+      t.owner.pool.query("update mail_conversations set dernier_at = now() - interval '40 days'");
+
+    it('un mail signalé par la routine reste dans « À répondre »', async () => {
+      await deposer();
+      await vieillir();
+      expect(await deposer()).toBe('cree');
+    });
+
+    it('celui dont l’entrée a quitté l’Inbox aussi', async () => {
+      await entree();
+      expect(await dans(rejoindreMails)).toBe(1);
+      await vieillir();
+      expect(await deposer()).toBe('cree');
+    });
+
+    it('un ancien mail jamais signalé n’y est pas : l’Inbox le prend', async () => {
+      await vieillir();
+      expect(await deposer()).toBeNull();
+    });
+  });
+
+  it('laisse la réponse que Marc vient de demander à Claude, prête ou attendue', async () => {
+    await deposer();
+    const { rows } = await t.owner.pool.query<{ id: string }>('select id from mail_conversations');
+    const conversation = rows[0]!.id;
+    await dans((tx) => demanderAClaude(tx, conversation, 'Dis-lui non, propose mars.'));
+    expect(await preparer('Oui, mardi.')).toEqual({ statut: 'introuvable' });
+    const demande = await t.owner.pool.query<{ le: Date }>(
+      'select demande_at as le from mail_demandes',
+    );
+    await dans((tx) =>
+      recevoirDeClaude(tx, conversation, demande.rows[0]!.le.toISOString(), {
+        mot: null,
+        reponse: 'Non, plutôt en mars.',
+      }),
+    );
+    expect(await preparer('Oui, mardi.')).toEqual({ statut: 'introuvable' });
+    expect(await redactions()).toMatchObject([{ corps: '<p>Non, plutôt en mars.</p>' }]);
+  });
+
+  it('jetée après un nouveau mail, une réponse de Claude ne revient pas non plus', async () => {
+    await deposer();
+    await preparer('Réponse au premier mail.');
+    await recevoir('m2', { recuLe: new Date() });
+    await dans(async (tx) => supprimerRedaction(tx, (await listerRedactions(tx))[0]!.id));
     expect(await deposer()).toBe('existant');
   });
 
@@ -245,6 +314,52 @@ describe('Inbox : un mail à répondre se traite dans Mails', () => {
       );
       expect(await rejoindre()).toBe(0);
       expect((await lue(id)).statut).toBe('a_traiter');
+    });
+  });
+
+  describe('Une entrée partie dans Mails revient quand Mails ne montre plus le mail', () => {
+    const etat = async () =>
+      (
+        await t.owner.pool.query<{ statut: string; issue: string | null }>(
+          'select statut, issue from sujets',
+        )
+      ).rows;
+    const partie = async () => {
+      const { id } = await entree();
+      await preparer('Bonjour Paul.');
+      expect(await dans(rejoindreMails)).toBe(1);
+      return id;
+    };
+
+    it('la routine la rouvre, une seule fois', async () => {
+      const id = await partie();
+      await t.owner.pool.query("update mail_boites set releve_at = now() - interval '2 days'");
+      expect(await deposer()).toBeNull();
+      expect(await dans((tx) => rouvrirSortie(tx, CLE))).toBe(id);
+      expect(await etat()).toEqual([{ statut: 'a_traiter', issue: null }]);
+      expect(await dans((tx) => rouvrirSortie(tx, CLE))).toBeNull();
+      // La copie reprend : le mail se revoit dans Mails, l'entrée repart.
+      await t.owner.pool.query('update mail_boites set releve_at = now()');
+      expect(await dans(rejoindreMails)).toBe(1);
+    });
+
+    it('pas celle que Marc a traitée', async () => {
+      const { id } = await entree();
+      await marquerTraite(t.app.db, siege, id);
+      expect(await dans((tx) => rouvrirSortie(tx, CLE))).toBeNull();
+    });
+
+    it('effacer la copie des mails les rend toutes à l’Inbox', async () => {
+      await partie();
+      await effacerBoite(t.app.db, siege);
+      expect(await etat()).toEqual([{ statut: 'a_traiter', issue: null }]);
+    });
+
+    it('sauf celles que Marc a réglées dans Mails', async () => {
+      await partie();
+      await t.owner.pool.query('update mail_conversations set sans_reponse_at = now()');
+      await effacerBoite(t.app.db, siege);
+      expect(await etat()).toEqual([{ statut: 'sans_suite', issue: 'dans_mails' }]);
     });
   });
 

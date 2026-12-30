@@ -1,1 +1,0 @@
-ALTER TABLE "mail_conversations" ADD COLUMN "reponse_preparee_at" timestamp with time zone;

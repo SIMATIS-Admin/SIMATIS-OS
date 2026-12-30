@@ -11,11 +11,22 @@ import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { estCreneau } from '../pilotage/realisees.js';
 import { SOURCE_RDV_LIBRE } from '../visio/enregistrement.js';
-import { cleDe, enregistreVers, evenementsEnregistres, rendreLaMain } from '../visio/rangement.js';
+import {
+  cleDe,
+  enregistresLibres,
+  enregistreVers,
+  evenementsEnregistres,
+  rendreLaMain,
+} from '../visio/rangement.js';
 import { lireAnnuaire } from './annuaire.js';
 import { autresEspaces } from './cle-unique.js';
 import { domaineDe, rendezVousExternes, type RendezVousPasse } from './lecture.js';
-import { creneauxDefinisRdv, evenementsRediges, sansRendezVousClos } from './rdv-clos.js';
+import {
+  creneauxDefinisRdv,
+  evenementsEcartes,
+  evenementsRediges,
+  sansRendezVousClos,
+} from './rdv-clos.js';
 import { reunionsWispr, sujets } from './schema.js';
 
 const MINUTE = 60_000;
@@ -86,12 +97,14 @@ async function passesDe(
     ? await lireEvenements(tx, { du, au, agendas: 'suivis', pilote: true })
     : [];
   const os = await creesDansLOs(tx, copies, (fin) => fin > du && fin <= au);
-  const liste = [...agenda.filter((e) => !e.id.startsWith('os:') && e.fin <= au), ...os];
-  if (liste.length === 0) return [];
+  const finis = [...agenda.filter((e) => !e.id.startsWith('os:') && e.fin <= au), ...os];
   const definis = await creneauxDefinisRdv(
     tx,
-    liste.filter(estCreneau).map((e) => e.id),
+    finis.filter((e) => estCreneau(e) || e.recurrent).map((e) => e.id),
   );
+  // Une série n'appelle pas un compte rendu à chaque fois : même règle que l'Agenda.
+  const liste = finis.filter((e) => !e.recurrent || definis.has(e.id));
+  if (liste.length === 0) return [];
   const externes = rendezVousExternes(
     liste,
     domaineDe(await adresseDuPilote(tx)),
@@ -116,7 +129,7 @@ async function passesDe(
   return sansRendezVousClos(tx, [...externes, ...sansInvite]);
 }
 
-// Écrits ou enregistrés, dans n'importe quel espace du pilote : rien à demander.
+// Écrits, enregistrés ou écartés à la main, dans n'importe quel espace du pilote : rien à demander.
 export async function dejaDocumentes(
   db: Executor,
   tx: Tx,
@@ -126,6 +139,7 @@ export async function dejaDocumentes(
   const ici = async (x: Tx) => [
     ...(await evenementsRediges(x, eventIds)),
     ...(await evenementsEnregistres(x, eventIds)),
+    ...(await evenementsEcartes(x, eventIds)),
   ];
   const vus = new Set(await ici(tx));
   for (const voisin of await autresEspaces(db, instance))
@@ -147,7 +161,7 @@ export async function dejaEnregistree(
   return false;
 }
 
-// Ceux dont l'espace s'est déjà occupé : une entrée posée, un compte rendu, un enregistrement.
+// Ceux dont l'espace s'est déjà occupé : une entrée posée, un compte rendu, un enregistrement, un refus.
 async function dejaPris(tx: Tx, rdvs: RendezVousPasse[]): Promise<Set<string>> {
   const ids = rdvs.map((r) => r.eventId);
   const entrees = await tx
@@ -162,27 +176,36 @@ async function dejaPris(tx: Tx, rdvs: RendezVousPasse[]): Promise<Set<string>> {
     );
   const demandes = new Set(entrees.map((e) => e.cle));
   const debuts = rdvs.map((r) => Date.parse(r.debut));
+  const des = new Date(Math.min(...debuts) - MEME_HEURE_MS);
   const wispr = await tx
     .select({ debut: reunionsWispr.debutAt })
     .from(reunionsWispr)
     .where(
       and(
         eq(reunionsWispr.instanceId, currentInstance),
-        gte(reunionsWispr.debutAt, new Date(Math.min(...debuts) - MEME_HEURE_MS)),
+        gte(reunionsWispr.debutAt, des),
         lte(reunionsWispr.debutAt, new Date(Math.max(...debuts) + MEME_HEURE_MS)),
       ),
     );
-  const [rediges, enregistres] = [
+  const libres = await enregistresLibres(
+    tx,
+    des,
+    new Date(Math.max(...rdvs.map((r) => Date.parse(r.fin)))),
+  );
+  const faits = [
     await evenementsRediges(tx, ids),
     await evenementsEnregistres(tx, ids),
+    await evenementsEcartes(tx, ids),
   ];
   return new Set(
     rdvs
       .filter(
         (r) =>
           demandes.has(cleDe(r.eventId)) ||
-          rediges.has(r.eventId) ||
-          enregistres.has(r.eventId) ||
+          faits.some((f) => f.has(r.eventId)) ||
+          libres.some(
+            (d) => +d >= Date.parse(r.debut) - MEME_HEURE_MS && +d <= Date.parse(r.fin),
+          ) ||
           wispr.some((w) => Math.abs(w.debut.getTime() - Date.parse(r.debut)) <= MEME_HEURE_MS),
       )
       .map((r) => r.eventId),

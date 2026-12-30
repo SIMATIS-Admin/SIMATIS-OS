@@ -203,6 +203,22 @@ export async function evenementsEnregistres(tx: Tx, eventIds: string[]): Promise
   return new Set(lignes.filter((l) => utile(l.s)).map((l) => l.eventId));
 }
 
+// Les enregistrements lancés sans choisir de rendez-vous : leur résumé arrive tout seul lui aussi.
+export async function enregistresLibres(tx: Tx, du: Date, au: Date): Promise<Date[]> {
+  const lignes = await tx
+    .select({ s: enregistrementsVisio })
+    .from(enregistrementsVisio)
+    .innerJoin(rendezVous, eq(rendezVous.id, enregistrementsVisio.rendezVousId))
+    .where(
+      and(
+        eq(enregistrementsVisio.instanceId, currentInstance),
+        eq(rendezVous.source, SOURCE_RDV_LIBRE),
+        between(enregistrementsVisio.debutAt, du, au),
+      ),
+    );
+  return lignes.filter((l) => utile(l.s)).map((l) => l.s.debutAt);
+}
+
 // L'OS a enregistré une réunion commencée vers cette heure.
 export async function enregistreVers(tx: Tx, debut: Date, ecartMs: number): Promise<boolean> {
   const [du, au] = [-ecartMs, ecartMs].map((ms) => new Date(debut.getTime() + ms)) as [Date, Date];
@@ -258,7 +274,7 @@ export async function rendreLaMain(
     type: 'compte_rendu',
     titre: `Compte rendu : ${nom}`.slice(0, 300),
     resume: raison,
-    origine: 'os',
+    origine: 'agenda',
     source: 'routine',
     sourceId: cleDe(eventId),
     echeance: lendemainOuvre(new Date(lue.fiche.fin)),

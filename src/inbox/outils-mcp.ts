@@ -13,7 +13,14 @@ import {
 } from './lecture.js';
 import { lireAnnuaire } from './annuaire.js';
 import { cleDejaDansUnAutreEspace } from './cle-unique.js';
-import { boiteLisible, deposerMail } from './dans-mails.js';
+import {
+  boiteLisible,
+  deposerMailDuPilote,
+  filsDecides,
+  memeBoiteCopiee,
+  preparerMailDuPilote,
+  rouvrirSortie,
+} from './dans-mails.js';
 import { garderContenu, lecteurDeFil } from './contenu.js';
 import { deposerSujet } from './depot.js';
 import { creneauxDefinisRdv, evenementsClos, sansRendezVousClos } from './rdv-clos.js';
@@ -89,13 +96,16 @@ registerTool({
         raison: 'rendez-vous écarté, enregistré par l’OS, ou compte rendu déjà rangé',
       };
     // Mails montre déjà ce mail dans « À répondre » : la réponse à préparer ira dans sa conversation.
-    const dansMails = input.type === 'mail_a_repondre' ? await deposerMail(tx, input.cle) : null;
+    const estMail = input.type === 'mail_a_repondre';
+    const dansMails = estMail ? await deposerMailDuPilote(deps.db, tx, instance, input.cle) : null;
     if (dansMails) return { statut: dansMails, ou: 'mails' as const };
     if (input.type === 'brouillon_non_envoye' && (await boiteLisible(tx)))
       return { statut: 'ignore' as const, raison: 'se voit dans Mails, Brouillons' };
     // Même clé déjà vue dans un autre espace du pilote : une seule entrée pour tous.
     if (await cleDejaDansUnAutreEspace(deps.db, instance, 'routine', input.cle))
       return { statut: 'ignore' as const, raison: 'déjà dans l’Inbox d’un autre espace' };
+    const revenue = estMail ? await rouvrirSortie(tx, input.cle) : null;
+    if (revenue) return { statut: 'cree' as const, id: revenue };
     const depot = await deposerSujet(tx, {
       type: input.type,
       titre: input.titre,
@@ -168,12 +178,16 @@ registerTool({
     executionId: execution,
   }),
   scope: 'instance',
-  handler: ({ tx }, input) =>
-    preparerReponse(tx, input.cle, {
+  handler: async ({ tx, instance, deps }, input) => {
+    const ici = await preparerReponse(tx, input.cle, {
       objet: input.objet ?? null,
       texte: input.texte,
       lienBrouillon: input.lienBrouillon ?? null,
-    }),
+    });
+    if (ici.statut === 'enregistree') return ici;
+    const ailleurs = await preparerMailDuPilote(deps.db, instance, input.cle, input.texte);
+    return ailleurs ? { statut: 'enregistree' as const } : ici;
+  },
 });
 
 registerTool({
@@ -254,8 +268,9 @@ registerTool({
     const c = await connexion(ctx, 'messagerie');
     if (c.fournisseur === 'fake') return [];
     const m = await messagerie(ctx, c.fournisseur);
+    const decides = await filsDecides(ctx.tx);
     return mailsARepondre(
-      await m.filsRecents(jours),
+      (await m.filsRecents(jours)).filter((f) => !decides.has(f.threadId)),
       await m.compte(),
       await lireAnnuaire(ctx.tx),
       new Date(),
@@ -273,11 +288,11 @@ registerTool({
   handler: async (ctx, { jours }) => {
     const c = await connexion(ctx, 'messagerie');
     if (c.fournisseur === 'fake') return [];
-    return brouillonsAnciens(
-      await (await messagerie(ctx, c.fournisseur)).brouillons(),
-      jours,
-      new Date(),
-    );
+    const m = await messagerie(ctx, c.fournisseur);
+    const anciens = brouillonsAnciens(await m.brouillons(), jours, new Date());
+    if (anciens.length > 0 && (await memeBoiteCopiee(ctx.deps.db, ctx.instance, await m.compte())))
+      return [];
+    return anciens;
   },
 });
 
