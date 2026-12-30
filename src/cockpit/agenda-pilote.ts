@@ -1,6 +1,7 @@
 // L'agenda tel que le cockpit le compte : celui de Marc, plus les rendez-vous créés dans l'OS qu'il
 // n'a pas reçus (copie refusée, simulation, agenda non connecté). Le jour et la semaine lisent ici.
 import { and, eq, gt, inArray, like, lt, ne } from 'drizzle-orm';
+import { memesRendezVous } from '../agenda/memes.js';
 import type { Evenement } from '../connecteurs/google/google.js';
 import { rendezVous as tableRendezVous } from '../crm/schema.js';
 import type { Executor } from '../db.js';
@@ -78,8 +79,18 @@ export async function agendaDuPilote(
           });
         }
     });
+  // Relié par un lien, l'agenda d'un mandat les montre sous un autre identifiant : le leur ouvre leur
+  // fiche.
+  const memes = await memesRendezVous(
+    db,
+    [propre, ...perimetre],
+    deLOs.map((e) => e.id),
+  );
+  const doubles = new Set([...memes].flatMap(([id, tous]) => tous.filter((m) => m !== id)));
   return {
-    rdv: [...rdv, ...deLOs].sort((a, b) => a.debut.getTime() - b.debut.getTime()),
+    rdv: [...rdv.filter((e) => !doubles.has(e.id)), ...deLOs].sort(
+      (a, b) => a.debut.getTime() - b.debut.getTime(),
+    ),
     etat,
     espaces,
   };

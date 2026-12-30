@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import { memesRendezVous } from '../agenda/memes.js';
 import type { Executor } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
@@ -22,7 +23,15 @@ export async function cleDejaDansUnAutreEspace(
   source: string,
   sourceId: string,
 ): Promise<boolean> {
-  for (const voisin of await autresEspaces(db, instance)) {
+  const voisins = await autresEspaces(db, instance);
+  // Un même rendez-vous peut porter un autre identifiant dans l'espace voisin.
+  const evenement = /^agenda:(.+)$/.exec(sourceId)?.[1];
+  const cles = evenement
+    ? (await memesRendezVous(db, [instance, ...voisins], [evenement]))
+        .get(evenement)!
+        .map((id) => `agenda:${id}`)
+    : [sourceId];
+  for (const voisin of voisins) {
     const trouve = await withInstance(db, voisin.id, async (tx) => {
       const [ligne] = await tx
         .select({ id: sujets.id })
@@ -31,7 +40,7 @@ export async function cleDejaDansUnAutreEspace(
           and(
             eq(sujets.instanceId, currentInstance),
             eq(sujets.source, source),
-            eq(sujets.sourceId, sourceId),
+            inArray(sujets.sourceId, cles),
           ),
         )
         .limit(1);

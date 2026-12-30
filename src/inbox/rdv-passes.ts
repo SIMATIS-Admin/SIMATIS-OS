@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, isNull, like, lte, ne } from 'drizzle-orm';
 import { agendaAJour, type AccesAgenda } from '../agenda/acces.js';
 import { adresseDuPilote, lireEvenements } from '../agenda/lecture.js';
+import { memesRendezVous } from '../agenda/memes.js';
 import { agendaEvenements, agendas } from '../agenda/schema.js';
 import type { Evenement } from '../connecteurs/google/google.js';
 import { rendezVous } from '../crm/schema.js';
@@ -136,15 +137,18 @@ export async function dejaDocumentes(
   instance: Instance,
   eventIds: string[],
 ): Promise<Set<string>> {
+  const voisins = await autresEspaces(db, instance);
+  const memes = await memesRendezVous(db, [instance, ...voisins], eventIds);
+  const tous = [...new Set([...memes.values()].flat())];
   const ici = async (x: Tx) => [
-    ...(await evenementsRediges(x, eventIds)),
-    ...(await evenementsEnregistres(x, eventIds)),
-    ...(await evenementsEcartes(x, eventIds)),
+    ...(await evenementsRediges(x, tous)),
+    ...(await evenementsEnregistres(x, tous)),
+    ...(await evenementsEcartes(x, tous)),
   ];
   const vus = new Set(await ici(tx));
-  for (const voisin of await autresEspaces(db, instance))
+  for (const voisin of voisins)
     for (const id of await withInstance(db, voisin.id, ici)) vus.add(id);
-  return vus;
+  return new Set(eventIds.filter((id) => memes.get(id)!.some((m) => vus.has(m))));
 }
 
 // L'OS a enregistré cette réunion : celle de Wispr Flow n'apprendrait rien de plus.
@@ -251,14 +255,25 @@ export async function demanderComptesRendus(
     }
   if (candidats.length === 0) return 0;
 
-  const rdvs = [...new Map(candidats.map(({ rdv }) => [rdv.eventId, rdv])).values()];
+  const memes = await memesRendezVous(
+    db,
+    espaces,
+    candidats.map(({ rdv }) => rdv.eventId),
+  );
+  const rdvs = [
+    ...new Map(
+      candidats.flatMap(({ rdv }) =>
+        memes.get(rdv.eventId)!.map((eventId) => [eventId, { ...rdv, eventId }] as const),
+      ),
+    ).values(),
+  ];
   const pris = new Set<string>();
   for (const instance of espaces)
     for (const id of await withInstance(db, instance.id, (tx) => dejaPris(tx, rdvs))) pris.add(id);
 
   let demandes = 0;
   for (const { instance, rdv } of candidats) {
-    if (pris.has(rdv.eventId)) continue;
+    if (memes.get(rdv.eventId)!.some((id) => pris.has(id))) continue;
     // Un mandat ne prend que les siens ; Mon activité prend tous les autres.
     const exterieur =
       rdv.participants.length > 0 &&

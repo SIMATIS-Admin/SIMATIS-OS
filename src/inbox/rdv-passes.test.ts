@@ -11,7 +11,7 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { enregistrementsVisio } from '../visio/schema.js';
 import { deposerSujet } from './depot.js';
-import { demanderComptesRendus, startComptesRendus } from './rdv-passes.js';
+import { dejaDocumentes, demanderComptesRendus, startComptesRendus } from './rdv-passes.js';
 import { reunionsWispr, sujets } from './schema.js';
 
 // Jeudi 7 janvier 2027, 16 h à Paris.
@@ -204,6 +204,34 @@ describe('Inbox : le compte rendu d’un rendez-vous passé se demande tout seul
     expect(await entrees(siege)).toEqual([]);
     expect(await entrees(autre)).toEqual([]);
     expect(await entrees(mandat)).toHaveLength(1);
+  });
+
+  // Google le lit dans l'espace du mandat, un lien d'abonnement dans Mon activité.
+  it('le même, relu par un lien sous un autre identifiant : demandé une seule fois', async () => {
+    await agenda(mandat, { id: 'g1', plus: { uid: 'g1@google.com' } });
+    await agenda(siege, { id: 'ev:g1', plus: { uid: 'g1@google.com' } });
+    expect(await passer()).toBe(1);
+    expect(await entrees(siege)).toEqual([]);
+    expect(await entrees(mandat)).toHaveLength(1);
+    expect(await passer()).toBe(0);
+  });
+
+  it('le même, relu par un lien et déjà rédigé dans l’autre espace : rien', async () => {
+    await agenda(mandat, { id: 'g1', plus: { uid: 'g1@google.com' } });
+    await agenda(siege, { id: 'ev:g1', plus: { uid: 'g1@google.com' } });
+    await fiche(mandat, { eventId: 'g1', compteRendu: 'Écrit par Marc.' });
+    expect(await passer()).toBe(0);
+    const faits = await dans(siege, (tx) => dejaDocumentes(t.app.db, tx, siege, ['ev:g1', 'e2']));
+    expect([...faits]).toEqual(['ev:g1']);
+  });
+
+  it('deux dates d’une même série ne sont pas le même rendez-vous', async () => {
+    const serie = (occurrence: string) => ({ plus: { uid: 's@google.com', occurrence } });
+    await agenda(mandat, { id: 's_1', ...serie('2027-01-07T12:00:00.000Z') });
+    await agenda(siege, { id: 'ev:s2', ...serie('2027-01-14T12:00:00.000Z') });
+    await fiche(mandat, { eventId: 's_1', compteRendu: 'Écrit par Marc.' });
+    const faits = await dans(siege, (tx) => dejaDocumentes(t.app.db, tx, siege, ['ev:s2']));
+    expect(faits.size).toBe(0);
   });
 
   it('quelqu’un que personne ne connaît : dans Mon activité, jamais dans un mandat', async () => {
