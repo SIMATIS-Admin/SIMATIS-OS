@@ -292,8 +292,8 @@ export function AgendaConnexion({
     passage
       ? // Pendant un changement, ceux de l'ancien fournisseur ne se choisissent plus.
         a.fournisseur === passage.vers
-      : // Une salle, les jours fériés et un agenda par lien ne sont pas le temps du pilote.
-        a.genre === 'simple' && a.fournisseur !== 'lien',
+      : // Une salle et les jours fériés ne sont pas le temps du pilote.
+        a.genre === 'simple',
   );
   const relu = lus && 'releveLe' in lus ? lus.releveLe : c.derniereSynchro;
   const { de, n: absents, premiers } = lus?.manquants ?? { de: 'google', n: 0, premiers: [] };

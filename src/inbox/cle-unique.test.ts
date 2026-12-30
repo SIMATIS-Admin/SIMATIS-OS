@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { agendaEvenements, agendas } from '../agenda/schema.js';
+import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
@@ -54,6 +56,36 @@ describe('Inbox : une clé, une seule entrée pour le pilote', () => {
   it('ne voit rien pour une clé inconnue, ni pour une autre source', async () => {
     expect(await vu(perso, 'agenda:evt-2')).toBe(false);
     expect(await cleDejaDansUnAutreEspace(t.app.db, perso, 'os', 'agenda:evt-1')).toBe(false);
+  });
+
+  it('reconnaît un rendez-vous relu par un lien sous un autre identifiant', async () => {
+    const lu = (i: Instance, eventId: string) =>
+      withInstance(t.app.db, i.id, async (tx) => {
+        const [a] = await tx
+          .insert(agendas)
+          .values({
+            instanceId: currentInstance,
+            fournisseur: 'lien',
+            cle: 'lien',
+            nom: 'Mandat',
+            sorte: 'relie',
+            droits: 'lecture',
+          })
+          .returning();
+        await tx.insert(agendaEvenements).values({
+          instanceId: currentInstance,
+          agendaId: a!.id,
+          eventId,
+          cle: eventId,
+          uid: 'x@google.com',
+          debut: new Date('2027-01-07T10:00:00Z'),
+          fin: new Date('2027-01-07T11:00:00Z'),
+          version: '1',
+        });
+      });
+    await lu(mandat, 'evt-1');
+    await lu(perso, 'ev:1');
+    expect(await vu(perso, 'agenda:ev:1')).toBe(true);
   });
 
   it('laisse une démo à part, dans les deux sens', async () => {

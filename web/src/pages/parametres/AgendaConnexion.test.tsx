@@ -92,7 +92,7 @@ describe('Paramètres > Connexions > Agenda', () => {
     expect(screen.getByLabelText<HTMLInputElement>(/Marc/).checked).toBe(true);
   });
 
-  it('une salle, les jours fériés et un agenda par lien ne se comptent pas : pas de case', async () => {
+  it('une salle et les jours fériés ne se comptent pas : pas de case ; un agenda par lien, si', async () => {
     liste = [
       agenda('marc', { suivi: true }),
       agenda('perso', { fournisseur: 'os', sorte: 'os', nom: 'Agenda à part' }),
@@ -102,8 +102,12 @@ describe('Paramètres > Connexions > Agenda', () => {
     ];
     montrer();
     await screen.findByRole('checkbox', { name: /Agenda marc/ });
-    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
     expect(screen.getByRole('checkbox', { name: /Agenda à part/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Agenda par lien/ }));
+    await waitFor(() =>
+      expect(trouver('PATCH', '/api/i/pilote/agendas/lien')?.body).toEqual({ suivi: true }),
+    );
   });
 
   it('un agenda pas relu dit pourquoi, à côté de son nom', async () => {

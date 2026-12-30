@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { agendaFictif, BOREAL, evenement, MARC, PIERRE, tache } from './essais.js';
-import { chevauche, creneauxLibres, heuresDe, occupations, premierLibre } from './libre.js';
+import { agendaFictif, BOREAL, evenement, MARC, periode, PIERRE, tache } from './essais.js';
+import {
+  chevauche,
+  creneauxLibres,
+  douteSur,
+  heuresDe,
+  occupations,
+  premierLibre,
+  unAgendaCache,
+} from './libre.js';
 
 const FERIES = agendaFictif('feries', { sorte: 'os', genre: 'feries' });
 const JOUR = '2027-01-06';
@@ -58,6 +66,24 @@ describe('Créneaux libres', () => {
       PIERRE,
     );
     expect(vus.map((o) => o.id)).toEqual(['p', 'q']);
+  });
+
+  it('un agenda relié que Marc fait compter prend son heure comme le sien', () => {
+    const compte = { ...PIERRE, suivi: true };
+    const vus = (a: typeof PIERRE) =>
+      occupations(JOUR, [evenement('p', { agendaId: 'pierre' })], [MARC, a]).map((o) => o.id);
+    expect(vus(compte)).toEqual(['p']);
+    expect(vus(PIERRE)).toEqual([]);
+    expect(unAgendaCache([MARC, { ...compte, affiche: false }])).toBe(true);
+    expect(unAgendaCache([MARC, { ...PIERRE, affiche: false }])).toBe(false);
+  });
+
+  it('un agenda qui compte et ne se lit plus : l’OS ne dit pas que Marc est libre', () => {
+    const erreur = 'Ce lien ne répond pas.';
+    expect(douteSur(periode([], [MARC, { ...PIERRE, suivi: true, erreur }]))).toMatch(
+      /« Pierre » n’a pas pu être relu/,
+    );
+    expect(douteSur(periode([], [MARC, { ...PIERRE, erreur }]))).toBeNull();
   });
 
   it('chevauchement, sauf avec lui-même ni avec celui qui précède juste', () => {
