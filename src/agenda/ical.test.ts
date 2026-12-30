@@ -586,6 +586,28 @@ describe('invitation', () => {
     expect(envoi).toContain('mailto:zoe@acme.example');
   });
 
+  it('le lien de la visio se voit dans l’agenda de l’invité, sans cacher le lieu ni les notes', () => {
+    const lienVisio = 'https://kmeet.infomaniak.com/simatis-fictif';
+    const rejoindre = `Rejoindre la visio : ${lienVisio}`;
+    const vu = (s: Partial<SaisieEvenement>) => lire(inviter(neuf(s)))[0];
+    expect(vu({ lienVisio, lieu: null, description: null })).toMatchObject({
+      lieu: lienVisio,
+      description: rejoindre,
+    });
+    expect(vu({ lienVisio, lieu: 'Salle Mistral', description: 'Ordre du jour' })).toMatchObject({
+      lieu: 'Salle Mistral',
+      description: `${rejoindre}\n\nOrdre du jour`,
+    });
+    // Déjà dans les notes : pas deux fois.
+    expect(vu({ lienVisio, description: `Lien : ${lienVisio}` })!.description).toBe(
+      `Lien : ${lienVisio}`,
+    );
+    expect(vu({ lienVisio: null, lieu: null, description: null })).toMatchObject({
+      lieu: null,
+      description: null,
+    });
+  });
+
   it('sans organisateur dans l’agenda (Google) : l’invitation en porte un, une seule fois', () => {
     const sans = source.replace(/^ORGANIZER.*(\r\n .*)*\r\n/m, '');
     for (const methode of ['REQUEST', 'CANCEL'] as const) {
