@@ -1,4 +1,4 @@
-import type { GesteMail, LigneMail } from '../../messages.js';
+import type { GesteMail, LigneMail, VueMails } from '../../messages.js';
 import { quandRevient } from './inbox/regles.js';
 import { nombre } from './textes.js';
 import type { DemandeListe } from './usePages.js';
@@ -28,6 +28,7 @@ export function effet(l: LigneMail, g: GesteMail): LigneMail {
       return {
         ...l,
         libelles: [...new Set([...l.libelles.filter((x) => !g.retirer.includes(x)), ...g.ajouter])],
+        ...(g.horsBoite ? { enBoite: false, attente: null } : {}),
       };
     case 'attente':
       return { ...l, attente: g.jusqua };
@@ -96,6 +97,48 @@ export const gesteDe = (
 ): GesteMail =>
   action === 'boite' && !possible ? { geste: 'attente', jusqua: null } : { geste: action };
 
+// Ce que fait un mail lâché sur un dossier ou un libellé : il s'y range et, comme dans Gmail, quitte
+// l'endroit d'où il vient. null : il n'a rien à y faire. `ici` : null pendant une recherche.
+export function gesteDuDepot(
+  vers: VueMails,
+  lignes: LigneMail[],
+  ici: VueMails | null,
+  maintenant: Date,
+): GesteMail | null {
+  if (vers === ici) return null;
+  const permises = actions(lignes, true, maintenant);
+  const si = (action: Exclude<Action, 'attente' | 'libeller'>): GesteMail | null =>
+    permises.includes(action) ? { geste: action } : null;
+  if (vers.startsWith('l:'))
+    return permises.includes('libeller')
+      ? {
+          geste: 'libeller',
+          ajouter: [vers.slice(2)],
+          retirer: ici?.startsWith('l:') ? [ici.slice(2)] : [],
+          horsBoite: true,
+        }
+      : null;
+  switch (vers) {
+    case 'corbeille':
+    case 'spam':
+      return si(vers);
+    case 'tous':
+      return si('archiver');
+    case 'suivis':
+      return permises.includes('libeller') && lignes.some((l) => !l.suivi)
+        ? { geste: 'suivre' }
+        : null;
+    case 'boite':
+      return (
+        si('restaurer') ??
+        si('pas_spam') ??
+        (lignes.some((l) => !dansLaBoite(l, maintenant)) ? { geste: 'boite' } : null)
+      );
+    default:
+      return null;
+  }
+}
+
 const DITS: Partial<Record<GesteMail['geste'], [une: string, plusieurs: string]>> = {
   archiver: ['archivée', 'archivées'],
   boite: ['remise dans la boîte de réception', 'remises dans la boîte de réception'],
@@ -107,9 +150,11 @@ const DITS: Partial<Record<GesteMail['geste'], [une: string, plusieurs: string]>
   non_lu: ['marquée comme non lue', 'marquées comme non lues'],
 };
 
-// Ce qui vient d'être fait ; vide quand cela se voit déjà.
-export function dit(g: GesteMail, n: number, maintenant: Date): string {
+// Ce qui vient d'être fait ; vide quand cela se voit déjà. `vers` : le libellé où l'on a rangé.
+export function dit(g: GesteMail, n: number, maintenant: Date, vers?: string): string {
   const sujet = n > 1 ? `${nombre(n)} conversations` : 'Conversation';
+  if (g.geste === 'libeller' && g.horsBoite && vers)
+    return `${sujet} ${n > 1 ? 'rangées' : 'rangée'} dans « ${vers} ».`;
   if (g.geste === 'libeller') return n > 1 ? `Libellés changés sur ${sujet}.` : 'Libellés changés.';
   if (g.geste === 'attente' && g.jusqua) {
     const quand = quandRevient(g.jusqua, maintenant);
@@ -123,4 +168,6 @@ export function dit(g: GesteMail, n: number, maintenant: Date): string {
 export const quitte = (g: GesteMail): boolean =>
   g.geste === 'attente'
     ? g.jusqua !== null
-    : ['archiver', 'corbeille', 'spam', 'restaurer', 'pas_spam'].includes(g.geste);
+    : g.geste === 'libeller'
+      ? g.horsBoite === true
+      : ['archiver', 'corbeille', 'spam', 'restaurer', 'pas_spam'].includes(g.geste);

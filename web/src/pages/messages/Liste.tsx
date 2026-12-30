@@ -18,6 +18,7 @@ import { Bouton, Case, sansDouble } from './Boutons.js';
 import { Etiquette } from './Etiquette.js';
 import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
 import { actions, enAttente, quitte } from './gestesMails.js';
+import { useEmporter, type Glisse } from './glisser.js';
 import { jourDit, retours } from './inbox/regles.js';
 import { adresseMail } from './onglets.js';
 import { estDouteux, estProgramme } from './redaction/useEnvois.js';
@@ -56,6 +57,8 @@ function Ligne({
   onCocher,
   creer,
   faire,
+  emporter,
+  lacher,
 }: {
   slug: string;
   l: LigneMail;
@@ -72,6 +75,9 @@ function Ligne({
   onCocher: (suite: boolean) => void;
   creer: Gestes['creer'];
   faire: (geste: GesteMail) => void;
+  // Vers un dossier de la colonne : rend tout ce qui part avec cette ligne.
+  emporter: () => LigneMail[];
+  lacher: () => void;
 }) {
   const maintenant = new Date();
   const permises = actions([l], possible, maintenant);
@@ -83,6 +89,7 @@ function Ligne({
     permises.includes('archiver') ? () => faire({ geste: 'archiver' }) : null,
     permises.includes('attente') ? demain : null,
   );
+  const { noter, poignee } = useEmporter(possible ? emporter : null, lacher);
   // Le client compte plus que le reste.
   const vues = [...libelles]
     .sort((a, b) => Number(!a.entreprise) - Number(!b.entreprise))
@@ -96,10 +103,16 @@ function Ligne({
       data-gauche="Demain"
       className={`mails-ligne mails-conv${l.nonLu ? ' non-lu' : ''}${coche ? ' choisie' : ''}`}
       {...glisse}
+      {...poignee}
+      onPointerDown={(e) => {
+        noter(e);
+        glisse.onPointerDown(e);
+      }}
     >
       <Case nom={`Sélectionner : ${objetDe(l)}`} coche={coche} onChange={onCocher} />
       <Suivi l={l} possible={possible} faire={faire} />
-      <a href={adresseMail(slug, l.id)} data-mail={l.id}>
+      {/* Sinon le navigateur emporterait le lien, pas la ligne. */}
+      <a href={adresseMail(slug, l.id)} data-mail={l.id} draggable={false}>
         <span className="mails-qui">
           <span>{interlocuteur(l)}</span>
           {l.nbMessages > 1 && (
@@ -259,6 +272,8 @@ type Props = {
   colonneOuverte: boolean;
   onColonne: () => void;
   onFiltre: (f: FiltreMails) => void;
+  // Des lignes s'emportent vers la colonne ; null : lâchées.
+  onGlisser: (g: Glisse | null) => void;
 };
 
 export function Liste({
@@ -280,6 +295,7 @@ export function Liste({
   colonneOuverte,
   onColonne,
   onFiltre,
+  onGlisser,
 }: Props) {
   const { vue, filtre, q } = demande;
   const { page, ordre, suivante } = pages;
@@ -326,15 +342,22 @@ export function Liste({
       return apres;
     });
   };
-  const faire = (surQuoi: LigneMail[], geste: GesteMail) => {
+  const faire = (surQuoi: LigneMail[], geste: GesteMail, vers?: string) => {
     // Le choix est réglé : il ne doit pas revenir avec les conversations si l'on annule.
     const regle = surQuoi === choisies && quitte(geste) ? selection : null;
     if (regle) vider();
-    void gestes.faire(surQuoi, geste).then((tenu) => {
+    void gestes.faire(surQuoi, geste, false, vers).then((tenu) => {
       // Refusé, il est à refaire : le voici de nouveau, sauf si le pilote est passé à autre chose.
       if (!tenu && regle && cleActuelle.current === cle)
         setSelection((avant) => (avant.size > 0 ? avant : regle));
     });
+  };
+
+  // Une ligne du choix emporte tout le choix.
+  const emporter = (l: LigneMail) => {
+    const emportees = selection.has(l.id) ? choisies : [l];
+    onGlisser({ lignes: emportees, deposer: (geste, vers) => faire(emportees, geste, vers) });
+    return emportees;
   };
 
   const liens = () => [...(defile.current?.querySelectorAll<HTMLElement>('[data-mail]') ?? [])];
@@ -468,6 +491,8 @@ export function Liste({
           onCocher={(suite) => cocher(l.id, suite)}
           creer={gestes.creer}
           faire={(geste) => faire([l], geste)}
+          emporter={() => emporter(l)}
+          lacher={() => onGlisser(null)}
           reponse={reponses.get(l.id)}
           brouillons={vue === 'brouillons'}
           archive={q !== '' || vue === 'tous' || vue.startsWith('l:')}

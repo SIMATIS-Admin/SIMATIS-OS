@@ -56,7 +56,8 @@ export type GesteMail =
         | 'suivre'
         | 'ne_plus_suivre';
     }
-  | { geste: 'libeller'; ajouter: string[]; retirer: string[] }
+  // `horsBoite` : rangée dans le libellé, la conversation quitte la boîte.
+  | { geste: 'libeller'; ajouter: string[]; retirer: string[]; horsBoite?: boolean }
   // null : la ramène tout de suite.
   | { geste: 'attente'; jusqua: string | null };
 export type MessageMail = {

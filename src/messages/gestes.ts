@@ -26,7 +26,8 @@ export type Geste =
         | 'suivre'
         | 'ne_plus_suivre';
     }
-  | { geste: 'libeller'; ajouter: string[]; retirer: string[] }
+  // `horsBoite` : rangée dans le libellé, la conversation quitte la boîte.
+  | { geste: 'libeller'; ajouter: string[]; retirer: string[]; horsBoite?: boolean }
   // null : la ramène tout de suite.
   | { geste: 'attente'; jusqua: Date | null };
 
@@ -123,6 +124,7 @@ function devenir(geste: Geste, m: Mail, dernier: { tous: string; recu: string })
         libelles: [
           ...new Set([...m.libelles.filter((l) => !geste.retirer.includes(l)), ...geste.ajouter]),
         ].sort(),
+        ...(geste.horsBoite ? { emplacements: sans(m, 'boite') } : {}),
       };
     case 'attente':
       return {};
@@ -202,19 +204,6 @@ export async function appliquer(
   if (!boite || conversations.length === 0) return { messages: [], conversations: [] };
   const trouvees = conversations.map((c) => c.id);
 
-  const attente =
-    geste.geste === 'attente' && geste.jusqua
-      ? // Vu jusqu'au dernier mail connu : un autre, arrivé mais pas encore copié, la ramènera.
-        { attenteAt: mailConversations.dernierAt, attenteJusqua: geste.jusqua }
-      : geste.geste === 'attente' || SORTENT_DE_L_ATTENTE.includes(geste.geste)
-        ? { attenteAt: null, attenteJusqua: null }
-        : null;
-  if (attente)
-    await tx
-      .update(mailConversations)
-      .set({ ...attente, updatedAt: maintenant })
-      .where(inArray(mailConversations.id, trouvees));
-
   const connus = new Set(
     geste.geste === 'libeller'
       ? (
@@ -227,10 +216,27 @@ export async function appliquer(
         ).map((l) => l.id)
       : [],
   );
-  const voulu: Geste =
-    geste.geste === 'libeller'
-      ? { ...geste, ajouter: geste.ajouter.filter((l) => connus.has(l)) }
-      : geste;
+  let voulu = geste;
+  if (geste.geste === 'libeller') {
+    const ajouter = geste.ajouter.filter((l) => connus.has(l));
+    // Le libellé a disparu entre-temps : sans lui, la conversation ne serait plus rangée nulle part.
+    voulu = { ...geste, ajouter, horsBoite: geste.horsBoite === true && ajouter.length > 0 };
+  }
+  const sort =
+    SORTENT_DE_L_ATTENTE.includes(voulu.geste) || (voulu.geste === 'libeller' && voulu.horsBoite);
+  const attente =
+    geste.geste === 'attente' && geste.jusqua
+      ? // Vu jusqu'au dernier mail connu : un autre, arrivé mais pas encore copié, la ramènera.
+        { attenteAt: mailConversations.dernierAt, attenteJusqua: geste.jusqua }
+      : geste.geste === 'attente' || sort
+        ? { attenteAt: null, attenteJusqua: null }
+        : null;
+  if (attente)
+    await tx
+      .update(mailConversations)
+      .set({ ...attente, updatedAt: maintenant })
+      .where(inArray(mailConversations.id, trouvees));
+
   const mails =
     geste.geste === 'attente'
       ? []

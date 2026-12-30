@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
-import { entreprises } from '../crm/schema.js';
+import { and, asc, eq, exists, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
+import { entreprises, opportunites } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { enTexte } from '../mail/en-texte.js';
@@ -358,13 +358,29 @@ export async function retirerMessages(tx: Tx, boite: Boite, cles: string[]): Pro
 }
 
 // Un libellé porte souvent le nom d'un client, parfois rangé sous un autre (« Clients/Acme »). Deux
-// entreprises du même nom : aucune n'est choisie.
+// entreprises du même nom : aucune n'est choisie. Sans affaire, une entreprise n'est pas un client : une
+// administration ou un fournisseur a aussi sa fiche.
 export async function entreprisesParNom(tx: Tx): Promise<(libelle: string) => string | null> {
   const parNom = new Map<string, string | null>();
   for (const e of await tx
     .select({ id: entreprises.id, nom: entreprises.nom })
     .from(entreprises)
-    .where(eq(entreprises.instanceId, currentInstance))) {
+    .where(
+      and(
+        eq(entreprises.instanceId, currentInstance),
+        exists(
+          tx
+            .select({ id: opportunites.id })
+            .from(opportunites)
+            .where(
+              and(
+                eq(opportunites.instanceId, currentInstance),
+                eq(opportunites.entrepriseId, entreprises.id),
+              ),
+            ),
+        ),
+      ),
+    )) {
     const nom = normaliser(e.nom);
     parNom.set(nom, parNom.has(nom) ? null : e.id);
   }

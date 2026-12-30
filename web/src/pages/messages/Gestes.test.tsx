@@ -1,5 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../messages.js', async (vrai) => ({
@@ -272,6 +281,106 @@ describe('Classer depuis la liste', () => {
     expect(lignes()).toEqual([]);
     expect(await screen.findByText('Rien en attente')).toBeTruthy();
     expect(screen.getByRole('link', { name: /En attente\s*2/ })).toBeTruthy();
+  });
+
+  describe('Glisser vers un dossier', () => {
+    const transfert = () => ({ setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '' });
+    const dossier = (nom: RegExp) => screen.getByRole('link', { name: nom });
+    const saisir = (id: string) => {
+      fireEvent.pointerDown(lien(id), { pointerType: 'mouse' });
+      return fireEvent.dragStart(ligne(id), { dataTransfer: transfert() });
+    };
+    // Rend false quand le dossier accepte : le navigateur attend qu'on l'empêche de refuser.
+    const survoler = (nom: RegExp) =>
+      fireEvent.dragOver(dossier(nom), { dataTransfer: { dropEffect: 'none' } });
+    const lacher = (nom: RegExp) => {
+      survoler(nom);
+      fireEvent.drop(dossier(nom), { dataTransfer: {} });
+      fireEvent.dragEnd(document.body);
+    };
+
+    it('range la conversation dans le libellé, la sort de la boîte, le dit et l’annule', async () => {
+      await monter();
+      saisir('b');
+      expect(survoler(/^Banque/)).toBe(false);
+      expect(dossier(/^Banque/).className).toContain('survol');
+      lacher(/^Banque/);
+      expect(lignes()).toEqual(['a', 'c', 'd']);
+      await waitFor(() =>
+        expect(appels()).toEqual([
+          [['b'], { geste: 'libeller', ajouter: ['banque'], retirer: [], horsBoite: true }],
+        ]),
+      );
+      await waitFor(() => expect(annonce()).toContain('Conversation rangée dans « Banque ».'));
+      fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+      await waitFor(() => expect(annulerGeste).toHaveBeenCalledWith('demo', 'lot'));
+    });
+
+    it('emporte tout le choix si la ligne en fait partie, sinon elle seule', async () => {
+      await monter();
+      cocher('a');
+      cocher('c');
+      saisir('b');
+      lacher(/^Veille/);
+      saisir('c');
+      lacher(/^Acmé/);
+      await waitFor(() => expect(appels().map(([ids]) => ids)).toEqual([['b'], ['a', 'c']]));
+      expect(barre().queryByText(/conversation/)).toBeNull();
+    });
+
+    it('déplie la corbeille le temps du geste, et la replie s’il est abandonné', async () => {
+      await monter();
+      expect(screen.queryByRole('link', { name: 'Corbeille' })).toBeNull();
+      saisir('b');
+      expect(survoler(/^Corbeille/)).toBe(false);
+      fireEvent.dragEnd(ligne('b'));
+      expect(screen.queryByRole('link', { name: 'Corbeille' })).toBeNull();
+      expect(classerMails).not.toHaveBeenCalled();
+    });
+
+    it('fait défiler les libellés près des bords de la colonne', async () => {
+      await monter();
+      const nav = screen.getByRole('navigation', { name: 'Dossiers et libellés' });
+      const haut = (el: Element, top: number) =>
+        vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ top } as DOMRect);
+      haut(nav, 100);
+      haut(nav.querySelector('.mails-autres')!, 500);
+      nav.scrollTop = 40;
+      const passer = (clientY: number) => {
+        const e = createEvent.dragOver(dossier(/^Banque/), { dataTransfer: {} });
+        Object.defineProperty(e, 'clientY', { value: clientY });
+        fireEvent(dossier(/^Banque/), e);
+        return nav.scrollTop;
+      };
+      expect(passer(490)).toBe(40);
+      saisir('b');
+      expect(passer(300)).toBe(40);
+      expect(passer(490)).toBe(50);
+      // Sur la corbeille, on vise la corbeille.
+      expect(passer(520)).toBe(50);
+      expect(passer(110)).toBe(40);
+    });
+
+    it('refuse un dossier qui n’a pas de sens, et le dossier où l’on est', async () => {
+      await monter();
+      saisir('b');
+      for (const nom of [/^Envoyés/, /^En attente/, /^Boîte de réception/])
+        expect(survoler(nom)).toBe(true);
+    });
+
+    it('ne se saisit ni au doigt, ni par un bouton, ni chez Gmail', async () => {
+      const { unmount } = await monter();
+      fireEvent.pointerDown(lien('b'), { pointerType: 'touch' });
+      expect(fireEvent.dragStart(ligne('b'), { dataTransfer: transfert() })).toBe(false);
+      fireEvent.pointerDown(bouton('b', 'Archiver'), { pointerType: 'mouse' });
+      expect(fireEvent.dragStart(ligne('b'), { dataTransfer: transfert() })).toBe(false);
+      unmount();
+      vi.mocked(fetchEtatBoite).mockResolvedValue(
+        boiteCopiee({ classement: { possible: false, raison: null, enAttente: 0 } }),
+      );
+      await monter();
+      expect(ligne('b').draggable).toBe(false);
+    });
   });
 
   describe('Libellés', () => {

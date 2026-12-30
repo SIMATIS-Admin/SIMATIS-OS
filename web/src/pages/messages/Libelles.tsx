@@ -419,7 +419,8 @@ function ChoixEntreprise({
         }}
       />
       <small id="libelle-entreprise-aide">
-        Facultatif. Relié, le libellé se range sous «&nbsp;Clients&nbsp;» et mène à sa fiche.
+        Facultatif. Relié, le libellé se range sous «&nbsp;Clients&nbsp;», sinon sous
+        «&nbsp;Autres&nbsp;».
       </small>
       <ul className="mails-choix" aria-live="polite">
         {trouvees?.map((e) => (

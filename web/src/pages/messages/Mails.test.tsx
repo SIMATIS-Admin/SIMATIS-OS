@@ -184,7 +184,7 @@ describe('Mails', () => {
   });
 
   describe('colonne', () => {
-    it('range les libellés reliés à une entreprise sous « Clients »', async () => {
+    it('range les libellés reliés à une entreprise sous « Clients », le reste sous « Autres »', async () => {
       vi.mocked(fetchColonneMails).mockResolvedValue(
         colonneMails({
           nonLus: 3,
@@ -198,7 +198,7 @@ describe('Mails', () => {
       render(ecran());
       const clients = await screen.findByRole('group', { name: 'Clients' });
       expect(within(clients).getByRole('link').textContent).toBe('Acme1 non lu');
-      const autres = screen.getByRole('group', { name: 'Libellés' });
+      const autres = screen.getByRole('group', { name: 'Autres' });
       expect(within(autres).getByRole('link').textContent).toBe('Projets / Site');
       expect(within(autres).getByRole('link').getAttribute('href')).toBe(
         '#/demo/messages/onglet/mails?vue=l%3Al2',
