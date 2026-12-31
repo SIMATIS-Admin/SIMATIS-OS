@@ -27,6 +27,6 @@ describe('accusé de réception du formulaire de contact', () => {
     const { subject, html } = mailAccuse({ nom: 'Jeanne', objet: 'livre-blanc' });
     expect(subject).toContain('livre blanc');
     expect(html).toContain('sous 24 heures');
-    expect(html).toContain('href="https://www.simatis.fr/contact?objet=echange"');
+    expect(html).toContain('href="https://www.simatis.fr/rendez-vous"');
   });
 });

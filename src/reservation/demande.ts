@@ -15,7 +15,6 @@ export const REGLES = {
   delaiHeures: 24,
   horizonJours: 21,
 };
-export const PAGE_RDV = 'https://www.simatis.fr/rendez-vous';
 
 const MINUTE = 60_000;
 const instant = z.iso.datetime({ offset: true });

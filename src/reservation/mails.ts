@@ -2,7 +2,8 @@ import { GesteImpossible } from '../agenda/types.js';
 import type { Tx } from '../db.js';
 import { bouton, echapper, prenomDe, salutation } from '../mail/gabarit.js';
 import { creerRedaction, demanderEnvoi, modifierRedaction } from '../messages/redaction.js';
-import { debutDe, dire, PAGE_RDV, REGLES, type DemandeRdv } from './demande.js';
+import { DEMANDER_RDV } from '../site/accuse.js';
+import { debutDe, dire, REGLES, type DemandeRdv } from './demande.js';
 
 const bonjour = (d: DemandeRdv) => {
   const prenom = prenomDe(d.nom);
@@ -26,7 +27,7 @@ export const mailHeurePrise = (d: DemandeRdv): { objet: string; corps: string } 
     `<p>${salutation(d.nom)}</p>`,
     `<p>L’heure que vous avez choisie, ${echapper(dire(debutDe(d)))}, vient d’être prise. Je vous prie de m’en excuser.</p>`,
     '<p>Vous pouvez en choisir une autre en ligne, ou me répondre avec vos disponibilités.</p>',
-    bouton('Choisir une autre heure', PAGE_RDV),
+    bouton('Choisir une autre heure', DEMANDER_RDV),
     '<p>Bien à vous,</p>',
   ].join(''),
 });

@@ -19,7 +19,8 @@ import { mailBoites, mailRedactionPieces, mailRedactions } from '../messages/sch
 import { decaler, jourDe, ouvre } from '../pilotage/realisees.js';
 import { propositions } from '../propositions/schema.js';
 import { decide } from '../propositions/service.js';
-import { PAGE_RDV, type DemandeRdv } from './demande.js';
+import { DEMANDER_RDV } from '../site/accuse.js';
+import type { DemandeRdv } from './demande.js';
 import { SiteInjoignable } from './erreurs.js';
 import {
   lireReservation,
@@ -290,7 +291,7 @@ describe('Page de rendez-vous du site', () => {
     expect(await passer()).toEqual({ prise: 1 });
     expect(f.fichiers.size).toBe(0);
     const [mail] = await mails();
-    expect(mail!.corps).toContain(PAGE_RDV);
+    expect(mail!.corps).toContain(DEMANDER_RDV);
     expect(mail!.corps).toContain('Bonjour Jeanne,');
     expect(await entrees()).toMatchObject([
       { titre: expect.stringContaining('Heure déjà prise') as string },
