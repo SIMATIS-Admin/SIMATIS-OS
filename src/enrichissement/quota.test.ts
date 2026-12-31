@@ -56,6 +56,14 @@ describe('quotaCodex', () => {
     expect(quotaCodex(limites(1, { etat: 'erreur' }), MAINTENANT)).toBeNull();
     expect(quotaCodex(null, MAINTENANT)).toBeNull();
   });
+  it('juge la fraîcheur sur l’heure de la mesure, et ne conclut rien sans fenêtre ouverte', () => {
+    const gardee = limites(1);
+    gardee.fournisseurs[1]!.mesureLe = '2026-11-12T06:30:00Z';
+    expect(quotaCodex(gardee, MAINTENANT)).toBeNull();
+    const sansFenetre = limites(100);
+    sansFenetre.fournisseurs[1]!.fenetre5h = { restant: 100, reinitialiseLe: null };
+    expect(quotaCodex(sansFenetre, MAINTENANT)).toBeNull();
+  });
   it('juge le quota bas à 5 % restant ou moins', () => {
     expect(quotaBas(quotaCodex(limites(5), MAINTENANT))).toBe(true);
     expect(quotaBas(quotaCodex(limites(6), MAINTENANT))).toBe(false);

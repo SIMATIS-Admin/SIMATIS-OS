@@ -54,4 +54,39 @@ describe('limites IA', () => {
       'erreur',
     ]);
   });
+
+  it('lit une fenêtre terminée et l’heure d’une mesure gardée', async () => {
+    await writeFile(
+      fichier,
+      JSON.stringify({
+        actualiseLe: '2026-12-31T17:30:00.000Z',
+        claude: {
+          mesureLe: '2026-12-31T17:25:00.000Z',
+          plan: 'Max',
+          fenetre5h: { restant: 100, reinitialiseLe: null },
+          hebdomadaire: { restant: 42, reinitialiseLe: '2027-01-01T13:00:00.000Z' },
+        },
+      }),
+    );
+    expect((await lireLimitesIA(fichier)).fournisseurs).toMatchObject([
+      {
+        etat: 'ok',
+        mesureLe: '2026-12-31T17:25:00.000Z',
+        fenetre5h: { restant: 100, reinitialiseLe: null },
+      },
+      { etat: 'indisponible', mesureLe: null },
+    ]);
+  });
+
+  it('distingue Claude déconnecté d’une mesure qui manque', async () => {
+    const etats = async (extra: object) => {
+      await writeFile(
+        fichier,
+        JSON.stringify({ actualiseLe: '2026-12-31T17:30:00.000Z', ...extra }),
+      );
+      return (await lireLimitesIA(fichier)).fournisseurs.map((f) => f.etat);
+    };
+    expect(await etats({ claudeDeconnecte: true })).toEqual(['deconnecte', 'indisponible']);
+    expect(await etats({})).toEqual(['indisponible', 'indisponible']);
+  });
 });

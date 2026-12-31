@@ -22,7 +22,9 @@ export function quotaCodex(
 ): QuotaCodex | null {
   const chatgpt = limites?.fournisseurs.find((f) => f.id === fournisseur);
   if (!limites?.actualiseLe || !chatgpt || chatgpt.etat !== 'ok' || !chatgpt.fenetre5h) return null;
-  if (maintenant.getTime() - Date.parse(limites.actualiseLe) > FRAICHEUR_MS) return null;
+  const mesureLe = chatgpt.mesureLe ?? limites.actualiseLe;
+  if (maintenant.getTime() - Date.parse(mesureLe) > FRAICHEUR_MS) return null;
+  if (!chatgpt.fenetre5h.reinitialiseLe) return null;
   const reinitialiseLe = new Date(chatgpt.fenetre5h.reinitialiseLe);
   if (reinitialiseLe <= maintenant) return null;
   return { restant: chatgpt.fenetre5h.restant, reinitialiseLe, fournisseur };
