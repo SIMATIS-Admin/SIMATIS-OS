@@ -283,7 +283,7 @@ describe('Gestes : routes et report', () => {
 
   describe('Libellés et filtres', () => {
     const appeler = (
-      method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
       suite: string,
       payload?: object,
       slug = 'siege',
@@ -315,6 +315,40 @@ describe('Gestes : routes et report', () => {
       expect((await appeler('DELETE', `libelles/${id}`)).statusCode).toBe(204);
       expect((await appeler('DELETE', `libelles/${id}`)).statusCode).toBe(404);
       expect(await libelles()).toEqual([]);
+    });
+
+    it('règle les sections, même sur une boîte Gmail', async () => {
+      const presse = await creer('Presse');
+      await t.owner.pool.query("update mail_boites set fournisseur = 'gmail'");
+      type Lue = {
+        sections: { id: string; nom: string; pliee: boolean }[];
+        libelles: { sectionId: string }[];
+      };
+      const lue = async () => (await appeler('GET', 'colonne')).json<Lue>();
+      const cree = await appeler('POST', 'sections', { nom: 'Prestataires' });
+      expect(cree.statusCode, cree.body).toBe(201);
+      const { id } = cree.json<{ id: string }>();
+      expect((await appeler('POST', 'sections', { nom: 'prestataires' })).json()).toEqual({
+        error: 'Cette section existe déjà.',
+      });
+      const ids = (await lue()).sections.map((s) => s.id);
+      const codes = [
+        await appeler('PATCH', `libelles/${presse}`, { sectionId: id }),
+        await appeler('PATCH', `sections/${id}`, { pliee: true }),
+        await appeler('PUT', 'sections/ordre', { ids: [id, ...ids.filter((x) => x !== id)] }),
+        await appeler('PATCH', `sections/${id}`, {}),
+        await appeler('PUT', 'sections/ordre', { ids: [] }),
+        await appeler('PATCH', `sections/${id}`, { nom: 'Pris' }, 'autre'),
+        await appeler('DELETE', `sections/${id}`, undefined, 'autre'),
+      ].map((r) => r.statusCode);
+      expect(codes).toEqual([204, 204, 204, 400, 400, 404, 404]);
+      const { sections, libelles: la } = await lue();
+      expect(sections[0]).toMatchObject({ id, nom: 'Prestataires', pliee: true });
+      expect(la).toMatchObject([{ sectionId: id }]);
+      expect((await appeler('DELETE', `sections/${id}`)).statusCode).toBe(204);
+      const autres = (await lue()).sections.find((s) => s.nom === 'Autres')!.id;
+      expect((await lue()).libelles).toMatchObject([{ sectionId: autres }]);
+      expect((await appeler('DELETE', `sections/${autres}`)).statusCode).toBe(404);
     });
 
     it('filtre, classe aussi les mails déjà reçus, et annule les deux ensemble', async () => {

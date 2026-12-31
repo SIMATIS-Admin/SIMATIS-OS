@@ -758,40 +758,24 @@ export function Connexions({ slug }: { slug: string }) {
       {data.connexions.some((x) => x.kind === 'messagerie' && x.fournisseur === 'gmail') && (
         <SecondeBoite slug={slug} connectee={data.secondeBoite} />
       )}
-      {data.googleDriveManquant && (
+      {data.connexions.some(
+        (x) => x.fournisseur === 'gmail' || x.fournisseur === 'google-agenda',
+      ) && (
         <div className="panel">
           <div className="panel-b stack">
             <p style={{ margin: 0 }}>
-              Google Drive n’est pas encore activé : reconnectez le compte Google pour que l’OS
-              range les rapports du Diagnostic dans votre Drive.
+              Le compte Google ne répond plus ou doit changer ? Reconnectez-le : la nouvelle
+              autorisation remplace l'ancienne pour Gmail et Agenda.
             </p>
             <ConnecterGoogle
               slug={slug}
               clientDisponible={data.googleClientDisponible}
               onChange={load}
+              libelle="Reconnecter le compte Google"
             />
           </div>
         </div>
       )}
-      {!data.googleDriveManquant &&
-        data.connexions.some(
-          (x) => x.fournisseur === 'gmail' || x.fournisseur === 'google-agenda',
-        ) && (
-          <div className="panel">
-            <div className="panel-b stack">
-              <p style={{ margin: 0 }}>
-                Le compte Google ne répond plus ou doit changer ? Reconnectez-le : la nouvelle
-                autorisation remplace l'ancienne pour Gmail, Agenda et Drive.
-              </p>
-              <ConnecterGoogle
-                slug={slug}
-                clientDisponible={data.googleClientDisponible}
-                onChange={load}
-                libelle="Reconnecter le compte Google"
-              />
-            </div>
-          </div>
-        )}
       {!data.ecrituresReelles && (
         <div className="alert blue">
           <Icon name="lock" />

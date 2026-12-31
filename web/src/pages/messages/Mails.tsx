@@ -8,6 +8,7 @@ import { raccourcis } from './GestesMail.js';
 import { Raccourcis } from './Raccourcis.js';
 import type { Glisse } from './glisser.js';
 import { useGestes } from './useGestes.js';
+import { useSections } from './useSections.js';
 import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
 import { Lecture } from './Lecture.js';
 import { Liste, Silhouettes } from './Liste.js';
@@ -34,7 +35,7 @@ type Props = {
 
 type Reglage =
   | { ecran: 'signatures' }
-  | { ecran: 'libelles'; depart?: DepartLibelles }
+  | { ecran: 'libelles'; depart?: DepartLibelles; section?: string | undefined }
   // Pour cette adresse, s'il y en a une.
   | { ecran: 'filtre'; de: string };
 
@@ -57,6 +58,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const { actualiser } = boite;
   const visio = useInviter(slug, () => void actualiser(), conversation);
   const gestes = useGestes(slug, boite, pages.couvrir);
+  const sections = useSections(slug, boite, gestes.annoncer);
   const [reglage, setReglage] = useState<Reglage | null>(null);
   const [aide, setAide] = useState(false);
   useTouches(copiee, (touche) => {
@@ -117,6 +119,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         slug={slug}
         vue={liste.q ? null : liste.vue}
         colonne={colonne}
+        sections={sections}
         ouverte={colonneOuverte}
         glisse={glisse}
         onLacher={() => setGlisse(null)}
@@ -125,8 +128,12 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         onSignatures={() => setReglage({ ecran: 'signatures' })}
         onLibelles={
           possible
-            ? (nouveau) =>
-                setReglage({ ecran: 'libelles', depart: nouveau ? 'nouveau' : undefined })
+            ? (section) =>
+                setReglage({
+                  ecran: 'libelles',
+                  depart: section ? 'nouveau' : undefined,
+                  section,
+                })
             : undefined
         }
       />
@@ -216,7 +223,9 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           <Libelles
             slug={slug}
             libelles={libelles}
+            sections={sections.liste}
             depart={reglage.depart}
+            section={reglage.section}
             onChange={boite.actualiser}
             onFiltrer={() => setReglage({ ecran: 'filtre', de: '' })}
           />

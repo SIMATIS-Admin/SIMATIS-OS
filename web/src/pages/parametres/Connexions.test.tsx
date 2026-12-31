@@ -10,7 +10,6 @@ let avecGoogle = false;
 let clientDisponible = true;
 let avecInfomaniak = false;
 let degrade = false;
-let driveManquant = false;
 let secondeBoite = false;
 let retourGmail = false;
 let refusRetour: string | null = null;
@@ -62,7 +61,6 @@ const reponse = () => ({
     ],
   },
   googleClientDisponible: clientDisponible,
-  googleDriveManquant: driveManquant,
   secondeBoite,
   retourGmail,
   ecrituresReelles: false,
@@ -126,7 +124,6 @@ describe('Paramètres > Connexions', () => {
     clientDisponible = true;
     avecInfomaniak = false;
     degrade = false;
-    driveManquant = false;
     secondeBoite = false;
     retourGmail = false;
     refusRetour = null;
@@ -243,18 +240,6 @@ describe('Paramètres > Connexions', () => {
     expect(calls.find((c) => c.url.endsWith('/connexions/messagerie'))?.body).toEqual({
       historiqueMois: 24,
     });
-  });
-
-  it('asks to reconnect Google only when the token lacks the Drive scope', async () => {
-    const { unmount } = render(<Connexions slug="helioval" />);
-    await screen.findAllByText('HubSpot');
-    expect(screen.queryByText(/Google Drive n’est pas encore activé/)).toBeNull();
-    unmount();
-
-    driveManquant = true;
-    render(<Connexions slug="helioval" />);
-    expect(await screen.findByText(/Google Drive n’est pas encore activé/)).toBeTruthy();
-    expect(screen.getAllByText('Connecter le compte Google').length).toBeGreaterThan(0);
   });
 
   it('offers to reconnect Google when the account is already connected', async () => {

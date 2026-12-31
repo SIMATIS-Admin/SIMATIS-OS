@@ -17,9 +17,7 @@ import { createInstance } from '../../instances/service.js';
 import { loadInstanceSecrets } from '../../secrets.js';
 import {
   copierFichier,
-  creerDossier,
   createDraft,
-  envoyerEnDoc,
   exporterDocx,
   historique,
   lireDoc,
@@ -57,12 +55,10 @@ function fakeGoogle() {
     }
     const doc = (id: string, name: string) =>
       json({ id, name, webViewLink: `https://docs.google.com/document/d/${id}/edit` });
-    if (url.includes('/upload/drive/v3/files')) return doc('doc-1', 'Rapport fictif v1');
     if (url.includes('/drive/v3/files/doc-1/copy')) return doc('doc-2', 'Rapport fictif v2');
     if (url.includes('/drive/v3/files/doc-1/export')) {
       return Promise.resolve(new Response(Buffer.from('PK-export-fictif')));
     }
-    if (url.includes('/drive/v3/files?')) return doc('dossier-1', 'Diagnostic fictif');
     if (url === 'https://docs.googleapis.com/v1/documents/doc-1') {
       return json({
         title: 'Rapport fictif v1',
@@ -323,45 +319,6 @@ describe('Gmail and Calendar', () => {
       'https://www.googleapis.com/auth/calendar.events',
       'https://www.googleapis.com/auth/drive.file',
     ]);
-  });
-
-  it('creates the folder and the Google Doc, and nothing at all in simulation', async () => {
-    const simuleDossier = await ctx(false, (c) =>
-      creerDossier(c, 'Diagnostic fictif', undefined, google),
-    );
-    expect(simuleDossier).toEqual({ fichier: null, simulation: true });
-    const simuleDoc = await ctx(false, (c) =>
-      envoyerEnDoc(c, { nom: 'Rapport fictif v1', docx: Buffer.from('PK') }, google),
-    );
-    expect(simuleDoc).toEqual({ fichier: null, simulation: true });
-    expect(google.calls.filter((c) => c.url.includes('/drive/'))).toHaveLength(0);
-
-    const dossier = await ctx(true, (c) => creerDossier(c, 'Diagnostic fictif', undefined, google));
-    expect(dossier.fichier?.id).toBe('dossier-1');
-    const dossierCall = google.calls.find((c) => c.url.includes('/drive/v3/files?'));
-    expect(JSON.parse(dossierCall?.body ?? '{}')).toMatchObject({
-      name: 'Diagnostic fictif',
-      mimeType: 'application/vnd.google-apps.folder',
-    });
-
-    const cree = await ctx(true, (c) =>
-      envoyerEnDoc(
-        c,
-        { nom: 'Rapport fictif v1', docx: Buffer.from('PK-docx-fictif'), dossierId: 'dossier-1' },
-        google,
-      ),
-    );
-    expect(cree.fichier).toEqual({
-      id: 'doc-1',
-      nom: 'Rapport fictif v1',
-      lien: 'https://docs.google.com/document/d/doc-1/edit',
-    });
-    const upload = google.calls.find((c) => c.url.includes('/upload/drive/v3/files'));
-    expect(upload?.url).toContain('uploadType=multipart');
-    // Metadata asks for a Google Doc inside the folder; the Word bytes follow.
-    expect(upload?.body).toContain('"mimeType":"application/vnd.google-apps.document"');
-    expect(upload?.body).toContain('"parents":["dossier-1"]');
-    expect(upload?.body).toContain('PK-docx-fictif');
   });
 
   it('copies a Doc as a new version, exports it as Word and reads its text', async () => {

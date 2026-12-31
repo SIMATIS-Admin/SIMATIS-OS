@@ -127,8 +127,9 @@ export type EtatPoste = {
   // Notes du second cerveau que le poste n'arrive pas à envoyer.
   notes?: EnvoiNotes | undefined;
 };
-// `dossier` : un autre travail y est en cours, ou il n'est pas dans l'état attendu.
-export const REFUS_ENVOI = ['github', 'conflit', 'dossier'] as const;
+// `dossier` : un autre travail y est en cours, ou il n'est pas dans l'état attendu. `suppressions` et
+// `volume` : changements faits à la main que l'exécuteur ne veut pas ou ne peut pas envoyer.
+export const REFUS_ENVOI = ['github', 'conflit', 'dossier', 'suppressions', 'volume'] as const;
 export type EnvoiNotes = { raison: (typeof REFUS_ENVOI)[number]; nombre: number; depuis: string };
 
 // Workstations running the routine runner: last sign of life, Claude Code version, installed skills.

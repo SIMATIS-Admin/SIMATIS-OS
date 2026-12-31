@@ -147,8 +147,17 @@ export type LibelleMail = {
   fond: string | null;
   encre: string | null;
   entreprise: { id: string; nom: string } | null;
+  // Le groupe de la colonne où il se range.
+  sectionId: string;
   nonLus: number;
   conversations: number;
+};
+// `role` : ce que l'OS y range de lui-même. « autres » ne se supprime pas.
+export type SectionMail = {
+  id: string;
+  nom: string;
+  pliee: boolean;
+  role: 'clients' | 'autres' | 'archives' | null;
 };
 export type ColonneMails = {
   nonLus: number;
@@ -156,6 +165,7 @@ export type ColonneMails = {
   attente: number;
   // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
+  sections: SectionMail[];
   libelles: LibelleMail[];
 };
 // Le passage de la copie, de Gmail à Infomaniak. null : rien à en dire.
@@ -247,7 +257,12 @@ export type NouveauFiltreMail = {
   // Classe aussi les mails que la boîte a déjà.
   dejaRecus: boolean;
 };
-type ReglagesLibelle = { nom: string; fond: string | null; entrepriseId: string | null };
+type ReglagesLibelle = {
+  nom: string;
+  fond: string | null;
+  entrepriseId: string | null;
+  sectionId: string;
+};
 const envoi = (method: string, corps: unknown): RequestInit => ({
   method,
   headers: { 'content-type': 'application/json' },
@@ -263,6 +278,20 @@ export const modifierLibelle = (slug: string, id: string, l: Partial<ReglagesLib
 // Ses mails restent, ici comme dans leur dossier au téléphone.
 export const supprimerLibelle = (slug: string, id: string) =>
   request<object>(libelle(slug, id), { method: 'DELETE' });
+const section = (slug: string, id: string) => mails(slug, `/sections/${encodeURIComponent(id)}`);
+// `apres` : la section sous laquelle la placer.
+export const creerSection = (slug: string, s: { nom: string; apres: string }) =>
+  request<{ id: string }>(mails(slug, '/sections'), envoi('POST', s));
+export const modifierSection = (
+  slug: string,
+  id: string,
+  s: Partial<Pick<SectionMail, 'nom' | 'pliee'>>,
+) => request<object>(section(slug, id), envoi('PATCH', s));
+export const ordonnerSections = (slug: string, ids: string[]) =>
+  request<object>(mails(slug, '/sections/ordre'), envoi('PUT', { ids }));
+// Ses libellés passent sous « Autres ».
+export const supprimerSection = (slug: string, id: string) =>
+  request<object>(section(slug, id), { method: 'DELETE' });
 export const fetchFiltres = (slug: string) => request<FiltreMail[]>(mails(slug, '/filtres'));
 // D'après les libellés que les mails portent déjà.
 export type FiltrePropose = {

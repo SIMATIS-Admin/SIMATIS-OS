@@ -25,7 +25,6 @@ export type Message = {
 export const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const CALENDAR = 'https://www.googleapis.com/calendar/v3';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
-const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const DOCS = 'https://docs.googleapis.com/v1/documents';
 
 function credentials(ctx: Pick<SyncCtx, 'secrets' | 'instance'>) {
@@ -248,9 +247,7 @@ export async function sendMessage(
   return { simulation: false };
 }
 
-export const MIME_DOC = 'application/vnd.google-apps.document';
 export const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const MIME_DOSSIER = 'application/vnd.google-apps.folder';
 
 export type FichierDrive = { id: string; nom: string; lien: string | null };
 export type EcritureDrive = { fichier: FichierDrive | null; simulation: boolean };
@@ -267,51 +264,6 @@ const fichierDe = (f: FichierBrut, repli: string): FichierDrive => ({
 async function simulerDrive(ctx: SyncCtx, action: string): Promise<EcritureDrive> {
   await logEvent(ctx.tx, { acteur: 'os', action: `Simulation : ${action}` });
   return { fichier: null, simulation: true };
-}
-
-export async function creerDossier(
-  ctx: SyncCtx,
-  nom: string,
-  parentId?: string,
-  options: GoogleOptions = {},
-): Promise<EcritureDrive> {
-  if (!ctx.reel) return simulerDrive(ctx, `dossier Drive non créé (${nom})`);
-  const created = await googleApi(ctx, options).request<FichierBrut>(
-    'POST',
-    `${DRIVE}/files?${new URLSearchParams({ fields: CHAMPS_FICHIER }).toString()}`,
-    { name: nom, mimeType: MIME_DOSSIER, ...(parentId ? { parents: [parentId] } : {}) },
-  );
-  await logEvent(ctx.tx, { acteur: 'os', action: `Dossier Drive créé : ${nom}`, niveau: 'L1' });
-  return { fichier: fichierDe(created, nom), simulation: false };
-}
-
-// Uploads a Word file and lets Drive convert it to a Google Doc (multipart: metadata, then bytes).
-export async function envoyerEnDoc(
-  ctx: SyncCtx,
-  { nom, docx, dossierId }: { nom: string; docx: Buffer; dossierId?: string },
-  options: GoogleOptions = {},
-): Promise<EcritureDrive> {
-  if (!ctx.reel) return simulerDrive(ctx, `Google Doc non créé (${nom})`);
-  const boundary = `simatis-${randomUUID()}`;
-  const body = Buffer.concat([
-    Buffer.from(
-      `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({
-        name: nom,
-        mimeType: MIME_DOC,
-        ...(dossierId ? { parents: [dossierId] } : {}),
-      })}\r\n--${boundary}\r\ncontent-type: ${MIME_DOCX}\r\n\r\n`,
-    ),
-    docx,
-    Buffer.from(`\r\n--${boundary}--`),
-  ]);
-  const response = await googleApi(ctx, options).raw(
-    'POST',
-    `${DRIVE_UPLOAD}/files?${new URLSearchParams({ uploadType: 'multipart', fields: CHAMPS_FICHIER }).toString()}`,
-    { 'content-type': `multipart/related; boundary=${boundary}` },
-    body,
-  );
-  await logEvent(ctx.tx, { acteur: 'os', action: `Google Doc créé : ${nom}`, niveau: 'L1' });
-  return { fichier: fichierDe((await response.json()) as FichierBrut, nom), simulation: false };
 }
 
 // A copy keeps the previous version intact: each report version is its own Doc.

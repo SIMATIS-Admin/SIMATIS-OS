@@ -70,6 +70,7 @@ const PATHS: Record<string, string> = {
   camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5l6-3.5v10l-6-3.5z"/>',
   repondre: '<path d="M9 8L4 13l5 5"/><path d="M4 13h10a6 6 0 016 6v1"/>',
   monter: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  descendre: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   play: '<path d="M7 4l13 8-13 8z"/>',

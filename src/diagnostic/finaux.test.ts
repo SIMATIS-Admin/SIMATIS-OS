@@ -10,10 +10,15 @@ import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { writeGoogleToken } from '../secrets.js';
 import { attentesClaude } from './chat.js';
-import type { DriveDeps } from './drive.js';
+import type { GoogleLectureDeps } from './drive.js';
 import { contenuRapportFictif } from './fixtures/rapport-fictif.js';
 import { rapportsFinauxPour } from './finaux.js';
-import { demanderAnnulationRegle, demanderRapport, marquerVersionFinale } from './rapport.js';
+import {
+  demanderAnnulationRegle,
+  demanderRapport,
+  importerRapport,
+  marquerVersionFinale,
+} from './rapport.js';
 import { ajouterChangementsRegles, listerJournalRegles } from './regles.js';
 import { genererRapportWord } from './rapport-word.js';
 import { diagnosticProjets } from './schema.js';
@@ -38,9 +43,8 @@ describe('Rapports finaux relus', () => {
   let t: TestApp;
   let simatis: Instance;
   let secretsDir: string;
-  const deps = (absents: string[] = []): DriveDeps => ({
+  const deps = (absents: string[] = []): GoogleLectureDeps => ({
     secretsDir,
-    realWrites: false,
     fetch: fetchFictif(absents),
   });
 
@@ -105,6 +109,36 @@ describe('Rapports finaux relus', () => {
     expect(finaux[1]!.texte).toContain('Atelier Fictif Nord');
   });
 
+  it('lit les finaux gardés dans l OS sans aucun appel à Google', async () => {
+    const autre = await createInstance(t.owner.db, {
+      slug: 'simatis-finaux-os',
+      nom: 'SIMATIS sans Google',
+      type: 'propre',
+    });
+    const deposer = async (nom: string, entreprise: string) => {
+      const p = await createProjet(t.app.db, autre, { nom, activite: 'services' });
+      const word = genererRapportWord({ ...contenuRapportFictif, entreprise });
+      const vue = await importerRapport(t.app.db, autre, p.id, {
+        nom: `${nom} - v3.docx`,
+        base64: Buffer.from(word).toString('base64'),
+      });
+      await marquerVersionFinale(t.app.db, autre, p.id, vue.rapportLiens[0]!.fichier!, true);
+      return p.id;
+    };
+    await deposer('Final OS A', 'Atelier Fictif Un');
+    const b = await deposer('Final OS B', 'Atelier Fictif Deux');
+    const courant = await createProjet(t.app.db, autre, { nom: 'Courant OS', activite: 'x' });
+    // Aucun accès Google fourni : les textes viennent tous de l'OS.
+    const finaux = await rapportsFinauxPour(t.app.db, autre, courant.id);
+    expect(finaux.map((f) => f.version)).toEqual([3, 3]);
+    expect(finaux[0]!.texte).toContain('Atelier Fictif Deux');
+    expect(finaux[1]!.texte).toContain('Atelier Fictif Un');
+    const a = (await attentesClaude(t.app.db)).find((x) => x.id === b)!;
+    expect(a.demande).toBe('regles_rapport');
+    expect(a.rapportFinalTexte).toContain('Atelier Fictif Deux');
+    expect(a.rapportsFinaux.map((f) => f.texte?.includes('Atelier Fictif Un'))).toEqual([true]);
+  });
+
   it('sans aucune finale dans l instance, la liste est vide', async () => {
     const autre = await createInstance(t.owner.db, {
       slug: 'simatis-finaux-vide',
@@ -127,8 +161,9 @@ describe('Rapports finaux relus', () => {
     const avec = (await attentesClaude(t.app.db, deps())).find((a) => a.id === p.id)!;
     expect(avec.relireFinaux).toBe(true);
     expect(avec.rapportsFinaux).toHaveLength(2);
+    // Sans accès Google, un final pas encore repris reste annoncé, avec un texte absent.
     const sans = (await attentesClaude(t.app.db)).find((a) => a.id === p.id)!;
-    expect(sans.rapportsFinaux).toEqual([]);
+    expect(sans.rapportsFinaux.map((f) => f.texte)).toEqual([null, null]);
     await t.owner.db
       .update((await import('../instances/schema.js')).instances)
       .set({ config: { diagnostic: { relireFinaux: false } } })

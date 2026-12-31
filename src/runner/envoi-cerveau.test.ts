@@ -1,6 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { appendFile, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -277,6 +287,142 @@ describe('envoi impossible', () => {
   });
 });
 
+describe('notes modifiées à la main', () => {
+  const debut = new Date('2026-10-08T08:00:00Z');
+  const apres = (minutes: number) => new Date(debut.getTime() + minutes * 60_000);
+  // L'exécuteur passe toutes les dix secondes ; une lecture par minute suffit à l'imiter.
+  const suivre = async (envoi: EnvoiCerveau, de: number, a: number) => {
+    for (let m = de; m <= a; m++) {
+      await envoi.releverALaMain(apres(m));
+      if (envoi.aEnvoyer(apres(m))) await envoi.passer(apres(m));
+    }
+  };
+
+  it('partent toutes seules quand plus rien ne bouge depuis dix minutes', async () => {
+    const envoi = nouvelEnvoi();
+    await ecrire(mac, 'brain/note.md', '# Note en cours\n');
+    await suivre(envoi, 0, 9);
+    await ecrire(mac, 'brain/note.md', '# Note finie, un peu plus longue\n');
+    await ecrire(mac, 'brain/idées/Nouvelle idée.md', '# Idée\n');
+    await suivre(envoi, 10, 19);
+    expect(commits()).toHaveLength(1);
+
+    await suivre(envoi, 20, 20);
+    expect(surGithub('brain/note.md')).toBe('# Note finie, un peu plus longue');
+    expect(surGithub('brain/idées/Nouvelle idée.md')).toBe('# Idée');
+    expect(commits()[0]).toBe('OS : notes modifiées à la main');
+    expect(git(mac, 'status', '--porcelain')).toBe('');
+    expect(envoi.echec).toBeNull();
+  });
+
+  it('une note renommée ou supprimée l’est aussi sur GitHub', async () => {
+    await rename(path.join(mac, 'brain/note.md'), path.join(mac, 'brain/rangee.md'));
+    await rm(path.join(mac, 'brain/autre.md'));
+    await suivre(nouvelEnvoi(), 0, 10);
+    expect(git(github, 'ls-tree', '-r', '--name-only', 'main').split('\n').sort()).toEqual([
+      '.gitignore',
+      'brain/rangee.md',
+      'log.md',
+    ]);
+  });
+
+  it('beaucoup de notes disparues d’un coup : rien ne part, et l’OS le dit', async () => {
+    const notes = Array.from({ length: 11 }, (_, i) => `brain/lot/${i}.md`);
+    for (const n of notes) await ecrire(mac, n, `# ${n}\n`);
+    publier(mac, ...notes);
+    await rm(path.join(mac, 'brain/lot'), { recursive: true });
+    const envoi = nouvelEnvoi();
+    await suivre(envoi, 0, 11);
+    expect(surGithub('brain/lot/0.md')).toBe('# brain/lot/0.md');
+    expect(envoi.echec).toEqual({
+      raison: 'suppressions',
+      nombre: 11,
+      depuis: debut.toISOString(),
+    });
+
+    git(mac, 'checkout', '-q', '--', 'brain/lot');
+    await suivre(envoi, 12, 12);
+    expect(envoi.echec).toBeNull();
+  });
+
+  it('un dossier de notes déplacé n’est pas pris pour une disparition', async () => {
+    const notes = Array.from({ length: 11 }, (_, i) => `brain/lot/${i}.md`);
+    for (const n of notes) await ecrire(mac, n, `# ${n}\n`);
+    publier(mac, ...notes);
+    await rename(path.join(mac, 'brain/lot'), path.join(mac, 'brain/range'));
+    await suivre(nouvelEnvoi(), 0, 10);
+    expect(surGithub('brain/range/3.md')).toBe('# brain/lot/3.md');
+  });
+
+  it('un fichier trop lourd pour GitHub reste sur le Mac, le reste part', async () => {
+    await ecrire(mac, 'sources/film.mov', '');
+    await truncate(path.join(mac, 'sources/film.mov'), 100_000_001);
+    await ecrire(mac, 'brain/note.md', '# Note modifiée\n');
+    const envoi = nouvelEnvoi();
+    await suivre(envoi, 0, 10);
+    expect(dernierContenu()).toEqual(['brain/note.md']);
+    expect(envoi.echec).toMatchObject({ raison: 'volume', nombre: 1 });
+  });
+
+  it('laisse de côté le verrou d’un document Word ouvert', async () => {
+    await ecrire(mac, 'Claude outputs/~$contrat.docx', 'x');
+    await suivre(nouvelEnvoi(), 0, 10);
+    expect(commits()).toHaveLength(1);
+  });
+
+  it('n’envoie jamais un fichier de mots de passe ou de clés posé dans le dossier', async () => {
+    for (const f of ['.env', 'outils/.env.local', 'outils/serveur.pem', 'outils/serveur.key'])
+      await ecrire(mac, f, 'fictif\n');
+    await ecrire(mac, 'brain/note.md', '# Note modifiée\n');
+    await suivre(nouvelEnvoi(), 0, 10);
+    expect(dernierContenu()).toEqual(['brain/note.md']);
+  });
+
+  it('attend tant qu’une autre session prépare son propre envoi, et le dit si cela dure', async () => {
+    await ecrire(mac, 'brain/note.md', '# Par une session\n');
+    git(mac, 'add', '--', 'brain/note.md');
+    await ecrire(mac, 'brain/autre.md', '# Aussi\n');
+    const envoi = nouvelEnvoi();
+    await suivre(envoi, 0, 11);
+    expect(commits()).toHaveLength(1);
+    expect(git(mac, 'status', '--porcelain').split('\n')).toEqual([
+      ' M brain/autre.md',
+      'M  brain/note.md',
+    ]);
+    const echec = { raison: 'dossier', nombre: 2, depuis: debut.toISOString() };
+    expect(envoi.echec).toEqual(echec);
+
+    git(mac, 'reset', '-q');
+    await suivre(envoi, 12, 22);
+    expect(surGithub('brain/note.md')).toBe('# Par une session');
+    expect(envoi.echec).toBeNull();
+  });
+
+  it('hors de la branche main, rien ne part et l’OS le dit', async () => {
+    git(mac, 'checkout', '-q', '-b', 'essai');
+    const envoi = nouvelEnvoi();
+    await suivre(envoi, 0, 1);
+    expect(envoi.echec).toBeNull(); // Aucune note en attente : rien à dire.
+    await ecrire(mac, 'brain/note.md', '# Note modifiée\n');
+    await suivre(envoi, 2, 13);
+    expect(commits()).toHaveLength(1);
+    expect(envoi.echec).toMatchObject({ raison: 'dossier', nombre: 1 });
+  });
+
+  it('attend la fin d’une routine qui écrit dans le dossier', async () => {
+    const envoi = nouvelEnvoi();
+    envoi.commencer('s1', 'Routine Inbox');
+    await ecrire(mac, 'brain/note.md', '# Moitié de routine\n');
+    await suivre(envoi, 0, 11);
+    expect(commits()).toHaveLength(1);
+  });
+
+  it('un dossier illisible n’empêche pas l’envoi de ce que l’OS a écrit', async () => {
+    await rename(path.join(mac, '.git'), path.join(mac, 'git-absent'));
+    await expect(nouvelEnvoi().releverALaMain(debut)).resolves.toBeUndefined();
+  });
+});
+
 describe('dans l’exécuteur', () => {
   const os = () => {
     const presences: { etat?: { notes?: unknown } }[] = [];
@@ -329,6 +475,15 @@ describe('dans l’exécuteur', () => {
     await tourEnvoi(o);
     expect(surGithub('brain/note.md')).toBe('# Par la routine');
     expect(commits()[0]).toBe('OS : Routine Inbox · Atelier Fictif');
+  });
+
+  it('une note modifiée à la main part avec les passages de l’exécuteur', async () => {
+    const o = options(os());
+    await ecrire(mac, 'brain/note.md', '# À la main\n');
+    await tourEnvoi(o, new Date('2026-10-08T08:00:00Z'));
+    expect(commits()).toHaveLength(1);
+    await tourEnvoi(o, new Date('2026-10-08T08:10:00Z'));
+    expect(surGithub('brain/note.md')).toBe('# À la main');
   });
 
   it('un envoi impossible est dit à l’OS avec le signe de vie, puis retiré', async () => {

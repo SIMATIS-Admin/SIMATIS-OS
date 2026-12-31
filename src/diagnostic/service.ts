@@ -5,7 +5,8 @@ import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { profilDe, type Profil } from './profil.js';
 import { contacts, entreprises, opportunites } from '../crm/schema.js';
-import { genererRapportWord, nomFichier } from './rapport-word.js';
+import { lireFichier, numeroDuNom, versionDuNom } from './rapport-fichiers.js';
+import { contenuRapportSchema, genererRapportWord, nomFichier } from './rapport-word.js';
 import { diagnosticProjets, type Projet } from './schema.js';
 
 // Le diagnostic est un outil de SIMATIS seulement : un mandat ne le voit pas (il verra son résultat).
@@ -222,13 +223,13 @@ export async function deleteProjet(db: Executor, instance: Instance, id: string)
   });
 }
 
-// Le Word du rapport : la dernière version par défaut, ou une version précédente (régénérée depuis
-// son contenu).
+// Le Word du rapport : celui affiché par défaut, celui d'une version précise (`fichier`), ou celui d'un
+// numéro (`version`), régénéré depuis son contenu pour les anciennes versions dont l'OS n'a pas le Word.
 export async function rapportDe(
   db: Executor,
   instance: Instance,
   id: string,
-  version?: number,
+  { version, fichier }: { version?: number | undefined; fichier?: string | undefined } = {},
 ): Promise<{ nom: string; contenu: Buffer }> {
   verifierEspace(instance);
   return withInstance(db, instance.id, async (tx) => {
@@ -237,18 +238,36 @@ export async function rapportDe(
         rapport: diagnosticProjets.rapport,
         nom: diagnosticProjets.rapportNom,
         versions: diagnosticProjets.rapportVersions,
+        liens: diagnosticProjets.rapportLiens,
       })
       .from(diagnosticProjets)
       .where(and(eq(diagnosticProjets.id, id), eq(diagnosticProjets.instanceId, instance.id)));
     if (!row) throw new ProjetIntrouvable('Projet introuvable dans cette instance');
-    if (version !== undefined && version !== row.versions.at(-1)?.version) {
-      const v = row.versions.find((x) => x.version === version);
-      if (!v) throw new ProjetIntrouvable('Version du rapport introuvable');
+    const garde =
+      fichier ??
+      (version === undefined
+        ? undefined
+        : row.liens.find((l) => l.version === version && l.fichier)?.fichier);
+    if (garde) {
+      const word = await lireFichier(tx, instance.id, id, garde);
+      if (!word) throw new ProjetIntrouvable('Version du rapport introuvable');
+      return word;
+    }
+    // Un Word affiché sans numéro dans son nom ne passe pas pour la version 1 rédigée par Claude.
+    const v =
+      version === numeroDuNom(row.nom ?? '')
+        ? undefined
+        : row.versions.find((x) => x.version === version);
+    if (v) {
+      // Relu par le schéma : un contenu ancien n'a pas les blocs ajoutés depuis.
+      const contenu = contenuRapportSchema.parse(v.contenu);
       return {
-        nom: nomFichier(v.contenu.entreprise, v.version),
-        contenu: Buffer.from(genererRapportWord(v.contenu)),
+        nom: nomFichier(contenu.entreprise, v.version),
+        contenu: Buffer.from(genererRapportWord(contenu)),
       };
     }
+    if (version !== undefined && version !== versionDuNom(row.nom))
+      throw new ProjetIntrouvable('Version du rapport introuvable');
     if (!row.rapport || !row.nom) throw new ProjetIntrouvable('Aucun rapport pour ce projet');
     return { nom: row.nom, contenu: Buffer.from(row.rapport, 'base64') };
   });

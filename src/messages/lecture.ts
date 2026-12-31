@@ -30,6 +30,7 @@ import {
   mailMessages,
   mailPieces,
 } from './schema.js';
+import { listerSections, type Section } from './sections.js';
 import { IMAGES_AFFICHABLES, type Adresse } from './types.js';
 
 export type VueMails =
@@ -78,12 +79,14 @@ export type Colonne = {
   attente: number;
   // Ceux de la boîte et ceux de l'OS.
   brouillons: number;
+  sections: Section[];
   libelles: {
     id: string;
     nom: string;
     fond: string | null;
     encre: string | null;
     entreprise: { id: string; nom: string } | null;
+    sectionId: string | null;
     nonLus: number;
     conversations: number;
   }[];
@@ -346,6 +349,7 @@ export async function colonne(tx: Tx, maintenant = new Date()): Promise<Colonne>
       encre: mailLibelles.encre,
       entrepriseId: entreprises.id,
       entreprise: entreprises.nom,
+      sectionId: mailLibelles.sectionId,
     })
     .from(mailLibelles)
     .leftJoin(entreprises, eq(entreprises.id, mailLibelles.entrepriseId))
@@ -362,14 +366,18 @@ export async function colonne(tx: Tx, maintenant = new Date()): Promise<Colonne>
     .where(and(deLInstance, visible))
     .groupBy(mailMessageLibelles.libelleId);
   const parLibelle = new Map(comptes.map((l) => [l.libelleId, l]));
+  const sections = await listerSections(tx);
+  const autres = sections.find((s) => s.role === 'autres')?.id ?? null;
   return {
     nonLus: compte?.nonLus ?? 0,
     suivis: compte?.suivis ?? 0,
     attente: compte?.attente ?? 0,
     brouillons: (compte?.brouillons ?? 0) + (await compterRedactions(tx)),
+    sections,
     libelles: libelles
-      .map(({ entrepriseId, entreprise, ...l }) => ({
+      .map(({ entrepriseId, entreprise, sectionId, ...l }) => ({
         ...l,
+        sectionId: sectionId ?? autres,
         entreprise: entrepriseId && entreprise ? { id: entrepriseId, nom: entreprise } : null,
         nonLus: parLibelle.get(l.id)?.nonLus ?? 0,
         conversations: parLibelle.get(l.id)?.conversations ?? 0,
