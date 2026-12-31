@@ -595,6 +595,7 @@ function Messagerie({
   onChange: () => void;
 }) {
   const { save, error } = useSave(slug, 'messagerie', onChange);
+  const [changerAcces, setChangerAcces] = useState(false);
   const r = c.reglages as { historiqueMois?: number; contenu?: string };
   return (
     <div className="panel-b">
@@ -639,6 +640,24 @@ function Messagerie({
       )}
       {error && <p className="small muted">{error}</p>}
       <TesterLecture key={c.fournisseur} slug={slug} />
+      {/* En erreur ou sans mot de passe, le formulaire est déjà ouvert plus haut. */}
+      {c.fournisseur === 'infomaniak' && c.secret?.present && c.etat !== 'erreur' && (
+        <div style={{ marginTop: 12 }}>
+          {changerAcces ? (
+            <BrancherInfomaniak
+              slug={slug}
+              onDone={() => {
+                setChangerAcces(false);
+                onChange();
+              }}
+            />
+          ) : (
+            <button className="btn" onClick={() => setChangerAcces(true)}>
+              Changer le mot de passe de la boîte
+            </button>
+          )}
+        </div>
+      )}
       <ChangerDeBoite
         key={`changer-${c.fournisseur}`}
         slug={slug}
