@@ -55,6 +55,7 @@ describe('Second cerveau : opérations (OS → runner → dossier)', () => {
     ajouter: (fichiers) => void aEnvoyer.push(fichiers),
     commencer: () => undefined,
     terminer: () => undefined,
+    releverALaMain: () => Promise.resolve(),
     aEnvoyer: () => false,
     passer: () => Promise.resolve(),
     echec: null,

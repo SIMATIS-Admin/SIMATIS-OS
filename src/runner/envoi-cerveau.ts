@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { EnvoiNotes } from '../routines/schema.js';
@@ -10,16 +10,26 @@ import { lireEcritures } from './conso/lecture.js';
 const exec = promisify(execFile);
 
 // Ce que l'OS écrit dans le second cerveau (routines, éditeur de notes) part sur GitHub sans attendre
-// quelqu'un. Le dossier sert aussi à Marc et à d'autres sessions : seuls les fichiers écrits par l'OS
-// sont enregistrés, et rien de ce qui est en cours à côté n'est déplacé ni mis de côté.
+// quelqu'un. Le dossier sert aussi à Marc et à d'autres sessions : ce qu'ils changent ne part qu'une
+// fois le dossier au calme, et rien de ce qui est en cours n'est déplacé ni mis de côté.
 
 const REPRISE_MS = 5 * 60_000;
 const ESSAIS = 3;
+const LECTURE_MS = 60_000;
+// Obsidian enregistre à chaque phrase : on attend que plus rien ne bouge pour envoyer un texte fini.
+const CALME_MS = 10 * 60_000;
+// Au-delà, c'est plus sûrement un dossier glissé ailleurs par erreur que des notes supprimées exprès.
+const SUPPRESSIONS_MAX = 10;
+// GitHub refuse un fichier plus lourd, et ce refus bloquerait tous les envois suivants.
+const TAILLE_MAX = 100_000_000;
+// Restent sur le poste : mots de passe et clés, verrou d'un document Office ouvert.
+const JAMAIS = /^(\.env|~\$)|\.(pem|key|p12)$/i;
 // Chacun y ajoute ses lignes : en cas d'ajouts des deux côtés, git garde les deux.
 const LISTES = ['log.md', 'brain/inbox/index.md', 'brain/idees-en-vrac/index.md'];
 
 // Une session de Claude, dont on lira les écritures une fois finie, ou des fichiers déjà connus.
-type Ecriture = { motif: string } & ({ session: string } | { fichiers: string[] });
+// `aLaMain` : suppressions comprises, car c'est quelqu'un qui les a voulues.
+type Ecriture = { motif: string } & ({ session: string } | { fichiers: string[]; aLaMain?: true });
 
 class EnvoiRefuse extends Error {
   constructor(
@@ -35,7 +45,10 @@ export class EnvoiCerveau {
   private readonly enCours = new Set<string>();
   private readonly attente: string;
   private repriseLe = 0;
-  echec: EnvoiNotes | null = null;
+  private lectureLe = 0;
+  private calme: { empreinte: string; depuis: number } | null = null;
+  private refus: EnvoiNotes | null = null;
+  private retenues: EnvoiNotes | null = null;
 
   constructor(
     private readonly dossier: string,
@@ -60,6 +73,37 @@ export class EnvoiCerveau {
     this.noter({ fichiers, motif });
   }
 
+  get echec(): EnvoiNotes | null {
+    return this.refus ?? this.retenues;
+  }
+
+  // Ce qui a changé dans le dossier sans passer par l'OS : notes reprises dans Obsidian, surtout.
+  async releverALaMain(maintenant = new Date()): Promise<void> {
+    const t = maintenant.getTime();
+    if (t < this.lectureLe) return;
+    this.lectureLe = t + LECTURE_MS;
+    try {
+      // Une routine écrit ou un envoi attend : ces fichiers partiront avec eux.
+      const fichiers = this.ecritures.length ? null : await this.changes(maintenant);
+      if (!fichiers?.length) {
+        this.calme = null;
+        return;
+      }
+      const empreinte = JSON.stringify(fichiers);
+      if (this.calme?.empreinte !== empreinte) this.calme = { empreinte, depuis: t };
+      if (t - this.calme.depuis < CALME_MS) return;
+      this.calme = null;
+      this.noter({
+        fichiers: fichiers.map((f) => f.chemin),
+        motif: 'notes modifiées à la main',
+        aLaMain: true,
+      });
+    } catch (err) {
+      this.calme = null;
+      console.error('second cerveau : dossier illisible', err instanceof Error ? err.message : '');
+    }
+  }
+
   aEnvoyer(maintenant = new Date()) {
     return maintenant.getTime() >= this.repriseLe && this.pretes().length > 0;
   }
@@ -70,20 +114,24 @@ export class EnvoiCerveau {
     try {
       fichiers = [...new Set((await Promise.all(lot.map((e) => this.fichiersDe(e)))).flat())];
       if (fichiers.length)
-        await this.envoyer(fichiers, [...new Set(lot.map((e) => e.motif))].join(' ; '));
+        await this.envoyer(
+          fichiers,
+          [...new Set(lot.map((e) => e.motif))].join(' ; '),
+          new Set(lot.flatMap((e) => ('aLaMain' in e ? e.fichiers : []))),
+        );
       this.ecritures = this.ecritures.filter((e) => !lot.includes(e));
-      this.echec = null;
+      this.refus = null;
       this.garder();
     } catch (err) {
-      this.echec = {
+      this.refus = {
         raison: err instanceof EnvoiRefuse ? err.raison : 'dossier',
         nombre: fichiers.length,
-        depuis: this.echec?.depuis ?? maintenant.toISOString(),
+        depuis: this.refus?.depuis ?? maintenant.toISOString(),
       };
       this.repriseLe = maintenant.getTime() + REPRISE_MS;
       const cause = err instanceof EnvoiRefuse ? err.cause : err;
       console.error(
-        `second cerveau : envoi reporté (${this.echec.raison})`,
+        `second cerveau : envoi reporté (${this.refus.raison})`,
         cause instanceof Error ? cause.message : '',
       );
     }
@@ -128,6 +176,51 @@ export class EnvoiCerveau {
     });
   }
 
+  // Fichiers changés à la main et prêts à partir ; null si quelqu'un d'autre s'en occupe.
+  private async changes(maintenant: Date) {
+    const etat = (await this.etat()).filter(
+      // Une barre à la fin : un autre dépôt git rangé dans le dossier.
+      ({ chemin }) => !JAMAIS.test(path.basename(chemin)) && !chemin.endsWith('/'),
+    );
+    const occupe =
+      (await this.git('branch', '--show-current')) !== 'main' ||
+      this.fusionEnCours() ||
+      // Déjà préparé pour un commit : une autre session est en train de faire le sien.
+      etat.some(({ code }) => !' ?'.includes(code.charAt(0)));
+    if (occupe) {
+      this.retenir(etat.length ? ['dossier', etat.length] : null, maintenant);
+      return null;
+    }
+    const lus = await Promise.all(
+      etat.map(async ({ code, chemin }) => {
+        if (code.includes('D')) return { chemin, supprime: true, taille: 0, date: 0 };
+        const s = await lstat(path.join(this.dossier, chemin));
+        return { chemin, supprime: false, taille: s.size, date: s.mtimeMs };
+      }),
+    );
+    const disparues = lus.filter((f) => f.supprime).length;
+    const nouvelles = etat.filter(({ code }) => code === '??').length;
+    const lourds = lus.filter((f) => f.taille > TAILLE_MAX).length;
+    // Une note déplacée compte comme une disparue et une nouvelle.
+    const trop = disparues - nouvelles > SUPPRESSIONS_MAX;
+    this.retenir(
+      trop ? ['suppressions', disparues] : lourds ? ['volume', lourds] : null,
+      maintenant,
+    );
+    return trop ? null : lus.filter((f) => f.taille <= TAILLE_MAX);
+  }
+
+  private retenir(retenue: [EnvoiNotes['raison'], number] | null, maintenant: Date) {
+    if (!retenue) {
+      this.retenues = null;
+      return;
+    }
+    const [raison, nombre] = retenue;
+    const depuis =
+      this.retenues?.raison === raison ? this.retenues.depuis : maintenant.toISOString();
+    this.retenues = { raison, nombre, depuis };
+  }
+
   private async git(...args: string[]): Promise<string> {
     const { stdout } = await exec(
       'git',
@@ -135,6 +228,8 @@ export class EnvoiCerveau {
         '-C',
         this.dossier,
         '--literal-pathspecs',
+        // Une simple lecture ne doit pas gêner une commande git lancée à côté.
+        '--no-optional-locks',
         '-c',
         'user.name=SIMATIS OS',
         '-c',
@@ -156,11 +251,11 @@ export class EnvoiCerveau {
     return path.join(this.dossier, '.git', 'simatis-attributs');
   }
 
-  private async envoyer(fichiers: string[], motif: string) {
+  private async envoyer(fichiers: string[], motif: string, supprimables: Set<string>) {
     // Rebase en cours (branche vide), fusion en cours ou autre branche : quelqu'un travaille ici.
     if ((await this.git('branch', '--show-current')) !== 'main' || this.fusionEnCours())
       throw new EnvoiRefuse('dossier');
-    const modifies = await this.modifies(fichiers);
+    const modifies = await this.modifies(fichiers, supprimables);
     if (modifies.length) {
       await this.git('add', '--', ...modifies);
       await this.git('commit', '-q', '-m', `OS : ${motif}`, '--only', '--', ...modifies);
@@ -176,8 +271,14 @@ export class EnvoiCerveau {
     }
   }
 
-  // Une note supprimée ou déplacée depuis ne regarde plus l'OS.
-  private async modifies(fichiers: string[]) {
+  // Une note écrite par l'OS puis supprimée ou déplacée ne le regarde plus.
+  private async modifies(fichiers: string[], supprimables: Set<string>) {
+    return (await this.etat(fichiers))
+      .filter(({ code, chemin }) => !code.includes('D') || supprimables.has(chemin))
+      .map(({ chemin }) => chemin);
+  }
+
+  private async etat(fichiers: string[] = []) {
     const etat = await this.git(
       'status',
       '--porcelain',
@@ -189,8 +290,8 @@ export class EnvoiCerveau {
     );
     return etat
       .split('\0')
-      .filter((l) => l && !l.slice(0, 2).includes('D'))
-      .map((l) => l.slice(3));
+      .filter(Boolean)
+      .map((l) => ({ code: l.slice(0, 2), chemin: l.slice(3) }));
   }
 
   // Reprend d'abord ce que GitHub a de plus, puis dit s'il reste quelque chose à envoyer.

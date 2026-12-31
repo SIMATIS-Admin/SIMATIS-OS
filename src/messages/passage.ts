@@ -19,6 +19,7 @@ import {
 } from './copie.js';
 import { filtrerArrivees } from './filtres.js';
 import { mailBoites, mailLibelles, mailMessages, mailRedactions, type Boite } from './schema.js';
+import { ouvrirSections } from './sections.js';
 import { CopieEffacee, SourceIndisponible, type SourceMail } from './types.js';
 
 export { boiteDe };
@@ -57,10 +58,12 @@ export async function creerBoite(
     throw new EspaceSansBoite('Les mails ne se copient que dans Mon activité.');
   const voulue = adresse.toLowerCase();
   await withInstance(db, instance.id, async (tx) => {
-    await tx
+    const [neuve] = await tx
       .insert(mailBoites)
       .values({ instanceId: instance.id, adresse: voulue, fournisseur })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: mailBoites.id });
+    if (neuve) await ouvrirSections(tx, neuve.id);
     const boite = await boiteDe(tx);
     if (boite && boite.adresse !== voulue)
       throw new AutreBoite(

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FiltreMail, FiltrePropose, LibelleMail } from '../../messages.js';
-import { libelleMail } from './essais.js';
+import { libelleMail, SECTIONS } from './essais.js';
 import { Filtre } from './Filtres.js';
 import { Libelles } from './Libelles.js';
 
@@ -87,12 +87,14 @@ afterEach(() => {
 
 describe('Libellés', () => {
   const change = vi.fn(() => Promise.resolve());
-  const ouvrir = (nouveau = false) =>
+  const ouvrir = (nouveau = false, section?: string) =>
     render(
       <Libelles
         slug="demo"
         libelles={libelles}
+        sections={SECTIONS}
         depart={nouveau ? 'nouveau' : undefined}
+        section={section}
         onChange={change}
         onFiltrer={() => undefined}
       />,
@@ -107,8 +109,8 @@ describe('Libellés', () => {
         .getAllByRole('listitem')
         .map((x) => simple(x.textContent)),
     ).toEqual([
-      'Clients / Acme 12 conversations, relié à AcmeModifier',
-      'Banque 1 conversationModifier',
+      'Clients / Acme 12 conversations, dans Clients, relié à AcmeModifier',
+      'Banque 1 conversation, dans AutresModifier',
     ]);
     expect(await screen.findByRole('list', { name: 'Filtres' })).toBeTruthy();
   });
@@ -122,7 +124,11 @@ describe('Libellés', () => {
     fireEvent.click(bouton('Créer'));
     await waitFor(() => expect(change).toHaveBeenCalled());
     expect(envoyes('POST')).toEqual([
-      { method: 'POST', url: 'mails/libelles', body: { nom: 'Presse', fond: '#c0392b' } },
+      {
+        method: 'POST',
+        url: 'mails/libelles',
+        body: { nom: 'Presse', fond: '#c0392b', sectionId: 'autres' },
+      },
     ]);
     await waitFor(() => expect(screen.queryByLabelText('Nom')).toBeNull());
     expect(document.activeElement).toBe(bouton('Nouveau libellé'));
@@ -160,6 +166,20 @@ describe('Libellés', () => {
     fireEvent.click(bouton('Détacher Acme'));
     fireEvent.click(bouton('Enregistrer'));
     await waitFor(() => expect(envoyes('PATCH')[1]?.body).toEqual({ entrepriseId: null }));
+  });
+
+  it('range dans une autre section, ou crée dans celle d’où l’on vient', async () => {
+    const { unmount } = ouvrir();
+    fireEvent.click(bouton('Modifier Clients / Acme'));
+    expect(champ('Section').value).toBe('clients');
+    saisir('Section', 'archives');
+    fireEvent.click(bouton('Enregistrer'));
+    await waitFor(() => expect(envoyes('PATCH')[0]?.body).toEqual({ sectionId: 'archives' }));
+    unmount();
+    ouvrir(true, 'clients');
+    saisir('Nom', 'Autre client');
+    fireEvent.click(bouton('Créer'));
+    await waitFor(() => expect(envoyes('POST')[0]?.body).toMatchObject({ sectionId: 'clients' }));
   });
 
   it('garde la saisie et dit pourquoi un nom est refusé', async () => {
@@ -221,6 +241,7 @@ describe('Filtres proposés', () => {
         slug="demo"
         depart={depart}
         libelles={libelles}
+        sections={SECTIONS}
         onChange={() => Promise.resolve()}
         onFiltrer={() => undefined}
       />,

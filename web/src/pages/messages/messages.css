@@ -275,21 +275,65 @@
 .mails-colonne > * {
   flex: none;
 }
-.main .mails-colonne h2 {
-  margin: 0;
-  padding: 16px 10px 4px;
-  color: var(--ink-3);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-.mails-colonne > [role='group'] {
+.mails-section {
   position: relative;
+  padding-top: 10px;
 }
-.main .mails-ajouter {
-  position: absolute;
-  top: 10px;
-  right: 4px;
+.mails-section-t {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+.main .mails-section-t h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+}
+.main .mails-section-t h2 button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-3);
+  font: 600 13px/1.35 var(--f-body);
+  letter-spacing: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.main .mails-section-t h2 button:hover {
+  background: #e9eff5;
+  color: var(--ink);
+}
+.mails-section-t h2 button > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mails-section-t h2 svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transition: rotate 0.15s;
+}
+.mails-section-t h2 button[aria-expanded='false'] svg {
+  rotate: -90deg;
+}
+/* Des mails non lus dans une section pliée. */
+.mails-section-point {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+.main .mails-reglage {
   display: grid;
   place-items: center;
   width: 30px;
@@ -298,16 +342,95 @@
   border: 0;
   border-radius: 8px;
   background: none;
-  color: var(--ink-2);
+  color: var(--ink-3);
   cursor: pointer;
 }
-.main .mails-ajouter:hover {
+.main .mails-reglage:is(:hover, [aria-expanded='true']) {
   background: #e9eff5;
   color: var(--ink);
 }
-.mails-ajouter svg {
+.mails-reglage svg {
   width: 16px;
   height: 16px;
+}
+.mails-section-vide {
+  margin: 0;
+  padding: 4px 10px 6px 26px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.mails-section-nom {
+  padding: 12px 0 4px;
+}
+.mails-section .mails-section-nom {
+  padding-top: 0;
+}
+.mails-section-nom .signatures-erreur {
+  margin: 4px 0 0;
+}
+.main .mails-nouvelle-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: 8px 0 12px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-3);
+  font: 500 13px/1.35 var(--f-body);
+  cursor: pointer;
+}
+.main .mails-nouvelle-section:hover {
+  background: #e9eff5;
+  color: var(--ink);
+}
+.mails-nouvelle-section svg {
+  width: 14px;
+  height: 14px;
+}
+/* Ce qu'on tient irait ici : dans la section, ou juste avant, ou juste après. */
+.mails-section.dedans {
+  border-radius: 8px;
+  background: #dcebf0;
+  box-shadow: inset 0 0 0 2px var(--teal);
+}
+.mails-section:is(.avant, .apres)::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--teal);
+}
+.mails-section.avant::after {
+  top: 3px;
+}
+.mails-section.apres::after {
+  bottom: -6px;
+}
+/* Le menu d'un libellé prend la place de son compteur, au survol ou au clavier. */
+.mails-libelle {
+  position: relative;
+}
+.mails-libelle .mails-menu-boite {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+.mails-libelle .mails-reglage {
+  opacity: 0;
+}
+.mails-libelle:is(:hover, :focus-within) .mails-reglage {
+  opacity: 1;
+}
+.mails-libelle:is(:hover, :focus-within) .mails-non-lus {
+  visibility: hidden;
+}
+.mails-colonne.depot .mails-reglage {
+  visibility: hidden;
 }
 .main .mails-colonne a,
 .mails-autres button {
@@ -339,6 +462,10 @@
   background: #dcebf0;
   color: var(--navy);
   font-weight: 600;
+}
+/* Ce qu'on vient d'annoncer couvrirait des endroits où lâcher. */
+.mails-colonne:is(.depot, .rangement) ~ .mails-annonces {
+  visibility: hidden;
 }
 /* Des mails emportés : seuls les dossiers où ils peuvent aller restent nets. */
 .mails-colonne.depot a:not([data-depot]) {
@@ -1290,6 +1417,25 @@
     box-shadow: 0 12px 40px #102d4f26;
   }
 }
+/* Sans survol, le menu d'un libellé reste à côté de son compteur. */
+@media (hover: none) {
+  .mails-libelle .mails-menu-boite {
+    top: 0;
+    right: 0;
+  }
+  .mails-libelle .mails-reglage {
+    opacity: 1;
+  }
+  .mails-libelle:is(:hover, :focus-within) .mails-non-lus {
+    visibility: visible;
+  }
+  .main .mails-libelle a {
+    padding-right: 44px;
+  }
+  .mails-section-vide {
+    display: none;
+  }
+}
 /* Les dossiers passent par-dessus la liste. */
 @media (max-width: 1100px) {
   .mails,
@@ -1348,9 +1494,11 @@
   .mails-autres button {
     min-height: 44px;
   }
-  .main .mails-ajouter {
-    top: 2px;
-    right: 0;
+  .main .mails-section-t h2 button,
+  .main .mails-nouvelle-section {
+    min-height: 44px;
+  }
+  .main .mails-reglage {
     width: 44px;
     height: 44px;
   }
@@ -1464,6 +1612,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .mails-colonne,
+  .mails-section-t h2 svg,
   .mails-autres button svg {
     transition: none;
   }

@@ -9,6 +9,7 @@ import type {
   LigneMail,
   MessageMail,
   RedactionMail,
+  SectionMail,
 } from '../../messages.js';
 
 // Données fictives des tests de l'écran Mails.
@@ -43,10 +44,16 @@ export const libelleMail = (
   fond: null,
   encre: null,
   entreprise: null,
+  sectionId: plus.entreprise ? 'clients' : 'autres',
   nonLus: 0,
   conversations: 0,
   ...plus,
 });
+export const SECTIONS: SectionMail[] = [
+  { id: 'clients', nom: 'Clients', pliee: false, role: 'clients' },
+  { id: 'autres', nom: 'Autres', pliee: false, role: 'autres' },
+  { id: 'archives', nom: 'Archives', pliee: true, role: 'archives' },
+];
 export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   etat: 'a_jour',
   adresse: 'moi@exemple.example',
@@ -67,6 +74,7 @@ export const colonneMails = (plus: Partial<ColonneMails> = {}): ColonneMails => 
   suivis: 0,
   attente: 0,
   brouillons: 0,
+  sections: SECTIONS,
   libelles: [],
   ...plus,
 });
@@ -136,6 +144,7 @@ const rien = () => undefined;
 export const gestesMail = (plus: Partial<Gestes> = {}): Gestes => ({
   fait: null,
   le: { current: 0 },
+  annoncer: rien,
   faire: () => Promise.resolve(true),
   creer: () => Promise.resolve('neuf'),
   filtrer: () => Promise.resolve(),

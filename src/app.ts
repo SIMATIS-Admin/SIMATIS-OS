@@ -399,7 +399,7 @@ export function buildApp({
     codex,
     engagement,
     prenom: cockpitPrenom,
-    drive: { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) },
+    google: { secretsDir, ...(googleFetch ? { fetch: googleFetch } : {}) },
   });
   registerCerveauRoutes(app, { db, lienKdrive: partageKdriveUrl, realWrites });
   registerWeb(app);

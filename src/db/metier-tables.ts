@@ -42,6 +42,7 @@ import {
   mailPieces,
   mailRedactionPieces,
   mailRedactions,
+  mailSections,
 } from '../messages/schema.js';
 import { enregistrementsVisio, morceauxVisio } from '../visio/schema.js';
 import {
@@ -75,7 +76,7 @@ import {
   enrichissementTaches,
   rechercheSessions,
 } from '../enrichissement/schema.js';
-import { diagnosticReglesJournal } from '../diagnostic/schema.js';
+import { diagnosticRapportFichiers, diagnosticReglesJournal } from '../diagnostic/schema.js';
 import {
   marketingDemandes,
   marketingPhotos,
@@ -127,6 +128,7 @@ export const METIER_TABLES = [
   planPhases,
   plansAction,
   diagnosticReglesJournal,
+  diagnosticRapportFichiers,
   marketingDemandes,
   marketingPlans,
   marketingSemainesLancees,
@@ -176,6 +178,7 @@ export const METIER_TABLES = [
   mailConversations,
   mailFiltres,
   mailLibelles,
+  mailSections,
   mailExemplaires,
   mailDossiers,
   mailBoites,

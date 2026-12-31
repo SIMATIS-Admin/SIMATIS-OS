@@ -162,13 +162,13 @@ describe('Entretien : API', () => {
       .where(eq(diagnosticProjets.id, projet.id));
     expect(simatis.slug).toBe('simatis');
     const url = `/api/i/simatis/diagnostic/projets/${projet.id}/rapport/finale`;
-    const ok = await app.inject({ method: 'POST', url, payload: { lien, finale: true } });
+    const ok = await app.inject({ method: 'POST', url, payload: { cle: lien, finale: true } });
     expect(ok.statusCode).toBe(200);
     expect(ok.json<{ rapportLiens: { finale?: boolean }[] }>().rapportLiens[0]?.finale).toBe(true);
     const etranger = await app.inject({
       method: 'POST',
       url,
-      payload: { lien: 'https://docs.google.com/document/d/autre/edit', finale: true },
+      payload: { cle: 'https://docs.google.com/document/d/autre/edit', finale: true },
     });
     expect(etranger.statusCode).toBe(409);
     const invalide = await app.inject({ method: 'POST', url, payload: { lien } });
@@ -176,9 +176,48 @@ describe('Entretien : API', () => {
     const mauvais = await app.inject({
       method: 'POST',
       url: '/api/i/simatis/diagnostic/projets/pas-un-uuid/rapport/finale',
-      payload: { lien, finale: true },
+      payload: { cle: lien, finale: true },
     });
     expect(mauvais.statusCode).toBe(400);
+  });
+
+  it('Word du rapport : déposer, télécharger chaque version par son fichier, plus aucune route Google', async () => {
+    const projet = await creerProjet('Word du rapport API');
+    const base = `/api/i/simatis/diagnostic/projets/${projet.id}/rapport`;
+    const deposer = (nom: string, contenu: string) =>
+      app.inject({
+        method: 'POST',
+        url: `${base}/importer`,
+        payload: { nom, base64: Buffer.from(`PK\u0003\u0004${contenu}`).toString('base64') },
+      });
+    await deposer('Rapport - v1.docx', 'un');
+    const vue = (await deposer('Rapport - v2.docx', 'deux')).json<{
+      rapportLiens: { fichier: string; version: number }[];
+    }>();
+    expect(vue.rapportLiens.map((l) => l.version)).toEqual([2, 1]);
+    const v1 = await app.inject({
+      method: 'GET',
+      url: `${base}?fichier=${vue.rapportLiens[1]!.fichier}`,
+    });
+    expect(v1.statusCode).toBe(200);
+    expect(v1.headers['content-disposition']).toContain('Rapport - v1.docx');
+    expect(v1.body).toContain('un');
+    expect((await app.inject({ method: 'GET', url: base })).body).toContain('deux');
+    // Un nom tapé dans Word porte un tiret long ou une apostrophe courbe : l'en-tête doit passer.
+    await deposer('Rapport d’essai – v3.docx', 'trois');
+    const typographie = await app.inject({ method: 'GET', url: base });
+    expect(typographie.statusCode).toBe(200);
+    expect(typographie.headers['content-disposition']).toContain(
+      `filename*=UTF-8''${encodeURIComponent('Rapport d’essai – v3.docx')}`,
+    );
+    expect(
+      (await app.inject({ method: 'GET', url: `${base}?fichier=pas-un-uuid` })).statusCode,
+    ).toBe(400);
+    for (const [method, route] of [
+      ['POST', 'drive'],
+      ['GET', 'export'],
+    ] as const)
+      expect((await app.inject({ method, url: `${base}/${route}` })).statusCode).toBe(404);
   });
 
   it('version finale du deck : cocher, relancer la capitalisation, refuser un lien étranger ou un corps invalide', async () => {

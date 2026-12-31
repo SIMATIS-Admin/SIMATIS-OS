@@ -816,7 +816,6 @@ export type ConnexionsReponse = {
   connexions: ConnexionInfo[];
   options: { objets: string[]; champs: { cle: string; libelle: string }[] };
   googleClientDisponible: boolean;
-  googleDriveManquant: boolean;
   secondeBoite: boolean;
   // Infomaniak est branché, et l'on peut encore reprendre Gmail.
   retourGmail: boolean;
@@ -1972,7 +1971,11 @@ export type BilanRoutines = {
   };
   blocage: { type: 'deconnecte' | 'limite' | 'reseau' | 'mac'; depuis: string | null } | null;
   // Notes du second cerveau que le Mac n'arrive pas à envoyer depuis plus d'une heure.
-  notes: { raison: 'github' | 'conflit' | 'dossier'; nombre: number; depuis: string } | null;
+  notes: {
+    raison: 'github' | 'conflit' | 'dossier' | 'suppressions' | 'volume';
+    nombre: number;
+    depuis: string;
+  } | null;
   enAttente: number;
   echecs: { slug: string; espace: string; routine: string; detail: string | null }[];
   espaces: { slug: string; nom: string; cases: CaseRoutine[] }[];
@@ -2296,7 +2299,16 @@ export type ProjetDiag = {
   rapportNom: string | null;
   rapportLienStatut: 'aucun' | 'en_cours' | 'pret';
   rapportLien: string | null;
-  rapportLiens: { lien: string; le: string; version?: number; finale?: boolean }[];
+  // Versions du rapport : `fichier` désigne le Word gardé dans l'OS ; `lien` seul, une version d'avant.
+  rapportLiens: {
+    le: string;
+    version?: number;
+    finale?: boolean;
+    fichier?: string;
+    nom?: string;
+    origine?: 'claude' | 'pilote' | 'google';
+    lien?: string;
+  }[];
   rapportVersions: { version: number; le: string }[];
   // Export de la revue validée en artifact claude.ai, à rouvrir dans Claude Chat.
   revueExportStatut: 'aucun' | 'en_cours' | 'pret';
@@ -2413,13 +2425,7 @@ export const lancerPassationDiag = (slug: string, id: string) =>
     inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/passation`),
     {},
   );
-// Word du rapport retravaillé hors de l'OS : il remplace le Word affiché (étape 4).
-export const envoyerRapportDriveDiag = (slug: string, id: string) =>
-  sendJson<ProjetDiag>(
-    'POST',
-    inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/rapport/drive`),
-    {},
-  );
+// Word du rapport retravaillé hors de l'OS : il s'ajoute aux versions et devient l'affiché (étape 4).
 export const importerRapportDiag = (
   slug: string,
   id: string,
@@ -2430,12 +2436,12 @@ export const importerRapportDiag = (
     inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/rapport/importer`),
     word,
   );
-// Version finale du rapport : le Google Doc coché sert de référence pour rédiger les suivants.
-export const marquerRapportFinal = (slug: string, id: string, lien: string, finale: boolean) =>
+// Version finale du rapport : le Word coché sert de référence pour rédiger les suivants.
+export const marquerRapportFinal = (slug: string, id: string, cle: string, finale: boolean) =>
   sendJson<ProjetDiag>(
     'POST',
     inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/rapport/finale`),
-    { lien, finale },
+    { cle, finale },
   );
 // Réglage du module Diagnostic : relire les deux derniers rapports finaux avant de rédiger.
 export type ReglagesDiag = {
@@ -2635,13 +2641,13 @@ export const fetchDiapositivesRestitution = (slug: string, id: string) =>
   );
 export const urlPptxRestitutionDiag = (slug: string, id: string) =>
   inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/restitution/pptx`);
-export const urlRapportDiag = (slug: string, id: string, version?: number) =>
+export const urlRapportDiag = (
+  slug: string,
+  id: string,
+  quel?: { version: number } | { fichier: string },
+) =>
   inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/rapport`) +
-  (version === undefined ? '' : `?version=${version}`);
-// Word exported from the report's Google Doc (carries the edits made in Google Docs).
-export const urlExportRapportDiag = (slug: string, id: string, version?: number) =>
-  inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/rapport/export`) +
-  (version === undefined ? '' : `?version=${version}`);
+  (!quel ? '' : 'fichier' in quel ? `?fichier=${quel.fichier}` : `?version=${quel.version}`);
 export const urlLogoDiag = (slug: string, id: string) =>
   inst(slug, `diagnostic/projets/${encodeURIComponent(id)}/logo`);
 

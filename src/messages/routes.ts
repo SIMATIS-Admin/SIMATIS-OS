@@ -211,9 +211,9 @@ const pageSchema = z.object({
   suite: z.string().max(200).optional(),
 });
 
-// Le nom vient de l'expéditeur : sans retour à la ligne, guillemet ni barre, et une version sans
-// accents pour les navigateurs qui ne lisent pas l'autre.
-function telechargement(nom: string): string {
+// Le nom vient de l'expéditeur, ou du Word déposé par le pilote : sans retour à la ligne, guillemet
+// ni barre, et une version sans accents pour les navigateurs qui ne lisent pas l'autre.
+export function telechargement(nom: string): string {
   // eslint-disable-next-line no-control-regex
   const sur = nom.replace(/[\u0000-\u001f\u007f"\\/]/g, '').trim() || 'piece-jointe';
   const simple = sur
