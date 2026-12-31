@@ -122,12 +122,14 @@ it('écoute, répond, lit phrase par phrase, puis écoute de nouveau', async () 
   expect(c.etat).toBe('repos');
   expect(ecoutes[1]!.annuler).toHaveBeenCalled();
 });
+// Même phrase, avec le seul nom que la voix ne sait pas lire tel quel.
+const PHRASE_DITE = 'Imhotep à toi, je suis Autis, le Scribe qui scribe tout';
 it('démarre par la phrase d’essai, mot pour mot, puis écoute', async () => {
   expect(PHRASE_ESSAI).toBe('Imotep à toi, je suis Autis, le Scribe qui scribe tout');
   void c.essayer();
   await ecouteOuverte(1);
   expect(c.messages).toMatchObject([{ role: 'scribe', texte: PHRASE_ESSAI }]);
-  expect(lus).toEqual([PHRASE_ESSAI]);
+  expect(lus).toEqual([PHRASE_DITE]);
   c.arreter();
 });
 it('répond à une question écrite, sans ouvrir le micro', async () => {
@@ -271,7 +273,7 @@ it('se tait aussi pendant une réécoute', async () => {
 });
 it('retient la voix et le muet sur l’appareil, et fait entendre la voix choisie', async () => {
   await c.choisirVoix('voice_589');
-  expect(dire.mock.calls[0]!.slice(0, 2)).toEqual(['voice_589', PHRASE_ESSAI]);
+  expect(dire.mock.calls[0]!.slice(0, 2)).toEqual(['voice_589', PHRASE_DITE]);
   expect(c.messages).toEqual([]);
   c.basculerMuet();
   const autre = creer();
