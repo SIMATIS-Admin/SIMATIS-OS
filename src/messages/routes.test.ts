@@ -186,9 +186,12 @@ describe('Routes de la copie des mails', () => {
     await appeler('POST', 'boite');
     await attendre(async () => expect(await etat()).toMatchObject({ etat: 'a_jour' }));
     google = () => new Response('{}', { status: 503 });
-    expect((await appeler('POST', 'actualiser')).json<EtatBoite>()).toMatchObject({
-      erreur: 'Gmail ne répond pas.',
-    });
+    // « À jour » s'écrit un peu avant la fin du passage : une demande faite entre les deux le rejoint.
+    await attendre(async () =>
+      expect((await appeler('POST', 'actualiser')).json<EtatBoite>()).toMatchObject({
+        erreur: 'Gmail ne répond pas.',
+      }),
+    );
     google = boiteGmail;
     expect((await appeler('POST', 'actualiser')).json<EtatBoite>()).toMatchObject({ erreur: null });
   });

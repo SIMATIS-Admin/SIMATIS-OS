@@ -143,14 +143,15 @@ describe('Inbox : d’où viennent les entrées', () => {
     fireEvent.click(relancer);
     await waitFor(() => expect(relancer.getAttribute('aria-busy')).toBe('true'));
     expect(lances(s)).toEqual(['routines/inbox/executions']);
-    expect(screen.getByText('Lecture en cours…')).toBeTruthy();
+    expect(await screen.findByText('Lecture en cours…')).toBeTruthy();
     expect(s.onReleve).not.toHaveBeenCalled();
 
     s.etat.routines = [routine('inbox', execution({ fin: a(6, 10) }))];
     act(revenir);
     await waitFor(() => expect(relancer.getAttribute('aria-busy')).toBe('false'));
     expect(simple(screen.getByText(/À jour/).textContent)).toBe('À jour à 10 h');
-    expect(s.onReleve).toHaveBeenCalledOnce();
+    // L'écran prévient juste après l'affichage.
+    await waitFor(() => expect(s.onReleve).toHaveBeenCalledOnce());
   });
 
   it('dit que la demande attend quand le Mac dort', async () => {
