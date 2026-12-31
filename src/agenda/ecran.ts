@@ -150,7 +150,7 @@ const deLaFiche = (r: Fiche): Ligne => {
   };
 };
 
-const horsAgenda = (tx: Tx) =>
+export const horsAgenda = (tx: Tx) =>
   and(
     eq(rendezVous.instanceId, currentInstance),
     like(rendezVous.eventId, 'os:%'),
