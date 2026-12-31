@@ -835,6 +835,16 @@ describe('Aujourdhui', () => {
         2,
         'Second cerveau : 2 notes attendent d’être envoyées depuis 6 h 10. Un autre travail bloque le dossier : demandez à Claude de regarder.',
       ],
+      [
+        'suppressions',
+        12,
+        'Second cerveau : 12 notes ont disparu du dossier depuis 6 h 10, rien n’a été effacé sur GitHub. Demandez à Claude de les remettre, ou de confirmer leur suppression.',
+      ],
+      [
+        'volume',
+        1,
+        'Second cerveau : 1 fichier dépasse 100 Mo et ne peut pas partir sur GitHub. Rangez-le plutôt dans kDrive.',
+      ],
     ] as const)(
       'notes non envoyées (%s) : le dit, avec quoi faire',
       async (raison, nombre, texte) => {

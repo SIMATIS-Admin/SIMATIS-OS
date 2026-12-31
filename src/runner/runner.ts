@@ -90,7 +90,7 @@ export type RunnerOptions = {
   // Envoi sur GitHub de ce que l'OS écrit dans ce dossier (SECOND_CERVEAU_ENVOI) ; sans lui, rien ne part.
   envoi?: Pick<
     EnvoiCerveau,
-    'commencer' | 'terminer' | 'ajouter' | 'aEnvoyer' | 'passer' | 'echec'
+    'commencer' | 'terminer' | 'ajouter' | 'releverALaMain' | 'aEnvoyer' | 'passer' | 'echec'
   >;
   methodesCampagne?: () => Promise<string>;
   // Espace partagé AlpesIA × Simatis : le serveur MCP « partage » de Claude Code, relancé par le runner.
@@ -695,6 +695,7 @@ export async function tourCerveau(opts: RunnerOptions): Promise<number> {
 
 // Envoi à part : l'éditeur n'attend pas GitHub, et une longue série de routines ne le retarde pas.
 export async function tourEnvoi(opts: RunnerOptions, maintenant = new Date()): Promise<void> {
+  await opts.envoi?.releverALaMain(maintenant);
   if (!opts.envoi?.aEnvoyer(maintenant) || !(await (opts.eveille ?? macEveille)())) return;
   await opts.envoi.passer(maintenant);
 }
