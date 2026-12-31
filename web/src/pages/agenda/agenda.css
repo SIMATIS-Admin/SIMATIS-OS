@@ -942,6 +942,8 @@
 }
 .inviter-details {
   display: grid;
+  /* Sans borne, un long thème proposé pousse la colonne sous le mail. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 14px;
 }
@@ -1025,6 +1027,8 @@
   margin-top: 8px;
 }
 .main .inviter-themes .btn {
+  /* En flex, le texte trop long serait rogné des deux côtés, sans points de suspension. */
+  display: block;
   max-width: 100%;
   min-height: 32px;
   padding: 4px 12px;
@@ -1032,6 +1036,7 @@
   border-radius: 99px;
   font-size: 13px;
   font-weight: 500;
+  line-height: 22px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

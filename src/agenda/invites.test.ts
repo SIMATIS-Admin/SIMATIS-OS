@@ -48,7 +48,12 @@ describe('Ce que l’OS sait des personnes à inviter', () => {
           recuLe: new Date('2026-12-02'),
         }),
         messageFictif('c', { de, objet: 'Fwd: liste des clients', recuLe: new Date('2026-12-03') }),
-        messageFictif('d', { de, objet: 'Accepté : Point fictif', recuLe: new Date('2026-12-04') }),
+        ...[
+          'Accepté : Point fictif',
+          'Acceptée : Point fictif',
+          'Évènement accepté : Point fictif',
+          'claire@boreal.example a accepté l’invitation : Point fictif',
+        ].map((objet, n) => messageFictif(`d${n}`, { de, objet, recuLe: new Date('2026-12-04') })),
         messageFictif('e', { de, objet: '', recuLe: new Date('2026-12-05') }),
         messageFictif('f', { de: autre, objet: 'Autre sujet', recuLe: new Date('2026-12-06') }),
       ];

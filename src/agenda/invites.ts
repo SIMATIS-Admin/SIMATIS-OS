@@ -18,7 +18,7 @@ export type InviteDecrit = {
 const PREFIXES = /^\s*(?:(?:re|rép|tr|fwd?)\s*:\s*)+/i;
 // Ce qu'écrit un agenda n'est pas un sujet de conversation.
 const D_AGENDA =
-  /^(?:accepté|refusé|à confirmer|provisoire|invitation|annulé|rendez-vous|notre (?:visio|rendez-vous))(?!\p{L})/iu;
+  /^(?:(?:év[èé]nement )?(?:acceptée?|refusée?|annulée?)|à confirmer|provisoire|invitation|rendez-vous|notre (?:visio|rendez-vous)|.{1,100} a (?:accepté|refusé|décliné) l.invitation)(?!\p{L})/iu;
 const THEMES = 2;
 const TITRES = 500;
 
