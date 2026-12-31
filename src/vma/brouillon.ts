@@ -11,6 +11,7 @@ import {
   paragraphe,
   salutation,
 } from '../mail/gabarit.js';
+import { DEMANDER_RDV } from '../site/accuse.js';
 
 const NB = '\u00a0';
 
@@ -479,7 +480,6 @@ ${freins}`,
 
 // Méthode 3.3 : trois questions (où en êtes-vous, qu'est-ce qui vous freine, par où commencer), comme la page du site.
 // Les phrases viennent du site ; le mail ne calcule rien. Signature courte, sans pied nuit.
-const LIEN_ECHANGE = 'https://www.simatis.fr/contact.html?objet=echange';
 const TEINTES = {
   ambre: '#E0A100',
   ambreFond: '#FFF6E5',
@@ -583,7 +583,7 @@ ${
     : ''
 }
 <div style="margin-top:22px;font:16px/1.6 ${POLICE};color:${C.nuit};">${esc(s.appel)}</div>
-${bouton('Échanger 15 minutes', LIEN_ECHANGE)}
+${bouton('Échanger 15 minutes', DEMANDER_RDV)}
 </td></tr>`;
 
   const html = habillerMail(
