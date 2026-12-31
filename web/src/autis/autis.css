@@ -1715,6 +1715,16 @@ textarea.autis-champ {
     flex: 1;
     border: 1px solid var(--trait);
   }
+  /* Un bouton seul tient à côté du titre. */
+  .autis-titre-actions:has(> :only-child) {
+    flex-basis: auto;
+  }
+  .autis-titre-actions .autis-carre {
+    flex: 0 0 auto;
+  }
+  .autis-scribe .autis-titre-actions button:not(.autis-carre) {
+    flex: 1 0 auto;
+  }
   .autis-lot,
   .autis-suite-actions {
     padding-inline: 16px;
@@ -1801,6 +1811,10 @@ textarea.autis-champ {
   padding-bottom: 12px;
 }
 
+/* Le scribe prend la place de la zone de lecture, dont le défilement est gardé. */
+.autis .autis-main .autis-contenu[hidden] {
+  display: none;
+}
 .autis-scribe {
   max-width: 680px;
   margin-inline: auto;
@@ -1902,4 +1916,10 @@ textarea.autis-champ {
 }
 .autis-voix .autis-etiquette {
   flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.autis-reglages .autis-voix + .autis-discret {
+  margin: 0;
+  padding-inline: 0;
 }

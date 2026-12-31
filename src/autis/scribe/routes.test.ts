@@ -113,6 +113,17 @@ it('répond au fil de l’eau : les fiches consultées, le texte, puis la fin', 
   ]);
   expect(transport.mock.calls[0]![1]!.body).toContain('Horaires fictifs');
 });
+it('lit les index sans les présenter comme des fiches', async () => {
+  await writeFile(path.join(dossier, 'brain/index.md'), '# Index\n\n- Le phare, sommaire fictif');
+  demarrer();
+  transport.mockResolvedValue(
+    new Response(delta('Le matin') + evenement({ type: 'message_stop' })),
+  );
+  expect(lignes((await question()).body)[0]).toEqual({
+    sources: [{ chemin: 'brain/phare.md', titre: 'Le phare' }],
+  });
+  expect(transport.mock.calls[0]![1]!.body).toContain('sommaire fictif');
+});
 it('garde le texte déjà reçu quand Claude s’interrompt, et le dit', async () => {
   demarrer();
   transport.mockResolvedValue(new Response(delta('Le matin') + evenement({ type: 'error' })));

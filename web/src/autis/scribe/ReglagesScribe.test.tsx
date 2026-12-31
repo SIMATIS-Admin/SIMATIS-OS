@@ -47,6 +47,17 @@ it('fait entendre la voix dès qu’elle est choisie, et se tait en quittant', a
   unmount();
   expect(arreter).toHaveBeenCalled();
 });
+it('n’affiche que les pannes de voix, pas les messages de la conversation', async () => {
+  const c = conversation();
+  c.avis = 'Je ne vous entends plus.';
+  const { rerender } = render(<ReglagesScribe conversation={c} />);
+  await screen.findByRole('combobox');
+  expect(screen.queryByText('Je ne vous entends plus.')).toBeNull();
+  c.avis = 'Le crédit Mistral est épuisé.';
+  c.panne = true;
+  rerender(<ReglagesScribe conversation={c} />);
+  expect(screen.getByText('Le crédit Mistral est épuisé.')).toBeTruthy();
+});
 it('enregistre une clé sans jamais la réafficher', async () => {
   etat.mockResolvedValue({ ...PRET, disponibles: { mistral: false, anthropic: true } });
   render(<ReglagesScribe conversation={conversation()} />);

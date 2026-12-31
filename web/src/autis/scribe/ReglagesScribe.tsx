@@ -98,7 +98,7 @@ export function ReglagesScribe({ conversation: c }: { conversation: Conversation
               Écouter
             </button>
           </div>
-          {c.avis && <p role="status">{c.avis}</p>}
+          {c.panne && <p role="status">{c.avis}</p>}
           <p className="autis-discret">La voix choisie vaut pour cet appareil.</p>
           <form onSubmit={(e) => void enregistrer(e)}>
             {champ('Mistral', 'écoute et voix', etat.disponibles.mistral, mistral, setMistral)}

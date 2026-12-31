@@ -67,8 +67,8 @@ export function Scribe({
   }, [repos]);
   const dernier = c.messages.at(-1);
   useEffect(() => {
-    // Absent des navigateurs simulés par les tests.
-    bas.current?.scrollIntoView?.({ block: 'end' });
+    // Absent des navigateurs simulés par les tests. L’accueil, lui, se lit depuis le haut.
+    if (c.messages.length) bas.current?.scrollIntoView?.({ block: 'end' });
   }, [c.messages.length, dernier?.texte.length]);
 
   const manquantes = serveur
@@ -103,7 +103,6 @@ export function Scribe({
               </button>
               {!!c.messages.length && (
                 <button className="autis-nu" onClick={() => c.nouvelle()}>
-                  <Icone nom="plus" />
                   Nouvelle
                 </button>
               )}
@@ -210,27 +209,30 @@ export function Scribe({
             </div>
           </div>
         )}
-        <form
-          className="autis-scribe-ecrire"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!question.trim()) return;
-            setQuestion('');
-            void c.ecrire(question);
-          }}
-        >
-          <input
-            className="autis-champ"
-            aria-label="Écrire au scribe"
-            placeholder="Ou écrivez votre question"
-            enterKeyHint="send"
-            maxLength={4000}
-            value={question}
-            disabled={!pret}
-            onChange={(e) => setQuestion(e.target.value)}
-          />
-          <button disabled={!pret || !question.trim()}>Envoyer</button>
-        </form>
+        {/* Mains libres, l’écran reste à la conversation. */}
+        {!c.mainsLibres && (
+          <form
+            className="autis-scribe-ecrire"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!question.trim()) return;
+              setQuestion('');
+              void c.ecrire(question);
+            }}
+          >
+            <input
+              className="autis-champ"
+              aria-label="Écrire au scribe"
+              placeholder="Ou écrivez votre question"
+              enterKeyHint="send"
+              maxLength={4000}
+              value={question}
+              disabled={!pret}
+              onChange={(e) => setQuestion(e.target.value)}
+            />
+            <button disabled={!pret || !question.trim()}>Envoyer</button>
+          </form>
+        )}
       </div>
     </>
   );

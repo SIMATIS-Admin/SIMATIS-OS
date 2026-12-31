@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -115,7 +116,9 @@ export function registerScribeRoutes(
         reply.raw.on('close', () => abandon.abort());
         const { modele, fetchFn } = o;
         async function* lignes() {
-          yield { sources: extraits.map(({ chemin, titre }) => ({ chemin, titre })) };
+          // Un index aide Claude à se repérer, mais n’apprend rien à qui voudrait vérifier.
+          const fiches = extraits.filter((e) => path.basename(e.chemin) !== 'index.md');
+          yield { sources: fiches.map(({ chemin, titre }) => ({ chemin, titre })) };
           try {
             for await (const texte of repondre(
               { cle: anthropic, modele, echanges, extraits, signal: abandon.signal },
