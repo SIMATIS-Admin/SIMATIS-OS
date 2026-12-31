@@ -6,9 +6,11 @@ import {
   fetchRapportSite,
   fetchSiteWeb,
   fetchTempsReelSite,
+  relierCloudflare,
   type EtatSiteWeb,
   type ProprieteAnalytics,
   type RapportSite,
+  type RapportVisites,
   type TempsReelSite,
 } from '../api.js';
 import { Icon } from '../icons.js';
@@ -36,6 +38,11 @@ const MOIS = [
   'déc.',
 ];
 const libelleMois = (m: string) => MOIS[Number(m.slice(5, 7)) - 1] ?? m;
+const heure = (iso: string) =>
+  new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const decimale = (n: number, minimum = 0) =>
+  n.toLocaleString('fr-FR', { minimumFractionDigits: minimum, maximumFractionDigits: 1 });
+const taux = (d: number, v: number) => (v ? d / v : 0);
 
 // Change against the previous 28 days, in words and arrow as well as color.
 export function Evolution({ actuel, precedent }: { actuel: number; precedent: number }) {
@@ -164,18 +171,312 @@ function Kpi({
   libelle: string;
   valeur: string;
   actuel: number;
-  precedent: number;
+  // Null: nothing to compare with.
+  precedent: number | null;
   aide: string;
 }) {
   return (
     <div className="panel kpi">
       <span className="l">{libelle}</span>
       <span className="v">{valeur}</span>
-      <Evolution actuel={actuel} precedent={precedent} />
+      {precedent !== null && <Evolution actuel={actuel} precedent={precedent} />}
       <span className="small muted sw-aide">{aide}</span>
     </div>
   );
 }
+
+// One bar per month, the last one still running.
+function BarresMois({
+  mois,
+  libelle,
+}: {
+  mois: { mois: string; valeur: number; detail: string }[];
+  libelle: string;
+}) {
+  const max = Math.max(1, ...mois.map((m) => m.valeur));
+  return (
+    <div className="panel-b">
+      {mois.every((m) => m.valeur === 0) ? (
+        <div className="empty">Pas encore de visite enregistrée.</div>
+      ) : (
+        <div className="sw-cols" role="list" aria-label={libelle}>
+          {mois.map((m, k) => {
+            const enCours = k === mois.length - 1;
+            const titre = `${libelleMois(m.mois)} ${m.mois.slice(0, 4)} : ${m.detail}${enCours ? ' (mois en cours)' : ''}`;
+            return (
+              <div key={m.mois} className="sw-col" role="listitem" title={titre} aria-label={titre}>
+                <span className="sw-col-v num">{entier(m.valeur)}</span>
+                <div
+                  className={`sw-col-bar${enCours ? ' partiel' : ''}`}
+                  // Less the room of the two labels: past it, the tallest bars were all cut level.
+                  style={{ height: `calc((100% - 44px) * ${Math.max(0.02, m.valeur / max)})` }}
+                />
+                <span className="sw-col-l">{libelleMois(m.mois)}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {mois.some((m) => m.valeur > 0) && (
+        <p className="small muted">Le dernier mois, hachuré, est en cours.</p>
+      )}
+    </div>
+  );
+}
+
+// The audience counted by Cloudflare: visits, never people.
+function Visites({
+  r,
+  onFrais,
+  onModifier,
+}: {
+  r: RapportVisites;
+  onFrais: () => void;
+  onModifier: () => void;
+}) {
+  const { actuel: a, precedent: p } = r;
+  return (
+    <>
+      <div className="sw-entete">
+        <div className="small muted">
+          {r.hote}, du {jour(r.periode.du)} au {jour(r.periode.au)}
+          {p &&
+            ` (comparé aux 28 jours précédents, ${jour(r.precedente.du)} – ${jour(r.precedente.au)})`}{' '}
+          · Mis à jour à {heure(r.genereLe)}
+        </div>
+        <div className="sw-actions">
+          <button className="btn sm ghost" onClick={onModifier}>
+            Modifier la connexion
+          </button>
+          <button className="btn sm" onClick={onFrais}>
+            Actualiser
+          </button>
+        </div>
+      </div>
+
+      <div className="grid g2">
+        <Kpi
+          libelle="Visites"
+          valeur={entier(a.visites)}
+          actuel={a.visites}
+          precedent={p && p.visites}
+          aide="arrivées sur le site, depuis un autre site ou en direct"
+        />
+        <Kpi
+          libelle="Demandes reçues par le formulaire"
+          valeur={entier(r.demandes.actuel)}
+          actuel={r.demandes.actuel}
+          precedent={r.demandes.precedent}
+          aide="relevées par l'OS dans votre Inbox"
+        />
+        <Kpi
+          libelle="Visites qui mènent à une demande"
+          valeur={`${decimale(taux(r.demandes.actuel, a.visites) * 100, 1)} %`}
+          actuel={taux(r.demandes.actuel, a.visites)}
+          precedent={p && taux(r.demandes.precedent, p.visites)}
+          aide="le rendement du site : demandes ÷ visites"
+        />
+        <Kpi
+          libelle="Pages vues par visite"
+          valeur={decimale(taux(a.pagesVues, a.visites))}
+          actuel={taux(a.pagesVues, a.visites)}
+          precedent={p && taux(p.pagesVues, p.visites)}
+          aide={`${entier(a.pagesVues)} pages vues en tout`}
+        />
+      </div>
+
+      <div className="panel" style={{ marginTop: 18 }}>
+        <div className="panel-h">
+          <div>
+            <h2>Visites par mois</h2>
+            <div className="small muted">Six mois au plus, selon ce que Cloudflare garde.</div>
+          </div>
+        </div>
+        <BarresMois
+          libelle="Visites par mois"
+          mois={r.mois.map((m) => ({
+            mois: m.mois,
+            valeur: m.visites,
+            detail: `${entier(m.visites)} visites`,
+          }))}
+        />
+      </div>
+
+      <div className="grid g2" style={{ marginTop: 18 }}>
+        <div className="panel">
+          <div className="panel-h">
+            <h2>D'où viennent les visites</h2>
+          </div>
+          <div className="panel-b">
+            {r.sources.length === 0 ? (
+              <div className="empty">Aucune visite sur la période.</div>
+            ) : (
+              <table className="tbl small">
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th className="r">Visites</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.sources.map((s) => (
+                    <tr key={s.source}>
+                      <td>{s.source || 'Accès direct'}</td>
+                      <td className="r num">{entier(s.visites)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+        <div className="panel">
+          <div className="panel-h">
+            <h2>Pages les plus lues</h2>
+          </div>
+          <div className="panel-b">
+            {r.pages.length === 0 ? (
+              <div className="empty">Aucune page vue sur la période.</div>
+            ) : (
+              <table className="tbl small">
+                <thead>
+                  <tr>
+                    <th>Page</th>
+                    <th className="r">Vues</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.pages.map((pg) => (
+                    <tr key={pg.chemin}>
+                      <td>{pg.chemin === '/' ? 'Accueil' : pg.chemin}</td>
+                      <td className="r num">{entier(pg.vues)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <p className="small muted" style={{ marginTop: 18 }}>
+        Cloudflare compte sans cookie et n'identifie personne : une même personne qui revient compte
+        pour deux visites. Un navigateur qui bloque la mesure n'est pas compté.
+      </p>
+    </>
+  );
+}
+
+function FormulaireCloudflare({
+  slug,
+  actuel,
+  onRelie,
+  onAnnuler,
+}: {
+  slug: string;
+  actuel: EtatSiteWeb['cloudflare'];
+  onRelie: () => void;
+  onAnnuler: () => void;
+}) {
+  const [hote, setHote] = useState(actuel?.hote ?? '');
+  const [compte, setCompte] = useState(actuel?.compte ?? '');
+  const [cle, setCle] = useState('');
+  const [envoi, setEnvoi] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const relier = () => {
+    setEnvoi(true);
+    setError(null);
+    // An address copied from the browser comes with its protocol and a trailing slash.
+    const adresse = hote
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '');
+    relierCloudflare(slug, { hote: adresse, compte: compte.trim(), cle: cle.trim() }).then(
+      onRelie,
+      (e: unknown) => {
+        setError(e instanceof Error ? e.message : String(e));
+        setEnvoi(false);
+      },
+    );
+  };
+  return (
+    <form
+      className="panel"
+      onSubmit={(e) => {
+        e.preventDefault();
+        relier();
+      }}
+    >
+      <div className="panel-h">
+        <div>
+          <h2>Compter les visites avec Cloudflare</h2>
+          <div className="small muted">
+            Sans cookie ni compte Google. L'OS lit les chiffres, il ne modifie rien.
+          </div>
+        </div>
+      </div>
+      <div className="panel-b stack">
+        <label className="field">
+          <span>Adresse du site</span>
+          <input
+            className="input"
+            value={hote}
+            placeholder="www.exemple.fr"
+            required
+            onChange={(e) => setHote(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Identifiant du compte Cloudflare</span>
+          <input
+            className="input"
+            value={compte}
+            placeholder="32 lettres et chiffres"
+            autoComplete="off"
+            required
+            onChange={(e) => setCompte(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Clé de lecture</span>
+          <input
+            className="input"
+            type="password"
+            value={cle}
+            autoComplete="off"
+            required
+            onChange={(e) => setCle(e.target.value)}
+          />
+        </label>
+        <p className="small muted">
+          Créez la clé chez Cloudflare avec le seul droit « Account Analytics : Read ». Elle reste
+          sur le serveur de l'OS et ne s'affiche plus ensuite.
+        </p>
+        {error && (
+          <div className="alert amber" role="alert">
+            <Icon name="info" />
+            <div>{error}</div>
+          </div>
+        )}
+        <div className="sw-actions">
+          <button className="btn primary" type="submit" disabled={envoi}>
+            {envoi ? 'Vérification…' : 'Vérifier et relier'}
+          </button>
+          <button className="btn ghost" type="button" onClick={onAnnuler}>
+            Annuler
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+const BoutonCloudflare = ({ onClick }: { onClick: () => void }) => (
+  <button className="btn ghost sm" onClick={onClick}>
+    Compter sans Google, avec Cloudflare
+  </button>
+);
 
 function Rapport({
   r,
@@ -189,8 +490,6 @@ function Rapport({
   onChanger: () => void;
 }) {
   const { actuel: a, precedent: p } = r;
-  const taux = (d: number, v: number) => (v ? d / v : 0);
-  const maxMois = Math.max(1, ...r.mois.map((m) => m.visiteurs));
   const totalCanaux = r.canaux.reduce((s, c) => s + c.sessions, 0) || 1;
   const maxCanal = Math.max(1, ...r.canaux.map((c) => c.sessions));
   return (
@@ -199,9 +498,7 @@ function Rapport({
       <div className="sw-entete">
         <div className="small muted">
           Du {jour(r.periode.du)} au {jour(r.periode.au)}, comparé aux 28 jours précédents (
-          {jour(r.precedente.du)} – {jour(r.precedente.au)}). Mis à jour à{' '}
-          {new Date(r.genereLe).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
-          .
+          {jour(r.precedente.du)} – {jour(r.precedente.au)}). Mis à jour à {heure(r.genereLe)}.
         </div>
         <div className="sw-actions">
           <button className="btn sm ghost" onClick={onChanger}>
@@ -269,35 +566,14 @@ function Rapport({
             </div>
           </div>
         </div>
-        <div className="panel-b">
-          {r.mois.length === 0 ? (
-            <div className="empty">Pas encore de visite enregistrée.</div>
-          ) : (
-            <div className="sw-cols" role="list" aria-label="Visiteurs par mois">
-              {r.mois.map((m, k) => {
-                const enCours = k === r.mois.length - 1;
-                const titre = `${libelleMois(m.mois)} ${m.mois.slice(0, 4)} : ${entier(m.visiteurs)} visiteurs, ${entier(m.sessions)} visites${enCours ? ' (mois en cours)' : ''}`;
-                return (
-                  <div
-                    key={m.mois}
-                    className="sw-col"
-                    role="listitem"
-                    title={titre}
-                    aria-label={titre}
-                  >
-                    <span className="sw-col-v num">{entier(m.visiteurs)}</span>
-                    <div
-                      className={`sw-col-bar${enCours ? ' partiel' : ''}`}
-                      style={{ height: `${Math.max(2, (m.visiteurs / maxMois) * 100)}%` }}
-                    />
-                    <span className="sw-col-l">{libelleMois(m.mois)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <p className="small muted">Le dernier mois, hachuré, est en cours.</p>
-        </div>
+        <BarresMois
+          libelle="Visiteurs par mois"
+          mois={r.mois.map((m) => ({
+            mois: m.mois,
+            valeur: m.visiteurs,
+            detail: `${entier(m.visiteurs)} visiteurs, ${entier(m.sessions)} visites`,
+          }))}
+        />
       </div>
 
       <div className="grid g2" style={{ marginTop: 18 }}>
@@ -392,10 +668,12 @@ function Choix({
   slug,
   onChoisi,
   onConnecter,
+  onCloudflare,
 }: {
   slug: string;
   onChoisi: () => void;
   onConnecter: () => void;
+  onCloudflare: () => void;
 }) {
   const [liste, setListe] = useState<ProprieteAnalytics[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -414,7 +692,8 @@ function Choix({
         <div>
           <button className="btn sm" onClick={onConnecter}>
             Reconnecter le compte Google
-          </button>
+          </button>{' '}
+          <BoutonCloudflare onClick={onCloudflare} />
         </div>
       </div>
     );
@@ -452,7 +731,8 @@ function Choix({
         <div>
           <button className="btn ghost sm" onClick={onConnecter}>
             Utiliser un autre compte Google
-          </button>
+          </button>{' '}
+          <BoutonCloudflare onClick={onCloudflare} />
         </div>
       </div>
     </div>
@@ -461,8 +741,9 @@ function Choix({
 
 export function SiteWeb({ slug }: { slug: string }) {
   const [etat, setEtat] = useState<EtatSiteWeb | null>(null);
-  const [rapport, setRapport] = useState<RapportSite | null>(null);
+  const [rapport, setRapport] = useState<RapportSite | RapportVisites | null>(null);
   const [changer, setChanger] = useState(false);
+  const [formulaire, setFormulaire] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const err = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
 
@@ -471,7 +752,8 @@ export function SiteWeb({ slug }: { slug: string }) {
       setError(null);
       fetchSiteWeb(slug).then((e) => {
         setEtat(e);
-        if (e.connecte && e.propriete) fetchRapportSite(slug, frais).then(setRapport, err);
+        if (e.cloudflare || (e.connecte && e.propriete))
+          fetchRapportSite(slug, frais).then(setRapport, err);
       }, err);
     },
     [slug],
@@ -490,19 +772,37 @@ export function SiteWeb({ slug }: { slug: string }) {
       </div>
     );
 
-  if (!etat.googleClientDisponible) {
+  if (formulaire) {
+    return (
+      <FormulaireCloudflare
+        slug={slug}
+        actuel={etat.cloudflare}
+        onAnnuler={() => setFormulaire(false)}
+        onRelie={() => {
+          setFormulaire(false);
+          setChanger(false);
+          setRapport(null);
+          charger();
+        }}
+      />
+    );
+  }
+  const ouvrirFormulaire = () => setFormulaire(true);
+
+  if (!etat.cloudflare && !etat.googleClientDisponible) {
     return (
       <div className="alert amber">
         <Icon name="lock" />
         <div>
           Le code secret Google de l'OS n'est pas encore enregistré :{' '}
-          <a href={`#/${slug}/parametres`}>Paramètres &gt; Connexions</a>.
+          <a href={`#/${slug}/parametres`}>Paramètres &gt; Connexions</a>.{' '}
+          <BoutonCloudflare onClick={ouvrirFormulaire} />
         </div>
       </div>
     );
   }
 
-  if (!etat.connecte) {
+  if (!etat.cloudflare && !etat.connecte) {
     return (
       <div className="panel">
         <div className="panel-h">
@@ -527,18 +827,20 @@ export function SiteWeb({ slug }: { slug: string }) {
           <div>
             <button className="btn primary" onClick={() => void connecter()}>
               Connecter le compte Google Analytics
-            </button>
+            </button>{' '}
+            <BoutonCloudflare onClick={ouvrirFormulaire} />
           </div>
         </div>
       </div>
     );
   }
 
-  if (!etat.propriete || changer) {
+  if (!etat.cloudflare && (!etat.propriete || changer)) {
     return (
       <Choix
         slug={slug}
         onConnecter={() => void connecter()}
+        onCloudflare={ouvrirFormulaire}
         onChoisi={() => {
           setChanger(false);
           setRapport(null);
@@ -559,14 +861,23 @@ export function SiteWeb({ slug }: { slug: string }) {
           <button className="btn sm" onClick={() => charger(true)}>
             Réessayer
           </button>{' '}
-          <button className="btn sm ghost" onClick={() => void connecter()}>
-            Reconnecter le compte Google
-          </button>
+          {etat.cloudflare ? (
+            <button className="btn sm ghost" onClick={ouvrirFormulaire}>
+              Modifier la connexion
+            </button>
+          ) : (
+            <button className="btn sm ghost" onClick={() => void connecter()}>
+              Reconnecter le compte Google
+            </button>
+          )}
         </div>
       </div>
     );
   }
-  if (!rapport) return <div className="empty">Lecture de Google Analytics…</div>;
+  if (!rapport) return <div className="empty">Lecture de l'audience…</div>;
+  if ('source' in rapport) {
+    return <Visites r={rapport} onFrais={() => charger(true)} onModifier={ouvrirFormulaire} />;
+  }
   return (
     <Rapport
       r={rapport}

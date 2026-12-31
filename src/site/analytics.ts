@@ -7,9 +7,18 @@ import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
 import { instances, type Instance } from '../instances/schema.js';
 import { logEvent } from '../journal/service.js';
-import { loadInstanceSecrets } from '../secrets.js';
+import { loadInstanceSecrets, writeInstanceSecret } from '../secrets.js';
+import {
+  CLE_CLOUDFLARE,
+  lireVisites,
+  messageCloudflare,
+  premierJourLisible,
+  type AccesCloudflare,
+  type RapportVisites,
+} from './cloudflare.js';
 
-// Site web screen: the website's audience read from Google Analytics 4, read-only, on demand.
+// Site web screen: the website's audience read from Google Analytics 4 or Cloudflare, read-only, on
+// demand.
 // A brick of its own (module site-web): SIMATIS's instance first, a client's later.
 
 export const MODULE_SITE_WEB = 'site-web';
@@ -284,7 +293,7 @@ export type SiteWebDeps = { secretsDir: string; fetch?: FetchLike; now?: () => D
 export function siteWebService(deps: SiteWebDeps) {
   const doFetch: FetchLike = deps.fetch ?? ((url, init) => fetch(url, init));
   const now = deps.now ?? (() => new Date());
-  const cache = new Map<string, { at: number; rapport: RapportSite }>();
+  const cache = new Map<string, { at: number; rapport: RapportSite | RapportVisites }>();
   const cacheTempsReel = new Map<string, { at: number; donnees: TempsReel }>();
 
   async function secretsOf(instance: Instance) {
@@ -323,14 +332,34 @@ export function siteWebService(deps: SiteWebDeps) {
     };
   }
 
-  // Calls Google, turning its refusals into SiteWebIndisponible with a readable message.
-  async function lisible<T>(f: () => Promise<T>): Promise<T> {
+  // Calls the audience service, turning its refusals into SiteWebIndisponible with a readable
+  // message.
+  async function lisible<T>(f: () => Promise<T>, message = messageLisible): Promise<T> {
     try {
       return await f();
     } catch (error) {
       if (error instanceof SiteWebIndisponible) throw error;
-      throw new SiteWebIndisponible(messageLisible(error));
+      throw new SiteWebIndisponible(message(error));
     }
+  }
+
+  async function rapportGoogle(
+    instance: Instance,
+    propriete: string,
+    p: ReturnType<typeof periodes>,
+    demandes: RapportSite['demandes'],
+    t: Date,
+  ): Promise<RapportSite> {
+    const reports = await lisible(async () => {
+      const request = await client(instance);
+      const res = await request<{ reports?: unknown[] }>(
+        'POST',
+        `${DATA}/properties/${encodeURIComponent(propriete)}:batchRunReports`,
+        { requests: requetes(p) },
+      );
+      return z.array(rapportSchema).parse(res.reports ?? []);
+    });
+    return assembler(reports, p, demandes, t);
   }
 
   return {
@@ -340,7 +369,27 @@ export function siteWebService(deps: SiteWebDeps) {
         googleClientDisponible: !!(s.GOOGLE_CLIENT_ID && s.GOOGLE_CLIENT_SECRET),
         connecte: !!s.GOOGLE_ANALYTICS_REFRESH_TOKEN,
         propriete: instance.config.siteWeb ?? null,
+        cloudflare: (s[CLE_CLOUDFLARE] && instance.config.siteWebCloudflare) || null,
       };
+    },
+
+    // Counts with Cloudflare from now on. Nothing is kept unless Cloudflare accepts the key.
+    async relierCloudflare(db: Database, instance: Instance, acces: AccesCloudflare) {
+      await lisible(() => premierJourLisible(acces, doFetch, now()), messageCloudflare);
+      await writeInstanceSecret(deps.secretsDir, instance.slug, CLE_CLOUDFLARE, acces.cle);
+      const siteWebCloudflare = { compte: acces.compte, hote: acces.hote };
+      await withInstance(db, instance.id, async (tx) => {
+        await tx
+          .update(instances)
+          .set({ config: { ...instance.config, siteWebCloudflare }, updatedAt: new Date() })
+          .where(eq(instances.id, instance.id));
+        await logEvent(tx, {
+          acteur: 'pilote',
+          action: `Site web : audience comptée par Cloudflare (${acces.hote})`,
+        });
+      });
+      for (const key of cache.keys()) if (key.startsWith(`${instance.slug}:`)) cache.delete(key);
+      return siteWebCloudflare;
     },
 
     // GA4 properties the connected account can read, to pick the website's one.
@@ -417,30 +466,38 @@ export function siteWebService(deps: SiteWebDeps) {
       return donnees;
     },
 
-    // Kept an hour: the figures are daily, and Google limits the number of requests.
-    async rapport(db: Database, instance: Instance, frais = false): Promise<RapportSite> {
+    // Kept an hour: the figures are daily, and both services limit the number of requests.
+    async rapport(
+      db: Database,
+      instance: Instance,
+      frais = false,
+    ): Promise<RapportSite | RapportVisites> {
+      const cloudflare = instance.config.siteWebCloudflare;
       const propriete = instance.config.siteWeb?.proprieteId;
-      if (!propriete) throw new SiteWebIndisponible('Aucune propriété Google Analytics choisie.');
-      const key = `${instance.slug}:${propriete}`;
+      if (!cloudflare && !propriete) {
+        throw new SiteWebIndisponible('Aucune propriété Google Analytics choisie.');
+      }
+      const key = `${instance.slug}:${cloudflare ? `cloudflare:${cloudflare.hote}` : propriete}`;
       const t = now();
       const hit = cache.get(key);
       if (hit && !frais && t.getTime() - hit.at < CACHE_MS) return hit.rapport;
 
       const p = periodes(t);
-      const reports = await lisible(async () => {
-        const request = await client(instance);
-        const res = await request<{ reports?: unknown[] }>(
-          'POST',
-          `${DATA}/properties/${encodeURIComponent(propriete)}:batchRunReports`,
-          { requests: requetes(p) },
-        );
-        return z.array(rapportSchema).parse(res.reports ?? []);
-      });
       const demandes = {
         actuel: await demandesSite(db, instance, p.periode),
         precedent: await demandesSite(db, instance, p.precedente),
       };
-      const rapport = assembler(reports, p, demandes, t);
+      let rapport: RapportSite | RapportVisites;
+      if (cloudflare) {
+        const cle = (await secretsOf(instance))[CLE_CLOUDFLARE];
+        if (!cle) throw new SiteWebIndisponible('Clé Cloudflare absente : reliez-la de nouveau.');
+        rapport = await lisible(
+          () => lireVisites({ ...cloudflare, cle }, p, demandes, doFetch, t),
+          messageCloudflare,
+        );
+      } else {
+        rapport = await rapportGoogle(instance, propriete!, p, demandes, t);
+      }
       cache.set(key, { at: t.getTime(), rapport });
       return rapport;
     },
