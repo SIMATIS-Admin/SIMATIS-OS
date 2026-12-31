@@ -37,6 +37,18 @@ const decode = (texte: string) =>
     .toString('utf8')
     .replace(/\r\n/g, '\n');
 
+// L'emboîtement du mail, tel qu'une messagerie le lit : une partie par ligne, décalée sous la sienne.
+const parties = (texte: string, retrait = ''): string[] => {
+  const coupe = texte.indexOf('\r\n\r\n');
+  const tete = texte.slice(0, coupe).replace(/\r\n[ \t]+/g, ' ');
+  const type = /^Content-Type: ([^;\r]+)/im.exec(tete)?.[1] ?? '';
+  const limite = /boundary="?([^";\r]+)/i.exec(tete)?.[1];
+  const dedans = limite
+    ? texte.slice(coupe).split(`--${limite}--`)[0]!.split(`--${limite}\r\n`).slice(1)
+    : [];
+  return [retrait + type, ...dedans.flatMap((p) => parties(p, `${retrait}  `))];
+};
+
 describe('Texte d’un mail', () => {
   it.each([
     ['<p>Bonjour,</p><p>À jeudi.<br>Marc</p>', 'Bonjour,\n\nÀ jeudi.\nMarc'],
@@ -57,19 +69,64 @@ describe('Texte d’un mail', () => {
 });
 
 describe('Composition d’un mail', () => {
-  it('une invitation se lit comme telle dans toutes les messageries, et reste jointe', async () => {
+  const invitation = (methode: string) => ({
+    nom: 'invitation.ics',
+    type: `text/calendar; charset=utf-8; method=${methode}`,
+    contenu: Buffer.from(`BEGIN:VCALENDAR\r\nMETHOD:${methode}\r\nEND:VCALENDAR\r\n`),
+  });
+  const plan = { nom: 'plan.pdf', type: 'application/pdf', contenu: PNG };
+  const signature = { typeMime: 'image/png', contenu: PNG, largeur: 420, lien: null, alt: 'S' };
+
+  it('une invitation se lit comme telle dans toutes les messageries', async () => {
+    const texte = await brut({ pieces: [{ ...invitation('CANCEL'), nom: 'réponse.ics' }] });
+    expect(parties(texte)).toEqual([
+      'multipart/alternative',
+      '  text/plain',
+      '  text/html',
+      '  text/calendar',
+    ]);
+    const [, agenda = ''] = texte.replace(/\r\n[ \t]+/g, ' ').split('Content-Type: text/calendar');
+    expect(agenda).toMatch(/^[^\r]*method=CANCEL[^\r]*name\*0\*=utf-8''r%C3%A9ponse\.ics/);
+    expect(agenda).not.toContain('Content-Disposition');
+  });
+
+  it('une invitation signée garde sa page à côté de l’agenda, sinon Mail d’Apple reste vide', async () => {
+    const images = [{ cid: 'logo@x', type: 'image/png', contenu: PNG }];
+    const texte = await brut({ signature, images, pieces: [invitation('REQUEST')] });
+    expect(parties(texte)).toEqual([
+      'multipart/related',
+      '  multipart/alternative',
+      '    text/plain',
+      '    text/html',
+      '    text/calendar',
+      '  image/png',
+      '  image/png',
+    ]);
+    const tete = enTetes(texte);
+    expect(tete).toContain('Subject: =?UTF-8?Q?=C3=89tude_du_site?=');
+    expect(tete.join('\n')).toMatch(/multipart\/related; type="?multipart\/alternative"?/);
+    expect(decode(texte)).toContain('src="cid:signature-abc@exemple.example"');
+  });
+
+  it('les autres pièces d’une invitation signée restent jointes', async () => {
+    expect(parties(await brut({ signature, pieces: [invitation('REQUEST'), plan] }))).toEqual([
+      'multipart/mixed',
+      '  multipart/related',
+      '    multipart/alternative',
+      '      text/plain',
+      '      text/html',
+      '      text/calendar',
+      '    image/png',
+      '  application/pdf',
+    ]);
+  });
+
+  it('un fichier d’agenda ajouté à la main reste une pièce jointe, sous son nom', async () => {
     const texte = await brut({
-      pieces: [
-        {
-          nom: 'invitation.ics',
-          type: 'text/calendar; charset=utf-8; method=CANCEL',
-          contenu: Buffer.from('BEGIN:VCALENDAR\r\nMETHOD:CANCEL\r\nEND:VCALENDAR\r\n'),
-        },
-      ],
+      pieces: [{ nom: 'vacances.ics', type: 'text/calendar', contenu: PNG }],
     });
-    const [avant, apres] = texte.split(/Content-Type: text\/calendar[^\r]*method=CANCEL/i);
-    expect(avant).toContain('multipart/alternative');
-    expect(apres).toContain('filename=invitation.ics');
+    expect(parties(texte)[0]).toBe('multipart/mixed');
+    expect(texte).toContain('filename=vacances.ics');
   });
 
   it('porte ses en-têtes, une version texte et une version HTML', async () => {
