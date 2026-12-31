@@ -184,7 +184,7 @@ describe('Mails', () => {
   });
 
   describe('colonne', () => {
-    it('range les libellés reliés à une entreprise sous « Clients », le reste sous « Autres »', async () => {
+    it('range chaque libellé dans sa section', async () => {
       vi.mocked(fetchColonneMails).mockResolvedValue(
         colonneMails({
           nonLus: 3,

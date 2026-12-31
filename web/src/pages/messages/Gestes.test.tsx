@@ -495,10 +495,13 @@ describe('Classer depuis la liste', () => {
   it('règle libellés et filtres depuis la colonne', async () => {
     await monter();
     const colonne = within(screen.getByRole('navigation', { name: 'Dossiers et libellés' }));
-    fireEvent.click(colonne.getByRole('button', { name: 'Nouveau libellé' }));
+    fireEvent.click(colonne.getByRole('button', { name: 'Régler la section Clients' }));
+    fireEvent.click(colonne.getByRole('button', { name: 'Nouveau libellé ici' }));
     const fenetre = () => screen.findByRole('dialog', { name: 'Libellés et filtres' });
     const nom = within(await fenetre()).getByLabelText('Nom');
     await waitFor(() => expect(document.activeElement).toBe(nom));
+    const section = within(await fenetre()).getByLabelText<HTMLSelectElement>('Section');
+    expect(section.value).toBe('clients');
     fireEvent.click(within(await fenetre()).getByRole('button', { name: 'Terminé' }));
     fireEvent.click(colonne.getByRole('button', { name: 'Libellés et filtres' }));
     expect(within(await fenetre()).queryByLabelText('Nom')).toBeNull();
@@ -529,7 +532,9 @@ describe('Classer depuis la liste', () => {
       boiteCopiee({ classement: { possible: false, raison: null, enAttente: 0 } }),
     );
     await monter();
-    expect(screen.queryByRole('button', { name: 'Nouveau libellé' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Régler la section Autres' }));
+    expect(screen.getByRole('button', { name: 'Renommer' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Nouveau libellé ici' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Libellés et filtres' })).toBeNull();
   });
 

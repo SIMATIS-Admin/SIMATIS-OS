@@ -7,6 +7,7 @@ import {
   mailConversations,
   mailDossiers,
   mailLibelles,
+  mailSections,
   mailMessageLibelles,
   mailMessages,
   mailPieces,
@@ -422,6 +423,15 @@ async function adopterDossiers(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<
   return gardes;
 }
 
+// Où l'OS range de lui-même un libellé relié à un client. null : le pilote a supprimé cette section.
+export async function sectionDesClients(tx: Tx): Promise<string | null> {
+  const [s] = await tx
+    .select({ id: mailSections.id })
+    .from(mailSections)
+    .where(and(eq(mailSections.instanceId, currentInstance), eq(mailSections.role, 'clients')));
+  return s?.id ?? null;
+}
+
 // Les libellés tels qu'ils sont chez Gmail : ceux qu'il n'a plus disparaissent. Chez Infomaniak, où un
 // dossier n'est qu'un reflet du libellé, l'OS garde les siens. Le lien à une entreprise reste toujours.
 export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Promise<void> {
@@ -452,16 +462,21 @@ export async function rangerLibelles(tx: Tx, boite: Boite, lus: LibelleLu[]): Pr
   const entrepriseDe = lus.every((l) => connus.has(l.cle))
     ? () => null
     : await entreprisesParNom(tx);
+  const clients = await sectionDesClients(tx);
   const ajout = tx.insert(mailLibelles).values(
-    lus.map((l) => ({
-      instanceId: currentInstance,
-      boiteId: boite.id,
-      cle: l.cle,
-      nom: propre(l.nom, 300),
-      fond: l.fond,
-      encre: l.encre,
-      entrepriseId: connus.has(l.cle) ? null : entrepriseDe(l.nom),
-    })),
+    lus.map((l) => {
+      const entrepriseId = connus.has(l.cle) ? null : entrepriseDe(l.nom);
+      return {
+        instanceId: currentInstance,
+        boiteId: boite.id,
+        cle: l.cle,
+        nom: propre(l.nom, 300),
+        fond: l.fond,
+        encre: l.encre,
+        entrepriseId,
+        sectionId: entrepriseId && clients,
+      };
+    }),
   );
   await (aGarder
     ? ajout.onConflictDoNothing()
