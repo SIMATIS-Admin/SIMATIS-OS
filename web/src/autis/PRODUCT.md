@@ -12,7 +12,7 @@ Utilisateur individuel sur iPhone et Mac, connecté à son réseau privé Tailsc
 
 ## Product Purpose
 
-Dicter, relire et conserver des notes, puis les envoyer volontairement dans l’Inbox du second cerveau.
+Dicter, relire et conserver des notes, puis les envoyer volontairement dans l’Inbox du second cerveau. Interroger ce second cerveau à voix haute et entendre sa réponse.
 
 ## Operating Context
 
@@ -30,9 +30,17 @@ Nom Autis, identité existante et ergonomie épurée inspirée de Wispr Flow, d�
 
 Identité dans `apps/visio-mac/Resources/Autis/`. Toutes les notes de démonstration sont fictives. Les résultats d’essais réels sur iPhone restent à recueillir.
 
+## Rubriques
+
+- **Enregistrements**, l’arrivée : enregistrer, et retrouver tout ce qui a un son, visios comprises, quel que soit le dossier.
+- **Le scribe** : une conversation mains libres avec le second cerveau, écrite et dite. Écoute et voix par Mistral, réponse par Claude, aucun son conservé. L’échange ne se garde que sur demande, comme une note ordinaire.
+- **Classeur** : les dossiers, « À trier », le tri à la suite et les archives, pour les enregistrements comme pour les notes gardées du scribe.
+
+Au téléphone, les rubriques sont en bas de l’écran et laissent la place à la note ouverte. Sur Mac, elles sont en tête de la colonne des dossiers.
+
 ## Interface commune
 
-Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste du carnet occupe la zone principale et s’ouvre sur le dossier d’accueil. Renommer, ranger et archiver se font depuis la liste, avec annulation du rangement et de l’archivage. L’éditeur partage ses commandes avec le téléphone. Le dock d’enregistrement réserve sa place dans la fenêtre. Une note ouverte se lit en pleine page : titre, synthèse, puis texte entier, sans cadre défilant ; ranger, copier et envoyer restent collés en haut pendant la lecture. L’état de la version envoyée s’affiche sous l’action d’envoi.
+Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste occupe la zone principale. Renommer, ranger et archiver se font depuis la liste, avec annulation du rangement et de l’archivage. L’éditeur partage ses commandes avec le téléphone. Le dock d’enregistrement réserve sa place dans la fenêtre. Une note ouverte se lit en pleine page : titre, synthèse, puis texte entier, sans cadre défilant ; ranger, copier et envoyer restent collés en haut pendant la lecture. L’état de la version envoyée s’affiche sous l’action d’envoi.
 
 ## Product Principles
 

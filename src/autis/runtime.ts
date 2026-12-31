@@ -1,5 +1,5 @@
 import type { ReglagesRelecture } from '../transcription/reglages.js';
-import { amorceDepuisGlossaire } from '../runner/transcription.js';
+import { amorceDepuisGlossaire, termesDuGlossaire } from '../runner/transcription.js';
 import { lireVocabulaire, type Relire } from '../transcription/relecture.js';
 import type { Database } from '../db.js';
 import { importerVisios } from './visios.js';
@@ -13,6 +13,13 @@ import { ExportCerveauAutis } from './cerveau.js';
 import { registerAutisRoutes } from './routes.js';
 import { TravailleurAutis } from './worker.js';
 import { assemblerEcoute } from './ecoute.js';
+import { RechercheScribe } from './scribe/recherche.js';
+import { ReglagesScribe } from './scribe/reglages.js';
+import { registerScribeRoutes } from './scribe/routes.js';
+
+const MISE_A_JOUR_CERVEAU_MS = 10 * 60_000;
+// Mistral lit au plus cent termes de vocabulaire.
+const TERMES_MAX = 100;
 
 export async function registerAutis(
   app: FastifyInstance,
@@ -63,6 +70,25 @@ export async function registerAutis(
     reglages,
     db && env.AUTIS_VISIOS_INSTANCE ? creerLienOS(db, env.AUTIS_VISIOS_INSTANCE) : null,
   );
+  const recherche = new RechercheScribe(env.AUTIS_CERVEAU_DIR);
+  registerScribeRoutes(app, {
+    reglages: new ReglagesScribe(env, reglages),
+    recherche,
+    vocabulaire: async () =>
+      termesDuGlossaire(await lireVocabulaire(env.AUTIS_CERVEAU_DIR)).slice(0, TERMES_MAX),
+    modele: env.AUTIS_SCRIBE_MODEL || 'claude-sonnet-5-6',
+    cerveau: !!env.AUTIS_CERVEAU_DIR,
+  });
+  // Le clone n’avance sinon qu’à l’envoi d’une note : le scribe répondrait sur des fiches périmées.
+  const rafraichirCerveau = async () => {
+    await exporteur
+      ?.actualiser()
+      .catch(() => app.log.warn('Scribe : le second cerveau n’a pas pu être mis à jour.'));
+    // Relire les fiches maintenant évite de le faire pendant la première question.
+    await recherche
+      .preparer()
+      .catch(() => app.log.warn('Scribe : le second cerveau n’a pas pu être lu.'));
+  };
   const travailleur = new TravailleurAutis(
     notes,
     transcription && outils
@@ -90,6 +116,7 @@ export async function registerAutis(
   );
   await travailleur.reprendre();
   let minuteur: ReturnType<typeof setInterval> | undefined;
+  let minuteurCerveau: ReturnType<typeof setInterval> | undefined;
   app.addHook('onListen', () => {
     let prochainImport = 0;
     let importActif = false;
@@ -115,10 +142,14 @@ export async function registerAutis(
     minuteur = setInterval(passer, 2000);
     minuteur.unref();
     passer();
+    minuteurCerveau = setInterval(() => void rafraichirCerveau(), MISE_A_JOUR_CERVEAU_MS);
+    minuteurCerveau.unref();
+    void rafraichirCerveau();
     return Promise.resolve();
   });
   app.addHook('onClose', () => {
     clearInterval(minuteur);
+    clearInterval(minuteurCerveau);
     return Promise.resolve();
   });
 }

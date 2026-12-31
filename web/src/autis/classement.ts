@@ -35,10 +35,22 @@ export function chrono(secondes: number) {
 }
 export const dureeNote = (n: Brouillon) => n.ecoute?.secondes ?? n.sourceVisio?.secondes;
 
-/** Ce qui situe une note sous son nom : une visio se signale, le reste se reconnaît à sa durée. */
+/** Ce qui a un son, ou va en avoir un ; le reste est une note écrite, ou gardée du scribe. */
+export const estEnregistrement = (n: Brouillon) =>
+  !!n.morceaux.length ||
+  !!n.capture ||
+  !!n.sourceVisio ||
+  n.nature === 'session' ||
+  n.nature === 'reunion';
+
+/** Ce qui situe une note sous son nom : une visio ou un écrit se signale, le reste se reconnaît à sa durée. */
 export function contexteNote(n: Brouillon) {
   const duree = dureeNote(n);
-  return [n.sourceVisio && 'Visio', quand(n.creeLe), duree && dureeLisible(duree)]
+  return [
+    n.sourceVisio ? 'Visio' : !estEnregistrement(n) && 'Note',
+    quand(n.creeLe),
+    duree && dureeLisible(duree),
+  ]
     .filter(Boolean)
     .join(' · ');
 }

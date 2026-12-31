@@ -23,7 +23,14 @@ const slug = (s: string) =>
     .slice(0, 50) || 'note';
 
 export class ExportCerveauAutis {
+  private suite: Promise<unknown> = Promise.resolve();
   constructor(readonly dossier: string) {}
+  // Un envoi et une mise à jour simultanés se disputeraient le même clone.
+  private enFile<T>(action: () => Promise<T>): Promise<T> {
+    const suivante = this.suite.catch(() => undefined).then(action);
+    this.suite = suivante;
+    return suivante;
+  }
   private async git(...args: string[]) {
     return (
       await exec('git', ['-C', this.dossier, ...args], {
@@ -33,7 +40,16 @@ export class ExportCerveauAutis {
       })
     ).stdout.trimEnd();
   }
-  async envoyer(note: NoteAutis): Promise<string> {
+  /** Ramène les fiches des autres postes. Ne réécrit rien : un envoi à reprendre reste intact. */
+  actualiser(): Promise<void> {
+    return this.enFile(async () => {
+      await this.git('pull', '--ff-only', 'origin', 'main');
+    });
+  }
+  envoyer(note: NoteAutis): Promise<string> {
+    return this.enFile(() => this.deposer(note));
+  }
+  private async deposer(note: NoteAutis): Promise<string> {
     const envoi = note.envoi;
     if (!envoi) throw new Error('Envoi non demandé');
     const titre = envoi.titre.replace(/[\r\n]+/g, ' ');

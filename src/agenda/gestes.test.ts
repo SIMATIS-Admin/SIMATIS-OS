@@ -39,8 +39,9 @@ import { GesteImpossible, ModifieAilleurs, type SaisieEvenement } from './types.
 
 const MOI = 'moi@exemple.example';
 const H = 3_600_000;
-// Toujours à venir : un rendez-vous passé ne prévient personne.
-const DEBUT = new Date(Math.ceil(Date.now() / H) * H + 7 * 24 * H);
+// Toujours à venir : un rendez-vous passé ne prévient personne. À heure fixe : lancés le soir, les
+// tests qui décalent un rendez-vous de quelques heures le feraient sinon changer de jour.
+const DEBUT = new Date(Math.floor(Date.now() / (24 * H)) * 24 * H + (7 * 24 + 9) * H);
 const dans = (heures: number) => new Date(DEBUT.getTime() + heures * H);
 const saisie = (plus: Partial<SaisieEvenement> = {}): SaisieEvenement => ({
   titre: 'V - Acme x Marc - Point fictif',

@@ -67,7 +67,7 @@ export class ErreurAPI extends Error {
     super(message);
   }
 }
-export async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function demander(url: string, options: RequestInit = {}): Promise<Response> {
   const reponse = await fetch('/api/autis' + url, {
     ...options,
     signal: options.signal ?? AbortSignal.timeout(30_000),
@@ -77,8 +77,10 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
     const corps = (await reponse.json().catch(() => ({}))) as { error?: string };
     throw new ErreurAPI(corps.error || 'Le serveur n’a pas pu traiter la demande.', reponse.status);
   }
-  return reponse.json() as Promise<T>;
+  return reponse;
 }
+export const api = async <T>(url: string, options: RequestInit = {}): Promise<T> =>
+  (await demander(url, options)).json() as Promise<T>;
 export const json = (corps: unknown): RequestInit => ({
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },

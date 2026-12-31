@@ -17,7 +17,8 @@ export function RangementNotes({
   nouveau,
 }: {
   b: BibliothequeAutis;
-  lieu: Lieu;
+  /** Null quand le Classeur n’est pas la rubrique affichée. */
+  lieu: Lieu | null;
   choisir: (lieu: Lieu) => void;
   occupe: boolean;
   executer: (action: () => Promise<void>) => Promise<void>;

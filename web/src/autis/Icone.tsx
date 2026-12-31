@@ -21,7 +21,10 @@ export type IconeNom =
   | 'menu'
   | 'check'
   | 'contact'
-  | 'entreprise';
+  | 'entreprise'
+  | 'scribe'
+  | 'son'
+  | 'muet';
 export function Icone({ nom }: { nom: IconeNom }) {
   const traits: Record<IconeNom, ReactNode> = {
     micro: (
@@ -98,6 +101,21 @@ export function Icone({ nom }: { nom: IconeNom }) {
       <>
         <circle cx="12" cy="8" r="4" />
         <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
+      </>
+    ),
+    scribe: (
+      <>
+        <path d="M4 21c1-6 3-10 7-13s7-4 9-4c0 4-1 8-4 10-3 3-6 3-9 3M4 21c3-5 6-8 10-11" />
+      </>
+    ),
+    son: (
+      <>
+        <path d="M4 9v6h4l5 4V5L8 9ZM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" />
+      </>
+    ),
+    muet: (
+      <>
+        <path d="M4 9v6h4l5 4V5L8 9ZM17 10l4 4M21 10l-4 4" />
       </>
     ),
     entreprise: (

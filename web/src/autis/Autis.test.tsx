@@ -12,7 +12,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 function carnet() {
-  window.history.replaceState(null, '', '/?cadre=mac');
+  window.history.replaceState(null, '', '/?cadre=mac&rubrique=classeur');
   const stockage: Stockage = {
     notes: vi.fn().mockResolvedValue([]),
     sauver: vi.fn().mockResolvedValue(undefined),
@@ -74,7 +74,7 @@ it('annonce une correction à renvoyer et attend le clic explicite pour l’envo
     revision: 2,
     chemin: 'brain/inbox/essai.md',
   };
-  window.history.replaceState(null, '', `/?cadre=mac&note=${note.id}&cadre=mac`);
+  window.history.replaceState(null, '', `/?cadre=mac&rubrique=classeur&note=${note.id}&cadre=mac`);
   const vue = render(<Autis bibliotheque={b} />);
   await screen.findByText('Modifiée depuis le dernier envoi');
   expect(envoyer).not.toHaveBeenCalled();
@@ -87,7 +87,7 @@ it('annonce une correction à renvoyer et attend le clic explicite pour l’envo
 it('évite de proposer à nouveau l’envoi de la même version et explique une indisponibilité', async () => {
   const { b, note, envoyer } = carnet();
   note.envoi = { etat: 'envoye', empreinte: 'fictive', revision: note.revision };
-  window.history.replaceState(null, '', `/?cadre=mac&note=${note.id}`);
+  window.history.replaceState(null, '', `/?cadre=mac&rubrique=classeur&note=${note.id}`);
   render(<Autis bibliotheque={b} />);
   await screen.findByText('Envoyée au second cerveau');
   expect(
@@ -110,7 +110,7 @@ it('attend la relecture avant de copier ou envoyer et donne accès au texte brut
   const { b, note, envoyer } = carnet();
   note.relecture = { etat: 'en_cours', brut: 'Texte avant correction.' };
   b.serveur!.relecture = true;
-  window.history.replaceState(null, '', `/?cadre=mac&note=${note.id}`);
+  window.history.replaceState(null, '', `/?cadre=mac&rubrique=classeur&note=${note.id}`);
   const vue = render(<Autis bibliotheque={b} />);
   await screen.findByText('Relecture IA avec votre vocabulaire…');
   expect(screen.getByRole('button', { name: 'Copier' }).hasAttribute('disabled')).toBe(true);
@@ -136,7 +136,7 @@ it('montre la synthèse puis le texte entier, avec toutes les commandes au-dessu
     morceaux: [{ rang: 0, etat: 'pret', texte: '' }],
   });
   b.serveur!.relecture = true;
-  window.history.replaceState(null, '', `/?note=${note.id}`);
+  window.history.replaceState(null, '', `/?rubrique=classeur&note=${note.id}`);
   render(<Autis bibliotheque={b} />);
   const texte = await screen.findByRole('textbox', { name: 'Texte de la note' });
   const precede = (e: Element) =>
@@ -160,7 +160,7 @@ it('ne garde qu’un bouton tant que la synthèse n’existe pas, et rien pendan
   const { b, note } = carnet();
   Object.assign(note, { nature: 'session', synthese: undefined });
   b.serveur!.relecture = true;
-  window.history.replaceState(null, '', `/?note=${note.id}`);
+  window.history.replaceState(null, '', `/?rubrique=classeur&note=${note.id}`);
   const vue = render(<Autis bibliotheque={b} />);
   const synthese = await screen.findByRole('region', { name: 'Synthèse' });
   expect(synthese.textContent).toBe('Générer la synthèse');

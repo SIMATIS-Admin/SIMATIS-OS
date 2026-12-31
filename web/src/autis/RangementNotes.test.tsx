@@ -140,7 +140,7 @@ it('filtre par sous-dossier, cherche, trie les noms et glisse une ligne', async 
   const b = carnet();
   b.notes.set('autre', { ...b.notes.get(N)!, id: 'autre', titre: 'Autre idée', dossierId: B });
   b.notes.set('z', { ...b.notes.get(N)!, id: 'z', titre: 'Zèbre fictif', dossierId: B });
-  window.history.replaceState(null, '', '/?cadre=mac');
+  window.history.replaceState(null, '', '/?cadre=mac&rubrique=classeur');
   render(<Autis bibliotheque={b} />);
   await screen.findByRole('button', { name: /^À trier fictif/ });
   fireEvent.click(screen.getByRole('button', { name: 'Ouvrir Visios / Préparation' }));

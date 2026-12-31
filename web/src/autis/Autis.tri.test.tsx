@@ -14,7 +14,7 @@ const PROJETS = 'c7216363-b54c-48af-a312-144c96586684';
 
 /** Bibliothèque réelle devant un serveur simulé : l’écran, la file et l’annulation sont exercés ensemble. */
 function carnet(titres = ['Alpha fictif', 'Bravo fictif', 'Charlie fictif'], cadre = 'mac') {
-  window.history.replaceState(null, '', cadre ? `/?cadre=${cadre}` : '/');
+  window.history.replaceState(null, '', `/?rubrique=classeur${cadre ? `&cadre=${cadre}` : ''}`);
   const distantes = new Map<string, Note>(
     titres.map((titre, i) => [
       `n${i}`,
@@ -235,16 +235,20 @@ it('revient à tous les enregistrements si le dossier affiché disparaît', asyn
   vue.rerender(<Autis bibliotheque={b} />);
   await screen.findByRole('heading', { level: 1, name: 'Tous les enregistrements' });
 });
-it('garde au téléphone un seul bouton d’enregistrement, sous la liste, et les dossiers au-dessus', async () => {
+it('montre au téléphone les dossiers au-dessus de la liste, et laisse l’enregistrement à sa rubrique', async () => {
   const { b } = carnet(undefined, '');
   render(<Autis bibliotheque={b} />);
   await waitFor(() => expect(ouvrir('Alpha fictif')).toBeTruthy());
-  const bouton = screen.getByRole('button', { name: 'Enregistrer' });
-  const suit = (e: Element) =>
-    !!(e.compareDocumentPosition(bouton) & Node.DOCUMENT_POSITION_FOLLOWING);
-  expect(suit(ouvrir('Charlie fictif')!)).toBe(true);
+  const dossiers = screen.getByRole('navigation', { name: 'Dossiers d’enregistrements' });
+  expect(
+    dossiers.compareDocumentPosition(ouvrir('Alpha fictif')!) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Enregistrer' })).toBeNull();
   await clic('Ouvrir Tous');
   expect(screen.getAllByText(/· À trier$/)).toHaveLength(3);
+  await clic('Enregistrements');
+  expect(screen.getAllByRole('button', { name: 'Enregistrer' })).toHaveLength(1);
+  expect(screen.queryByRole('navigation', { name: 'Dossiers d’enregistrements' })).toBeNull();
 });
 
 const titreNote = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Titre de la note' });
