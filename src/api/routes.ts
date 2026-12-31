@@ -3139,6 +3139,17 @@ export function registerApi(
       siteWeb.choisirPropriete(db, i, proprieteSchema.parse(request.body)),
     ),
   );
+  const cloudflareSchema = z.object({
+    compte: z.string().regex(/^[0-9a-f]{32}$/),
+    hote: z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/),
+    cle: z.string().regex(/^[A-Za-z0-9_-]{20,200}$/),
+  });
+  app.put<SlugParams & { Body: unknown }>(
+    '/api/i/:slug/site-web/cloudflare',
+    surSiteWeb<SlugParams & { Body: unknown }>((i, request) =>
+      siteWeb.relierCloudflare(db, i, cloudflareSchema.parse(request.body)),
+    ),
+  );
   type RapportRoute = SlugParams & { Querystring: { frais?: string } };
   app.get<RapportRoute>(
     '/api/i/:slug/site-web/rapport',

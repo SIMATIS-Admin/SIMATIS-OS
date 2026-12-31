@@ -2121,11 +2121,13 @@ export const fetchRechercheMandats = (slug: string, q: string) =>
     inst(slug, `recherche?q=${encodeURIComponent(q)}&portee=mandats`),
   );
 
-// Site web (module site-web): the website's Google Analytics audience.
+// Site web (module site-web): the website's audience, read from Google Analytics or Cloudflare.
 export type EtatSiteWeb = {
   googleClientDisponible: boolean;
   connecte: boolean;
   propriete: { proprieteId: string; proprieteNom: string } | null;
+  // Set when Cloudflare counts instead of Google.
+  cloudflare: { compte: string; hote: string } | null;
 };
 export type ProprieteAnalytics = { id: string; nom: string; compte: string };
 export type IndicateursSite = {
@@ -2148,6 +2150,19 @@ export type RapportSite = {
   sources: { source: string; sessions: number }[];
   genereLe: string;
 };
+export type VisitesSite = { visites: number; pagesVues: number };
+export type RapportVisites = Pick<
+  RapportSite,
+  'periode' | 'precedente' | 'demandes' | 'genereLe'
+> & {
+  source: 'cloudflare';
+  hote: string;
+  actuel: VisitesSite;
+  precedent: VisitesSite | null;
+  mois: { mois: string; visites: number }[];
+  sources: { source: string; visites: number }[];
+  pages: { chemin: string; vues: number; visites: number }[];
+};
 export type TempsReelSite = {
   visiteurs: number;
   parMinute: number[];
@@ -2160,7 +2175,11 @@ export const fetchProprietes = (slug: string) =>
 export const choisirPropriete = (slug: string, id: string, nom: string) =>
   sendJson<EtatSiteWeb['propriete']>('PUT', inst(slug, 'site-web/propriete'), { id, nom });
 export const fetchRapportSite = (slug: string, frais = false) =>
-  getJson<RapportSite>(inst(slug, `site-web/rapport${frais ? '?frais=1' : ''}`));
+  getJson<RapportSite | RapportVisites>(inst(slug, `site-web/rapport${frais ? '?frais=1' : ''}`));
+export const relierCloudflare = (
+  slug: string,
+  acces: { hote: string; compte: string; cle: string },
+) => sendJson<EtatSiteWeb['cloudflare']>('PUT', inst(slug, 'site-web/cloudflare'), acces);
 export const fetchTempsReelSite = (slug: string) =>
   getJson<TempsReelSite>(inst(slug, 'site-web/temps-reel'));
 export const connecterAnalytics = (slug: string) =>

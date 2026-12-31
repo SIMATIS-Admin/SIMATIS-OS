@@ -285,6 +285,7 @@ describe('Site web screen', () => {
       googleClientDisponible: true,
       connecte: false,
       propriete: null,
+      cloudflare: null,
     });
     const sansCompte = await app.inject({ method: 'GET', url: '/api/i/simatis/site-web/rapport' });
     expect(sansCompte.statusCode).toBe(409);
