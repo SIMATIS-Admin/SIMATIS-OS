@@ -1,6 +1,7 @@
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { readBackupStatus } from './backup-status.js';
+import { readBackupStatus, readCopieFichiers } from './backup-status.js';
 
 export type HealthDeps = {
   pool: pg.Pool;
@@ -13,7 +14,7 @@ export function registerHealth(
   { pool, version, backupStatusFile }: HealthDeps,
 ): void {
   app.get('/health', async (_request, reply) => {
-    const [databaseOk, backup] = await Promise.all([
+    const [databaseOk, backup, copieFichiers] = await Promise.all([
       pool.query('select 1').then(
         () => true,
         (err: unknown) => {
@@ -22,12 +23,14 @@ export function registerHealth(
         },
       ),
       readBackupStatus(backupStatusFile),
+      readCopieFichiers(path.join(path.dirname(backupStatusFile), 'copie-kdrive.json')),
     ]);
     return reply.code(databaseOk ? 200 : 503).send({
       status: databaseOk ? 'ok' : 'degraded',
       version,
       database: databaseOk ? 'ok' : 'error',
       ...backup,
+      ...(copieFichiers && { copieFichiers }),
     });
   });
 }
