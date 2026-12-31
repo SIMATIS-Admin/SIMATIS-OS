@@ -19,12 +19,15 @@ export const PAGE_RDV = 'https://www.simatis.fr/rendez-vous';
 
 const MINUTE = 60_000;
 const instant = z.iso.datetime({ offset: true });
+// Postgres refuse le caractère nul et les demi-caractères : un seul bloquerait la demande à chaque
+// passage.
+export const sansControle = (s: string) => s.toWellFormed().replace(/(?![\t\n\r])\p{Cc}/gu, '');
 // Un nom part dans un titre et dans l'en-tête d'un mail : sur une seule ligne.
 const ligne = (max: number) =>
   z
     .string()
     .max(max)
-    .transform((s) => s.replace(/\s+/g, ' ').trim())
+    .transform((s) => sansControle(s).replace(/\s+/g, ' ').trim())
     .pipe(z.string().min(1));
 
 // Une réservation, telle que le site la garde. L'adresse n'est pas vérifiée ici : inutilisable, elle
@@ -35,9 +38,12 @@ export const demandeRdv = z.object({
   debut: instant,
   nom: ligne(120),
   entreprise: ligne(160),
-  email: z.string().trim().max(200),
-  telephone: z.string().max(40).nullish(),
-  message: z.string().max(4000).nullish(),
+  email: z
+    .string()
+    .max(200)
+    .transform((s) => sansControle(s).trim()),
+  telephone: z.string().max(40).transform(sansControle).nullish(),
+  message: z.string().max(4000).transform(sansControle).nullish(),
 });
 export type DemandeRdv = z.infer<typeof demandeRdv>;
 

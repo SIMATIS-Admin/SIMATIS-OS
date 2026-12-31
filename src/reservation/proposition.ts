@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { registerPropositionType } from '../propositions/registry.js';
 import { demandeRdv } from './demande.js';
+import { raisonDe } from './erreurs.js';
 import { A_CONFIRMER } from './heures.js';
 import { proposer, traiterDemande } from './traiter.js';
 
@@ -28,7 +29,7 @@ registerPropositionType({
     } catch (erreur) {
       // Le site a déjà effacé la demande, et une proposition ne se décide qu'une fois : sans une
       // nouvelle, elle serait perdue.
-      const raison = erreur instanceof Error ? erreur.message : String(erreur);
+      const raison = raisonDe(erreur);
       await proposer(tx, instance, deps, {
         ...d,
         titreRdv,

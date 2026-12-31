@@ -1,7 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { agendaAJour, connexionAgenda, type AccesAgenda } from '../agenda/acces.js';
-import { releverLocaux } from '../agenda/lien.js';
+import { connexionAgenda, type AccesAgenda } from '../agenda/acces.js';
 import { connexions } from '../connexions/schema.js';
 import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
@@ -15,12 +14,14 @@ import {
   dire,
   REGLES,
   resumeDe,
+  sansControle,
   titreDe,
   type DemandeRdv,
 } from './demande.js';
+import { raisonDe, SiteInjoignable } from './erreurs.js';
 import { heuresLibres } from './heures.js';
 import './proposition.js';
-import { empechement, traiterDemande, type Suite } from './traiter.js';
+import { empechement, relireAgendas, traiterDemande, type Suite } from './traiter.js';
 
 const MINUTE = 60_000;
 const PREVENIR_APRES = 30 * MINUTE;
@@ -44,9 +45,7 @@ export type ReservationDeps = AccesAgenda & {
   hote: string;
   http?: typeof fetch;
 };
-export type Bilan = Partial<Record<Suite | 'reportee' | 'illisible', number>>;
-
-export class SiteInjoignable extends Error {}
+export type Bilan = Partial<Record<Suite | 'reportee' | 'illisible' | 'non_signalee', number>>;
 
 const VIDE: EtatReservation = { publieLe: null, nombre: 0, empeche: null, erreur: null };
 
@@ -74,8 +73,6 @@ export async function reglerReservation(
     .where(and(eq(connexions.instanceId, currentInstance), eq(connexions.kind, 'agenda')));
 }
 
-const technique = (erreur: unknown) => (erreur instanceof Error ? erreur.message : String(erreur));
-
 function site({ url, token, http = fetch }: ReservationDeps) {
   const base = `${url.replace(/\/+$/, '')}/api/rendez-vous`;
   return async (methode: 'GET' | 'PUT' | 'POST', chemin: string, corps?: unknown) => {
@@ -88,19 +85,13 @@ function site({ url, token, http = fetch }: ReservationDeps) {
       ...(corps === undefined ? {} : { body: JSON.stringify(corps) }),
       signal: AbortSignal.timeout(20_000),
     }).catch((erreur: unknown) => {
-      throw new SiteInjoignable(`Le site ne répond pas (${technique(erreur)}).`);
+      throw new SiteInjoignable(
+        `Le site ne répond pas (${erreur instanceof Error ? erreur.message : String(erreur)}).`,
+      );
     });
     if (!r.ok) throw new SiteInjoignable(`Le site a refusé l’échange (${r.status}).`);
     return r.json();
   };
-}
-
-// Tout ce qui compte est relu juste avant de confirmer. Une panne ne fait pas échouer le passage : la
-// copie dit elle-même si elle est trop vieille.
-async function relire(db: Database, i: Instance, deps: ReservationDeps, maintenant: Date) {
-  const { telecharger } = deps;
-  await releverLocaux(db, i, { telecharger, maintenant, force: true });
-  await agendaAJour(db, i, deps, { maintenant, force: true, patience: PATIENCE });
 }
 
 async function reporter(
@@ -120,6 +111,37 @@ async function reporter(
       source: 'site',
       // Pas la clé d'une demande traitée : celle-ci attend toujours.
       sourceId: `rdv-attente:${d.id}`,
+      echeance: maintenant,
+    }),
+  );
+}
+
+// Le visiteur a vu « C'est noté » : Marc doit au moins savoir qui rappeler.
+async function signalerIllisible(db: Database, i: Instance, brute: unknown, maintenant: Date) {
+  const champs = (brute ?? {}) as Record<string, unknown>;
+  const lire = (cle: string, max = 200) => {
+    const v = champs[cle];
+    return typeof v === 'string' ? sansControle(v).trim().slice(0, max) : '';
+  };
+  const lignes = [
+    ['Contact', lire('nom')],
+    ['Entreprise', lire('entreprise')],
+    ['Email', lire('email')],
+    ['Téléphone', lire('telephone')],
+    ['Heure choisie', Number.isNaN(Date.parse(lire('debut'))) ? '' : dire(new Date(lire('debut')))],
+    ['Message', lire('message', 4000)],
+  ].filter(([, v]) => v);
+  await withInstance(db, i.id, (tx) =>
+    deposerSujet(tx, {
+      type: 'mail_a_repondre',
+      titre: `À rappeler : ${lire('entreprise') || lire('nom') || 'un visiteur'} voulait un rendez-vous`,
+      resume: [
+        'L’OS n’a pas su lire cette demande de la page de rendez-vous. Rien n’est dans votre agenda et aucun mail n’est parti.',
+        ...lignes.map(([nom, v]) => `${nom} : ${v}`),
+      ].join('\n'),
+      origine: 'site',
+      source: 'site',
+      sourceId: `rdv-illisible:${lire('id')}`,
       echeance: maintenant,
     }),
   );
@@ -145,14 +167,24 @@ export async function passerReservations(
     const bilan: Bilan = {};
     const compter = (suite: keyof Bilan) => (bilan[suite] = (bilan[suite] ?? 0) + 1);
     const finies: string[] = [];
-    if (demandes.length > 0) await relire(db, i, deps, maintenant);
+    if (demandes.length > 0) await relireAgendas(db, i, deps, { maintenant, patience: PATIENCE });
+    // Une entrée qui ne s'écrit pas ne doit retenir ni les autres demandes, ni les heures.
+    const signaler = (geste: Promise<void>) =>
+      geste.then(
+        () => true,
+        () => {
+          compter('non_signalee');
+          return false;
+        },
+      );
     for (const brute of demandes) {
       const lue = demandeRdv.safeParse(brute);
       if (!lue.success) {
-        // Gardée sur le site, elle reviendrait à chaque passage.
         compter('illisible');
         const id = (brute as { id?: unknown } | null)?.id;
-        if (typeof id === 'string') finies.push(id);
+        // Signalée, elle peut quitter le site ; sinon elle reviendrait à chaque passage.
+        if ((await signaler(signalerIllisible(db, i, brute, maintenant))) && typeof id === 'string')
+          finies.push(id);
         continue;
       }
       const d = lue.data;
@@ -164,7 +196,7 @@ export async function passerReservations(
         finies.push(d.id);
       } catch (erreur) {
         compter('reportee');
-        await reporter(db, i, d, technique(erreur), maintenant);
+        await signaler(reporter(db, i, d, raisonDe(erreur), maintenant));
       }
     }
 
@@ -191,7 +223,7 @@ export async function passerReservations(
     });
     return bilan;
   } catch (erreur) {
-    await noter({ ...avant.etat, erreur: technique(erreur) });
+    await noter({ ...avant.etat, erreur: raisonDe(erreur) });
     throw erreur;
   }
 }

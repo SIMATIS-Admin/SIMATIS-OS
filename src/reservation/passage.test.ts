@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
@@ -20,11 +20,11 @@ import { decaler, jourDe, ouvre } from '../pilotage/realisees.js';
 import { propositions } from '../propositions/schema.js';
 import { decide } from '../propositions/service.js';
 import { PAGE_RDV, type DemandeRdv } from './demande.js';
+import { SiteInjoignable } from './erreurs.js';
 import {
   lireReservation,
   passerReservations,
   reglerReservation,
-  SiteInjoignable,
   type ReservationDeps,
 } from './passage.js';
 import { registerReservationRoutes } from './routes.js';
@@ -473,6 +473,105 @@ describe('Page de rendez-vous du site', () => {
     expect((await relie('PUT', 'autre', { active: true })).code).toBe(400);
     expect((await relie('PUT', 'siege', { active: 'oui' })).code).toBe(400);
     expect((await relie('GET', 'inconnu')).code).toBe(404);
+  });
+
+  it('des caractères que la base refuse sont retirés : la demande passe, sûre ou suspecte', async () => {
+    const nom = 'Jeanne\u0000 Fictive';
+    s.etat.file = [
+      demande({ nom, message: 'Bonjour\u0000\nà bientôt \ud800' }),
+      demande({ nom, debut: a('11:00').toISOString(), email: 'x\u0000@yopmail.com' }),
+    ];
+    expect(await passer()).toEqual({ confirmee: 1, a_valider: 1 });
+    const [ev] = await evenements();
+    expect(ev!.description).toContain('Bonjour\nà bientôt');
+    const [p] = await tx((x) => x.select().from(propositions));
+    expect(p!.contenu).toMatchObject({ nom: 'Jeanne Fictive', email: 'x@yopmail.com' });
+  });
+
+  it('une demande illisible laisse une entrée avant de quitter le site', async () => {
+    s.etat.file = [demande({ telephone: '0'.repeat(60) })];
+    expect(await passer()).toEqual({ illisible: 1 });
+    expect(await entrees()).toMatchObject([
+      {
+        cle: 'rdv-illisible',
+        titre: 'À rappeler : Atelier Fictif voulait un rendez-vous',
+        resume: expect.stringMatching(/jeanne@atelier\.example[^]*à 10\s?h/) as string,
+      },
+    ]);
+    expect([s.etat.file, await mails()]).toEqual([[], []]);
+  });
+
+  it('une entrée refusée par la base ne retient pas les autres, et sa raison ne cite personne', async () => {
+    const refuser = (motif: string) =>
+      t.owner.db.execute(
+        sql.raw(`alter table sujets add constraint essai_refus check (titre not like '${motif}')`),
+      );
+    const permettre = () =>
+      t.owner.db.execute(sql.raw('alter table sujets drop constraint if exists essai_refus'));
+    const refusee = demande({
+      entreprise: 'Refus Fictif',
+      recueLe: new Date(NOW.getTime() - 40 * MIN).toISOString(),
+    });
+    try {
+      await refuser('%Refus%');
+      s.etat.file = [
+        refusee,
+        demande({ debut: a('15:00').toISOString(), email: 'p@autre.example' }),
+      ];
+      expect(await passer()).toEqual({ reportee: 1, non_signalee: 1, confirmee: 1 });
+      expect(s.etat.file).toEqual([refusee]);
+      expect(heuresDu(JOUR)).toContain('16:00');
+      await permettre();
+      await refuser('Rendez-vous pris%Refus%');
+      expect(await passer()).toEqual({ reportee: 1 });
+      const lue = (await entrees()).find((e) => e.cle === 'rdv-attente');
+      expect(lue!.resume).toContain('Erreur technique');
+      expect(lue!.resume).not.toMatch(/insert into|params/i);
+    } finally {
+      await permettre();
+    }
+  });
+
+  it('validée dans l’Inbox : l’agenda est relu, une heure prise à l’instant ne l’est pas deux fois', async () => {
+    const d = demande({ email: 'x@yopmail.com' });
+    s.etat.file = [d];
+    expect(await passer()).toEqual({ a_valider: 1 });
+    f.contenu.set('/cal/marc/', {
+      evenements: [evenementFictif('tel', { debut: a('10:00'), fin: a('11:00') })],
+      partiel: true,
+    });
+    const suite = await tx((x) =>
+      traiterDemande(x, siege, deps(), d, { titreRdv: 'V - Fictif x SIMATIS', validee: true }),
+    );
+    expect(suite).toBe('prise');
+    expect(f.fichiers.size).toBe(0);
+  });
+
+  it('Google renomme les rendez-vous : l’OS reconnaît quand même les siens', async () => {
+    const chezGoogle = (id: string) => `${id.replaceAll('-', '')}@google.com`;
+    const [d, ancien] = [demande(), randomUUID()];
+    const paul = 'paul@autre.example';
+    await poser(
+      { uid: chezGoogle(d.id), debut: a('10:00'), fin: a('10:15') },
+      {
+        uid: chezGoogle(ancien),
+        debut: a('15:00'),
+        fin: a('15:15'),
+        invites: [{ adresse: paul, nom: null, reponse: 'attente' }],
+      },
+    );
+    await tx((x) =>
+      x.insert(sujets).values({
+        instanceId: siege.id,
+        type: 'autre',
+        titre: 'Rendez-vous pris sur le site',
+        origine: 'site',
+        source: 'site',
+        sourceId: `rdv:${ancien}`,
+      }),
+    );
+    s.etat.file = [d, demande({ email: paul, debut: a('11:00').toISOString() })];
+    expect(await passer()).toEqual({ confirmee: 1, a_valider: 1 });
   });
 
   it('les entrées portent la clé qui empêche un second passage', async () => {

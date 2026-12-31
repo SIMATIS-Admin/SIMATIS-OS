@@ -1,12 +1,13 @@
-import { and, eq, gt, isNull, like, sql } from 'drizzle-orm';
-import { agendasPerimes, type AccesAgenda } from '../agenda/acces.js';
+import { and, eq, gt, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { agendaAJour, agendasPerimes, type AccesAgenda } from '../agenda/acces.js';
 import { agendaPrincipal, mesAdresses } from '../agenda/ecrivain.js';
 import { creerGestes } from '../agenda/gestes.js';
+import { releverLocaux } from '../agenda/lien.js';
 import { corpsDuPilote } from '../agenda/prevenir.js';
 import { agendaEvenements } from '../agenda/schema.js';
 import { GesteImpossible } from '../agenda/types.js';
 import { contactsParEmails } from '../crm/emails.js';
-import type { Tx } from '../db.js';
+import type { Executor, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { deposerSujet, type DepotSujet } from '../inbox/depot.js';
 import { sujets } from '../inbox/schema.js';
@@ -17,7 +18,7 @@ import { canWriteReal, propose } from '../propositions/service.js';
 import { evaluerDemande } from '../site/filtre.js';
 import { nouvelleSalle } from '../visio/salle.js';
 import { debutDe, dire, finDe, resumeDe, type DemandeRdv } from './demande.js';
-import { A_CONFIRMER, estPrise } from './heures.js';
+import { A_CONFIRMER, estPrise, uidsDe } from './heures.js';
 import { envoyer, mailConfirme, mailHeurePrise } from './mails.js';
 
 export type TraiterDeps = AccesAgenda & { realWrites: boolean };
@@ -28,6 +29,9 @@ export type AConfirmer = DemandeRdv & { titreRdv: string; raisons: string[] };
 const HEURE = 3_600_000;
 // Au-delà, Marc confirme lui-même : un afflux ne remplit pas son agenda.
 const MAX_PAR_JOUR = 5;
+// Dans une transaction, une lecture laissée en route s'en servirait encore une fois close : on attend
+// sa fin, que les délais de chaque appel bornent.
+const JUSQU_AU_BOUT = 10 * 60_000;
 const PREFIXE = 'rdv:';
 const ADRESSE = /^[^\s@<>,;:"']+@[^\s@<>,;:"']+\.[^\s@<>,;:"'.]+$/;
 
@@ -48,6 +52,19 @@ export async function empechement(
   if (perimes.length > 0)
     return `Pas relu depuis plus d’une heure : ${perimes.map((n) => `« ${n} »`).join(', ')}.`;
   return null;
+}
+
+// Tout ce qui compte est relu juste avant de confirmer. Une panne ne lève rien : la copie dit elle-même
+// si elle est trop vieille.
+export async function relireAgendas(
+  db: Executor,
+  instance: Instance,
+  deps: AccesAgenda,
+  { maintenant, patience }: { maintenant: Date; patience: number },
+): Promise<void> {
+  const { telecharger } = deps;
+  await releverLocaux(db, instance, { telecharger, maintenant, force: true });
+  await agendaAJour(db, instance, deps, { maintenant, force: true, patience });
 }
 
 async function dejaTraitee(tx: Tx, id: string): Promise<boolean> {
@@ -77,7 +94,7 @@ const dejaDansLAgenda = async (tx: Tx, id: string) =>
     agendaEvenements,
     and(
       eq(agendaEvenements.instanceId, currentInstance),
-      eq(agendaEvenements.uid, id),
+      inArray(agendaEvenements.uid, uidsDe(id)),
       isNull(agendaEvenements.supprimeLe),
     ),
   )) > 0;
@@ -93,7 +110,11 @@ async function soupcons(tx: Tx, d: DemandeRdv, maintenant: Date): Promise<string
       and(
         eq(sujets.instanceId, currentInstance),
         eq(sujets.source, 'site'),
-        eq(sujets.sourceId, sql`${PREFIXE} || ${e.uid}`),
+        // Les deux formes de `uidsDe`.
+        or(
+          eq(sujets.sourceId, sql`${PREFIXE} || ${e.uid}`),
+          sql`replace(${sujets.sourceId}, '-', '') || '@google.com' = ${PREFIXE} || ${e.uid}`,
+        ),
       ),
     )
     .where(and(eq(e.instanceId, currentInstance), isNull(e.supprimeLe), gt(e.debut, maintenant)));
@@ -180,6 +201,8 @@ export async function traiterDemande(
   );
   if (await dejaTraitee(tx, d.id)) return 'deja';
   if (!validee && (await dejaProposee(tx, d.id))) return 'deja';
+  // Le passage a déjà relu l'agenda ; l'Inbox, non.
+  if (validee) await relireAgendas(tx, instance, deps, { maintenant, patience: JUSQU_AU_BOUT });
 
   const contactId = (await contactsParEmails(tx, [d.email])).get(d.email.toLowerCase()) ?? null;
   const deposer = (s: Pick<DepotSujet, 'type' | 'titre' | 'resume' | 'echeance'>) =>

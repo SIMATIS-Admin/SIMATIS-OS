@@ -13,6 +13,10 @@ import { debutDe, finDe, REGLES, type DemandeRdv } from './demande.js';
 export const A_CONFIRMER = 'reservation.confirmer';
 const JOUR = 86_400_000;
 
+// Les noms que porte, dans l'agenda, le rendez-vous d'une demande : Google refuse les tirets et ajoute
+// son domaine.
+export const uidsDe = (id: string) => [id, `${id.replaceAll('-', '')}@google.com`];
+
 type Periode = { du: Date; au: Date };
 
 const ABSENCE =
@@ -66,7 +70,7 @@ async function enAttente(tx: Tx, maintenant: Date): Promise<Intervalle[]> {
 export async function estPrise(tx: Tx, d: DemandeRdv): Promise<boolean> {
   const periode = { du: debutDe(d), au: finDe(d) };
   const occupees = [
-    ...(await heuresPrises(tx, { ...periode, sauf: d.id })),
+    ...(await heuresPrises(tx, { ...periode, sauf: uidsDe(d.id) })),
     ...(await absences(tx, periode)),
   ];
   return occupees.length > 0;
