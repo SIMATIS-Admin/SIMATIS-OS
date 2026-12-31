@@ -7,38 +7,47 @@ const MAX_MS = 60_000;
 // Écart avec le bruit de la pièce au-delà duquel on entend une voix (environ 8 dB).
 const MARGE = 0.13;
 const SEUIL_MIN = 0.25;
-// Parler dès l’ouverture ne doit pas faire passer la voix pour le bruit de fond.
-const FOND_INITIAL_MAX = 0.3;
-const MONTEE_FOND_MS = 10_000;
+// Le bruit de la pièce est ce qu’on entend dans les creux : même une phrase rapide en a.
+const PART_CREUX = 0.1;
+// Un bruit qui s’installe devient le nouveau fond au bout de ce temps.
+const MEMOIRE_FOND_MS = 15_000;
+// Avant, trop peu de mesures pour distinguer une voix d’un bruit régulier.
+const RECUL_MS = 1000;
 
 /** Reconnaît la fin d’une question au silence, d’après le niveau du micro (de 0 à 1). */
 export class DetecteurSilence {
-  private fond: number | null = null;
-  private precedent: number;
-  private parole = 0;
+  private mesures: { niveau: number; instant: number }[] = [];
   private aParle = false;
-  private dernierSon = 0;
-  constructor(private debut: number) {
-    this.precedent = debut;
-  }
+  constructor(private debut: number) {}
   ajouter(niveau: number | null, instant: number): 'continue' | 'fini' | 'rien' {
-    const duree = instant - this.precedent;
-    this.precedent = instant;
     if (instant - this.debut >= MAX_MS) return 'fini';
     if (niveau === null) return 'continue';
-    // Le fond descend tout de suite et remonte lentement : une phrase ne le relève pas.
-    this.fond =
-      this.fond === null
-        ? Math.min(niveau, FOND_INITIAL_MAX)
-        : niveau < this.fond
-          ? niveau
-          : this.fond + (niveau - this.fond) * Math.min(1, duree / MONTEE_FOND_MS);
-    if (niveau > Math.max(SEUIL_MIN, this.fond + MARGE)) {
-      this.parole += duree;
-      if (this.parole >= PAROLE_MS) this.aParle = true;
-      if (this.aParle) this.dernierSon = instant;
-    } else this.parole = 0;
-    if (this.aParle) return instant - this.dernierSon >= FIN_MS ? 'fini' : 'continue';
+    // Des zéros d’ouverture feraient passer le bruit de la pièce pour une voix.
+    if (niveau > 0 || this.mesures.length) this.mesures.push({ niveau, instant });
+    const seuil = Math.max(SEUIL_MIN, this.fond(instant) + MARGE);
+    // Tout relire : une voix présente dès l’ouverture ne se reconnaît qu’au premier creux.
+    let parole = 0;
+    let entendue = false;
+    let dernierSon = this.debut;
+    let precedent = this.debut;
+    for (const m of this.mesures) {
+      if (m.niveau > seuil) {
+        parole += m.instant - precedent;
+        if (parole >= PAROLE_MS) entendue = true;
+        if (entendue) dernierSon = m.instant;
+      } else parole = 0;
+      precedent = m.instant;
+    }
+    // Un bruit survenu après la question relève le seuil : elle a pourtant bien été posée.
+    if (entendue && instant - this.debut >= RECUL_MS) this.aParle = true;
+    if (this.aParle) return instant - dernierSon >= FIN_MS ? 'fini' : 'continue';
     return instant - this.debut >= RIEN_MS ? 'rien' : 'continue';
+  }
+  private fond(instant: number) {
+    const recents = this.mesures
+      .filter((m) => instant - m.instant < MEMOIRE_FOND_MS)
+      .map((m) => m.niveau)
+      .sort((a, b) => a - b);
+    return recents[Math.floor(recents.length * PART_CREUX)] ?? 0;
   }
 }

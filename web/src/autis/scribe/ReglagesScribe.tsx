@@ -3,7 +3,14 @@ import { Icone } from '../Icone.js';
 import type { ConversationScribe } from './conversation.js';
 import { serveurScribe, type EtatServeurScribe } from './serveur.js';
 
-export function ReglagesScribe({ conversation: c }: { conversation: ConversationScribe }) {
+export function ReglagesScribe({
+  conversation: c,
+  microPris = false,
+}: {
+  conversation: ConversationScribe;
+  /** Un enregistrement est en cours : une voix essayée maintenant y entrerait. */
+  microPris?: boolean;
+}) {
   const [etat, setEtat] = useState<EtatServeurScribe | null>(null);
   const [mistral, setMistral] = useState('');
   const [anthropic, setAnthropic] = useState('');
@@ -22,7 +29,7 @@ export function ReglagesScribe({ conversation: c }: { conversation: Conversation
     );
     return () => {
       actif = false;
-      if (c.etat !== 'repos') c.arreter();
+      c.arreter();
     };
   }, [c]);
   const enregistrer = async (e: React.FormEvent) => {
@@ -84,7 +91,7 @@ export function ReglagesScribe({ conversation: c }: { conversation: Conversation
               <select
                 value={c.voix}
                 onChange={(e) => void c.choisirVoix(e.target.value)}
-                disabled={!etat.disponibles.mistral}
+                disabled={!etat.disponibles.mistral || microPris}
               >
                 {etat.voix.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -93,7 +100,10 @@ export function ReglagesScribe({ conversation: c }: { conversation: Conversation
                 ))}
               </select>
             </label>
-            <button disabled={!etat.disponibles.mistral} onClick={() => void c.choisirVoix(c.voix)}>
+            <button
+              disabled={!etat.disponibles.mistral || microPris}
+              onClick={() => void c.choisirVoix(c.voix)}
+            >
               <Icone nom="son" />
               Écouter
             </button>

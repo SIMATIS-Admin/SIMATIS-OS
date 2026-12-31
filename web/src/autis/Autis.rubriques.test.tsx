@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Autis } from './Autis.js';
 import { BibliothequeAutis } from './bibliotheque.js';
@@ -246,4 +246,73 @@ it('attend le Mac mini quand il est injoignable', async () => {
   rubrique('Le scribe');
   expect(await screen.findByText(/Mac mini injoignable/)).toBeTruthy();
   expect(bouton('Parler').disabled).toBe(true);
+});
+it.each([
+  ['change de rubrique', () => rubrique('Classeur')],
+  ['enregistre', () => fireEvent.click(bouton('Enregistrer'))],
+])('n’ouvre pas le micro du scribe si l’on %s avant sa voix', async (_nom, partir) => {
+  let rendre!: (b: Blob) => void;
+  dire.mockReturnValue(new Promise((r) => (rendre = r)));
+  render(<Autis bibliotheque={carnet('mac')} />);
+  rubrique('Le scribe');
+  await waitFor(() => expect(bouton('Faire un essai').disabled).toBe(false));
+  fireEvent.click(bouton('Faire un essai'));
+  partir();
+  await act(async () => {
+    rendre(new Blob(['trop tard']));
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  expect(ecoutes).toHaveLength(0);
+});
+it('répond par écrit seulement pendant un enregistrement', async () => {
+  render(<Autis bibliotheque={carnet()} />);
+  await waitFor(() => expect(bouton('Enregistrer').disabled).toBe(false));
+  fireEvent.click(bouton('Enregistrer'));
+  await screen.findByRole('button', { name: 'Pause' });
+  fireEvent.click(bouton('Enregistrements'));
+  rubrique('Le scribe');
+  const champ = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Écrire au scribe' });
+  await waitFor(() => expect(champ.disabled).toBe(false));
+  fireEvent.change(champ, { target: { value: 'Quand ouvre le phare ?' } });
+  fireEvent.submit(champ.form!);
+  expect(await screen.findByText('Le phare ouvre le matin.')).toBeTruthy();
+  await waitFor(() => expect(bouton('Garder en note').disabled).toBe(false));
+  expect(dire).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Réécouter' })).toBeNull();
+  fireEvent.click(bouton('Réglages'));
+  expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Écouter' })).disabled).toBe(
+    true,
+  );
+});
+it('retente seul après un premier échec du serveur', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    etat.mockRejectedValueOnce(new Error('coupure'));
+    render(<Autis bibliotheque={carnet()} />);
+    rubrique('Le scribe');
+    expect(await screen.findByText(/Mac mini injoignable/)).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(screen.queryByText(/Mac mini injoignable/)).toBeNull();
+    expect(bouton('Parler').disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('propose de garder de nouveau une conversation dont la note a été supprimée', async () => {
+  const b = carnet();
+  render(<Autis bibliotheque={b} />);
+  rubrique('Le scribe');
+  const champ = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Écrire au scribe' });
+  await waitFor(() => expect(champ.disabled).toBe(false));
+  fireEvent.change(champ, { target: { value: 'Quand ouvre le phare ?' } });
+  fireEvent.submit(champ.form!);
+  await waitFor(() => expect(bouton('Garder en note').disabled).toBe(false));
+  fireEvent.click(bouton('Garder en note'));
+  await screen.findByRole('button', { name: 'Ouvrir la note' });
+  b.notes.delete([...b.notes.keys()].at(-1)!);
+  rubrique('Classeur');
+  rubrique('Le scribe');
+  fireEvent.click(await screen.findByRole('button', { name: 'Garder en note' }));
+  await screen.findByRole('button', { name: 'Ouvrir la note' });
+  expect([...b.notes.values()].at(-1)!.titre).toBe('Quand ouvre le phare ?');
 });

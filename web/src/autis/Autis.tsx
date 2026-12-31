@@ -434,7 +434,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     const reprise = reprendre ? b.notes.get(reprendre) : undefined;
     acquis.current = reprendre === pause ? secondes : ((reprise && dureeNote(reprise)) ?? 0);
     // Le micro ne se partage pas : la prise l’emporte sur la conversation.
-    if (scribe.etat !== 'repos') scribe.arreter();
+    scribe.arreter();
     setPreparation(true);
     setMessage('');
     let nouveau: string | null = null;
@@ -860,6 +860,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 conversation={scribe}
                 connecte={b.connecte}
                 microPris={!!ecoute || !!pause || preparation}
+                noteExiste={(gardee) => b.notes.has(gardee)}
                 garder={async ({ titre, texte }) => {
                   const gardee = await b.nouvelle();
                   b.modifier(gardee, { titre, texte });
@@ -874,7 +875,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               {surScribe ? null : reglages ? (
                 <>
                   <ReglagesRelecture />
-                  <ReglagesScribe conversation={scribe} />
+                  <ReglagesScribe
+                    conversation={scribe}
+                    microPris={!!ecoute || !!pause || preparation}
+                  />
                 </>
               ) : aide ? (
                 <section className="autis-aide">

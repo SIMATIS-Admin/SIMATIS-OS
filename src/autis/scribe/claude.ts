@@ -5,6 +5,8 @@ import type { Extrait } from './recherche.js';
 export type Echange = { role: 'vous' | 'scribe'; texte: string };
 
 const DELAI_MS = 60_000;
+// La réflexion de Claude peut compter dans cette limite, bien au-delà de quelques phrases.
+const REPONSE_MAX = 4000;
 const consigne = (
   jour: string,
 ) => `Tu es Autis, le scribe : l'assistant vocal du second cerveau de la personne qui te parle. Tu la vouvoies.
@@ -18,7 +20,7 @@ Nous sommes le ${jour}.`;
 
 type Evenement = {
   type: string;
-  delta?: { type?: string; text?: string };
+  delta?: { type?: string; text?: string; stop_reason?: string };
 };
 
 async function* evenements(corps: ReadableStream<Uint8Array>): AsyncGenerator<Evenement> {
@@ -53,7 +55,11 @@ export async function* repondre(
   });
   const echanges = o.echanges.slice(o.echanges.findIndex((e) => e.role === 'vous'));
   const extraits = o.extraits.length
-    ? o.extraits.map((e) => `<extrait fiche="${e.chemin}">\n${e.extrait}\n</extrait>`).join('\n\n')
+    ? o.extraits
+        .map(
+          (e) => `<extrait fiche="${e.chemin}">\n${e.extrait.replaceAll('</', '< /')}\n</extrait>`,
+        )
+        .join('\n\n')
     : 'Aucune fiche du second cerveau ne correspond à la question.';
   const delai = AbortSignal.timeout(DELAI_MS);
   const r = await appeler(
@@ -68,7 +74,7 @@ export async function* repondre(
       },
       body: JSON.stringify({
         model: o.modele,
-        max_tokens: 1500,
+        max_tokens: REPONSE_MAX,
         stream: true,
         output_config: { effort: 'low' },
         system: consigne(jour),
@@ -88,10 +94,12 @@ export async function* repondre(
   );
   let vide = true;
   let complete = false;
+  let arret: string | undefined;
   try {
     for await (const e of evenements(r.body!)) {
       if (e.type === 'error') throw indisponible('Claude');
       if (e.type === 'message_stop') complete = true;
+      arret = e.delta?.stop_reason ?? arret;
       if (e.delta?.type !== 'text_delta' || !e.delta.text) continue;
       vide = false;
       yield e.delta.text;
@@ -100,6 +108,10 @@ export async function* repondre(
     throw e instanceof ErreurAutis ? e : injoignable('Claude', e);
   }
   if (!complete) throw injoignable('Claude');
+  if (arret === 'max_tokens')
+    throw new ErreurAutis('La réponse était trop longue. Posez une question plus précise.', 503);
+  if (arret === 'refusal')
+    throw new ErreurAutis('Claude n’a pas voulu répondre. Reformulez la question.', 503);
   if (vide)
     throw new ErreurAutis('Le scribe n’a pas trouvé de réponse. Reformulez la question.', 503);
 }

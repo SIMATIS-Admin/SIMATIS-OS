@@ -20,6 +20,13 @@ function silence() {
   return `data:audio/wav;base64,${btoa(String.fromCharCode(...octets))}`;
 }
 
+/** L’appareil a repris le son : un appel, des écouteurs retirés, une touche pause. */
+export class LectureInterrompue extends Error {
+  constructor() {
+    super('L’appareil a interrompu la voix. Touchez « Parler » pour reprendre.');
+  }
+}
+
 /** Lit les phrases du scribe, une à la fois, toujours dans le même élément audio. */
 export class LecteurVoix {
   private debloque = false;
@@ -44,6 +51,10 @@ export class LecteurVoix {
       await new Promise<void>((finir, refuser) => {
         this.finir = finir;
         this.element.onended = () => finir();
+        this.element.onpause = () => {
+          // Le son se met aussi en pause à sa propre fin.
+          if (!this.element.ended) refuser(new LectureInterrompue());
+        };
         this.element.onerror = () => refuser(new Error('La réponse n’a pas pu être lue.'));
         this.element.src = adresse;
         this.element.play().catch((e: unknown) => {
@@ -52,7 +63,7 @@ export class LecteurVoix {
           refuser(
             new Error(
               e instanceof DOMException && e.name === 'NotAllowedError'
-                ? 'L’appareil a bloqué la voix. Touchez « Réécouter » pour l’entendre.'
+                ? 'L’appareil a bloqué la voix. Un nouvel appui l’autorisera.'
                 : 'La réponse n’a pas pu être lue.',
             ),
           );
@@ -61,12 +72,14 @@ export class LecteurVoix {
     } finally {
       this.finir = null;
       this.element.onended = null;
+      this.element.onpause = null;
       this.element.onerror = null;
       URL.revokeObjectURL(adresse);
     }
   }
   couper() {
-    this.element.pause();
+    // Finir d’abord : cette pause-ci est voulue.
     this.finir?.();
+    this.element.pause();
   }
 }

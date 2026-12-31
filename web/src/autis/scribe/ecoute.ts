@@ -44,7 +44,16 @@ export class EcouteScribe {
       MediaRecorder.isTypeSupported(t),
     );
     const morceaux: Blob[] = [];
-    const r = new MediaRecorder(this.stream, type ? { mimeType: type } : undefined);
+    let r: MediaRecorder;
+    try {
+      r = new MediaRecorder(this.stream, type ? { mimeType: type } : undefined);
+      r.start();
+    } catch (e) {
+      this.fermer();
+      throw new Error('Le microphone est indisponible. Fermez Autis, rouvrez-le, puis réessayez.', {
+        cause: e,
+      });
+    }
     this.enregistreur = r;
     const repris = () => {
       this.fermer();
@@ -65,7 +74,6 @@ export class EcouteScribe {
         this.issue === 'envoi' && morceaux.length ? new Blob(morceaux, { type: r.mimeType }) : null,
       );
     };
-    r.start();
     try {
       this.mesure = new MesureSonore(this.stream);
     } catch {

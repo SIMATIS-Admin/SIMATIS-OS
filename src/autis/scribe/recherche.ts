@@ -6,6 +6,10 @@ export type Extrait = { chemin: string; titre: string; extrait: string };
 const FICHES = 6;
 // Sans place réservée, une question de décompte se noie derrière les longues fiches de méthode.
 const INDEX = 2;
+// Un mot répété compte de moins en moins, et d’autant moins que la fiche est longue (BM25).
+const SATURATION = 1.2;
+const POIDS_LONGUEUR = 0.75;
+const EN_TETE = 3;
 const EXTRAIT_MAX = 2500;
 const PASSAGE = 600;
 const COUPE = '\n[…]\n';
@@ -82,7 +86,8 @@ async function fiches(dossier: string): Promise<string[]> {
   const entrees = await readdir(dossier, { withFileTypes: true });
   const listes = await Promise.all(
     entrees
-      .filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules')
+      // Le journal cite tout le monde sans rien expliquer : il masquerait les fiches.
+      .filter((e) => !e.name.startsWith('.') && !['node_modules', 'log.md'].includes(e.name))
       .map(async (e) => {
         const chemin = path.join(dossier, e.name);
         if (e.isDirectory()) return fiches(chemin);
@@ -100,6 +105,7 @@ type Fiche = {
   index: boolean;
   enTete: Set<string>;
   nombres: Map<string, number>;
+  mots: number;
 };
 
 /** Recherche dans le second cerveau, en lecture seule. */
@@ -118,6 +124,7 @@ export class RechercheScribe {
       const nom = path.basename(fichier, '.md');
       const index = nom === 'index';
       const titre = /^# (.+)$/m.exec(texte)?.[1]?.trim() || nom;
+      const nombres = compter(texte);
       const fiche = {
         version,
         chemin: path.relative(this.dossier!, fichier),
@@ -127,7 +134,8 @@ export class RechercheScribe {
         enTete: new Set(
           motsUtiles(`${index ? path.basename(path.dirname(fichier)) : nom} ${titre}`),
         ),
-        nombres: compter(texte),
+        nombres,
+        mots: [...nombres.values()].reduce((total, n) => total + n, 0),
       };
       this.lues.set(fichier, fiche);
       return fiche;
@@ -159,11 +167,23 @@ export class RechercheScribe {
     if (cherches.length < MOTS_SUFFISANTS)
       cherches = [...new Set([...cherches, ...motsUtiles(questions.at(-2) ?? '')])];
     if (!cherches.length) return [];
-    const notees = (await this.preparer())
-      .map((f) => ({
-        ...f,
-        score: poids(f.nombres, cherches) + cherches.filter((m) => f.enTete.has(m)).length * 10,
-      }))
+    const toutes = await this.preparer();
+    const moyenne = toutes.reduce((total, f) => total + f.mots, 0) / toutes.length || 1;
+    // Un mot présent partout ne distingue rien ; un nom propre désigne presque la fiche.
+    const raretes = cherches.map((m) => {
+      const n = toutes.filter((f) => f.nombres.has(m) || f.enTete.has(m)).length;
+      return Math.log(1 + (toutes.length - n + 0.5) / (n + 0.5));
+    });
+    const noter = (f: Fiche) => {
+      const frein = SATURATION * (1 - POIDS_LONGUEUR + (POIDS_LONGUEUR * f.mots) / moyenne);
+      return cherches.reduce((total, m, i) => {
+        const n = f.nombres.get(m) ?? 0;
+        const corps = (n * (SATURATION + 1)) / (n + frein);
+        return total + raretes[i]! * (corps + (f.enTete.has(m) ? EN_TETE : 0));
+      }, 0);
+    };
+    const notees = toutes
+      .map((f) => ({ ...f, score: noter(f) }))
       .filter((f) => f.score > 0)
       .sort((a, b) => b.score - a.score || a.chemin.localeCompare(b.chemin));
     return [

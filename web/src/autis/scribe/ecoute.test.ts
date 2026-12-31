@@ -102,3 +102,15 @@ it('explique un micro refusé ou absent', async () => {
   vi.stubGlobal('navigator', {});
   await expect(new EcouteScribe().demarrer()).rejects.toThrow('adresse HTTPS');
 });
+it('referme le micro si l’enregistrement ne peut pas démarrer', async () => {
+  vi.stubGlobal(
+    'MediaRecorder',
+    class extends EnregistreurFictif {
+      override start() {
+        throw new DOMException('not supported', 'NotSupportedError');
+      }
+    },
+  );
+  await expect(new EcouteScribe().demarrer()).rejects.toThrow('Le microphone est indisponible');
+  expect(piste.stop).toHaveBeenCalled();
+});

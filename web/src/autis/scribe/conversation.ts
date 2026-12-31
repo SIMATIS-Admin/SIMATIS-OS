@@ -1,11 +1,11 @@
 import { EcouteScribe } from './ecoute.js';
 import { decouper, pourLaVoix } from './phrases.js';
 import { serveurScribe, type Echange, type ServeurScribe, type Source } from './serveur.js';
-import { LecteurVoix } from './voix.js';
+import { LecteurVoix, LectureInterrompue } from './voix.js';
 
 export const PHRASE_ESSAI = 'Imotep à toi, je suis Autis, le Scribe qui scribe tout';
 export type EtatScribe =
-  'repos' | 'ouverture' | 'ecoute' | 'transcription' | 'reflexion' | 'lecture';
+  'repos' | 'voix' | 'ouverture' | 'ecoute' | 'transcription' | 'reflexion' | 'lecture';
 export type MessageScribe = {
   id: string;
   role: 'vous' | 'scribe';
@@ -102,13 +102,17 @@ export class ConversationScribe {
   async essayer() {
     const signal = this.ouvrir();
     this.ajouter({ role: 'scribe', texte: PHRASE_ESSAI });
-    if (!this.muet) await this.dire([PHRASE_ESSAI], signal);
+    if (!this.muet) {
+      this.passer('voix');
+      await this.dire([PHRASE_ESSAI], signal, () => this.muet);
+    }
     if (!signal.aborted) await this.boucle(signal);
   }
-  async ecrire(texte: string) {
+  /** `sansVoix` : un enregistrement est en cours, et la voix du scribe y entrerait. */
+  async ecrire(texte: string, sansVoix = false) {
     if (!texte.trim()) return;
     const signal = this.ouvrir();
-    await this.repondre(texte.trim(), signal);
+    await this.repondre(texte.trim(), signal, sansVoix);
     if (!signal.aborted) this.passer('repos');
   }
   /** Envoie la question sans attendre le silence. */
@@ -133,6 +137,7 @@ export class ConversationScribe {
     const m = this.messages.find((m) => m.id === id);
     if (!m) return;
     const signal = this.ouvrir();
+    this.passer('voix');
     // Demander à réécouter prime sur le muet, sauf s’il est choisi pendant la lecture.
     const muetAvant = this.muet;
     await this.dire(decouper(m.texte, true).phrases, signal, () => this.muet && !muetAvant);
@@ -143,6 +148,7 @@ export class ConversationScribe {
     this.voix = id;
     this.outils.memoire.setItem(CLE_VOIX, id);
     const signal = this.ouvrir();
+    this.passer('voix');
     await this.dire([PHRASE_ESSAI], signal);
     if (!signal.aborted) this.passer('repos');
   }
@@ -151,6 +157,10 @@ export class ConversationScribe {
     this.outils.memoire.setItem(CLE_MUET, this.muet ? 'oui' : 'non');
     if (this.muet) this.outils.lecteur.couper();
     this.notifier();
+  }
+  /** La note a été supprimée depuis : la conversation peut être gardée de nouveau. */
+  oublierNote() {
+    this.gardee = null;
   }
   /** Garde la conversation en note ; un second appui pendant l’écriture n’en crée pas une autre. */
   async garder(creer: (note: { titre: string; texte: string }) => Promise<string>) {
@@ -233,14 +243,24 @@ export class ConversationScribe {
     return /[\p{L}\p{N}]/u.test(texte) ? texte : null;
   }
   /** Rend vrai si la réponse est arrivée entière, même quand la voix a manqué. */
-  private async repondre(question: string, signal: AbortSignal): Promise<boolean> {
+  private async repondre(
+    question: string,
+    signal: AbortSignal,
+    sansVoix = false,
+  ): Promise<boolean> {
+    this.avis = '';
+    this.panne = false;
     this.ajouter({ role: 'vous', texte: question });
     this.passer('reflexion');
     const echanges: Echange[] = this.messages
       .slice(-ECHANGES_MAX)
       .map(({ role, texte }) => ({ role, texte }));
     const phrases = new FilePhrases();
-    const voix = this.muet ? Promise.resolve() : this.dire(phrases, signal, () => this.muet);
+    let coupee = false;
+    const voix =
+      this.muet || sansVoix
+        ? Promise.resolve()
+        : this.dire(phrases, signal, () => coupee || this.muet, ' La réponse reste écrite.');
     let reponse: MessageScribe | null = null;
     let sources: Source[] = [];
     let attente = '';
@@ -270,9 +290,9 @@ export class ConversationScribe {
       if (!signal.aborted) {
         this.avis = motif(e);
         this.panne = true;
+        coupee = true;
         this.outils.lecteur.couper();
       }
-      phrases.vider();
     }
     phrases.fermer();
     await voix;
@@ -283,6 +303,7 @@ export class ConversationScribe {
     phrases: Iterable<string> | AsyncIterable<string>,
     signal: AbortSignal,
     seTaire = () => false,
+    precision = '',
   ) {
     let suite = Promise.resolve();
     let echec: unknown = null;
@@ -306,7 +327,9 @@ export class ConversationScribe {
     }
     await suite;
     if (!echec || signal.aborted) return;
-    this.avis = `${motif(echec)} La réponse reste écrite.`;
+    // Poursuivre rouvrirait le micro en plein appel.
+    if (echec instanceof LectureInterrompue) return this.arreter(echec.message);
+    this.avis = motif(echec) + precision;
     this.panne = true;
     this.notifier();
   }
@@ -320,9 +343,6 @@ class FilePhrases implements AsyncIterable<string> {
   ajouter(phrases: string[]) {
     this.phrases.push(...phrases);
     this.reveiller();
-  }
-  vider() {
-    this.phrases = [];
   }
   fermer() {
     this.fermee = true;

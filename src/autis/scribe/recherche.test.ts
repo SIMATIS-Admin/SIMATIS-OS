@@ -72,3 +72,28 @@ it('suit les fiches ajoutées, modifiées ou retirées entre deux questions', as
   await rm(path.join(dossier, 'brain/phare.md'));
   expect(await titres()).toEqual([]);
 });
+it('préfère la courte fiche qui répond aux longs comptes rendus et au journal', async () => {
+  const longue = await mkdtemp(path.join(tmpdir(), 'autis-longues-'));
+  try {
+    await mkdir(path.join(longue, 'brain'));
+    const mention = 'Un mot du phare, de sa visite et du tarif. ';
+    const autre = 'Autre sujet abordé longuement ce jour-là. '.repeat(150);
+    await writeFile(path.join(longue, 'log.md'), `# Journal\n\n${mention.repeat(300)}`);
+    for (let i = 0; i < 7; i++)
+      await writeFile(
+        path.join(longue, `brain/reunion-${i}.md`),
+        `# Réunion ${i}\n\n${(mention + autre).repeat(3)}`,
+      );
+    await writeFile(
+      path.join(longue, 'brain/cap.md'),
+      '# Cap fictif\n\nVisite du phare : le tarif est de neuf euros.',
+    );
+    const trouves = await new RechercheScribe(longue).chercher([
+      'Quel est le tarif de la visite du phare ?',
+    ]);
+    expect(trouves[0]!.chemin).toBe('brain/cap.md');
+    expect(trouves.map((e) => e.chemin)).not.toContain('log.md');
+  } finally {
+    await rm(longue, { recursive: true, force: true });
+  }
+});

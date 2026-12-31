@@ -5,7 +5,10 @@ import { VeilleAutis } from '../veille.js';
 import type { ConversationScribe, EtatScribe, MessageScribe } from './conversation.js';
 import { serveurScribe, type EtatServeurScribe } from './serveur.js';
 
+// Le serveur redémarre à chaque mise à jour : ne pas laisser l’écran bloqué sur un seul échec.
+const NOUVEL_ESSAI_MS = 5000;
 const ETATS: Record<Exclude<EtatScribe, 'repos'>, string> = {
+  voix: 'Je prépare ma voix…',
   ouverture: 'Ouverture du micro…',
   ecoute: 'Je vous écoute',
   transcription: 'Je note votre question…',
@@ -17,6 +20,7 @@ export function Scribe({
   conversation: c,
   connecte,
   microPris,
+  noteExiste,
   garder,
   ouvrir,
   ouvrirReglages,
@@ -25,6 +29,7 @@ export function Scribe({
   connecte: boolean;
   /** Un enregistrement est en cours ou en pause : le micro lui appartient. */
   microPris: boolean;
+  noteExiste: (id: string) => boolean;
   /** Crée une note ordinaire et rend son identifiant. */
   garder: (note: { titre: string; texte: string }) => Promise<string>;
   ouvrir: (id: string) => void;
@@ -37,27 +42,28 @@ export function Scribe({
   useEffect(() => {
     if (!connecte) return;
     let actif = true;
-    void serveurScribe.etat().then(
-      (e) => {
-        if (!actif) return;
-        setServeur(e);
-        setInjoignable(false);
-      },
-      () => {
-        if (actif) setInjoignable(true);
-      },
-    );
+    let attente: ReturnType<typeof setTimeout> | undefined;
+    const demander = () =>
+      void serveurScribe.etat().then(
+        (e) => {
+          if (!actif) return;
+          setServeur(e);
+          setInjoignable(false);
+        },
+        () => {
+          if (!actif) return;
+          setInjoignable(true);
+          attente = setTimeout(demander, NOUVEL_ESSAI_MS);
+        },
+      );
+    demander();
     return () => {
       actif = false;
+      clearTimeout(attente);
     };
   }, [connecte]);
   // Changer de rubrique referme le micro et coupe la voix ; la conversation, elle, reste.
-  useEffect(
-    () => () => {
-      if (c.etat !== 'repos') c.arreter();
-    },
-    [c],
-  );
+  useEffect(() => () => c.arreter(), [c]);
   const repos = c.etat === 'repos';
   useEffect(() => {
     if (repos) return;
@@ -82,9 +88,10 @@ export function Scribe({
     !connecte || injoignable
       ? 'Mac mini injoignable. Le scribe répondra au retour de la connexion.'
       : microPris
-        ? 'Terminez l’enregistrement en cours pour parler au scribe. Vous pouvez lui écrire.'
+        ? 'Terminez l’enregistrement en cours pour parler au scribe. Vous pouvez lui écrire : il répondra sans voix.'
         : '';
   const demandee = c.messages.some((m) => m.role === 'vous');
+  const gardee = c.gardee && noteExiste(c.gardee) ? c.gardee : null;
   return (
     <>
       <div className="autis-contenu">
@@ -107,13 +114,19 @@ export function Scribe({
                 </button>
               )}
               {demandee &&
-                (c.gardee ? (
-                  <button onClick={() => ouvrir(c.gardee!)}>
+                (gardee ? (
+                  <button onClick={() => ouvrir(gardee)}>
                     <Icone nom="note" />
                     Ouvrir la note
                   </button>
                 ) : (
-                  <button disabled={!repos} onClick={() => void c.garder(garder)}>
+                  <button
+                    disabled={!repos}
+                    onClick={() => {
+                      c.oublierNote();
+                      void c.garder(garder);
+                    }}
+                  >
                     <Icone nom="note" />
                     Garder en note
                   </button>
@@ -154,13 +167,13 @@ export function Scribe({
               </small>
             </div>
           ) : (
-            <ol className="autis-echanges" role="log" aria-busy={!repos}>
+            <ol className="autis-echanges" role="log" aria-busy={!repos && !!dernier?.incomplet}>
               {c.messages.map((m) => (
                 <Message
                   key={m.id}
                   m={m}
                   enCours={!repos && m === dernier}
-                  reecouter={pret ? () => void c.reecouter(m.id) : undefined}
+                  reecouter={pret && !microPris ? () => void c.reecouter(m.id) : undefined}
                 />
               ))}
             </ol>
@@ -217,7 +230,7 @@ export function Scribe({
               e.preventDefault();
               if (!question.trim()) return;
               setQuestion('');
-              void c.ecrire(question);
+              void c.ecrire(question, microPris);
             }}
           >
             <input

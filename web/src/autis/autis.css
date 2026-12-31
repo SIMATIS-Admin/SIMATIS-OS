@@ -1807,7 +1807,7 @@ textarea.autis-champ {
   background: var(--selection);
 }
 /* La barre des rubriques protège déjà le bas de l’écran. */
-.autis.autis-simple .autis-dock:has(+ .autis-rubriques) {
+.autis.autis-simple .autis-dock:has(~ .autis-rubriques) {
   padding-bottom: 12px;
 }
 

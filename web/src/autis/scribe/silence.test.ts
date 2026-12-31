@@ -39,3 +39,20 @@ it('laisse la main quand le niveau n’est pas mesurable', () => {
   expect(ecouter([null, 30_000]).avis).toBe('continue');
   expect(ecouter([null, 90_000])).toEqual({ avis: 'fini', t: 60_000 });
 });
+it('ne prend pas un bruit fort et régulier pour une question', () => {
+  expect(ecouter([0.5, 20_000])).toEqual({ avis: 'rien', t: 8000 });
+  // Le micro rend parfois un vrai zéro le temps de s’ouvrir.
+  expect(ecouter([0, 200], [0.5, 20_000]).avis).toBe('rien');
+});
+it('laisse finir une longue question dans une pièce bruyante', () => {
+  const phrases = Array.from({ length: 13 }, (): [number, number][] => [
+    [0.7, 1300],
+    [0.5, 200],
+  ]).flat();
+  expect(ecouter([0.5, 1000], ...phrases, [0.5, 5000])).toEqual({ avis: 'fini', t: 21_500 });
+});
+it('envoie quand même la question si un bruit s’installe après elle', () => {
+  const { avis, t } = ecouter([0.1, 1000], [0.35, 3000], [0.6, 40_000]);
+  expect(avis).toBe('fini');
+  expect(t).toBeLessThan(25_000);
+});

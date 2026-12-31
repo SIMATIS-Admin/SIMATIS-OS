@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ConversationScribe, PHRASE_ESSAI } from './conversation.js';
 import type { Echange, Ligne, ServeurScribe } from './serveur.js';
+import { LectureInterrompue } from './voix.js';
 
 const differe = <T>() => {
   let tenir!: (v: T) => void;
@@ -49,7 +50,7 @@ const creer = () =>
       lire: async (b) => {
         lus.push(await b.text());
         enLecture = true;
-        await lecture?.promesse;
+        await lecture?.promesse.finally(() => (enLecture = false));
         enLecture = false;
       },
       couper: () => {
@@ -311,4 +312,92 @@ it('raccourcit un titre trop long à la fin d’un mot', async () => {
   expect(c.enNote().titre).toBe(
     'Une autre question, bien plus longue que ce qu’un titre peut raisonnablement…',
   );
+});
+it('n’ouvre pas le micro si l’on part avant que la phrase d’essai soit prête', async () => {
+  const voix = differe<Blob>();
+  dire.mockReturnValue(voix.promesse);
+  const essai = c.essayer();
+  // L’écran sait aussitôt qu’il se passe quelque chose, sans attendre la voix.
+  expect(c.etat).toBe('voix');
+  c.arreter();
+  voix.tenir(new Blob(['trop tard']));
+  await essai;
+  expect(lus).toEqual([]);
+  expect(ecoutes).toHaveLength(0);
+  expect(c.etat).toBe('repos');
+});
+it('se tait pour de bon quand la réponse tombe en panne pendant la lecture', async () => {
+  const coupure = differe<void>();
+  lecture = differe<void>();
+  lignes = async function* () {
+    yield { texte: 'Première phrase fictive. Deuxième phrase fictive. Troisième' };
+    await coupure.promesse;
+    yield { erreur: 'Claude est injoignable.' };
+  };
+  const reponse = c.ecrire('Le phare ?');
+  await attendre(() => expect(c.etat).toBe('lecture'));
+  coupure.tenir();
+  await reponse;
+  expect(lus).toEqual(['Première phrase fictive.']);
+  expect(c.avis).toBe('Claude est injoignable.');
+});
+it('arrête la conversation quand l’appareil interrompt la voix, sans perdre la réponse', async () => {
+  lecture = differe<void>();
+  void c.parler();
+  await ecouteOuverte(1);
+  ecoutes[0]!.entendre();
+  await attendre(() => expect(c.etat).toBe('lecture'));
+  lecture.refuser(new LectureInterrompue());
+  await attendre(() => expect(c.etat).toBe('repos'));
+  expect(c.messages[1]).toMatchObject({
+    texte: 'Le phare ouvre le matin. Il ferme à midi.',
+    incomplet: false,
+  });
+  expect(c.avis).toContain('interrompu la voix');
+  expect(ecoutes).toHaveLength(1);
+});
+it('répond sans voix quand un enregistrement est en cours', async () => {
+  await c.ecrire('Le phare ?', true);
+  expect(c.messages).toHaveLength(2);
+  expect(dits).toEqual([]);
+});
+it('oublie une panne de voix passée dès la question suivante', async () => {
+  dire.mockRejectedValueOnce(new Error('Panne passagère.'));
+  void c.parler();
+  await ecouteOuverte(1);
+  ecoutes[0]!.entendre();
+  await ecouteOuverte(2);
+  expect(c.avis).toContain('Panne passagère.');
+  ecoutes[1]!.entendre();
+  await ecouteOuverte(3);
+  expect(c.avis).toBe('');
+  expect(c.panne).toBe(false);
+  c.arreter();
+});
+it('respecte le muet choisi avant que la phrase d’essai soit prête', async () => {
+  const voix = differe<Blob>();
+  dire.mockReturnValue(voix.promesse);
+  void c.essayer();
+  c.basculerMuet();
+  voix.tenir(new Blob(['phrase']));
+  await ecouteOuverte(1);
+  expect(lus).toEqual([]);
+  c.arreter();
+});
+it('ne laisse pas une réponse abandonnée couper la voix de la suivante', async () => {
+  const ancienne = differe<void>();
+  lignes = async function* () {
+    await ancienne.promesse;
+    yield { texte: 'Jamais lu.' };
+  };
+  const premiere = c.ecrire('Ancienne question');
+  await attendre(() => expect(demandes).toHaveLength(1));
+  lecture = differe<void>();
+  void c.essayer();
+  await attendre(() => expect(c.etat).toBe('lecture'));
+  ancienne.refuser(new Error('annulée'));
+  await premiere;
+  expect(enLecture).toBe(true);
+  expect(c.avis).toBe('');
+  c.arreter();
 });
