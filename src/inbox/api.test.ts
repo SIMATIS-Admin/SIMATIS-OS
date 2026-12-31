@@ -19,6 +19,7 @@ describe('Inbox : API', () => {
   let t: TestApp;
   let secretsDir: string;
   let app: ReturnType<typeof buildApp>;
+  const alertes: string[] = [];
 
   const req = async (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: unknown) => {
     const r = await app.inject({ method, url, payload: payload as object });
@@ -66,6 +67,7 @@ describe('Inbox : API', () => {
       version: 'test',
       secretsDir,
       realWrites: false,
+      logger: { level: 'warn', stream: { write: (ligne) => void alertes.push(ligne) } },
     });
     await deposer('simatis', 'api-simatis');
     await deposer('helioval', 'api-helioval');
@@ -213,6 +215,14 @@ describe('Inbox : API', () => {
     expect((await req('POST', '/api/i/helioval/sujets', { titre: 'x', priorite: 0 })).status).toBe(
       400,
     );
+  });
+
+  it('answers a refusal only once, or the log fills up with false alerts', async () => {
+    const { id } = await deposer('helioval', 'api-une-reponse');
+    alertes.length = 0;
+    const r = await req('PATCH', `/api/i/helioval/sujets/${id}`, { priorite: 6 });
+    expect(r.status).toBe(400);
+    expect(alertes).toEqual([]);
   });
 
   it('rejects an invalid task body with 400 and an unknown subject with 404', async () => {

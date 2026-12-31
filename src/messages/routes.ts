@@ -255,6 +255,8 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
       const rendu = id.success
         ? await faire({ instance, id: id.data, body: request.body, reply })
         : null;
+      // `await` vide une réponse Fastify déjà partie : sans ce contrôle, le 404 partirait en plus.
+      if (reply.sent) return reply;
       return rendu ?? reply.code(404).send({ error: 'Ce mail n’est plus dans votre boîte.' });
     });
   const refus = (reply: FastifyReply, erreur: unknown) => {

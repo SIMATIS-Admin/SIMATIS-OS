@@ -1821,6 +1821,8 @@ export function registerApi(
         return reply.code(404).send({ error: 'Sujet introuvable' });
       try {
         const r = await action(i, request.params.id, request, reply);
+        // `await` empties a Fastify reply already sent: without this check the 404 would go out too.
+        if (reply.sent) return reply;
         return r ?? reply.code(404).send({ error: 'Sujet introuvable dans cette instance' });
       } catch (error) {
         if (error instanceof SujetRefuse) return reply.code(409).send({ error: error.message });

@@ -89,6 +89,8 @@ export function registerLibellesRoutes(
       const rendu = id.success
         ? await faire({ instance, id: id.data, body: request.body, reply })
         : null;
+      // `await` vide une réponse Fastify déjà partie : sans ce contrôle, le 404 partirait en plus.
+      if (reply.sent) return reply;
       return rendu ?? reply.code(404).send({ error: absent });
     };
   // Chez Gmail, les libellés sont ceux de Gmail : la copie déferait ce que l'OS y change. `ici` : ce
