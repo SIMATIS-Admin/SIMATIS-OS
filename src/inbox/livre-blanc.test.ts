@@ -37,7 +37,8 @@ describe('Mail du livre blanc', () => {
       expect(mail.html).toContain('Bonjour Jeanne,');
       expect(mail.html).not.toContain('DUPONT');
       expect(mail.html).toContain('href="https://alpes-ia.fr/livres-blancs"');
-      expect(mail.html).toContain('Réserver un créneau');
+      expect(mail.html).toContain('href="https://www.simatis.fr/contact?objet=echange"');
+      expect(mail.html).not.toContain('google');
       expect(mail.html).toContain('Marc Tabouret');
       expect(mail.subject).toContain(`n° ${lb.numero}`);
     }

@@ -1,5 +1,5 @@
 import { bouton, echapper, habillerMail, paragraphe, salutation } from '../mail/gabarit.js';
-import { AGENDA } from '../site/accuse.js';
+import { DEMANDER_RDV } from '../site/accuse.js';
 
 // Les livres blancs d'AlpesIA se téléchargent depuis cette page, après un formulaire qui récupère
 // les coordonnées du prospect : le mail renvoie là, jamais vers un fichier.
@@ -48,10 +48,8 @@ export function mailLivreBlanc(p: { numero: NumeroLivreBlanc; nom: string | null
         ),
         bouton('Télécharger le livre blanc', PAGE_LIVRES_BLANCS),
         paragraphe('Il se télécharge depuis la page des livres blancs, après un court formulaire.'),
-        paragraphe(
-          'Si vous voulez en parler, vous pouvez réserver directement un créneau dans mon agenda.',
-        ),
-        bouton('Réserver un créneau', AGENDA),
+        paragraphe('Si vous voulez en parler, vous pouvez me demander un rendez-vous.'),
+        bouton('Demander un rendez-vous', DEMANDER_RDV),
       ].join('')}</td></tr>`,
     ),
   };
