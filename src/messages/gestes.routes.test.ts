@@ -22,6 +22,7 @@ describe('Gestes : routes et report', () => {
   let siege: Instance;
   let source: FausseBoite & Pick<SourceMail, 'pousser'>;
   let reports: Date[];
+  let alertes: string[];
 
   const dans = <T>(fn: Parameters<typeof withInstance<T>>[2]) =>
     withInstance(t.app.db, siege.id, fn);
@@ -64,7 +65,9 @@ describe('Gestes : routes et report', () => {
     t = await setupTestApp();
     siege = await createInstance(t.owner.db, { slug: 'siege', nom: 'Siège', type: 'propre' });
     await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
-    app = Fastify();
+    app = Fastify({
+      logger: { level: 'warn', stream: { write: (ligne) => void alertes.push(ligne) } },
+    });
     registerGestesRoutes(app, { db: t.app.db });
     registerMessagesRoutes(app, {
       db: t.app.db,
@@ -75,6 +78,7 @@ describe('Gestes : routes et report', () => {
   beforeEach(async () => {
     problemes = [];
     reports = [];
+    alertes = [];
     source = new FausseBoite();
     source.fournisseur = 'infomaniak';
     source.pousser = (avant) => {
@@ -349,6 +353,21 @@ describe('Gestes : routes et report', () => {
       const autres = (await lue()).sections.find((s) => s.nom === 'Autres')!.id;
       expect((await lue()).libelles).toMatchObject([{ sectionId: autres }]);
       expect((await appeler('DELETE', `sections/${autres}`)).statusCode).toBe(404);
+    });
+
+    it('ne répond qu’une fois, sinon le journal se remplit de fausses alertes', async () => {
+      const id = await creer('Presse');
+      const [conversation] = await ids();
+      const codes = [
+        await appeler('PATCH', `libelles/${id}`, { nom: 'Journaux' }),
+        await appeler('PATCH', `libelles/${id}`, {}),
+        await appeler('DELETE', `libelles/${id}`),
+        await appeler('DELETE', `libelles/${id}`),
+        await appeler('POST', `conversations/${conversation}/sans-reponse`, { vuJusqua: null }),
+        await appeler('PUT', `conversations/${conversation}/contact`, { contactId: null }),
+      ].map((r) => r.statusCode);
+      expect(codes).toEqual([204, 400, 204, 404, 204, 204]);
+      expect(alertes).toEqual([]);
     });
 
     it('filtre, classe aussi les mails déjà reçus, et annule les deux ensemble', async () => {
