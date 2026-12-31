@@ -284,10 +284,14 @@ describe('FicheRdv', () => {
     enRedaction = true;
     render(<FicheRdv slug="simatis" id="evt-1" />);
     await screen.findByText(/Claude écrit le compte rendu/);
+    // La page arme et arrête sa relecture juste après l'affichage : sans attendre, l'horloge
+    // avancerait parfois trop tôt.
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
     compteRendu = deClaude('Texte rangé.');
     enRedaction = false;
     act(() => void vi.advanceTimersByTime(10_000));
     expect(await screen.findByText('Texte rangé.')).toBeTruthy();
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
     const lectures = calls.length;
     act(() => void vi.advanceTimersByTime(60_000));
     expect(calls).toHaveLength(lectures);
