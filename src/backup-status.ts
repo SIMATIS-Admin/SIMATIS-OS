@@ -37,3 +37,24 @@ export async function readBackupStatus(file: string): Promise<BackupStatus> {
     return UNKNOWN;
   }
 }
+
+export type CopieFichiers = {
+  ok: boolean;
+  derniereReussiteAt: string | null;
+  erreur: string | null;
+};
+
+const copieSchema = z.object({
+  ok: z.boolean(),
+  derniereReussiteAt: z.string().nullable(),
+  erreur: z.string().nullable(),
+});
+
+// Written on the server by scripts/copie-kdrive.sh. Null when that copy is not installed.
+export async function readCopieFichiers(file: string): Promise<CopieFichiers | null> {
+  try {
+    return copieSchema.safeParse(JSON.parse(await readFile(file, 'utf8'))).data ?? null;
+  } catch {
+    return null;
+  }
+}

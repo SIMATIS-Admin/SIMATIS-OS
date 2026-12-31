@@ -1,8 +1,17 @@
 // Veille du poste sur l'OS hébergé : décide quelles notifications montrer à Marc, à partir de
 // l'état de l'OS (/health) et de ce qui a déjà été signalé. Pur, pour être testé sans réseau.
 
+import type { CopieFichiers } from '../backup-status.js';
+
 export type Sante =
-  | { joignable: true; backupOk: boolean; lastBackupAt: string | null; backupError: string | null }
+  | {
+      joignable: true;
+      backupOk: boolean;
+      lastBackupAt: string | null;
+      backupError: string | null;
+      // Copie de nuit de kDrive ; absente ou nulle quand le serveur ne la fait pas.
+      copieFichiers?: CopieFichiers | null;
+    }
   // internet : le poste lui-même a du réseau. Sans réseau, l'OS n'est pas en cause.
   | { joignable: false; internet: boolean };
 
@@ -10,6 +19,7 @@ export type Etat = {
   injoignableDepuis?: number;
   alerteInjoignable?: boolean;
   derniereAlerteSauvegarde?: number;
+  derniereAlerteCopie?: number;
 };
 
 export type Notification = { titre: string; message: string };
@@ -32,6 +42,16 @@ function problemeSauvegarde(
     return `Aucune sauvegarde depuis ${heures} h.`;
   }
   return null;
+}
+
+function problemeCopie(copie: CopieFichiers | null | undefined, maintenant: number): string | null {
+  if (!copie) return null;
+  if (!copie.ok) return copie.erreur ?? 'La copie des fichiers a échoué.';
+  const age = maintenant - Date.parse(copie.derniereReussiteAt ?? '');
+  if (Number.isNaN(age)) return "Aucune copie des fichiers n'a encore été faite.";
+  return age > SAUVEGARDE_MAX_MS
+    ? `Aucune copie des fichiers depuis ${Math.floor(age / 3_600_000)} h.`
+    : null;
 }
 
 export function decider(
@@ -66,19 +86,34 @@ export function decider(
   delete suivant.injoignableDepuis;
   delete suivant.alerteInjoignable;
 
-  const probleme = problemeSauvegarde(sante, maintenant);
-  if (probleme) {
-    const dejaSignale = etat.derniereAlerteSauvegarde;
-    if (dejaSignale === undefined || maintenant - dejaSignale >= RAPPEL_SAUVEGARDE_MS) {
-      notifications.push({ titre: `${TITRE} — sauvegarde`, message: probleme });
-      suivant.derniereAlerteSauvegarde = maintenant;
+  const suivre = (
+    cle: 'derniereAlerteSauvegarde' | 'derniereAlerteCopie',
+    titre: string,
+    probleme: string | null,
+    retabli: string,
+  ) => {
+    const dejaSignale = etat[cle];
+    if (probleme) {
+      if (dejaSignale === undefined || maintenant - dejaSignale >= RAPPEL_SAUVEGARDE_MS) {
+        notifications.push({ titre, message: probleme });
+        suivant[cle] = maintenant;
+      }
+    } else if (dejaSignale !== undefined) {
+      notifications.push({ titre, message: retabli });
+      delete suivant[cle];
     }
-  } else if (etat.derniereAlerteSauvegarde !== undefined) {
-    notifications.push({
-      titre: `${TITRE} — sauvegarde`,
-      message: 'Les sauvegardes sont rétablies.',
-    });
-    delete suivant.derniereAlerteSauvegarde;
-  }
+  };
+  suivre(
+    'derniereAlerteSauvegarde',
+    `${TITRE} — sauvegarde`,
+    problemeSauvegarde(sante, maintenant),
+    'Les sauvegardes sont rétablies.',
+  );
+  suivre(
+    'derniereAlerteCopie',
+    `${TITRE} — copie des fichiers`,
+    problemeCopie(sante.copieFichiers, maintenant),
+    'La copie des fichiers est rétablie.',
+  );
   return { etat: suivant, notifications };
 }
