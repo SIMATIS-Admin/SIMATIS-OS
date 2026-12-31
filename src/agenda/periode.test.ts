@@ -6,11 +6,13 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import { buildApp } from '../app.js';
 import { connexions } from '../connexions/schema.js';
 import { configureConnexion } from '../connexions/service.js';
+import { rendezVous } from '../crm/schema.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { createToken } from '../mcp/tokens.js';
 import { decaler, jourDe } from '../pilotage/realisees.js';
+import { SOURCE_RDV_LIBRE } from '../visio/enregistrement.js';
 import { lirePeriode, type AgendaPeriode } from './periode.js';
 import { agendaEvenements, agendas } from './schema.js';
 
@@ -75,6 +77,7 @@ describe('Agenda sur une période', () => {
   beforeEach(async () => {
     await t.owner.db.delete(agendas);
     await t.owner.db.delete(connexions);
+    await t.owner.db.delete(rendezVous);
   });
 
   it('rend chaque rendez-vous à l’heure de Paris, avec son lieu, sa description et son agenda', async () => {
@@ -156,7 +159,48 @@ describe('Agenda sur une période', () => {
     const autre = await agenda('Autre');
     const principal = await agenda('Principal', { principal: true });
     for (const id of [autre, principal]) await evenement(id, 'commun', '2026-11-03T08:00:00Z');
-    expect((await lire()).rendezVous.map((r) => r.agenda)).toEqual(['Principal']);
+    // Une copie importée change d'uid et garde l'identifiant de l'OS.
+    await evenement(autre, 'importe', '2026-11-04T08:00:00Z');
+    await evenement(principal, 'importe', '2026-11-04T08:00:00Z', { uid: 'importe-ailleurs' });
+    expect((await lire()).rendezVous.map((r) => r.agenda)).toEqual(['Principal', 'Principal']);
+  });
+
+  it('déplacé dans l’agenda principal, il sort à sa nouvelle date même si un autre retarde', async () => {
+    const autre = await agenda('Relié', { sorte: 'relie', fournisseur: 'lien' });
+    const principal = await agenda('Principal', { principal: true });
+    await evenement(autre, 'deplace', '2026-11-03T08:00:00Z');
+    await evenement(principal, 'deplace', '2026-11-10T08:00:00Z');
+    await evenement(principal, 'entre-deux', '2026-11-05T08:00:00Z');
+    expect((await lire()).rendezVous.map((r) => r.debut)).toEqual([
+      '2026-11-05 09:00',
+      '2026-11-10 09:00',
+    ]);
+  });
+
+  it('rend aussi un rendez-vous de l’OS qu’aucun agenda n’a reçu', async () => {
+    const id = await agenda('Travail');
+    const fiche = (eventId: string, plus: Partial<typeof rendezVous.$inferInsert> = {}) =>
+      t.owner.db.insert(rendezVous).values({
+        instanceId: propre.id,
+        eventId,
+        titre: `Fiche ${eventId}`,
+        debut: new Date('2026-11-12T08:00:00Z'),
+        fin: new Date('2026-11-12T09:00:00Z'),
+        lieu: '1 rue Fictive, Exempleville',
+        statut: 'rdv',
+        ...plus,
+      });
+    await fiche('os:refuse');
+    await fiche('os:ignore', { statut: 'ignore' });
+    // Un enregistrement lancé hors agenda n'est pas un rendez-vous prévu.
+    await fiche('os:libre', { source: SOURCE_RDV_LIBRE });
+    await fiche('os:copie');
+    await evenement(id, 'copie', '2026-11-13T08:00:00Z', { idOs: 'os:copie' });
+    const lu = await lire();
+    expect(lu.rendezVous.map((r) => [r.debut, r.titre, r.lieu, r.agenda])).toEqual([
+      ['2026-11-12 09:00', 'Fiche os:refuse', '1 rue Fictive, Exempleville', 'SIMATIS OS'],
+      ['2026-11-13 09:00', 'Point copie', null, 'Travail'],
+    ]);
   });
 
   it('sans les rendez-vous déclinés ou supprimés, les agendas non cochés ni les jours fériés', async () => {
@@ -189,6 +233,18 @@ describe('Agenda sur une période', () => {
     ]);
   });
 
+  it('cite un agenda retiré qui prévoyait quelque chose après son retrait', async () => {
+    const ancien = await agenda('Ancien bureau', {
+      fournisseur: 'google',
+      supprimeLe: new Date('2026-11-05T10:00:00Z'),
+    });
+    await evenement(ancien, 'apres', '2026-11-12T08:00:00Z');
+    expect(await lire()).toEqual({
+      agendas: [{ nom: 'Ancien bureau', retireLe: '2026-11-05', enPanne: false }],
+      rendezVous: [],
+    });
+  });
+
   it('ne cite pas un agenda retiré qui n’apporte rien', async () => {
     const id = await agenda('Travail');
     const ancien = await agenda('Ancien', { fournisseur: 'google', supprimeLe: new Date() });
@@ -207,6 +263,8 @@ describe('Agenda sur une période', () => {
     await evenement(id, 'deplace', '2026-12-03T08:00:00Z');
     await evenement(id, 'decline', '2026-11-03T08:00:00Z', { maReponse: 'non' });
     await evenement(id, 'autre-identifiant', '2026-12-03T08:00:00Z', { eventId: 'ev:nouveau' });
+    await evenement(ancien, 'importe', '2026-11-03T08:00:00Z');
+    await evenement(id, 'importe', '2026-12-03T08:00:00Z', { uid: 'importe-ailleurs' });
     expect(await titres()).toEqual(['Point inconnu']);
   });
 
@@ -306,6 +364,8 @@ describe('Agenda sur une période', () => {
         [decaler(hier, -31), hier, '31 jours au plus'],
         [hier, decaler(hier, -1), 'avant'],
         [decaler(hier, -430), decaler(hier, -405), 'ne garde'],
+        // La copie s'arrête à ce jour-là, à minuit.
+        [decaler(aujourdhui, 550), decaler(aujourdhui, 550), 'ne garde'],
         ['2026-02-30', '2026-03-01', 'du'],
       ] as const)
         expect(await appeler(pilote, du, au)).toEqual({
@@ -326,9 +386,30 @@ describe('Agenda sur une période', () => {
       });
       await brancher(demo, 'fake');
       expect(JSON.parse((await appeler(await jeton('demo-fictive'), hier, hier)).texte)).toEqual({
+        copieDu: null,
+        alerte: null,
         agendas: [],
         rendezVous: [],
       });
+    });
+
+    it('dit de quand date la copie, et ce que le dernier relevé a raté', async () => {
+      await brancher(propre);
+      const lire = async () => JSON.parse((await appeler(pilote, hier, hier)).texte) as unknown;
+      expect(await lire()).toMatchObject({
+        copieDu: expect.stringMatching(/^\d{4}-\d\d-\d\d \d\d:\d\d$/) as string,
+        alerte: null,
+      });
+      await t.owner.db.update(connexions).set({ derniereErreur: 'Accès refusé (fictif)' });
+      expect(await lire()).toMatchObject({ alerte: 'Accès refusé (fictif)' });
+      // Trop vieille, elle ne sert plus : mieux vaut ne rien rendre.
+      await t.owner.db.update(connexions).set({
+        derniereSynchro: new Date(Date.now() - 48 * 3_600_000),
+        derniereTentative: new Date(),
+      });
+      const r = await appeler(pilote, hier, hier);
+      expect(r).toMatchObject({ erreur: true });
+      expect(r.texte).toContain('Agenda pas relu depuis');
     });
   });
 });
