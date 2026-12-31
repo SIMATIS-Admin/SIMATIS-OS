@@ -204,7 +204,8 @@ export async function releverLocaux(
   {
     telecharger,
     maintenant = new Date(),
-  }: { telecharger?: Telecharger | undefined; maintenant?: Date } = {},
+    force = false,
+  }: { telecharger?: Telecharger | undefined; maintenant?: Date; force?: boolean } = {},
 ): Promise<void> {
   const liste = await withInstance(db, instance.id, (tx) =>
     tx
@@ -218,7 +219,7 @@ export async function releverLocaux(
     if (a.fournisseur !== 'lien' || !a.lien) continue;
     // La minuterie passe toutes les cinq minutes : une marge évite de sauter un tour.
     const age = maintenant.getTime() - (a.releveLe?.getTime() ?? 0);
-    if (age < RYTHME_MS - 60_000) continue;
+    if (age < RYTHME_MS - 60_000 && !force) continue;
     try {
       const lu = await lireLien(a.lien, a.repere, telecharger);
       await rangerFichier(db, instance, a, lu, maintenant);

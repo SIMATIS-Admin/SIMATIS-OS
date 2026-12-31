@@ -1,4 +1,17 @@
-import { and, asc, eq, gt, isNull, like, lt, ne, notExists, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  isNull,
+  like,
+  lt,
+  ne,
+  notExists,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Intervalle } from '../connecteurs/google/creneaux.js';
 import { GoogleError, type FetchLike } from '../connecteurs/google/oauth.js';
@@ -221,7 +234,8 @@ export async function agendasPerimes(tx: Tx, maintenant: Date): Promise<string[]
 // que l'agenda n'a pas encore.
 export async function heuresPrises(
   tx: Tx,
-  { du, au }: { du: Date; au: Date },
+  // `sauf` : les identifiants possibles d'un événement qui ne se gêne pas lui-même.
+  { du, au, sauf }: { du: Date; au: Date; sauf?: string[] },
 ): Promise<Intervalle[]> {
   const [e, r] = [agendaEvenements, rendezVous];
   const dansLAgenda = tx
@@ -238,6 +252,7 @@ export async function heuresPrises(
         or(isNull(e.maReponse), ne(e.maReponse, 'non')),
         gt(e.fin, du),
         lt(e.debut, au),
+        sauf ? notInArray(e.uid, sauf) : undefined,
       ),
     );
   const dansLOs = tx
