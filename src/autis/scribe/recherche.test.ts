@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chercherExtraits } from './recherche.js';
+import { RechercheScribe } from './recherche.js';
 
 let dossier: string;
 const fiche = async (chemin: string, texte: string) => {
@@ -28,11 +28,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await rm(dossier, { recursive: true, force: true });
 });
+const chercher = (...questions: string[]) => new RechercheScribe(dossier).chercher(questions);
 const chemins = async (...questions: string[]) =>
-  (await chercherExtraits(dossier, questions)).map((e) => e.chemin);
+  (await chercher(...questions)).map((e) => e.chemin);
 
 it('classe la fiche pertinente en tête, avec son titre, et ignore ce qui n’est pas une fiche', async () => {
-  const [premier, ...reste] = await chercherExtraits(dossier, ['Que faire avec mes tomates ?']);
+  const [premier, ...reste] = await chercher('Que faire avec mes tomates ?');
   expect(premier).toMatchObject({ chemin: 'brain/jardinage.md', titre: 'Le jardin d’été' });
   expect(reste.map((e) => e.chemin)).not.toContain('notes.txt');
   expect(JSON.stringify(reste)).not.toContain('ignorées');
@@ -44,7 +45,7 @@ it('réserve une place à l’index du dossier cherché, qui liste les fiches', 
   expect(await chemins('Combien de clients ?')).toEqual(['brain/clients/index.md']);
 });
 it('prend le passage utile d’une longue fiche, pas seulement son début', async () => {
-  const [e] = await chercherExtraits(dossier, ['Quel tarif pour les serrures de Brumelin ?']);
+  const [e] = await chercher('Quel tarif pour les serrures de Brumelin ?');
   expect(e!.chemin).toBe('brain/long.md');
   expect(e!.extrait).toContain('Mandat Brumelin');
   expect(e!.extrait).toContain('Le tarif des serrures passe au printemps.');
@@ -55,7 +56,19 @@ it('complète une relance courte par la question précédente', async () => {
   expect(await chemins('Mon voyage à Lisbonne ?', 'Et ensuite ?')).toContain('brain/voyage.md');
 });
 it('ne trouve rien sans second cerveau ou sans mot utile', async () => {
-  expect(await chercherExtraits(undefined, ['tomates'])).toEqual([]);
-  expect(await chercherExtraits(path.join(dossier, 'absent'), ['tomates'])).toEqual([]);
-  expect(await chercherExtraits(dossier, ['le la de'])).toEqual([]);
+  expect(await new RechercheScribe(undefined).chercher(['tomates'])).toEqual([]);
+  const absent = new RechercheScribe(path.join(dossier, 'absent'));
+  expect(await absent.chercher(['tomates'])).toEqual([]);
+  expect(await chercher('le la de')).toEqual([]);
+});
+it('suit les fiches ajoutées, modifiées ou retirées entre deux questions', async () => {
+  const r = new RechercheScribe(dossier);
+  const titres = async () => (await r.chercher(['Les horaires du phare ?'])).map((e) => e.extrait);
+  expect(await titres()).toEqual([]);
+  await fiche('brain/phare.md', 'Horaires du phare : le matin.');
+  expect(await titres()).toEqual(['Horaires du phare : le matin.']);
+  await fiche('brain/phare.md', 'Horaires du phare : seulement le soir.');
+  expect(await titres()).toEqual(['Horaires du phare : seulement le soir.']);
+  await rm(path.join(dossier, 'brain/phare.md'));
+  expect(await titres()).toEqual([]);
 });
