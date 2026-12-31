@@ -23,6 +23,15 @@ describe('compose.yaml', () => {
     for (const v of variables) expect(compose, v).toContain(`${v}: \${${v}:-}`);
   });
 
+  it('transmet au conteneur la clé Mistral et le modèle du scribe', async () => {
+    const exemple = await readFile('.env.example', 'utf8');
+    const compose = await readFile('compose.yaml', 'utf8');
+    for (const v of ['MISTRAL_API_KEY', 'AUTIS_SCRIBE_MODEL']) {
+      expect(exemple).toMatch(new RegExp(`^${v}=$`, 'm'));
+      expect(compose, v).toContain(`${v}: \${${v}:-}`);
+    }
+  });
+
   it('transmet au conteneur les adresses privées autorisées', async () => {
     expect(await readFile('.env.example', 'utf8')).toMatch(/^HOTES_AUTORISES=$/m);
     expect(await readFile('compose.yaml', 'utf8')).toContain(

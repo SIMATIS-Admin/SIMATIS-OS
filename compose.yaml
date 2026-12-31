@@ -44,6 +44,8 @@ services:
       AUTIS_RELECTURE_FOURNISSEUR: ${AUTIS_RELECTURE_FOURNISSEUR:-openai}
       AUTIS_RELECTURE_ANTHROPIC_MODEL: ${AUTIS_RELECTURE_ANTHROPIC_MODEL:-}
       AUTIS_RELECTURE_MODEL: ${AUTIS_RELECTURE_MODEL:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      AUTIS_SCRIBE_MODEL: ${AUTIS_SCRIBE_MODEL:-}
       AUTIS_CERVEAU_WRITES: ${AUTIS_CERVEAU_WRITES:-off}
       GIT_SSH_COMMAND: ssh -i /app/secrets/autis-ssh/id_ed25519 -o UserKnownHostsFile=/app/secrets/autis-ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes
       LOG_LEVEL: ${LOG_LEVEL:-info}

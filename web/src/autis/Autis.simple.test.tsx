@@ -37,6 +37,12 @@ function carnet() {
   b.serveur = { transcription: true, cerveau: true, relecture: true };
   return b;
 }
+/** Une note qui a un son : elle figure dans la rubrique d’arrivée, « Enregistrements ». */
+async function prise(b: BibliothequeAutis, titre: string, texte: string) {
+  const id = await b.nouvelle('session');
+  b.notes.set(id, { ...b.notes.get(id)!, titre, texte });
+  return id;
+}
 const bouton = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 async function enregistrer() {
   await waitFor(() => expect(bouton('Enregistrer').disabled).toBe(false));
@@ -67,18 +73,16 @@ it('propose un seul bouton pour enregistrer, sans rien choisir avant de parler',
 });
 it('laisse la place à la lecture : le bouton revient avec la liste', async () => {
   const b = carnet();
-  const autre = await b.nouvelle();
-  b.modifier(autre, { titre: 'Note fictive', texte: 'Texte à lire' });
+  await prise(b, 'Note fictive', 'Texte à lire');
   render(<Autis bibliotheque={b} />);
   fireEvent.click(await screen.findByRole('button', { name: /^Note fictive/ }));
   expect(screen.queryByRole('button', { name: 'Enregistrer' })).toBeNull();
-  fireEvent.click(bouton('À trier'));
+  fireEvent.click(bouton('Enregistrements'));
   expect(bouton('Enregistrer')).toBeTruthy();
 });
 it('continue en arrière-plan et pendant la navigation, puis termine l’enregistrement actif', async () => {
   const b = carnet();
-  const autre = await b.nouvelle('idee');
-  b.modifier(autre, { titre: 'Autre idée fictive', texte: 'Autre texte' });
+  const autre = await prise(b, 'Autre idée fictive', 'Autre texte');
   const fin = vi.spyOn(b, 'fin');
   render(<Autis bibliotheque={b} />);
   await enregistrer();
@@ -87,7 +91,7 @@ it('continue en arrière-plan et pendant la navigation, puis termine l’enregis
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
   fireEvent(document, new Event('visibilitychange'));
   expect(arreter).not.toHaveBeenCalled();
-  fireEvent.click(bouton('À trier'));
+  fireEvent.click(bouton('Enregistrements'));
   fireEvent.click(screen.getByRole('button', { name: /^Autre idée fictive/ }));
   expect(screen.getByRole('textbox', { name: 'Titre de la note' }).getAttribute('value')).toBe(
     'Autre idée fictive',
@@ -143,7 +147,7 @@ it('garde le temps déjà enregistré après une pause, et repart de la durée d
   expect(temps()).toMatch(/^01:1[5-8]$/);
   fireEvent.click(bouton('Terminer'));
   await waitFor(() => expect(screen.queryByRole('timer')).toBeNull());
-  fireEvent.click(bouton('À trier'));
+  fireEvent.click(bouton('Enregistrements'));
   fireEvent.click(screen.getByRole('button', { name: /^Prise fictive/ }));
   fireEvent.click(screen.getByText('Reprendre, relire, exporter'));
   await waitFor(() => expect(bouton('Reprendre l’enregistrement').disabled).toBe(false));
@@ -173,15 +177,16 @@ it('transmet à l’appli Mac le temps de la prise, pauses comprises', async () 
 it('laisse les réglages à l’appli Mac quand elle les propose, et les ouvre à sa demande', async () => {
   window.history.replaceState(null, '', '/?cadre=mac');
   const { unmount } = render(<Autis bibliotheque={carnet()} />);
-  expect(bouton('Réglages de relecture')).toBeTruthy();
+  expect(bouton('Réglages')).toBeTruthy();
   unmount();
   window.history.replaceState(null, '', '/?cadre=mac&reglages=appli');
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('hors ligne')));
   render(<Autis bibliotheque={carnet()} />);
-  expect(screen.queryByRole('button', { name: 'Réglages de relecture' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Réglages' })).toBeNull();
   fireEvent(window, new Event('autis-reglages'));
   expect(await screen.findByText('Réglages')).toBeTruthy();
-  fireEvent.click(bouton('À trier'));
+  // Le retour de l’en-tête, et non la rubrique du même nom.
+  fireEvent.click(document.querySelector('.autis-retour')!);
   expect(screen.queryByText('Réglages')).toBeNull();
   vi.unstubAllGlobals();
 });

@@ -26,6 +26,11 @@ it('sauvegarde et vérifie textes et sons sans modifier les originaux, puis dét
     '{"fournisseur":"anthropic","cles":{"anthropic":"fictive"}}',
     { mode: 0o600 },
   );
+  await writeFile(
+    path.join(source, 'reglages-scribe.json'),
+    '{"revision":1,"cles":{"mistral":"fictive"}}',
+    { mode: 0o600 },
+  );
   const run = (commande: string) =>
     exec('sh', ['-c', `. backup/autis.sh; ${commande}`, 'sh', source, copie]);
   // macOS fournit shasum ; la production Linux fournit sha256sum.
@@ -47,6 +52,9 @@ it('sauvegarde et vérifie textes et sons sans modifier les originaux, puis dét
     );
     expect(await readFile(path.join(copie, 'autis/reglages-relecture.json'), 'utf8')).toContain(
       'anthropic',
+    );
+    expect(await readFile(path.join(copie, 'autis/reglages-scribe.json'), 'utf8')).toContain(
+      'mistral',
     );
     expect(await readFile(path.join(copie, 'autis/suppressions/abcd-1234.json'), 'utf8')).toContain(
       'abcd-1234',

@@ -8,6 +8,7 @@ import {
   contexteNote,
   dureeNote,
   enTraitement,
+  estEnregistrement,
   nomAffiche,
   notesDu,
   sansAccents,
@@ -31,6 +32,10 @@ import { MicrophoneAutis } from './microphone.js';
 import { archiverNotes, rangerNotes, retablir, type Bilan, type Etat } from './rangement.js';
 import { FenetreDossier, PucesDossiers, RangementNotes } from './RangementNotes.js';
 import { ReglagesRelecture } from './ReglagesRelecture.js';
+import { Rubriques, rubriqueDemandee, type Rubrique } from './Rubriques.js';
+import { ConversationScribe } from './scribe/conversation.js';
+import { ReglagesScribe } from './scribe/ReglagesScribe.js';
+import { Scribe } from './scribe/Scribe.js';
 import { StockageLocal } from './stockage.js';
 import { SyntheseSession, exporterSession } from './SyntheseSession.js';
 import { TexteNote } from './TexteNote.js';
@@ -72,7 +77,14 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     return note && /^[0-9a-f-]{36}$/i.test(note) ? note : null;
   });
   const [recherche, setRecherche] = useState('');
-  const [lieu, setLieu] = useState<Lieu>(ACCUEIL);
+  const [rubrique, setRubrique] = useState<Rubrique>(() =>
+    rubriqueDemandee(new URLSearchParams(window.location.search).get('rubrique')),
+  );
+  const [scribe] = useState(() => new ConversationScribe(() => actualiser((v) => v + 1)));
+  const [dossierClasseur, setLieu] = useState<Lieu>(ACCUEIL);
+  // Les enregistrements se montrent tous ensemble ; seul le Classeur suit les dossiers.
+  const enregistrements = rubrique === 'enregistrements';
+  const lieu = enregistrements ? TOUS : dossierClasseur;
   const [tri, setTri] = useState('recent');
   const [renomme, setRenomme] = useState<string | null>(null);
   const [nomRefuse, setNomRefuse] = useState<{ id: string; nom: string } | null>(null);
@@ -161,14 +173,16 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     // Un autre appareil peut supprimer le dossier affiché.
     if (
       b.connecte &&
-      ![ACCUEIL, TOUS, ARCHIVES].includes(lieu) &&
-      !b.dossiers.dossiers.some((d) => d.id === lieu)
+      ![ACCUEIL, TOUS, ARCHIVES].includes(dossierClasseur) &&
+      !b.dossiers.dossiers.some((d) => d.id === dossierClasseur)
     )
       setLieu(TOUS);
-  }, [b.connecte, b.dossiers, lieu]);
+  }, [b.connecte, b.dossiers, dossierClasseur]);
   const note = id ? b.notes.get(id) : undefined;
   const captee = ecoute ?? pause;
-  const surListe = !reglages && !aide && !note && !suite;
+  const aRacine = !reglages && !aide && !note && !suite;
+  const surScribe = aRacine && rubrique === 'scribe';
+  const surListe = aRacine && !surScribe;
   useLayoutEffect(() => {
     if (contenu.current) contenu.current.scrollTop = surListe ? position.current : 0;
   }, [surListe, id]);
@@ -207,12 +221,19 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         : l === ARCHIVES
           ? 'Archives'
           : (chemins.get(l) ?? 'Dossier');
+  const nomRubrique = enregistrements
+    ? 'Enregistrements'
+    : rubrique === 'scribe'
+      ? 'Le scribe'
+      : nomLieu(lieu);
   const filtre = sansAccents(recherche.trim());
   // On cherche ce dont on a oublié la place : toute recherche sort du dossier ouvert.
   const portee = filtre && lieu !== ARCHIVES ? TOUS : lieu;
   const trouvees = (l: Lieu) =>
-    notesDu(b.notes.values(), l).filter((n) =>
-      sansAccents(`${n.titre} ${nomAffiche(n)} ${n.texte}`).includes(filtre),
+    notesDu(b.notes.values(), l).filter(
+      (n) =>
+        (!enregistrements || estEnregistrement(n)) &&
+        sansAccents(`${n.titre} ${nomAffiche(n)} ${n.texte}`).includes(filtre),
     );
   const visibles = trouvees(portee).sort((a, c) =>
     tri === 'nom'
@@ -223,8 +244,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   );
   const archivees = filtre && portee !== ARCHIVES ? trouvees(ARCHIVES).length : 0;
   const titreListe = !filtre
-    ? nomLieu(lieu)
-    : `Résultats dans ${portee === ARCHIVES ? 'les archives' : 'tous les dossiers'}`;
+    ? nomRubrique
+    : `Résultats dans ${enregistrements ? 'les enregistrements' : portee === ARCHIVES ? 'les archives' : 'tous les dossiers'}`;
   const bloquee = ecoute === note?.id || preparation || (!!note && enTraitement(note));
   // Revenir à la liste ou ouvrir une note pendant l’attente a déjà choisi où aller.
   const viserSiLibre = (cibles: string[]) => {
@@ -279,10 +300,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     setId(null);
     setAnnulation(null);
   };
-  const allerA = (destination: Lieu) => {
+  const changerRubrique = (destination: Rubrique) => {
     position.current = 0;
     if (contenu.current) contenu.current.scrollTop = 0;
-    setLieu(destination);
+    setRubrique(destination);
     setRecherche('');
     setRenomme(null);
     setChoix(null);
@@ -292,14 +313,19 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     setId(null);
     setAnnulation(null);
   };
-  const ouvrirNouvelle = (nouveau: string) => {
-    // Une prise neuve arrive dans l’accueil : le retour doit l’y montrer.
-    allerA(ACCUEIL);
+  const allerA = (destination: Lieu) => {
+    changerRubrique('classeur');
+    setLieu(destination);
+  };
+  const ouvrirNouvelle = (nouveau: string, enregistree: boolean) => {
+    // Le retour doit montrer la note neuve : une prise parmi les enregistrements, un écrit à trier.
+    if (enregistree) changerRubrique('enregistrements');
+    else allerA(ACCUEIL);
     voisinesOuverture.current = [];
     viser.current = [NOTE_OUVERTE];
     setId(nouveau);
   };
-  const nouvelle = async () => ouvrirNouvelle(await b.nouvelle());
+  const nouvelle = async () => ouvrirNouvelle(await b.nouvelle(), false);
   const voisines = (ids: string[]) => {
     const rang = visibles.findIndex((n) => ids.includes(n.id));
     const autres = visibles.filter((n) => !ids.includes(n.id));
@@ -407,6 +433,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const enregistrer = async (reprendre?: string) => {
     const reprise = reprendre ? b.notes.get(reprendre) : undefined;
     acquis.current = reprendre === pause ? secondes : ((reprise && dureeNote(reprise)) ?? 0);
+    // Le micro ne se partage pas : la prise l’emporte sur la conversation.
+    scribe.arreter();
     setPreparation(true);
     setMessage('');
     let nouveau: string | null = null;
@@ -419,7 +447,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
       if (nouveau === note?.id) {
         setAide(false);
         setReglages(false);
-      } else ouvrirNouvelle(nouveau);
+      } else ouvrirNouvelle(nouveau, true);
       await b.debut(nouveau, !!reprendre);
       const appareil = new MicrophoneAutis();
       let interrompu = false;
@@ -665,13 +693,18 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         <div className="autis-vide">
           {filtre ? (
             <h2>Aucun résultat pour «&nbsp;{recherche.trim()}&nbsp;»</h2>
-          ) : !b.notes.size ? (
+          ) : enregistrements ? (
             <>
               <h2>Qu’avez-vous en tête ?</h2>
               <p>
                 Touchez « Enregistrer » et parlez. Le microphone capte aussi les voix autour de
                 vous.
               </p>
+            </>
+          ) : !b.notes.size ? (
+            <>
+              <h2>Rien à classer pour l’instant</h2>
+              <p>Vos enregistrements et les notes gardées du scribe arriveront ici.</p>
             </>
           ) : lieu === ACCUEIL ? (
             <>
@@ -705,6 +738,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         <button
           className="autis-vers-archives"
           onClick={() => {
+            setRubrique('classeur');
             setLieu(ARCHIVES);
             viser.current = [TITRE_LISTE];
           }}
@@ -735,9 +769,14 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
             <Icone nom="plus" />
             Écrire une note
           </button>
+          <Rubriques
+            active={reglages || aide ? null : rubrique}
+            fige={preparation}
+            choisir={changerRubrique}
+          />
           <RangementNotes
             b={b}
-            lieu={portee}
+            lieu={rubrique === 'classeur' ? portee : null}
             choisir={allerA}
             occupe={occupe}
             executer={garde}
@@ -773,7 +812,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
         ) : (
           <>
             <header className="autis-entete">
-              {!surListe && (
+              {!aRacine && (
                 <button className="autis-retour" onClick={retour} disabled={preparation}>
                   <Icone nom="retour" />
                   <span>
@@ -781,11 +820,11 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                       ? 'Retour à la note'
                       : filtre
                         ? 'Résultats'
-                        : nomLieu(lieu)}
+                        : nomRubrique}
                   </span>
                 </button>
               )}
-              <span className={surListe ? 'autis-nom-accueil' : undefined}>
+              <span className={aRacine ? 'autis-nom-accueil' : undefined}>
                 {reglages ? (
                   'Réglages'
                 ) : !cadreMac ? (
@@ -796,7 +835,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 ) : aide ? (
                   'Mode d’emploi'
                 ) : (
-                  'Mes notes'
+                  'Autis'
                 )}
               </span>
               <span className={`autis-reseau ${b.connecte ? '' : 'hors-ligne'}`} role="status">
@@ -805,7 +844,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               {!reglagesAppli && (
                 <button
                   className="autis-reglages-bouton"
-                  aria-label="Réglages de relecture"
+                  aria-label="Réglages"
                   disabled={preparation}
                   onClick={() => {
                     quitterListe();
@@ -816,9 +855,31 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 </button>
               )}
             </header>
-            <div className="autis-contenu" ref={contenu}>
-              {reglages ? (
-                <ReglagesRelecture />
+            {surScribe && (
+              <Scribe
+                conversation={scribe}
+                connecte={b.connecte}
+                microPris={!!ecoute || !!pause || preparation}
+                noteExiste={(gardee) => b.notes.has(gardee)}
+                garder={async ({ titre, texte }) => {
+                  const gardee = await b.nouvelle();
+                  b.modifier(gardee, { titre, texte });
+                  void b.sauver();
+                  return gardee;
+                }}
+                ouvrir={ouvrir}
+                ouvrirReglages={() => ouvrirReglages.current()}
+              />
+            )}
+            <div className="autis-contenu" ref={contenu} hidden={surScribe}>
+              {surScribe ? null : reglages ? (
+                <>
+                  <ReglagesRelecture />
+                  <ReglagesScribe
+                    conversation={scribe}
+                    microPris={!!ecoute || !!pause || preparation}
+                  />
+                </>
               ) : aide ? (
                 <section className="autis-aide">
                   <h2>Autis, à votre rythme.</h2>
@@ -845,6 +906,13 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                     Aucun envoi ne se fait sans votre demande. Une note archivée reste récupérable
                     dans Archives.
                   </p>
+                  <h3>Le scribe</h3>
+                  <p>
+                    Posez-lui une question à voix haute : il cherche dans votre second cerveau,
+                    répond par écrit et à voix haute, puis vous écoute de nouveau. Un silence envoie
+                    votre question, « Interrompre » lui coupe la parole. « Garder en note » conserve
+                    l’échange dans le Classeur. Sa voix se choisit dans les réglages.
+                  </p>
                   <h3>De la note à l’action</h3>
                   <p>
                     La synthèse liste les prochaines actions : « Tâche » envoie celle que vous
@@ -852,13 +920,15 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                     contact. Dans les réglages, vous pouvez demander un titre et une synthèse
                     automatiques.
                   </p>
-                  <h3>Ranger vos enregistrements</h3>
+                  <h3>Le Classeur</h3>
                   <p>
-                    Les nouveaux enregistrements arrivent dans « {b.nomAccueil} ». Depuis la liste,
-                    « Renommer » change le nom sur place et « Ranger » choisit un dossier. « Trier à
-                    la suite » les présente un par un, « Sélectionner » en range plusieurs d’un
-                    coup. Sur Mac, vous pouvez aussi glisser une ligne vers un dossier. Un rangement
-                    ou un archivage s’annule juste après.
+                    « Enregistrements » montre tout ce que vous avez enregistré, visios comprises.
+                    Le Classeur range ces enregistrements et vos notes dans des dossiers ; les
+                    nouveautés y arrivent dans « {b.nomAccueil} ». Depuis la liste, « Renommer »
+                    change le nom sur place et « Ranger » choisit un dossier. « Trier à la suite »
+                    les présente un par un, « Sélectionner » en range plusieurs d’un coup. Sur Mac,
+                    vous pouvez aussi glisser une ligne vers un dossier. Un rangement ou un
+                    archivage s’annule juste après.
                   </p>
                   <h3>Retrouver un enregistrement</h3>
                   <p>
@@ -1191,10 +1261,12 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 </article>
               ) : !cadreMac ? (
                 <>
-                  <PucesDossiers b={b} lieu={portee} choisir={allerA} occupe={occupe} />
+                  {!enregistrements && (
+                    <PucesDossiers b={b} lieu={portee} choisir={allerA} occupe={occupe} />
+                  )}
                   {liste}
                 </>
-              ) : b.notes.size || !charge || lieu !== ACCUEIL ? (
+              ) : !enregistrements || !charge || filtre || visibles.length ? (
                 liste
               ) : (
                 <section className="autis-accueil">
@@ -1281,7 +1353,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                 </button>
               </div>
             )}
-            {(ecoute || preparation || pause || (!cadreMac && surListe && !choix)) && (
+            {(ecoute ||
+              preparation ||
+              pause ||
+              (!cadreMac && surListe && enregistrements && !choix)) && (
               <div className="autis-dock">
                 <DockCapture
                   etat={preparation ? 'preparation' : ecoute ? 'ecoute' : pause ? 'pause' : 'repos'}
@@ -1317,6 +1392,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
                   </p>
                 )}
               </div>
+            )}
+            {!cadreMac && aRacine && !choix && (
+              <Rubriques active={rubrique} fige={preparation} choisir={changerRubrique} />
             )}
           </>
         )}

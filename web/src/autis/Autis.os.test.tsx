@@ -73,7 +73,7 @@ function carnet(note: Partial<Brouillon> = {}, reponses: Record<string, unknown>
   };
   let redessiner = () => {};
   const b = new BibliothequeAutis(stockage, () => redessiner(), appeler as never);
-  window.history.replaceState(null, '', `/?note=${ID}`);
+  window.history.replaceState(null, '', `/?rubrique=classeur&note=${ID}`);
   const vue = render(<Autis bibliotheque={b} />);
   redessiner = () => vue.rerender(<Autis bibliotheque={b} />);
   return { b, envois };

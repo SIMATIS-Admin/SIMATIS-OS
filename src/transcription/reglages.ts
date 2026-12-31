@@ -52,6 +52,10 @@ export class ReglagesRelecture {
   async etat() {
     return this.public(await this.lire());
   }
+  /** Clé Claude du serveur, quel que soit le fournisseur choisi pour la relecture. */
+  async cleAnthropic() {
+    return this.cle(await this.lire(), 'anthropic');
+  }
   /** Titre et synthèse demandés dès qu’une prise est relue ; éteint tant que rien n’est choisi. */
   async automatique() {
     return !!(await this.lire()).automatique;
