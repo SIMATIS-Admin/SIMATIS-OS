@@ -8,8 +8,9 @@ import { rapportsFinauxPour } from './finaux.js';
 import { resumeRevue, revuesValideesPour } from './revues-validees.js';
 import { restitutionsFinalesPour } from './restitutions-finales.js';
 import { supportsFinauxPour, texteDuSupport } from './supports-finaux.js';
-import { exporterDocParLien, type DriveDeps } from './drive.js';
+import type { GoogleLectureDeps } from './drive.js';
 import { texteDuDocx } from './docx-texte.js';
+import { texteDuRapport } from './rapport-fichiers.js';
 import { DEBUT_MESSAGE_ANNULATION, lireEntreeJournal } from './regles.js';
 import { dossierOsPour } from './preparation.js';
 import { diagnosticProjets, type Demande, type MessageDiag, type Projet } from './schema.js';
@@ -204,9 +205,8 @@ export async function finirAttente(
 
 // Messages en attente sur toutes les instances SIMATIS (le runner ne traite que l'espace SIMATIS).
 //
-// `drive` permet de joindre à une demande de rapport les deux derniers rapports finaux (exportés de
-// Drive) ; sans lui, ou si le réglage de l'instance les désactive, la liste reste vide.
-export async function attentesClaude(db: Executor, drive?: DriveDeps) {
+// `google` sert à lire les rapports finaux pas encore repris dans l'OS.
+export async function attentesClaude(db: Executor, google?: GoogleLectureDeps) {
   const sorties = [];
   for (const instance of (await listInstances(db)).filter((i) => i.type === 'propre')) {
     const rows = await withInstance(db, instance.id, (tx) =>
@@ -236,8 +236,8 @@ export async function attentesClaude(db: Executor, drive?: DriveDeps) {
       const relireFinaux = instance.config.diagnostic?.relireFinaux !== false;
       // La capitalisation compare toujours aux finaux précédents, réglage actif ou non.
       const rapportsFinaux =
-        drive && ((relireFinaux && p.demande === 'rapport') || p.demande === 'regles_rapport')
-          ? await rapportsFinauxPour(db, instance, p.id, drive)
+        (relireFinaux && p.demande === 'rapport') || p.demande === 'regles_rapport'
+          ? await rapportsFinauxPour(db, instance, p.id, google)
           : [];
       // Supports d'ouverture : relus à la préparation si le réglage est actif, toujours comparés à la
       // capitalisation.
@@ -277,16 +277,10 @@ export async function attentesClaude(db: Executor, drive?: DriveDeps) {
           ? await withInstance(db, instance.id, (tx) => dossierOsPour(tx, p))
           : null;
       const finale = p.rapportLiens.find((l) => l.finale);
-      let rapportFinalTexte: string | null = null;
-      if (drive && finale && p.demande === 'regles_rapport') {
-        try {
-          rapportFinalTexte =
-            texteDuDocx(await exporterDocParLien(instance, finale.lien, drive))?.slice(0, 30_000) ??
-            null;
-        } catch {
-          rapportFinalTexte = null;
-        }
-      }
+      const rapportFinalTexte =
+        finale && p.demande === 'regles_rapport'
+          ? ((await texteDuRapport(db, instance, p.id, finale, google))?.slice(0, 30_000) ?? null)
+          : null;
       // Dernière version rédigée par Claude avant la finale, sinon la dernière : de quoi mesurer
       // l'écart avec ce que le pilote a validé.
       const brouillon =

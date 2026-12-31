@@ -16,6 +16,7 @@ import { hubspotClient, personalKeyAuth } from '../connecteurs/hubspot/client.js
 import { entreprises } from '../crm/schema.js';
 import { diagnosticProjets } from '../diagnostic/schema.js';
 import { proposerRapprochements } from '../diagnostic/rapprochement.js';
+import { reprendreRapports } from '../diagnostic/reprise-rapports.js';
 import { currentInstance } from '../db/columns.js';
 import { loadInstanceSecrets, writeGoogleToken } from '../secrets.js';
 import {
@@ -54,6 +55,7 @@ export const USAGE = `Commandes :
   demo:seed
   diagnostic:import --slug <slug> --fichier <chemin.json|->   (projets de diagnostic, espace SIMATIS)
   diagnostic:rattacher --slug <slug> [--appliquer]   (rattache les projets à leur entreprise ; simulation sans --appliquer)
+  diagnostic:reprendre-rapports --slug <slug> --dossier <chemin> [--appliquer]   (range dans l'OS les Word exportés des rapports restés sur Google Docs ; simulation sans --appliquer)
   crm:detacher --slug <slug> [--appliquer]   (détache l'instance de HubSpot : fiches et étapes passent dans l'OS ; simulation sans --appliquer)
   crm:archiver-hubspot --slug <slug> [--appliquer]   (copie intégrale de HubSpot sur disque, lecture seule ; avec --appliquer, complète l'historique de l'OS)
   token:create --nom <nom> (--instance <slug> | --portefeuille | --runner)
@@ -135,6 +137,7 @@ export async function runCommand(argv: string[], deps: Deps): Promise<number> {
       frequence: { type: 'string' },
       module: { type: 'string' },
       fichier: { type: 'string' },
+      dossier: { type: 'string' },
       appliquer: { type: 'boolean', default: false },
       url: { type: 'string' },
       connexion: { type: 'string' },
@@ -152,6 +155,7 @@ export async function runCommand(argv: string[], deps: Deps): Promise<number> {
       | 'fournisseur'
       | 'module'
       | 'fichier'
+      | 'dossier'
       | 'url',
   ): string => {
     const value = values[name];
@@ -258,6 +262,21 @@ export async function runCommand(argv: string[], deps: Deps): Promise<number> {
           out('Simulation : rien n’a été écrit. Ajoutez --appliquer pour rattacher les « exact ».');
         }
         return 0;
+      }
+      case 'diagnostic:reprendre-rapports': {
+        const instance = await requireActive(db, need('slug'));
+        const lignes = await reprendreRapports(db, instance, need('dossier'), values.appliquer);
+        const problemes = lignes.filter((l) => 'probleme' in l);
+        for (const l of lignes) {
+          const date = l.le ? ` du ${new Date(l.le).toLocaleDateString('fr-FR')}` : '';
+          const titre = `${l.projet}, version ${l.version ?? 'sans numéro'}${date}`;
+          if ('probleme' in l) out(`À VOIR   ${titre} : ${l.probleme}, reste sur Google Docs`);
+          else out(`reprise  ${titre} ← ${l.fichier}${l.affiche ? ' (rapport affiché)' : ''}`);
+        }
+        if (lignes.length === 0) out('Aucun rapport à reprendre : tous les Word sont dans l’OS.');
+        else if (values.appliquer) out(`Repris : ${lignes.length - problemes.length} version(s).`);
+        else out('Simulation : rien n’a été écrit. Ajoutez --appliquer pour reprendre ces Word.');
+        return problemes.length > 0 ? 1 : 0;
       }
       case 'crm:detacher': {
         const rapport = await detacherHubspot(db, need('slug'), {

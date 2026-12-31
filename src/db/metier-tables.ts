@@ -75,7 +75,7 @@ import {
   enrichissementTaches,
   rechercheSessions,
 } from '../enrichissement/schema.js';
-import { diagnosticReglesJournal } from '../diagnostic/schema.js';
+import { diagnosticRapportFichiers, diagnosticReglesJournal } from '../diagnostic/schema.js';
 import {
   marketingDemandes,
   marketingPhotos,
@@ -127,6 +127,7 @@ export const METIER_TABLES = [
   planPhases,
   plansAction,
   diagnosticReglesJournal,
+  diagnosticRapportFichiers,
   marketingDemandes,
   marketingPlans,
   marketingSemainesLancees,
