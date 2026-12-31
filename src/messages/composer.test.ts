@@ -37,6 +37,18 @@ const decode = (texte: string) =>
     .toString('utf8')
     .replace(/\r\n/g, '\n');
 
+// L'emboîtement du mail, tel qu'une messagerie le lit : une partie par ligne, décalée sous la sienne.
+const parties = (texte: string, retrait = ''): string[] => {
+  const coupe = texte.indexOf('\r\n\r\n');
+  const tete = texte.slice(0, coupe).replace(/\r\n[ \t]+/g, ' ');
+  const type = /^Content-Type: ([^;\r]+)/im.exec(tete)?.[1] ?? '';
+  const limite = /boundary="?([^";\r]+)/i.exec(tete)?.[1];
+  const dedans = limite
+    ? texte.slice(coupe).split(`--${limite}--`)[0]!.split(`--${limite}\r\n`).slice(1)
+    : [];
+  return [retrait + type, ...dedans.flatMap((p) => parties(p, `${retrait}  `))];
+};
+
 describe('Texte d’un mail', () => {
   it.each([
     ['<p>Bonjour,</p><p>À jeudi.<br>Marc</p>', 'Bonjour,\n\nÀ jeudi.\nMarc'],
@@ -70,6 +82,35 @@ describe('Composition d’un mail', () => {
     const [avant, apres] = texte.split(/Content-Type: text\/calendar[^\r]*method=CANCEL/i);
     expect(avant).toContain('multipart/alternative');
     expect(apres).toContain('filename=invitation.ics');
+  });
+
+  it('l’invitation signée garde sa page à côté de l’agenda : Mail d’Apple n’affiche rien sinon', async () => {
+    const texte = await brut({
+      signature: { typeMime: 'image/png', contenu: PNG, largeur: 420, lien: null, alt: 'S' },
+      images: [{ cid: 'logo@x', type: 'image/png', contenu: PNG }],
+      pieces: [
+        {
+          nom: 'invitation.ics',
+          type: 'text/calendar; charset=utf-8; method=REQUEST',
+          contenu: Buffer.from('BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n'),
+        },
+        { nom: 'plan.pdf', type: 'application/pdf', contenu: PNG },
+      ],
+    });
+    expect(parties(texte)).toEqual([
+      'multipart/mixed',
+      '  multipart/related',
+      '    multipart/alternative',
+      '      text/plain',
+      '      text/html',
+      '      text/calendar',
+      '    image/png',
+      '    image/png',
+      '  application/pdf',
+      '  application/ics',
+    ]);
+    expect(texte).toMatch(/multipart\/related;\s+type="?multipart\/alternative"?/);
+    expect(decode(texte)).toContain('src="cid:signature-abc@exemple.example"');
   });
 
   it('porte ses en-têtes, une version texte et une version HTML', async () => {

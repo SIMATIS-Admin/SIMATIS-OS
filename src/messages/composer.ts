@@ -1,4 +1,5 @@
 import MailComposer from 'nodemailer/lib/mail-composer';
+import type MimeNode from 'nodemailer/lib/mime-node';
 import { htmlEnTexte } from '../mail/en-texte.js';
 import { sansDanger } from '../mail/sans-danger.js';
 import { signatureHtml } from '../prospection/signatures.js';
@@ -45,6 +46,26 @@ export const texteDuMail = (html: string) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
+const estDeType = (type: string) => (n: MimeNode) => {
+  const declare = n.getHeader('Content-Type');
+  return typeof declare === 'string' && declare.startsWith(type);
+};
+
+// Une page rangée avec ses images dans un même lot, à côté de l'agenda : Mail sur iPhone et iPad
+// n'affiche alors que l'agenda, sans un mot du mail. Les images entourent donc les versions du mail
+// au lieu d'entourer la page seule, comme dans une invitation de Google ou d'Outlook.
+function pageACoteDeLAgenda(racine: MimeNode) {
+  const versions = racine.childNodes.find(estDeType('multipart/alternative'));
+  const lot = versions?.childNodes.find(estDeType('multipart/related'));
+  const [page, ...images] = lot?.childNodes ?? [];
+  if (!versions || !lot || !page) return;
+  lot.childNodes = [];
+  lot.replace(page);
+  versions.replace(lot);
+  lot.setHeader('Content-Type', 'multipart/related; type="multipart/alternative"');
+  for (const partie of [versions, ...images]) lot.appendChild(partie);
+}
+
 export function composer(m: AComposer): Promise<Buffer> {
   // Propre à ce mail : un mail cité peut porter une signature de l'OS, sous le même nom.
   const cid = `signature-${m.messageId.replace(/[<>]/g, '')}`;
@@ -55,7 +76,7 @@ export function composer(m: AComposer): Promise<Buffer> {
   const citation = sansDanger(m.citation);
   const invitation = m.pieces.find((p) => p.type.startsWith('text/calendar'));
   const texte = [texteDuMail(corps), texteDuMail(citation)].filter(Boolean).join('\n\n');
-  return new MailComposer({
+  const mail = new MailComposer({
     ...(m.de ? { from: gens([m.de])[0]! } : {}),
     to: gens(m.a),
     cc: gens(m.cc),
@@ -102,7 +123,7 @@ export function composer(m: AComposer): Promise<Buffer> {
           content: p.contenu,
         })),
     ],
-  })
-    .compile()
-    .build();
+  }).compile();
+  if (invitation) pageACoteDeLAgenda(mail);
+  return mail.build();
 }
