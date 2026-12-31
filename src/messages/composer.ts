@@ -51,19 +51,20 @@ const estDeType = (type: string) => (n: MimeNode) => {
   return typeof declare === 'string' && declare.startsWith(type);
 };
 
-// Une page rangée avec ses images dans un même lot, à côté de l'agenda : Mail sur iPhone et iPad
-// n'affiche alors que l'agenda, sans un mot du mail. Les images entourent donc les versions du mail
-// au lieu d'entourer la page seule, comme dans une invitation de Google ou d'Outlook.
+// Une page rangée avec ses images dans un même lot, à côté de l'agenda : Mail d'Apple n'affiche alors
+// rien du mail. Les images entourent donc toutes ses versions, comme dans une invitation d'Outlook.
 function pageACoteDeLAgenda(racine: MimeNode) {
-  const versions = racine.childNodes.find(estDeType('multipart/alternative'));
-  const lot = versions?.childNodes.find(estDeType('multipart/related'));
+  const alternative = estDeType('multipart/alternative');
+  const autour = alternative(racine) ? racine : racine.childNodes.find(alternative);
+  const lot = autour?.childNodes.find(estDeType('multipart/related'));
   const [page, ...images] = lot?.childNodes ?? [];
-  if (!versions || !lot || !page) return;
-  lot.childNodes = [];
-  lot.replace(page);
-  versions.replace(lot);
-  lot.setHeader('Content-Type', 'multipart/related; type="multipart/alternative"');
-  for (const partie of [versions, ...images]) lot.appendChild(partie);
+  if (!autour || !page) return;
+  const versions = autour.childNodes.map((v) => (v === lot ? page : v));
+  autour.setHeader('Content-Type', 'multipart/related; type="multipart/alternative"');
+  autour.childNodes = [];
+  const dedans = autour.createChild('multipart/alternative');
+  for (const version of versions) dedans.appendChild(version);
+  for (const image of images) autour.appendChild(image);
 }
 
 export function composer(m: AComposer): Promise<Buffer> {
@@ -74,7 +75,8 @@ export function composer(m: AComposer): Promise<Buffer> {
     : '';
   const corps = sansDanger(m.corps);
   const citation = sansDanger(m.citation);
-  const invitation = m.pieces.find((p) => p.type.startsWith('text/calendar'));
+  // Sans méthode, c'est un fichier d'agenda joint à la main : il garde son nom, comme les autres.
+  const invitation = m.pieces.find((p) => /^text\/calendar\b.*\bmethod=/i.test(p.type));
   const texte = [texteDuMail(corps), texteDuMail(citation)].filter(Boolean).join('\n\n');
   const mail = new MailComposer({
     ...(m.de ? { from: gens([m.de])[0]! } : {}),
@@ -87,14 +89,18 @@ export function composer(m: AComposer): Promise<Buffer> {
     ...(m.references.length > 0 ? { references: m.references } : {}),
     text: texte,
     html: `<div style="${POLICE}">${corps}</div>${signature}${citation}`,
-    // En version du mail, et non seulement en pièce : la messagerie propose alors de répondre.
+    // En version du mail, et non en pièce : la messagerie propose alors de répondre. Pas les deux :
+    // Mail d'Apple n'afficherait plus le texte d'un mail signé.
     ...(invitation
       ? {
-          icalEvent: {
-            method: /method=(\w+)/i.exec(invitation.type)?.[1] ?? 'REQUEST',
-            filename: uneLigne(invitation.nom),
-            content: invitation.contenu,
-          },
+          alternatives: [
+            {
+              // Nommée ici : par `filename`, elle deviendrait une simple pièce jointe.
+              filename: false,
+              contentType: `${uneLigne(invitation.type)}; name="${uneLigne(invitation.nom)}"`,
+              content: invitation.contenu,
+            },
+          ],
         }
       : {}),
     attachments: [

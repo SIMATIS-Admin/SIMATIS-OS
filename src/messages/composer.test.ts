@@ -69,35 +69,47 @@ describe('Texte d’un mail', () => {
 });
 
 describe('Composition d’un mail', () => {
-  it('une invitation se lit comme telle dans toutes les messageries, et reste jointe', async () => {
-    const texte = await brut({
-      pieces: [
-        {
-          nom: 'invitation.ics',
-          type: 'text/calendar; charset=utf-8; method=CANCEL',
-          contenu: Buffer.from('BEGIN:VCALENDAR\r\nMETHOD:CANCEL\r\nEND:VCALENDAR\r\n'),
-        },
-      ],
-    });
-    const [avant, apres] = texte.split(/Content-Type: text\/calendar[^\r]*method=CANCEL/i);
-    expect(avant).toContain('multipart/alternative');
-    expect(apres).toContain('filename=invitation.ics');
+  const invitation = (methode: string) => ({
+    nom: 'invitation.ics',
+    type: `text/calendar; charset=utf-8; method=${methode}`,
+    contenu: Buffer.from(`BEGIN:VCALENDAR\r\nMETHOD:${methode}\r\nEND:VCALENDAR\r\n`),
+  });
+  const plan = { nom: 'plan.pdf', type: 'application/pdf', contenu: PNG };
+  const signature = { typeMime: 'image/png', contenu: PNG, largeur: 420, lien: null, alt: 'S' };
+
+  it('une invitation se lit comme telle dans toutes les messageries', async () => {
+    const texte = await brut({ pieces: [{ ...invitation('CANCEL'), nom: 'réponse.ics' }] });
+    expect(parties(texte)).toEqual([
+      'multipart/alternative',
+      '  text/plain',
+      '  text/html',
+      '  text/calendar',
+    ]);
+    const [, agenda = ''] = texte.replace(/\r\n[ \t]+/g, ' ').split('Content-Type: text/calendar');
+    expect(agenda).toMatch(/^[^\r]*method=CANCEL[^\r]*name\*0\*=utf-8''r%C3%A9ponse\.ics/);
+    expect(agenda).not.toContain('Content-Disposition');
   });
 
-  it('l’invitation signée garde sa page à côté de l’agenda : Mail d’Apple n’affiche rien sinon', async () => {
-    const texte = await brut({
-      signature: { typeMime: 'image/png', contenu: PNG, largeur: 420, lien: null, alt: 'S' },
-      images: [{ cid: 'logo@x', type: 'image/png', contenu: PNG }],
-      pieces: [
-        {
-          nom: 'invitation.ics',
-          type: 'text/calendar; charset=utf-8; method=REQUEST',
-          contenu: Buffer.from('BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n'),
-        },
-        { nom: 'plan.pdf', type: 'application/pdf', contenu: PNG },
-      ],
-    });
+  it('une invitation signée garde sa page à côté de l’agenda, sinon Mail d’Apple reste vide', async () => {
+    const images = [{ cid: 'logo@x', type: 'image/png', contenu: PNG }];
+    const texte = await brut({ signature, images, pieces: [invitation('REQUEST')] });
     expect(parties(texte)).toEqual([
+      'multipart/related',
+      '  multipart/alternative',
+      '    text/plain',
+      '    text/html',
+      '    text/calendar',
+      '  image/png',
+      '  image/png',
+    ]);
+    const tete = enTetes(texte);
+    expect(tete).toContain('Subject: =?UTF-8?Q?=C3=89tude_du_site?=');
+    expect(tete.join('\n')).toMatch(/multipart\/related; type="?multipart\/alternative"?/);
+    expect(decode(texte)).toContain('src="cid:signature-abc@exemple.example"');
+  });
+
+  it('les autres pièces d’une invitation signée restent jointes', async () => {
+    expect(parties(await brut({ signature, pieces: [invitation('REQUEST'), plan] }))).toEqual([
       'multipart/mixed',
       '  multipart/related',
       '    multipart/alternative',
@@ -105,12 +117,16 @@ describe('Composition d’un mail', () => {
       '      text/html',
       '      text/calendar',
       '    image/png',
-      '    image/png',
       '  application/pdf',
-      '  application/ics',
     ]);
-    expect(texte).toMatch(/multipart\/related;\s+type="?multipart\/alternative"?/);
-    expect(decode(texte)).toContain('src="cid:signature-abc@exemple.example"');
+  });
+
+  it('un fichier d’agenda ajouté à la main reste une pièce jointe, sous son nom', async () => {
+    const texte = await brut({
+      pieces: [{ nom: 'vacances.ics', type: 'text/calendar', contenu: PNG }],
+    });
+    expect(parties(texte)[0]).toBe('multipart/mixed');
+    expect(texte).toContain('filename=vacances.ics');
   });
 
   it('porte ses en-têtes, une version texte et une version HTML', async () => {
