@@ -94,9 +94,19 @@ export const STATUTS_RAPPORT = ['aucun', 'en_cours', 'pret'] as const;
 export type Demande = (typeof DEMANDES)[number];
 // Une version du rapport : son contenu structuré, d'où le Word se régénère et que Claude révise.
 export type VersionRapport = { version: number; le: string; contenu: ContenuRapport };
-// Une version du rapport sur Drive. `finale` : la version que le pilote a validée comme référence de
-// rédaction pour les rapports suivants (une seule par projet).
-export type LienRapport = { lien: string; le: string; version?: number; finale?: boolean };
+// Une version du rapport. `fichier` : son Word gardé dans l'OS (diagnostic_rapport_fichiers). `lien` :
+// le Google Doc ou l'artifact d'avant ; sans `fichier`, la version n'est encore que là-bas. `finale` :
+// la version que le pilote a validée comme référence de rédaction pour les rapports suivants (une
+// seule par projet).
+export type LienRapport = {
+  le: string;
+  version?: number;
+  finale?: boolean;
+  fichier?: string;
+  nom?: string;
+  origine?: 'claude' | 'pilote' | 'google';
+  lien?: string;
+};
 // Une version du deck de restitution. `finale` : le deck que le pilote a validé comme référence pour
 // les suivants (un seul par projet).
 export type LienRestitution = { lien: string; le: string; finale?: boolean };
@@ -125,7 +135,7 @@ export const diagnosticProjets = pgTable(
     // Rapport remis au dirigeant : fichier Word encodé en base64, avec son nom d'origine.
     rapport: text('rapport'),
     rapportNom: text('rapport_nom'),
-    // Rapport rédigé par Claude : lien vers l'artifact affiché, et l'historique des liens précédents.
+    // Rapport : lien extérieur du rapport affiché (null quand c'est un Word de l'OS), et ses versions.
     rapportLienStatut: text('rapport_lien_statut', { enum: STATUTS_RAPPORT })
       .notNull()
       .default('aucun'),
@@ -141,7 +151,7 @@ export const diagnosticProjets = pgTable(
       .notNull()
       .default('aucun'),
     dossierExportLien: text('dossier_export_lien'),
-    // Dossier Drive du diagnostic (Google Docs du rapport) : créé à la première version envoyée.
+    // Ancien dossier Drive du diagnostic : plus écrit depuis que les Word restent dans l'OS.
     driveDossierId: text('drive_dossier_id'),
     // Versions du rapport rédigées par Claude (la dernière est le Word affiché). Un Word importé
     // compte pour la version 1 sans contenu : la première version rédigée porte alors le numéro 2.
@@ -224,6 +234,26 @@ export const diagnosticProjets = pgTable(
 );
 
 export type Projet = typeof diagnosticProjets.$inferSelect;
+
+// Le Word de chaque version du rapport (base64), à part du projet pour ne pas voyager avec lui. Un
+// Word n'est jamais remplacé : un dépôt en ajoute un, `rapport_liens` dit à quelle version il sert.
+export const diagnosticRapportFichiers = pgTable(
+  'diagnostic_rapport_fichiers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    projetId: uuid('projet_id')
+      .notNull()
+      .references(() => diagnosticProjets.id, { onDelete: 'cascade' }),
+    nom: text('nom').notNull(),
+    word: text('word').notNull(),
+  },
+  (t) => [
+    index('diagnostic_rapport_fichiers_instance_idx').on(t.instanceId),
+    index('diagnostic_rapport_fichiers_projet_idx').on(t.projetId),
+    instanceIsolation('diagnostic_rapport_fichiers'),
+  ],
+);
 
 export const ACTIONS_REGLE = ['ajoutée', 'durcie', 'modifiée', 'signalée', 'annulée'] as const;
 export type ActionRegle = (typeof ACTIONS_REGLE)[number];

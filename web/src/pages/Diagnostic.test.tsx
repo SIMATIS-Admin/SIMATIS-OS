@@ -37,7 +37,6 @@ const api = vi.hoisted(() => ({
     `/api/i/${slug}/diagnostic/projets/${id}/restitution/pptx`,
   lancerPassationDiag: vi.fn(),
   importerRapportDiag: vi.fn(),
-  envoyerRapportDriveDiag: vi.fn(),
   marquerRapportFinal: vi.fn(),
   reglagesDiagnostic: vi.fn(),
   journalReglesDiag: vi.fn(),
@@ -53,10 +52,9 @@ const api = vi.hoisted(() => ({
   majReglagesDiagnostic: vi.fn(),
   viderConversationDiag: vi.fn(),
   urlLogoDiag: (slug: string, id: string) => `/api/i/${slug}/diagnostic/projets/${id}/logo`,
-  urlExportRapportDiag: (slug: string, id: string) =>
-    `/api/i/${slug}/diagnostic/projets/${id}/rapport/export`,
-  urlRapportDiag: (slug: string, id: string, version?: number) =>
-    `/api/i/${slug}/diagnostic/projets/${id}/rapport${version === undefined ? '' : `?version=${version}`}`,
+  urlRapportDiag: (slug: string, id: string, quel?: { version: number } | { fichier: string }) =>
+    `/api/i/${slug}/diagnostic/projets/${id}/rapport` +
+    (!quel ? '' : 'fichier' in quel ? `?fichier=${quel.fichier}` : `?version=${quel.version}`),
 }));
 vi.mock('../api.js', () => api);
 
@@ -906,7 +904,7 @@ describe('Rapport à l étape 4', () => {
     expect(fenetre.classList.contains('ouvert')).toBe(true);
   });
 
-  it('une seule liste de versions : Google Doc et Word sur la même ligne', async () => {
+  it('une seule liste de versions, chacune avec son Word gardé dans l OS', async () => {
     api.fetchProjetsDiag.mockResolvedValue([
       projet({
         etape: 4,
@@ -916,29 +914,35 @@ describe('Rapport à l étape 4', () => {
         rapportNom: 'Rapport - v2.docx',
         rapportLiens: [
           {
-            lien: 'https://docs.google.com/document/d/b/edit',
+            fichier: 'f2',
+            nom: 'Rapport - v2.docx',
+            origine: 'pilote',
             le: '2026-11-06T08:00:00.000Z',
             version: 2,
           },
           {
-            lien: 'https://docs.google.com/document/d/a/edit',
+            fichier: 'f1',
+            nom: 'Rapport - v1.docx',
+            origine: 'claude',
             le: '2026-11-05T08:00:00.000Z',
             version: 1,
           },
         ],
-        rapportVersions: [
-          { version: 1, le: '2026-11-05T08:00:00.000Z' },
-          { version: 2, le: '2026-11-06T08:00:00.000Z' },
-        ],
+        rapportVersions: [{ version: 1, le: '2026-11-05T08:00:00.000Z' }],
       }),
     ]);
     const { container } = render(<Diagnostic slug="simatis" />);
     fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
     await screen.findByText('Versions du rapport');
-    expect(screen.queryByText(/Versions précédentes/)).toBeNull();
-    expect(screen.queryByText(/Rapports précédents/)).toBeNull();
     expect(container.querySelectorAll('.diag-main li')).toHaveLength(2);
-    expect(screen.getAllByRole('link', { name: 'Word' })).toHaveLength(2);
+    const words = screen.getAllByRole('link', { name: /^Word de la version/ });
+    expect(words.map((a) => a.getAttribute('href'))).toEqual([
+      expect.stringContaining('/diagnostic/projets/p1/rapport?fichier=f2'),
+      expect.stringContaining('/diagnostic/projets/p1/rapport?fichier=f1'),
+    ]);
+    expect(screen.getByText(/déposée par vous/)).toBeTruthy();
+    expect(screen.getByText(/rédigée par Claude/)).toBeTruthy();
+    expect(screen.queryByText(/Google|Drive/)).toBeNull();
   });
 });
 
@@ -980,7 +984,7 @@ describe('Mise en page des étapes', () => {
     expect(screen.queryByRole('link', { name: 'Exporter en .docx' })).toBeNull();
   });
 
-  it('ouvre le Google Doc du rapport et exporte le Word depuis Drive', async () => {
+  it('un rapport pas encore repris garde son lien Google, sans aucun bouton Google', async () => {
     api.fetchProjetsDiag.mockResolvedValue([
       projet({
         etape: 4,
@@ -997,24 +1001,73 @@ describe('Mise en page des étapes', () => {
             le: '2026-10-28T08:00:00.000Z',
             version: 2,
           },
-          {
-            lien: 'https://docs.google.com/document/d/doc-1/edit',
-            le: '2026-10-27T08:00:00.000Z',
-            version: 1,
-          },
         ],
+        rapportVersions: [{ version: 2, le: '2026-10-28T08:00:00.000Z' }],
       }),
     ]);
     render(<Diagnostic slug="simatis" />);
     fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
-    const doc = await screen.findByRole('link', { name: 'Ouvrir dans Google Docs' });
+    const doc = await screen.findByRole('link', { name: /^Version 2 du/ });
     expect(doc.getAttribute('href')).toBe('https://docs.google.com/document/d/doc-2/edit');
-    const exporter = screen.getByRole('link', { name: 'Exporter en .docx' });
-    expect(exporter.getAttribute('href')).toContain('/diagnostic/projets/p1/rapport/export');
+    expect(screen.getByText(/encore sur Google Docs/)).toBeTruthy();
+    expect(screen.getByText(/sans les retouches faites dans Google Docs/)).toBeTruthy();
+    // Le Word de l'OS se télécharge par son numéro.
+    expect(
+      screen.getByRole('link', { name: /^Word de la version 2/ }).getAttribute('href'),
+    ).toContain('/rapport?version=2');
+    expect(screen.queryByRole('link', { name: 'Ouvrir le rapport' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Exporter/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Drive|Google/ })).toBeNull();
   });
 });
 
-describe('Rapport : envoi sur Drive', () => {
+describe('Rapport : Word du pilote et version de Claude', () => {
+  it('un Word plus récent que le Google Doc n est pas présenté comme sa copie', async () => {
+    const lien = 'https://docs.google.com/document/d/doc-3/edit';
+    api.fetchProjetsDiag.mockResolvedValue([
+      projet({
+        etape: 4,
+        etapeMax: 4,
+        dims: { outils: 2.5, strategie: 5.3, polyvalence: 9.5 },
+        aRapport: true,
+        rapportNom: 'Rapport - v4.docx',
+        rapportLien: lien,
+        rapportLiens: [{ lien, le: '2026-10-28T08:00:00.000Z', version: 3 }],
+      }),
+    ]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    expect(await screen.findByText('Rapport enregistré')).toBeTruthy();
+    expect(screen.queryByText(/sans les retouches/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ouvrir le rapport' })).toBeNull();
+  });
+
+  it('un Word redéposé sous le numéro de Claude ne masque pas celui de Claude', async () => {
+    api.fetchProjetsDiag.mockResolvedValue([
+      projet({
+        etape: 4,
+        etapeMax: 4,
+        dims: { outils: 2.5, strategie: 5.3, polyvalence: 9.5 },
+        aRapport: true,
+        rapportNom: 'Rapport - v1.docx',
+        rapportLiens: [
+          { fichier: 'f1', origine: 'pilote', le: '2026-10-28T08:00:00.000Z', version: 1 },
+        ],
+        rapportVersions: [{ version: 1, le: '2026-10-27T08:00:00.000Z' }],
+      }),
+    ]);
+    render(<Diagnostic slug="simatis" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
+    await screen.findByText('Versions du rapport');
+    expect(
+      screen
+        .getAllByRole('link', { name: /^Word de la version 1/ })
+        .map((a) => a.getAttribute('href')?.split('?')[1]),
+    ).toEqual(['fichier=f1', 'version=1']);
+  });
+});
+
+describe('Rapport : numéro de version', () => {
   const dims = { outils: 2.5, strategie: 5.3, polyvalence: 9.5 };
 
   it('lit la version dans un nom de fichier du navigateur (« _v3 (1).docx »)', async () => {
@@ -1034,30 +1087,7 @@ describe('Rapport : envoi sur Drive', () => {
     expect(await screen.findByRole('button', { name: 'Produire la version 4' })).toBeTruthy();
   });
 
-  it('propose d envoyer le Word affiché sur Drive, puis montre le Google Doc', async () => {
-    const p = projet({
-      etape: 4,
-      etapeMax: 4,
-      dims,
-      profil: 'Joggeur',
-      aRapport: true,
-      rapportNom: 'rapport - v3.docx',
-      rapportLienStatut: 'pret',
-    });
-    api.fetchProjetsDiag.mockResolvedValue([p]);
-    api.envoyerRapportDriveDiag.mockResolvedValue({
-      ...p,
-      rapportLien: 'https://docs.google.com/document/d/doc-3/edit',
-    });
-    render(<Diagnostic slug="simatis" />);
-    fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Envoyer sur Drive' }));
-    await waitFor(() => expect(api.envoyerRapportDriveDiag).toHaveBeenCalledWith('simatis', 'p1'));
-    expect(await screen.findByRole('link', { name: 'Ouvrir dans Google Docs' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Envoyer sur Drive' })).toBeNull();
-  });
-
-  it('n offre pas l envoi quand le rapport est déjà un Google Doc', async () => {
+  it('compte aussi les versions de la liste, pas seulement le Word affiché', async () => {
     api.fetchProjetsDiag.mockResolvedValue([
       projet({
         etape: 4,
@@ -1065,15 +1095,16 @@ describe('Rapport : envoi sur Drive', () => {
         dims,
         profil: 'Joggeur',
         aRapport: true,
-        rapportNom: 'rapport - v3.docx',
+        rapportNom: 'rapport.docx',
         rapportLienStatut: 'pret',
-        rapportLien: 'https://docs.google.com/document/d/doc-3/edit',
+        rapportLiens: [
+          { fichier: 'f6', nom: 'rapport.docx', le: '2026-11-06T08:00:00.000Z', version: 6 },
+        ],
       }),
     ]);
     render(<Diagnostic slug="simatis" />);
     fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
-    await screen.findByRole('link', { name: 'Ouvrir dans Google Docs' });
-    expect(screen.queryByRole('button', { name: 'Envoyer sur Drive' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Produire la version 7' })).toBeTruthy();
   });
 });
 
@@ -1300,7 +1331,7 @@ describe('Versions du rapport et chat de l étape 4', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
     expect(await screen.findByRole('button', { name: 'Produire la version 3' })).toBeTruthy();
     const ligne = (await screen.findByText(/Version 1 du/)).closest('li')!;
-    const ancienne = within(ligne as HTMLElement).getByRole('link', { name: 'Word' });
+    const ancienne = within(ligne as HTMLElement).getByRole('link', { name: /^Word/ });
     expect(ancienne.getAttribute('href')).toBe(
       '/api/i/simatis/diagnostic/projets/p1/rapport?version=1',
     );
@@ -1711,6 +1742,13 @@ describe('Affaire du projet de diagnostic', () => {
 describe('Rapport : version finale', () => {
   const dims = { outils: 2.5, strategie: 5.3, polyvalence: 9.5 };
   const doc = (n: number) => `https://docs.google.com/document/d/doc-${n}/edit`;
+  const word4 = {
+    fichier: 'f4',
+    nom: 'Rapport - v4.docx',
+    origine: 'pilote' as const,
+    le: '2026-10-29T08:00:00.000Z',
+    version: 4,
+  };
   const enEtape4 = (extra: Partial<ProjetDiag> = {}) =>
     projet({
       etape: 4,
@@ -1720,9 +1758,8 @@ describe('Rapport : version finale', () => {
       aRapport: true,
       rapportNom: 'Rapport - v4.docx',
       rapportLienStatut: 'pret',
-      rapportLien: doc(4),
       rapportLiens: [
-        { lien: doc(4), le: '2026-10-29T08:00:00.000Z', version: 4 },
+        word4,
         { lien: doc(3), le: '2026-10-28T08:00:00.000Z', version: 3 },
         { lien: 'https://claude.ai/artifact/AncienFictif', le: '2026-10-22T08:00:00.000Z' },
       ],
@@ -1734,7 +1771,7 @@ describe('Rapport : version finale', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Atelier Fictif Nord/ }));
   };
 
-  it('une case par Google Doc, aucune pour un artifact', async () => {
+  it('une case par Word de l OS ou Google Doc pas encore repris, aucune pour un artifact', async () => {
     await ouvrir(enEtape4());
     expect(await screen.findAllByRole('checkbox', { name: /Version finale/ })).toHaveLength(2);
   });
@@ -1743,13 +1780,13 @@ describe('Rapport : version finale', () => {
     const p = enEtape4();
     api.marquerRapportFinal.mockResolvedValue({
       ...p,
-      rapportLiens: p.rapportLiens.map((l) => (l.lien === doc(4) ? { ...l, finale: true } : l)),
+      rapportLiens: p.rapportLiens.map((l) => (l.fichier === 'f4' ? { ...l, finale: true } : l)),
     });
     await ouvrir(p);
     const cases = await screen.findAllByRole('checkbox', { name: /Version finale/ });
     fireEvent.click(cases[0]!);
     await waitFor(() =>
-      expect(api.marquerRapportFinal).toHaveBeenCalledWith('simatis', 'p1', doc(4), true),
+      expect(api.marquerRapportFinal).toHaveBeenCalledWith('simatis', 'p1', 'f4', true),
     );
     await waitFor(() =>
       expect(
@@ -1761,16 +1798,16 @@ describe('Rapport : version finale', () => {
 
   it('décocher la version finale', async () => {
     const p = enEtape4({
-      rapportLiens: [{ lien: doc(4), le: '2026-10-29T08:00:00.000Z', version: 4, finale: true }],
+      rapportLiens: [{ ...word4, finale: true }],
     });
     api.marquerRapportFinal.mockResolvedValue({
       ...p,
-      rapportLiens: [{ lien: doc(4), le: '2026-10-29T08:00:00.000Z', version: 4 }],
+      rapportLiens: [word4],
     });
     await ouvrir(p);
     fireEvent.click(await screen.findByRole('checkbox', { name: /Version finale/ }));
     await waitFor(() =>
-      expect(api.marquerRapportFinal).toHaveBeenCalledWith('simatis', 'p1', doc(4), false),
+      expect(api.marquerRapportFinal).toHaveBeenCalledWith('simatis', 'p1', 'f4', false),
     );
   });
 
@@ -1831,7 +1868,12 @@ describe('Rapport : réglage Relire les finaux', () => {
 
 describe('Rapport : règles apprises', () => {
   const dims = { outils: 2.5, strategie: 5.3, polyvalence: 9.5 };
-  const doc = 'https://docs.google.com/document/d/doc-4/edit';
+  const word = {
+    fichier: 'f4',
+    nom: 'Rapport - v4.docx',
+    le: '2026-10-29T08:00:00.000Z',
+    version: 4,
+  };
   const entree = (extra: Record<string, unknown> = {}) => ({
     id: 'e1',
     le: '2026-11-05T10:00:00.000Z',
@@ -1856,8 +1898,7 @@ describe('Rapport : règles apprises', () => {
         aRapport: true,
         rapportNom: 'Rapport - v4.docx',
         rapportLienStatut: 'pret',
-        rapportLien: doc,
-        rapportLiens: [{ lien: doc, le: '2026-10-29T08:00:00.000Z', version: 4, finale: true }],
+        rapportLiens: [{ ...word, finale: true }],
         ...extra,
       }),
     ]);
@@ -1903,7 +1944,7 @@ describe('Rapport : règles apprises', () => {
 
   it('« Capitaliser cette version » : absent sans finale, actif avec, désactivé pendant une production', async () => {
     api.journalReglesDiag.mockResolvedValue([]);
-    await ouvrir({ rapportLiens: [{ lien: doc, le: '2026-10-29T08:00:00.000Z', version: 4 }] });
+    await ouvrir({ rapportLiens: [word] });
     await screen.findByText(/Rapport remis au dirigeant/);
     expect(screen.queryByRole('button', { name: 'Capitaliser cette version' })).toBeNull();
     cleanup();

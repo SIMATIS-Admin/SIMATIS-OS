@@ -3,7 +3,7 @@ import { setupTestApp, type TestApp } from '../../test/database.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
 import { ChatIndisponible, demarrerAttente, finirAttente } from './chat.js';
-import { createProjet, listProjets, rapportDe, updateProjet } from './service.js';
+import { createProjet, deleteProjet, listProjets, rapportDe, updateProjet } from './service.js';
 import { contenuRapportFictif } from './fixtures/rapport-fictif.js';
 import {
   DEBUT_MESSAGE_ANNULATION,
@@ -18,7 +18,8 @@ import {
   versionDuNom,
 } from './rapport.js';
 import { eq, sql } from 'drizzle-orm';
-import { diagnosticProjets } from './schema.js';
+import { genererRapportWord } from './rapport-word.js';
+import { diagnosticProjets, diagnosticRapportFichiers } from './schema.js';
 import { ajouterChangementsRegles, listerJournalRegles } from './regles.js';
 import { SupportInvalide } from './support.js';
 import { withInstance } from '../db/context.js';
@@ -174,12 +175,17 @@ describe('Enregistrement du rapport', () => {
     expect(relu.rapportNom).toBe('Rapport Diagnostic Endurance - Atelier Fictif Sud - v2.docx');
     expect(relu.rapportVersions.map((v) => v.version)).toEqual([1, 2]);
     expect(relu.rapportLienStatut).toBe('pret');
-    // La version 1 se régénère depuis son contenu ; la dernière est le Word enregistré.
-    const v1 = await rapportDe(t.app.db, simatis, id, 1);
+    // Chaque version garde son propre Word dans l'OS, sans aucun lien extérieur.
+    expect(relu.rapportLiens.map((l) => [l.version, l.origine, l.lien])).toEqual([
+      [2, 'claude', undefined],
+      [1, 'claude', undefined],
+    ]);
+    expect(relu.rapportLien).toBeNull();
+    const v1 = await rapportDe(t.app.db, simatis, id, { version: 1 });
     expect(v1.nom).toBe('Rapport Diagnostic Endurance - Atelier Fictif Nord - v1.docx');
     expect(v1.contenu.subarray(0, 2).toString()).toBe('PK');
     expect((await rapportDe(t.app.db, simatis, id)).nom).toContain('Atelier Fictif Sud - v2');
-    await expect(rapportDe(t.app.db, simatis, id, 9)).rejects.toThrow(
+    await expect(rapportDe(t.app.db, simatis, id, { version: 9 })).rejects.toThrow(
       'Version du rapport introuvable',
     );
   });
@@ -243,6 +249,185 @@ describe('Enregistrement du rapport', () => {
     const telecharge = await rapportDe(t.app.db, simatis, p.id);
     expect(telecharge.nom).toBe('Rapport Fictif M - v4.docx');
     expect(telecharge.contenu.subarray(0, 2).toString()).toBe('PK');
+  });
+
+  // Un vrai Word fictif, reconnaissable à son entreprise.
+  const wordDe = (entreprise: string) =>
+    Buffer.from(genererRapportWord({ ...contenuRapportFictif, entreprise })).toString('base64');
+
+  it('redéposer une version retouchée ne remplace pas la précédente : les deux se téléchargent', async () => {
+    const id = await enCours('Rapport Fictif O');
+    await enregistrer(id);
+    await finirAttente(t.app.db, simatis, id);
+    const retouche = wordDe('Atelier Fictif Retouché');
+    const vue = await importerRapport(t.app.db, simatis, id, {
+      nom: 'Rapport Fictif O - v1.docx',
+      base64: retouche,
+    });
+    expect(vue.rapportLiens.map((l) => [l.version, l.origine])).toEqual([
+      [1, 'pilote'],
+      [1, 'claude'],
+    ]);
+    const [depose, redige] = vue.rapportLiens;
+    const lireFichier = async (fichier: string) =>
+      (await rapportDe(t.app.db, simatis, id, { fichier })).contenu.toString('base64');
+    expect(await lireFichier(depose!.fichier!)).toBe(retouche);
+    expect(await lireFichier(redige!.fichier!)).not.toBe(retouche);
+    // Le Word affiché est le dernier déposé.
+    expect((await rapportDe(t.app.db, simatis, id)).contenu.toString('base64')).toBe(retouche);
+  });
+
+  it('un Word sans numéro dans son nom prend la version suivante', async () => {
+    const p = await projetAvecResultat('Rapport Fictif P');
+    await importerRapport(t.app.db, simatis, p.id, { nom: 'a.docx', base64: wordDe('A') });
+    await importerRapport(t.app.db, simatis, p.id, { nom: 'b - v5.docx', base64: wordDe('B') });
+    const vue = await importerRapport(t.app.db, simatis, p.id, {
+      nom: 'c.docx',
+      base64: wordDe('C'),
+    });
+    expect(vue.rapportLiens.map((l) => l.version)).toEqual([6, 5, 1]);
+    const envoye = await demanderRapport(t.app.db, simatis, p.id);
+    expect(envoye.conversation.at(-1)?.texte).toBe('Produire le rapport version 7.');
+  });
+
+  it('un Word resté hors de la liste des versions y entre avant d être remplacé', async () => {
+    const p = await projetAvecResultat('Rapport Fictif Q');
+    const ancien = wordDe('Ancien');
+    await t.owner.db
+      .update(diagnosticProjets)
+      .set({ rapport: ancien, rapportNom: 'ancien - v2.docx' })
+      .where(eq(diagnosticProjets.id, p.id));
+    const vue = await importerRapport(t.app.db, simatis, p.id, {
+      nom: 'nouveau - v3.docx',
+      base64: wordDe('Nouveau'),
+    });
+    expect(vue.rapportLiens.map((l) => [l.version, l.nom])).toEqual([
+      [3, 'nouveau - v3.docx'],
+      [2, 'ancien - v2.docx'],
+    ]);
+    const v2 = await rapportDe(t.app.db, simatis, p.id, { version: 2 });
+    expect(v2.contenu.toString('base64')).toBe(ancien);
+  });
+
+  it('garde le Word remplacé même quand un Google Doc non repris porte le même numéro', async () => {
+    const p = await projetAvecResultat('Rapport Fictif Q bis');
+    const lien = 'https://docs.google.com/document/d/doc-fictif-qbis/edit';
+    await t.owner.db
+      .update(diagnosticProjets)
+      .set({
+        rapport: wordDe('Copie de l OS'),
+        rapportNom: 'ancien - v2.docx',
+        rapportLien: lien,
+        rapportLiens: [{ lien, le: '2026-10-28T08:00:00.000Z', version: 2 }],
+      })
+      .where(eq(diagnosticProjets.id, p.id));
+    const vue = await importerRapport(t.app.db, simatis, p.id, {
+      nom: 'nouveau - v3.docx',
+      base64: wordDe('Nouveau'),
+    });
+    expect(vue.rapportLiens.map((l) => [l.version, l.nom ?? l.lien])).toEqual([
+      [3, 'nouveau - v3.docx'],
+      [2, 'ancien - v2.docx'],
+      [2, lien],
+    ]);
+  });
+
+  it('un Word sans numéro n est jamais archivé une seconde fois', async () => {
+    const p = await projetAvecResultat('Rapport Fictif Q ter');
+    for (const [nom, contenu] of [
+      ['a - v5.docx', 'A'],
+      ['sans numero.docx', 'B'],
+      ['c - v7.docx', 'C'],
+    ] as const)
+      await importerRapport(t.app.db, simatis, p.id, { nom, base64: wordDe(contenu) });
+    const [lu] = await t.owner.db
+      .select()
+      .from(diagnosticProjets)
+      .where(eq(diagnosticProjets.id, p.id));
+    expect(lu!.rapportLiens.map((l) => l.version)).toEqual([7, 6, 5]);
+  });
+
+  it('Word retouché archivé sous le numéro de Claude : ni attribué à Claude, ni à la place du sien', async () => {
+    const id = await enCours('Rapport Fictif Q quater');
+    await enregistrer(id);
+    await finirAttente(t.app.db, simatis, id);
+    // État d'avant : le Word affiché a été remplacé sans entrer dans la liste.
+    await t.owner.db
+      .update(diagnosticProjets)
+      .set({ rapport: wordDe('Retouché avant'), rapportLiens: [] })
+      .where(eq(diagnosticProjets.id, id));
+    const vue = await importerRapport(t.app.db, simatis, id, {
+      nom: 'suite - v2.docx',
+      base64: wordDe('Suite'),
+    });
+    expect(vue.rapportLiens.map((l) => [l.version, l.origine])).toEqual([
+      [2, 'pilote'],
+      [1, undefined],
+    ]);
+  });
+
+  it('un Word sans numéro ne passe pas pour la version 1 de Claude', async () => {
+    const id = await enCours('Rapport Fictif Q quinquies');
+    await enregistrer(id);
+    await finirAttente(t.app.db, simatis, id);
+    const importe = wordDe('Sans numéro');
+    await t.owner.db
+      .update(diagnosticProjets)
+      .set({ rapport: importe, rapportNom: 'rapport final.docx', rapportLiens: [] })
+      .where(eq(diagnosticProjets.id, id));
+    const v1 = await rapportDe(t.app.db, simatis, id, { version: 1 });
+    expect(v1.contenu.toString('base64')).not.toBe(importe);
+  });
+
+  it('deux dépôts au même instant gardent chacun leur version', async () => {
+    const p = await projetAvecResultat('Rapport Fictif Q sexies');
+    await Promise.all(
+      ['a', 'b', 'c'].map((n) =>
+        importerRapport(t.app.db, simatis, p.id, { nom: `${n}.docx`, base64: wordDe(n) }),
+      ),
+    );
+    const [lu] = await t.owner.db
+      .select()
+      .from(diagnosticProjets)
+      .where(eq(diagnosticProjets.id, p.id));
+    expect(lu!.rapportLiens.map((l) => l.version)).toEqual([3, 2, 1]);
+  });
+
+  it('régénère une ancienne version sans Word gardé, même écrite avant les blocs facultatifs', async () => {
+    const p = await projetAvecResultat('Rapport Fictif R');
+    const ancien = structuredClone(contenuRapportFictif);
+    Reflect.deleteProperty(ancien, 'annexes');
+    Reflect.deleteProperty(ancien.plan, 'conditions');
+    Reflect.deleteProperty(ancien.conclusion, 'blocs');
+    await t.owner.db
+      .update(diagnosticProjets)
+      .set({
+        rapport: wordDe('Trois'),
+        rapportNom: 'rapport - v3.docx',
+        rapportVersions: [{ version: 2, le: '2026-10-28T08:00:00.000Z', contenu: ancien }],
+      })
+      .where(eq(diagnosticProjets.id, p.id));
+    // La version 2 demandée est bien la 2, pas le Word affiché (la 3).
+    const v2 = await rapportDe(t.app.db, simatis, p.id, { version: 2 });
+    expect(v2.nom).toBe('Rapport Diagnostic Endurance - Atelier Fictif Nord - v2.docx');
+    expect(v2.contenu.subarray(0, 2).toString()).toBe('PK');
+  });
+
+  it('un fichier d un autre projet est introuvable, et les Word partent avec le projet', async () => {
+    const a = await projetAvecResultat('Rapport Fictif S');
+    const b = await projetAvecResultat('Rapport Fictif T');
+    const vue = await importerRapport(t.app.db, simatis, a.id, {
+      nom: 's - v1.docx',
+      base64: wordDe('S'),
+    });
+    const fichier = vue.rapportLiens[0]!.fichier!;
+    await expect(rapportDe(t.app.db, simatis, b.id, { fichier })).rejects.toThrow('introuvable');
+    await deleteProjet(t.app.db, simatis, a.id);
+    const restants = await t.owner.db
+      .select({ id: diagnosticRapportFichiers.id })
+      .from(diagnosticRapportFichiers)
+      .where(eq(diagnosticRapportFichiers.projetId, a.id));
+    expect(restants).toEqual([]);
   });
 
   it('refuse un fichier qui n est pas un Word et n écrit rien', async () => {
@@ -310,7 +495,7 @@ describe('Version finale du rapport', () => {
       .rapportLiens.filter((l) => l.finale)
       .map((l) => l.lien);
 
-  it('cocher un Google Doc le rend final', async () => {
+  it('un Google Doc pas encore repris peut encore être désigné', async () => {
     const id = await projetAvecLiens('Finale Fictif A');
     const vue = await marquerVersionFinale(t.app.db, simatis, id, doc(4), true);
     expect(vue.rapportLiens.find((l) => l.lien === doc(4))?.finale).toBe(true);
@@ -334,6 +519,35 @@ describe('Version finale du rapport', () => {
     await marquerVersionFinale(t.app.db, simatis, id, doc(4), true);
     await marquerVersionFinale(t.app.db, simatis, id, doc(4), false);
     expect(await finales(id)).toEqual([]);
+  });
+
+  const depose = async (nom: string, base64: string) => {
+    const p = await createProjet(t.app.db, simatis, { nom, activite: 'services' });
+    const vue = await importerRapport(t.app.db, simatis, p.id, { nom: `${nom} - v2.docx`, base64 });
+    return { id: p.id, fichier: vue.rapportLiens[0]!.fichier! };
+  };
+
+  it('désigne un Word gardé dans l OS, sans Google', async () => {
+    const { id, fichier } = await depose(
+      'Finale Fictif G',
+      Buffer.from(genererRapportWord(contenuRapportFictif)).toString('base64'),
+    );
+    const vue = await marquerVersionFinale(t.app.db, simatis, id, fichier, true);
+    expect(vue.rapportLiens).toEqual([expect.objectContaining({ fichier, finale: true })]);
+    expect(vue.demande).toBe('regles_rapport');
+  });
+
+  it('refuse comme finale un Word dont le texte est illisible, et le dit', async () => {
+    const { id, fichier } = await depose(
+      'Finale Fictif H',
+      Buffer.from('PK\u0003\u0004abîmé').toString('base64'),
+    );
+    await expect(marquerVersionFinale(t.app.db, simatis, id, fichier, true)).rejects.toThrow(
+      'illisible',
+    );
+    expect(
+      (await listProjets(t.app.db, simatis)).find((p) => p.id === id)!.rapportLiens[0]!.finale,
+    ).toBeUndefined();
   });
 
   it('refuse un lien artifact, un lien étranger au projet, et une production en cours', async () => {

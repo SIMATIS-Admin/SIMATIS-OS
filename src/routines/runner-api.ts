@@ -11,7 +11,7 @@ import { executions } from '../routines/schema.js';
 import { echangesAjout } from '../inbox/schema.js';
 import { demarrerEchange, EchangeInconnu, EchangeRefuse, finirEchange } from '../inbox/echanges.js';
 import { attentesClaude, ChatIndisponible, demarrerAttente } from '../diagnostic/chat.js';
-import type { DriveDeps } from '../diagnostic/drive.js';
+import type { GoogleLectureDeps } from '../diagnostic/drive.js';
 import { finDeDemande } from '../diagnostic/support.js';
 import { and, eq } from 'drizzle-orm';
 import { currentInstance } from '../db/columns.js';
@@ -67,7 +67,7 @@ export function registerRunnerApi(
   {
     db,
     codex,
-    drive,
+    google,
     engagement,
     dictees,
     relire = null,
@@ -76,7 +76,7 @@ export function registerRunnerApi(
   }: {
     db: Database;
     codex?: ReturnType<typeof fileCodex>;
-    drive?: DriveDeps;
+    google?: GoogleLectureDeps;
     // Engagement des IA décidé par le pilote : sans Claude engagé, le runner refuse ses tâches.
     engagement?: () => Promise<Pick<Options, 'claudeEngage' | 'chatgptEngage'>>;
     dictees?: FileDictees;
@@ -297,7 +297,7 @@ export function registerRunnerApi(
   // Conversations du diagnostic en attente de Claude (un projet à la fois, comme l'Inbox).
   app.get('/api/runner/diagnostic/attentes', async (request, reply) => {
     if (!(await auth(request, reply))) return reply;
-    return attentesClaude(db, drive);
+    return attentesClaude(db, google);
   });
 
   app.post<Route>('/api/runner/diagnostic/attentes/:id/demarrer', async (request, reply) => {
