@@ -240,8 +240,8 @@ export async function traiterDemande(
   const { id } = await deposer({
     type: 'autre',
     titre: `Rendez-vous pris sur le site : ${qui(d)}, ${quand}`,
-    resume: `Il est dans votre agenda et l’invitation est partie. Rien à répondre.\n${resumeDe(d)}`,
-    echeance: debut,
+    resume: `Il est dans votre agenda et l’invitation part par mail. Rien à répondre.\n${resumeDe(d)}`,
+    echeance: null,
   });
   // Marc vient de le valider : il n'a pas à le relire.
   if (validee)
