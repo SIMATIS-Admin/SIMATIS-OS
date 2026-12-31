@@ -1,5 +1,5 @@
 const { spawn } = require('node:child_process');
-const { rename, writeFile } = require('node:fs/promises');
+const { readFile, rename, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 
 const CODEX =
@@ -9,11 +9,14 @@ const CLAUDE = process.env.CLAUDE_BIN ?? 'claude';
 const SORTIE = path.resolve(process.env.IA_LIMITS_FILE ?? 'secrets/ia-limites.json');
 const SURVEILLER = process.argv.includes('--watch');
 const CINQ_MINUTES = 5 * 60_000;
+// Au-delà, une mesure ne dit plus rien du quota (même durée que la recherche de prospects).
+const GARDER_MS = 2 * 60 * 60_000;
 
 const iso = (secondes) => new Date(secondes * 1000).toISOString();
 const restant = (utilise) => Math.max(0, Math.min(100, 100 - utilise));
 
-function executer(executable, arguments_, duree = 20_000) {
+// Une minute : sur un Mac très chargé, Claude met plus de vingt secondes à répondre.
+function executer(executable, arguments_, duree = 60_000) {
   return new Promise((resolve, reject) => {
     const enfant = spawn(executable, arguments_, { stdio: ['ignore', 'pipe', 'pipe'] });
     let sortie = '';
@@ -30,7 +33,13 @@ function executer(executable, arguments_, duree = 20_000) {
     enfant.once('close', (code) => {
       clearTimeout(delai);
       if (code === 0) resolve(sortie);
-      else reject(new Error(erreur.trim() || `${executable} s'est arrêté avec le code ${code}`));
+      else
+        reject(
+          Object.assign(
+            new Error(erreur.trim() || `${executable} s'est arrêté avec le code ${code}`),
+            { sortie },
+          ),
+        );
     });
   });
 }
@@ -69,23 +78,27 @@ function dateClaude(texte, maintenant) {
   return date.toISOString();
 }
 
+// Sans fenêtre ouverte, Claude ne donne pas de date : le quota est entier jusqu'au prochain usage.
+function lireFenetre(ligne, maintenant) {
+  const date = ligne[2].match(/\bresets (.+)/);
+  return {
+    restant: restant(Number(ligne[1])),
+    reinitialiseLe: date ? dateClaude(date[1], maintenant) : null,
+  };
+}
+
 // Claude Code ajoute parfois d'autres mesures entre le pourcentage et la date (« 24m of 5h ») : elles
 // sont sautées, sans quitter la ligne.
 function analyserUsageClaude(sortie, maintenant = new Date()) {
-  const session = sortie.match(/Current session:\s*([\d.]+)% used\b.*?\bresets (.+?) \(/);
-  const semaine = sortie.match(
-    /Current week \(all models\):\s*([\d.]+)% used\b.*?\bresets (.+?) \(/,
-  );
-  if (!session || !semaine) throw new Error('Fenêtres Claude absentes');
+  const session = sortie.match(/Current session:\s*([\d.]+)% used\b(.*)/);
+  const semaine = sortie.match(/Current week \(all models\):\s*([\d.]+)% used\b(.*)/);
+  if (!session || !semaine) {
+    const lignes = sortie.match(/^Current .*/gm)?.join(' | ');
+    throw new Error(`Fenêtres Claude absentes (reçu : ${lignes ?? 'aucune ligne « Current »'})`);
+  }
   return {
-    fenetre5h: {
-      restant: restant(Number(session[1])),
-      reinitialiseLe: dateClaude(session[2], maintenant),
-    },
-    hebdomadaire: {
-      restant: restant(Number(semaine[1])),
-      reinitialiseLe: dateClaude(semaine[2], maintenant),
-    },
+    fenetre5h: lireFenetre(session, maintenant),
+    hebdomadaire: lireFenetre(semaine, maintenant),
   };
 }
 
@@ -154,7 +167,7 @@ async function limitesChatGPT() {
 }
 
 async function limitesClaude() {
-  const [usage, statut] = await Promise.all([
+  const [usage, statut] = await Promise.allSettled([
     executer(CLAUDE, [
       '-p',
       '/usage',
@@ -166,26 +179,70 @@ async function limitesClaude() {
     ]),
     executer(CLAUDE, ['auth', 'status', '--json']),
   ]);
-  const source = analyserUsageClaude(usage);
-  const abonnement = JSON.parse(statut).subscriptionType;
+  // Déconnecté, « auth status » répond puis s'arrête avec le code 1.
+  const reponse = statut.status === 'fulfilled' ? statut.value : statut.reason.sortie;
+  if (!reponse) throw statut.reason;
+  const { loggedIn, subscriptionType: abonnement } = JSON.parse(reponse);
+  if (loggedIn === false) return null;
+  if (usage.status === 'rejected') throw usage.reason;
+  const source = analyserUsageClaude(usage.value);
   return {
     plan: abonnement ? abonnement[0].toUpperCase() + abonnement.slice(1) : null,
     ...source,
   };
 }
 
+async function lirePrecedent() {
+  try {
+    return JSON.parse(await readFile(SORTIE, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// Un relevé raté ne dit rien du quota : la dernière mesure reste, avec son heure. Une fenêtre finie
+// entre-temps est rendue entière.
+function garderMesure(precedent, maintenant) {
+  const mesure = precedent?.claude;
+  const mesureLe = mesure?.mesureLe ?? precedent?.actualiseLe;
+  if (!mesure || !(maintenant - Date.parse(mesureLe) < GARDER_MS)) return null;
+  const fenetre = (f) =>
+    f.reinitialiseLe && Date.parse(f.reinitialiseLe) <= maintenant
+      ? { restant: 100, reinitialiseLe: null }
+      : f;
+  return {
+    ...mesure,
+    mesureLe,
+    fenetre5h: fenetre(mesure.fenetre5h),
+    hebdomadaire: fenetre(mesure.hebdomadaire),
+  };
+}
+
 async function collecter() {
-  const [chatgpt, claude] = await Promise.allSettled([limitesChatGPT(), limitesClaude()]);
+  const [chatgpt, releve] = await Promise.allSettled([limitesChatGPT(), limitesClaude()]);
+  const maintenant = new Date();
+  const actualiseLe = maintenant.toISOString();
+  const deconnecte = releve.status === 'fulfilled' && !releve.value;
+  const claude =
+    releve.status === 'rejected'
+      ? garderMesure(await lirePrecedent(), maintenant.getTime())
+      : releve.value && { mesureLe: actualiseLe, ...releve.value };
   const resultat = {
-    actualiseLe: new Date().toISOString(),
-    ...(claude.status === 'fulfilled' && claude.value ? { claude: claude.value } : {}),
+    actualiseLe,
+    ...(claude ? { claude } : {}),
+    ...(deconnecte ? { claudeDeconnecte: true } : {}),
     ...(chatgpt.status === 'fulfilled' ? { chatgpt: chatgpt.value } : {}),
   };
   const temporaire = `${SORTIE}.tmp`;
   await writeFile(temporaire, `${JSON.stringify(resultat, null, 2)}\n`, { mode: 0o600 });
   await rename(temporaire, SORTIE);
+  const etatClaude = deconnecte
+    ? 'non connecté'
+    : releve.status === 'fulfilled'
+      ? 'ok'
+      : `${claude ? `mesure de ${claude.mesureLe} gardée` : 'indisponible'} (${releve.reason.message})`;
   console.log(
-    `Limites IA actualisées : Claude ${resultat.claude ? 'ok' : 'non connecté'}, ChatGPT ${resultat.chatgpt ? 'ok' : 'indisponible'}`,
+    `${actualiseLe} Limites IA actualisées : Claude ${etatClaude}, ChatGPT ${resultat.chatgpt ? 'ok' : 'indisponible'}`,
   );
 }
 

@@ -74,8 +74,14 @@ function Jauge({ nom, limite, maintenant }: { nom: string; limite: LimiteIA; mai
         <span style={{ width: `${limite.restant}%` }} />
       </div>
       <div className="limite-ia-reset">
-        Réinit. <b>{dateHeure(limite.reinitialiseLe)}</b> ·{' '}
-        {delai(limite.reinitialiseLe, maintenant)}
+        {limite.reinitialiseLe ? (
+          <>
+            Réinit. <b>{dateHeure(limite.reinitialiseLe)}</b> ·{' '}
+            {delai(limite.reinitialiseLe, maintenant)}
+          </>
+        ) : (
+          'Pas de fenêtre en cours'
+        )}
       </div>
     </div>
   );
@@ -112,11 +118,14 @@ function MiniJauge({ nom, limite }: { nom: string; limite: LimiteIA }) {
 
 function FournisseurCompact({
   fournisseur,
+  actualiseLe,
   chargement = false,
 }: {
   fournisseur: FournisseurIA;
+  actualiseLe?: string | null;
   chargement?: boolean;
 }) {
+  const { mesureLe } = fournisseur;
   return (
     <section
       className={`limite-ia-compacte ${fournisseur.id}`}
@@ -125,6 +134,9 @@ function FournisseurCompact({
       <div className="limite-ia-compacte-titre">
         <MarqueIA fournisseur={fournisseur} />
         <b>{fournisseur.nom}</b>
+        {mesureLe && mesureLe !== actualiseLe && (
+          <small title="Heure de la dernière mesure réussie">{heure(mesureLe)}</small>
+        )}
       </div>
       {fournisseur.etat === 'ok' && fournisseur.fenetre5h && fournisseur.hebdomadaire ? (
         <>
@@ -137,7 +149,9 @@ function FournisseurCompact({
             ? 'Chargement…'
             : fournisseur.etat === 'erreur'
               ? 'Indisponible'
-              : 'À connecter'}
+              : fournisseur.etat === 'deconnecte'
+                ? 'À connecter'
+                : 'Mesure indisponible'}
         </span>
       )}
     </section>
@@ -195,6 +209,7 @@ function Fournisseur({
   onActualiser?: () => void;
   chargement?: boolean;
 }) {
+  const majLe = fournisseur.mesureLe ?? actualiseLe;
   return (
     <section className={`limite-ia-fournisseur ${fournisseur.id}`} aria-label={fournisseur.nom}>
       <div className="limite-ia-fournisseur-titre">
@@ -203,7 +218,7 @@ function Fournisseur({
           <b>{fournisseur.nom}</b>
           <small>
             {fournisseur.plan ? `Abonnement ${fournisseur.plan}` : 'Abonnement non identifié'}
-            {actualiseLe ? ` · Màj ${heure(actualiseLe)}` : ''}
+            {majLe ? ` · Màj ${heure(majLe)}` : ''}
           </small>
         </span>
         {onActualiser && (
@@ -229,7 +244,9 @@ function Fournisseur({
             ? 'Chargement des limites…'
             : fournisseur.etat === 'erreur'
               ? 'Données illisibles'
-              : 'Source à connecter'}
+              : fournisseur.etat === 'deconnecte'
+                ? `${fournisseur.nom} à connecter`
+                : 'Mesure indisponible'}
         </p>
       )}
     </section>
@@ -422,6 +439,7 @@ export function Console({ slug }: { slug: string }) {
               <FournisseurCompact
                 key={fournisseur.id}
                 fournisseur={fournisseur}
+                actualiseLe={limites?.actualiseLe}
                 chargement={chargementLimites}
               />
             ),

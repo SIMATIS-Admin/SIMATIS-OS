@@ -48,6 +48,16 @@ describe('noterJauges', () => {
     });
   });
 
+  it('ne note pas deux fois une mesure gardée d’un relevé à l’autre', async () => {
+    const gardee = (actualiseLe: string): LimitesIA => {
+      const l = limites(actualiseLe, 'indisponible');
+      l.fournisseurs[0]!.mesureLe = '2026-11-10T09:00:00.000Z';
+      return l;
+    };
+    expect(await noterJauges(t.app.db, gardee('2026-11-10T09:05:00.000Z'))).toBe(1);
+    expect(await noterJauges(t.app.db, gardee('2026-11-10T09:10:00.000Z'))).toBe(0);
+  });
+
   it('ignore un fournisseur indisponible', async () => {
     expect(await noterJauges(t.app.db, limites('2026-11-10T10:05:00.000Z', 'indisponible'))).toBe(
       1,

@@ -80,11 +80,12 @@ export type LigneConsole = {
 };
 export type ConsoleOS = { lignes: LigneConsole[]; enCours: boolean };
 
-export type LimiteIA = { restant: number; reinitialiseLe: string };
+export type LimiteIA = { restant: number; reinitialiseLe: string | null };
 export type FournisseurIA = {
   id: 'claude' | 'chatgpt';
   nom: string;
-  etat: 'ok' | 'indisponible' | 'erreur';
+  etat: 'ok' | 'indisponible' | 'deconnecte' | 'erreur';
+  mesureLe?: string | null;
   plan: string | null;
   fenetre5h: LimiteIA | null;
   hebdomadaire: LimiteIA | null;

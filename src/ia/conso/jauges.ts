@@ -6,18 +6,20 @@ import { iaJauges } from './schema.js';
 // pour convertir les jetons en points de jauge et mesurer le « non attribué ».
 export async function noterJauges(db: Database, limites: LimitesIA): Promise<number> {
   if (!limites.actualiseLe) return 0;
-  const at = new Date(limites.actualiseLe);
+  const releve = limites.actualiseLe;
+  const date = (iso: string | null) => (iso ? new Date(iso) : null);
   const lignes = limites.fournisseurs.flatMap((f) =>
     f.etat === 'ok' && f.fenetre5h && f.hebdomadaire
       ? [
           {
             fournisseur: f.id,
-            at,
+            // Une mesure gardée d'un relevé à l'autre reste à son heure : elle n'est notée qu'une fois.
+            at: new Date(f.mesureLe ?? releve),
             source: 'collecteur' as const,
             utilise5h: 100 - f.fenetre5h.restant,
             utiliseHebdo: 100 - f.hebdomadaire.restant,
-            reset5h: new Date(f.fenetre5h.reinitialiseLe),
-            resetHebdo: new Date(f.hebdomadaire.reinitialiseLe),
+            reset5h: date(f.fenetre5h.reinitialiseLe),
+            resetHebdo: date(f.hebdomadaire.reinitialiseLe),
           },
         ]
       : [],
