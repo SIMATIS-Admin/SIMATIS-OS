@@ -39,10 +39,10 @@ Dans l'application Mac, l'assistant remplace « Dictée dans les apps ». Il s'a
 ## Déroulé d'un échange
 
 1. Le carnet enregistre la question et détecte le silence de fin.
-2. Le serveur convertit le son en WAV avec ffmpeg : Mistral ne documente pas les formats produits par Safari. Il l'envoie à la transcription avec la langue `fr` et les graphies du glossaire.
+2. Le serveur envoie le son à la transcription (`voxtral-mini-transcribe-3-1`) avec la langue `fr` et les graphies du glossaire. Essai du 31/12 : MP4 (Safari) et WebM acceptés sans conversion, 0,5 à 0,9 seconde pour une phrase de 3 à 11 secondes.
 3. Le serveur cherche les extraits utiles dans le clone du second cerveau (recherche de Brain Voice : mots clés, titres favorisés, index réservés).
 4. Claude reçoit la consigne, les derniers échanges et les extraits. Aucun outil ne lui est donné.
-5. Le texte est diffusé au fil de l'eau. Chaque phrase complète part vers la voix, et les sons sont lus dans l'ordre.
+5. Le texte est diffusé au fil de l'eau. Chaque phrase complète part vers la voix (`voxtral-mini-tts-3-1`, sans le champ `language`, que ce modèle refuse), et les sons sont lus dans l'ordre. Essai du 31/12 : premier son en 0,45 seconde.
 6. L'écoute reprend. Un appui pendant la lecture coupe la voix et rend la parole.
 
 ## Écran
