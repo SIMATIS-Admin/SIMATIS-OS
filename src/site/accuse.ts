@@ -1,6 +1,7 @@
 import { bouton, habillerMail, paragraphe, salutation } from '../mail/gabarit.js';
 
-export const AGENDA = 'https://calendar.app.google/ZAAztHjmT4fnKaeC8';
+// Le formulaire du site, avec « Échange de 15 minutes » déjà choisi.
+export const DEMANDER_RDV = 'https://www.simatis.fr/contact?objet=echange';
 
 // Accusé de réception du formulaire de contact : même promesse que la page « Merci » du site.
 export function mailAccuse(p: { nom: string; objet?: string }): { subject: string; html: string } {
@@ -13,10 +14,8 @@ export function mailAccuse(p: { nom: string; objet?: string }): { subject: strin
           paragraphe(
             'Merci pour votre demande. Vous recevrez le livre blanc « Le second cerveau » sous 24 heures, à cette adresse.',
           ),
-          paragraphe(
-            'Si vous voulez en parler, vous pouvez réserver directement un créneau dans mon agenda.',
-          ),
-          bouton('Réserver un créneau', AGENDA),
+          paragraphe('Si vous voulez en parler, vous pouvez me demander un rendez-vous.'),
+          bouton('Demander un rendez-vous', DEMANDER_RDV),
         ].join('')}</td></tr>`,
       ),
     };
@@ -29,10 +28,10 @@ export function mailAccuse(p: { nom: string; objet?: string }): { subject: strin
         paragraphe(
           'Merci pour votre demande, elle est bien reçue. Je reviens vers vous sous 48 heures ouvrées.',
         ),
+        // Pas de bouton vers le formulaire : la personne vient de le remplir.
         paragraphe(
-          'Pour aller plus vite, vous pouvez réserver directement un créneau dans mon agenda.',
+          'Pour aller plus vite, vous pouvez me donner vos disponibilités en répondant à ce mail.',
         ),
-        bouton('Réserver un créneau', AGENDA),
       ].join('')}</td></tr>`,
     ),
   };
