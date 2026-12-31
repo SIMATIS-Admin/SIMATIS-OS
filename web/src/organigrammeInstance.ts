@@ -212,7 +212,8 @@ export function sources(instance: InstanceSummary, etat: EtatInstance): Source[]
       id: 'siteweb',
       nom: 'Site web',
       etat: a('site-web') ? 'active' : 'indisponible',
-      moyen: 'Formulaire de contact relevé par l’OS, audience Google Analytics en lecture.',
+      moyen:
+        'Formulaire de contact relevé par l’OS, audience Google Analytics ou Cloudflare en lecture.',
       alimente: 'Inbox, Site web',
       vue: a('site-web') ? 'siteweb' : null,
     },
