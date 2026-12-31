@@ -44,13 +44,15 @@ export const nettoyerTranscription = (brut: string): string =>
 
 // Une ligne du glossaire = « Terme — explication » ; seul le terme sert d'amorce. Whisper ne retient
 // qu'environ 220 mots de contexte : on plafonne la longueur.
-export function amorceDepuisGlossaire(glossaire: string): string {
-  const termes = glossaire
+export const termesDuGlossaire = (glossaire: string): string[] =>
+  glossaire
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('#'))
     .map((l) => l.split(/\s+[—–-]\s+/)[0]?.trim() ?? '')
     .filter(Boolean);
+export function amorceDepuisGlossaire(glossaire: string): string {
+  const termes = termesDuGlossaire(glossaire);
   const amorce = termes.length ? `Noms propres : ${termes.join(', ')}.` : '';
   return amorce.slice(0, 600);
 }
