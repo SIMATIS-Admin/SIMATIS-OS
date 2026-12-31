@@ -195,6 +195,25 @@ export const mailPieces = pgTable(
   (t) => [index('mail_pieces_message_idx').on(t.messageId), instanceIsolation('mail_pieces')],
 );
 
+// Les groupes de la colonne, propres à l'OS : le fournisseur n'en sait rien. `role` : ce que l'OS y
+// range de lui-même. « autres » recueille ce qui n'est nulle part, et ne se supprime pas.
+export const mailSections = pgTable(
+  'mail_sections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...metierColumns(),
+    boiteId: boiteId(),
+    nom: text('nom').notNull(),
+    ordre: integer('ordre').notNull(),
+    pliee: boolean('pliee').notNull().default(false),
+    role: text('role', { enum: ['clients', 'autres', 'archives'] }),
+  },
+  (t) => [
+    uniqueIndex('mail_sections_role_idx').on(t.boiteId, t.role),
+    instanceIsolation('mail_sections'),
+  ],
+);
+
 export const mailLibelles = pgTable(
   'mail_libelles',
   {
@@ -206,6 +225,7 @@ export const mailLibelles = pgTable(
     fond: text('fond'),
     encre: text('encre'),
     entrepriseId: uuid('entreprise_id').references(() => entreprises.id),
+    sectionId: uuid('section_id').references(() => mailSections.id, { onDelete: 'set null' }),
     // Renommé dans l'OS, et pas encore son dossier chez le fournisseur.
     aPousserAt: date('a_pousser_at'),
   },

@@ -18,6 +18,7 @@ import { creerLibelle, modifierLibelle, NomRefuse, supprimerLibelle } from './li
 import type { Lots } from './lots.js';
 import { boiteDe } from './passage.js';
 import { PAS_CHEZ_GMAIL } from './reporter.js';
+import { creerSection, modifierSection, ordonnerSections, supprimerSection } from './sections.js';
 
 const nom = z.string().max(500);
 const fond = z
@@ -29,11 +30,16 @@ const creationSchema = z.object({
   nom,
   fond: fond.default(null),
   entrepriseId: entrepriseId.optional(),
+  sectionId: z.uuid().optional(),
 });
+const nonVide = (d: object) => Object.values(d).some((v) => v !== undefined);
 const retoucheSchema = z
-  .object({ nom, fond, entrepriseId })
+  .object({ nom, fond, entrepriseId, sectionId: z.uuid() })
   .partial()
-  .refine((d) => Object.values(d).some((v) => v !== undefined));
+  .refine(nonVide);
+const sectionSchema = z.object({ nom, apres: z.uuid().optional() });
+const retoucheSectionSchema = z.object({ nom, pliee: z.boolean() }).partial().refine(nonVide);
+const ordreSchema = z.object({ ids: z.array(z.uuid()).min(1).max(200) });
 
 const texte = (max: number) =>
   z
@@ -85,14 +91,16 @@ export function registerLibellesRoutes(
         : null;
       return rendu ?? reply.code(404).send({ error: absent });
     };
-  // Chez Gmail, les libellés sont ceux de Gmail : la copie déferait ce que l'OS y change.
+  // Chez Gmail, les libellés sont ceux de Gmail : la copie déferait ce que l'OS y change. `ici` : ce
+  // que seul l'OS connaît, comme les sections, se règle quand même.
   const classer = async <T>(
     { instance, reply }: Demande,
     faire: (tx: Tx) => Promise<T>,
+    ici = false,
   ): Promise<{ fait: T } | { refus: FastifyReply }> => {
     try {
       const rendu = await withInstance(db, instance.id, async (tx) =>
-        (await boiteDe(tx))?.fournisseur === 'gmail' ? 'gmail' : { fait: await faire(tx) },
+        !ici && (await boiteDe(tx))?.fournisseur === 'gmail' ? 'gmail' : { fait: await faire(tx) },
       );
       return rendu === 'gmail' ? { refus: reply.code(409).send({ error: PAS_CHEZ_GMAIL }) } : rendu;
     } catch (erreur) {
@@ -120,15 +128,11 @@ export function registerLibellesRoutes(
 
   app.patch<Element>(
     '/api/i/:slug/mails/libelles/:id',
-    surElement('Libellé ou entreprise introuvable', async (d) => {
+    surElement('Libellé, entreprise ou section introuvable', async (d) => {
       const demande = retoucheSchema.safeParse(d.body);
       if (!demande.success) return d.reply.code(400).send({ error: 'Demande invalide' });
-      const { nom: autreNom, fond: autreFond, ...lien } = demande.data;
-      const faire = (tx: Tx) => modifierLibelle(tx, d.id, demande.data);
-      const r =
-        autreNom === undefined && autreFond === undefined && 'entrepriseId' in lien
-          ? { fait: await withInstance(db, d.instance.id, faire) }
-          : await classer(d, faire);
+      const ici = demande.data.nom === undefined && demande.data.fond === undefined;
+      const r = await classer(d, (tx) => modifierLibelle(tx, d.id, demande.data), ici);
       if ('refus' in r) return r.refus;
       return r.fait ? d.reply.code(204).send() : null;
     }),
@@ -145,6 +149,60 @@ export function registerLibellesRoutes(
       if ('refus' in r) return r.refus;
       return r.fait ? d.reply.code(204).send() : null;
     }),
+  );
+
+  app.post<Slug>(
+    '/api/i/:slug/mails/sections',
+    surInstance(async (d) => {
+      const demande = sectionSchema.safeParse(d.body);
+      if (!demande.success) return d.reply.code(400).send({ error: 'Demande invalide' });
+      const r = await classer(
+        d,
+        async (tx) => {
+          const cree = await creerSection(tx, demande.data);
+          await noter(tx, 'une section créée');
+          return cree;
+        },
+        true,
+      );
+      return 'refus' in r ? r.refus : d.reply.code(201).send(r.fait);
+    }),
+  );
+
+  app.put<Slug>(
+    '/api/i/:slug/mails/sections/ordre',
+    surInstance(async ({ instance, body, reply }) => {
+      const demande = ordreSchema.safeParse(body);
+      if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
+      await withInstance(db, instance.id, (tx) => ordonnerSections(tx, demande.data.ids));
+      return reply.code(204).send();
+    }),
+  );
+
+  app.patch<Element>(
+    '/api/i/:slug/mails/sections/:id',
+    surElement('Section introuvable', async (d) => {
+      const demande = retoucheSectionSchema.safeParse(d.body);
+      if (!demande.success) return d.reply.code(400).send({ error: 'Demande invalide' });
+      const r = await classer(d, (tx) => modifierSection(tx, d.id, demande.data), true);
+      if ('refus' in r) return r.refus;
+      return r.fait ? d.reply.code(204).send() : null;
+    }),
+  );
+
+  app.delete<Element>(
+    '/api/i/:slug/mails/sections/:id',
+    surElement(
+      'Section introuvable, ou qui ne se supprime pas',
+      async ({ instance, id, reply }) => {
+        const fait = await withInstance(db, instance.id, async (tx) => {
+          const retiree = await supprimerSection(tx, id);
+          if (retiree) await noter(tx, 'une section supprimée');
+          return retiree;
+        });
+        return fait ? reply.code(204).send() : null;
+      },
+    ),
   );
 
   app.get<Slug>(
