@@ -21,7 +21,6 @@ import { demanderAdaptationQuestions } from '../diagnostic/questions-adaptees.js
 import { demanderPreRemplissage } from '../diagnostic/preparation.js';
 import { creationSchema, projetSchema } from '../diagnostic/saisie.js';
 import { ChatIndisponible, envoyerMessage, viderConversation } from '../diagnostic/chat.js';
-import { exporterRapportDrive } from '../diagnostic/drive.js';
 import {
   demanderCapitalisationAnalyse,
   demanderPreparationRevue,
@@ -36,7 +35,6 @@ import {
   demanderRapport,
   importerRapport,
   marquerVersionFinale,
-  renvoyerRapportSurDrive,
 } from '../diagnostic/rapport.js';
 import {
   demanderEnregistrement,
@@ -184,15 +182,11 @@ import {
   retourGmailPossible,
   revenirGmail,
 } from '../connexions/brancher.js';
-import {
-  DRIVE_SCOPE,
-  GoogleError,
-  scopeAccorde,
-  type FetchLike,
-} from '../connecteurs/google/oauth.js';
+import { type FetchLike } from '../connecteurs/google/oauth.js';
 import { MESSAGERIES, messagerieDe } from '../connecteurs/messagerie.js';
 import { loadInstanceSecrets, type CompteImap } from '../secrets.js';
 import { completerContenu } from '../inbox/contenu.js';
+import { telechargement } from '../messages/routes.js';
 import { siteWebActif, siteWebService, SiteWebIndisponible } from '../site/analytics.js';
 import { getFavoris, getOptions, setFavoris, setOptions } from '../preferences/service.js';
 import {
@@ -364,7 +358,7 @@ export function registerApi(
   { db, secretsDir, realWrites, googleFetch, imapServeur, reconnexion }: ApiDeps,
 ): void {
   const connexionDeps = { secretsDir, realWrites };
-  const driveDeps = { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) };
+  const agendaDeps = { secretsDir, realWrites, ...(googleFetch ? { fetch: googleFetch } : {}) };
   const google = googleWebFlow({
     secretsDir,
     ...(googleFetch ? { fetch: googleFetch } : {}),
@@ -704,7 +698,7 @@ export function registerApi(
       }
     }),
   );
-  // Rapport retravaillé hors de l'OS : le Word importé remplace le Word affiché.
+  // Rapport retravaillé hors de l'OS : le Word importé s'ajoute aux versions et devient l'affiché.
   app.post<ProjetRoute>(
     '/api/i/:slug/diagnostic/projets/:id/rapport/importer',
     { bodyLimit: 14_000_000 },
@@ -716,7 +710,7 @@ export function registerApi(
         .safeParse(request.body);
       if (!corps.success) return reply.code(400).send({ error: 'Word attendu : nom et contenu' });
       try {
-        return await importerRapport(db, i, id, corps.data, driveDeps);
+        return await importerRapport(db, i, id, corps.data);
       } catch (error) {
         if (error instanceof ChatIndisponible)
           return reply.code(409).send({ error: error.message });
@@ -724,33 +718,18 @@ export function registerApi(
       }
     }),
   );
-  // Le Word affiché part sur Drive s'il n'y est pas déjà (envoi manqué à l'import ou à la production).
-  app.post<ProjetRoute>(
-    '/api/i/:slug/diagnostic/projets/:id/rapport/drive',
-    onInstance<ProjetRoute>(async (i, request, reply) => {
-      const { id } = request.params;
-      if (!UUID.test(id)) return reply.code(400).send({ error: 'Projet invalide' });
-      try {
-        return await renvoyerRapportSurDrive(db, i, id, driveDeps);
-      } catch (error) {
-        if (error instanceof ChatIndisponible)
-          return reply.code(409).send({ error: error.message });
-        return diagnosticErreur(error, reply);
-      }
-    }),
-  );
-  // Version finale du rapport : le pilote désigne le Google Doc qui servira de référence de rédaction.
+  // Version finale du rapport : le pilote désigne le Word qui servira de référence de rédaction.
   app.post<ProjetRoute>(
     '/api/i/:slug/diagnostic/projets/:id/rapport/finale',
     onInstance<ProjetRoute>(async (i, request, reply) => {
       const { id } = request.params;
       if (!UUID.test(id)) return reply.code(400).send({ error: 'Projet invalide' });
       const corps = z
-        .object({ lien: z.string().trim().min(1).max(500), finale: z.boolean() })
+        .object({ cle: z.string().trim().min(1).max(500), finale: z.boolean() })
         .safeParse(request.body);
-      if (!corps.success) return reply.code(400).send({ error: 'Lien et choix attendus' });
+      if (!corps.success) return reply.code(400).send({ error: 'Version et choix attendus' });
       try {
-        return await marquerVersionFinale(db, i, id, corps.data.lien, corps.data.finale);
+        return await marquerVersionFinale(db, i, id, corps.data.cle, corps.data.finale);
       } catch (error) {
         if (error instanceof ChatIndisponible)
           return reply.code(409).send({ error: error.message });
@@ -1205,55 +1184,32 @@ export function registerApi(
       }
     }),
   );
-  app.get<ProjetRoute & { Querystring: { version?: string } }>(
+  app.get<ProjetRoute & { Querystring: { version?: string; fichier?: string } }>(
     '/api/i/:slug/diagnostic/projets/:id/rapport',
-    onInstance<ProjetRoute & { Querystring: { version?: string } }>(async (i, request, reply) => {
-      if (!UUID.test(request.params.id)) return reply.code(400).send({ error: 'Projet invalide' });
-      const version =
-        request.query.version === undefined ? undefined : Number(request.query.version);
-      if (version !== undefined && !Number.isInteger(version))
-        return reply.code(400).send({ error: 'Version invalide' });
-      try {
-        const { nom, contenu } = await rapportDe(db, i, request.params.id, version);
-        reply.header(
-          'content-type',
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        );
-        reply.header('content-disposition', `attachment; filename="${nom.replace(/"/g, '')}"`);
-        return reply.send(contenu);
-      } catch (error) {
-        return diagnosticErreur(error, reply);
-      }
-    }),
-  );
-  // The report as a Word file, exported by Drive from its Google Doc: it carries the hand edits.
-  app.get<ProjetRoute & { Querystring: { version?: string } }>(
-    '/api/i/:slug/diagnostic/projets/:id/rapport/export',
-    onInstance<ProjetRoute & { Querystring: { version?: string } }>(async (i, request, reply) => {
-      if (!UUID.test(request.params.id)) return reply.code(400).send({ error: 'Projet invalide' });
-      const version =
-        request.query.version === undefined ? undefined : Number(request.query.version);
-      if (version !== undefined && !Number.isInteger(version))
-        return reply.code(400).send({ error: 'Version invalide' });
-      try {
-        const { nom, contenu } = await exporterRapportDrive(
-          db,
-          i,
-          request.params.id,
-          driveDeps,
-          version,
-        );
-        reply.header(
-          'content-type',
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        );
-        reply.header('content-disposition', `attachment; filename="${nom.replace(/"/g, '')}"`);
-        return reply.send(contenu);
-      } catch (error) {
-        if (error instanceof GoogleError) return reply.code(502).send({ error: error.message });
-        return diagnosticErreur(error, reply);
-      }
-    }),
+    onInstance<ProjetRoute & { Querystring: { version?: string; fichier?: string } }>(
+      async (i, request, reply) => {
+        if (!UUID.test(request.params.id))
+          return reply.code(400).send({ error: 'Projet invalide' });
+        const version =
+          request.query.version === undefined ? undefined : Number(request.query.version);
+        if (version !== undefined && !Number.isInteger(version))
+          return reply.code(400).send({ error: 'Version invalide' });
+        const { fichier } = request.query;
+        if (fichier !== undefined && !UUID.test(fichier))
+          return reply.code(400).send({ error: 'Version invalide' });
+        try {
+          const { nom, contenu } = await rapportDe(db, i, request.params.id, { version, fichier });
+          reply.header(
+            'content-type',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          );
+          reply.header('content-disposition', telechargement(nom));
+          return reply.send(contenu);
+        } catch (error) {
+          return diagnosticErreur(error, reply);
+        }
+      },
+    ),
   );
   app.post<ProjetRoute & { Body: unknown }>(
     '/api/i/:slug/diagnostic/projets/:id/messages',
@@ -2420,7 +2376,7 @@ export function registerApi(
           .code(400)
           .send({ error: parsed.error.issues[0]?.message ?? 'Requête invalide' });
       }
-      return reply.code(201).send(await creerRendezVousOs(db, i, parsed.data, driveDeps));
+      return reply.code(201).send(await creerRendezVousOs(db, i, parsed.data, agendaDeps));
     }),
   );
   const statutRdvSchema = z.object({ statut: z.enum(['a_trier', 'rdv', 'ignore']) }).strict();
@@ -2905,12 +2861,9 @@ export function registerApi(
         })),
         options: { objets: OBJETS, champs: CHAMPS_EXCLUABLES },
         googleClientDisponible: await google.clientDisponible(i.slug),
-        // Connected before Drive was asked for: the token lacks the scope until Marc reconnects.
         // Second mailbox (read only) connected for this instance.
         secondeBoite: !!secrets.GOOGLE_LECTURE2_REFRESH_TOKEN,
         retourGmail,
-        googleDriveManquant:
-          !!secrets.GOOGLE_REFRESH_TOKEN && !scopeAccorde(secrets.GOOGLE_SCOPE, DRIVE_SCOPE),
         ecrituresReelles: realWrites && i.config.ecrituresReelles === true,
       };
     }),

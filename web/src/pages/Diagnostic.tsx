@@ -16,7 +16,6 @@ import {
   urlPptxRestitutionDiag,
   viderConversationDiag,
   lancerPassationDiag,
-  envoyerRapportDriveDiag,
   importerRapportDiag,
   annulerRegleDiag,
   capitaliserAnalyseDiag,
@@ -38,7 +37,6 @@ import {
   fetchProjetsDiag,
   majProjetDiag,
   urlLogoDiag,
-  urlExportRapportDiag,
   urlRapportDiag,
   type ChatEtape,
   type Dimensions,
@@ -1381,6 +1379,7 @@ function Rapport({
     Math.max(
       projet.rapportVersions.at(-1)?.version ?? 0,
       projet.aRapport ? versionDuNom(projet.rapportNom) : 0,
+      ...projet.rapportLiens.map((r) => r.version ?? 0),
     ) + 1;
   const importer = async (fichier: File | undefined) => {
     if (!fichier) return;
@@ -1388,20 +1387,13 @@ function Rapport({
     if (
       projet.aRapport &&
       !window.confirm(
-        'Votre version remplace le Word affiché. Les versions rédigées par Claude restent téléchargeables. Continuer ?',
+        'Votre Word devient le rapport affiché. Les versions précédentes restent téléchargeables. Continuer ?',
       )
     )
       return;
     try {
       const base64 = await lireBase64(fichier);
       onChange(await importerRapportDiag(slug, projet.id, { nom: fichier.name, base64 }));
-    } catch (err) {
-      onErreur(messageErreur(err));
-    }
-  };
-  const envoyerSurDrive = async () => {
-    try {
-      onChange(await envoyerRapportDriveDiag(slug, projet.id));
     } catch (err) {
       onErreur(messageErreur(err));
     }
@@ -1471,37 +1463,71 @@ function Rapport({
       onErreur(messageErreur(err));
     }
   };
-  const marquerFinale = async (lien: string, finale: boolean) => {
+  const marquerFinale = async (cle: string, finale: boolean) => {
     try {
-      onChange(await marquerRapportFinal(slug, projet.id, lien, finale));
+      onChange(await marquerRapportFinal(slug, projet.id, cle, finale));
     } catch (err) {
       onErreur(messageErreur(err));
     }
   };
-  const estDoc = (lien: string) => /docs\.google\.com\/document\//.test(lien);
-  const versionsDrive = projet.rapportLiens.filter((r) => estDoc(r.lien));
-  const docGoogle = estDoc(projet.rapportLien ?? '');
-  // Une seule liste : le Google Doc et le Word d'une même version sur la même ligne.
+  // Google Doc d'avant : son lien reste ouvrable tant que son Word n'est pas repris dans l'OS.
+  const estDoc = (lien: string | null | undefined) =>
+    !!lien && /docs\.google\.com\/document\//.test(lien);
+  // Un Word plus récent que le Google Doc n'en est pas la copie.
+  const surGoogle =
+    estDoc(projet.rapportLien) &&
+    !projet.rapportLiens.some(
+      (r) =>
+        r.lien === projet.rapportLien &&
+        r.version !== undefined &&
+        versionDuNom(projet.rapportNom) > r.version,
+    );
+  const provenance = {
+    claude: 'rédigée par Claude',
+    pilote: 'déposée par vous',
+    google: 'reprise de Google Docs',
+  };
   const versions = [
     ...projet.rapportLiens.map((r) => ({
-      cle: r.lien,
-      lien: r.lien,
+      cle: r.fichier ?? r.lien ?? '',
+      // Repris dans l'OS, le Word prime sur l'ancien lien.
+      lien: r.fichier ? null : (r.lien ?? null),
       le: r.le,
       version: r.version,
-      doc: estDoc(r.lien),
+      note: r.fichier
+        ? r.origine && provenance[r.origine]
+        : estDoc(r.lien)
+          ? 'encore sur Google Docs'
+          : undefined,
+      finalisable: !!r.fichier || estDoc(r.lien),
       finale: r.finale === true,
-      word: projet.rapportVersions.some((w) => w.version === r.version),
+      word: r.fichier
+        ? { fichier: r.fichier }
+        : projet.rapportVersions.some((w) => w.version === r.version) && r.version
+          ? { version: r.version }
+          : null,
+      nom: r.nom,
     })),
     ...projet.rapportVersions
-      .filter((w) => !projet.rapportLiens.some((r) => r.version === w.version))
+      // Un Word du pilote sous le même numéro ne masque pas celui de Claude.
+      .filter(
+        (w) =>
+          !projet.rapportLiens.some(
+            (r) =>
+              r.version === w.version &&
+              (!r.fichier || r.origine === 'claude' || r.origine === 'google'),
+          ),
+      )
       .map((w) => ({
         cle: `word-${w.version}`,
         lien: null,
         le: w.le,
         version: w.version,
-        doc: false,
+        note: provenance.claude,
+        finalisable: false,
         finale: false,
-        word: true,
+        word: { version: w.version },
+        nom: undefined,
       })),
   ].sort((x, y) => y.le.localeCompare(x.le) || (y.version ?? 0) - (x.version ?? 0));
   return (
@@ -1514,16 +1540,19 @@ function Rapport({
         {projet.aRapport && (
           <div className="diag-fichier">
             <span className="small muted">
-              {docGoogle ? 'Copie Word de l’OS (version produite)' : 'Rapport enregistré'}
+              {surGoogle
+                ? 'Copie de l’OS, sans les retouches faites dans Google Docs'
+                : 'Rapport enregistré'}
             </span>
             <a href={urlRapportDiag(slug, projet.id)}>{projet.rapportNom}</a>
           </div>
         )}
         <p className="small muted" style={{ margin: 0 }}>
           Le parcours : préparez le dossier pour Claude Chat, rédigez et retouchez le rapport dans
-          Claude Chat, puis importez ici le Word final. Il remplace le Word affiché et sert de base
-          à la restitution. Faire rédiger le rapport par l’OS (« Produire le rapport ») et le cadrer
-          avec Claude restent possibles dans « Plus d’actions ».
+          Claude Chat, puis importez ici le Word final. Il devient le rapport affiché et sert de
+          base à la restitution ; chaque Word déposé reste dans la liste des versions. Faire rédiger
+          le rapport par l’OS (« Produire le rapport ») et le cadrer avec Claude restent possibles
+          dans « Plus d’actions ».
         </p>
         {dossierEnCours && (
           <p className="small muted" style={{ margin: 0 }}>
@@ -1581,37 +1610,17 @@ function Rapport({
               }}
             />
           </label>
-          {!enCours && projet.rapportLien && (
+          {!enCours && projet.rapportLien && !estDoc(projet.rapportLien) && (
             <a
               className="btn"
               href={projet.rapportLien}
               target="_blank"
               rel="noreferrer"
-              title={docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}
+              title="Ouvrir le rapport"
             >
               <Icon name="file" />
-              <span>{docGoogle ? 'Ouvrir dans Google Docs' : 'Ouvrir le rapport'}</span>
+              <span>Ouvrir le rapport</span>
             </a>
-          )}
-          {!enCours && docGoogle && (
-            <a
-              className="btn"
-              href={urlExportRapportDiag(slug, projet.id)}
-              title="Exporter en .docx"
-            >
-              <Icon name="download" />
-              <span>Exporter en .docx</span>
-            </a>
-          )}
-          {!enCours && projet.aRapport && !docGoogle && (
-            <button
-              className="btn"
-              onClick={() => void envoyerSurDrive()}
-              title="Envoyer sur Drive"
-            >
-              <Icon name="send" />
-              <span>Envoyer sur Drive</span>
-            </button>
           )}
           <details className="diag-plus">
             <summary className="btn">Plus d’actions</summary>
@@ -1669,13 +1678,13 @@ function Rapport({
                 return (
                   <li key={v.cle}>
                     <label>
-                      {v.doc && v.lien && (
+                      {v.finalisable && (
                         <input
                           type="checkbox"
                           checked={v.finale}
                           disabled={enCours}
                           aria-label={`Version finale : ${v.version ? `version ${v.version}` : 'rapport'} du ${date}`}
-                          onChange={(e) => void marquerFinale(v.lien, e.target.checked)}
+                          onChange={(e) => void marquerFinale(v.cle, e.target.checked)}
                         />
                       )}{' '}
                       {v.lien ? (
@@ -1689,10 +1698,17 @@ function Rapport({
                       )}
                     </label>
                     {v.finale && <span className="badge green"> Version finale</span>}
-                    {v.word && v.version && (
+                    {v.note && <span className="muted"> · {v.note}</span>}
+                    {v.word && (
                       <>
                         {' · '}
-                        <a href={urlRapportDiag(slug, projet.id, v.version)}>Word</a>
+                        <a
+                          href={urlRapportDiag(slug, projet.id, v.word)}
+                          title={v.nom}
+                          aria-label={`Word de la ${v.version ? `version ${v.version}` : 'version'} du ${date}`}
+                        >
+                          Word
+                        </a>
                       </>
                     )}
                   </li>
@@ -1701,7 +1717,7 @@ function Rapport({
             </ul>
           </div>
         )}
-        {versionsDrive.some((r) => r.finale) && (
+        {projet.rapportLiens.some((r) => r.finale) && (
           <div className="diag-actions">
             <button
               className="btn"
