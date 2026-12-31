@@ -4199,6 +4199,10 @@ label.btn.off {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.limite-ia-compacte-titre small {
+  font: 11px/1 var(--f-num);
+  opacity: 0.75;
+}
 .limite-ia-mini-jauge {
   display: grid;
   min-width: 0;

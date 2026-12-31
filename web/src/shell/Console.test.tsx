@@ -46,9 +46,12 @@ const limites = {
   ],
 };
 
+let limitesRecues: object;
+
 describe('Console (journal en lecture seule)', () => {
   beforeEach(() => {
     reponse = { lignes, enCours: false };
+    limitesRecues = limites;
     urls = [];
     localStorage.clear();
     vi.stubGlobal(
@@ -56,7 +59,7 @@ describe('Console (journal en lecture seule)', () => {
       vi.fn((url: string) => {
         urls.push(url);
         return Promise.resolve(
-          new Response(JSON.stringify(url === '/api/limites-ia' ? limites : reponse)),
+          new Response(JSON.stringify(url === '/api/limites-ia' ? limitesRecues : reponse)),
         );
       }),
     );
@@ -136,6 +139,62 @@ describe('Console (journal en lecture seule)', () => {
     await waitFor(() =>
       expect(urls.filter((url) => url === '/api/limites-ia').length).toBeGreaterThan(1),
     );
+  });
+
+  it('says « À connecter » only when Claude is really signed out', async () => {
+    const sansMesure = (etat: string) => ({
+      actualiseLe: '2026-12-31T17:30:00.000Z',
+      fournisseurs: [
+        { id: 'claude', nom: 'Claude', etat, plan: null, fenetre5h: null, hebdomadaire: null },
+      ],
+    });
+    limitesRecues = sansMesure('indisponible');
+    render(<Console slug="simatis" />);
+    expect(await screen.findByText('Mesure indisponible')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Déplier la console'));
+    expect(screen.getByText('Mesure indisponible')).toBeTruthy();
+    cleanup();
+
+    localStorage.clear();
+    limitesRecues = sansMesure('deconnecte');
+    render(<Console slug="simatis" />);
+    expect(await screen.findByText('À connecter')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Déplier la console'));
+    expect(screen.getByText('Claude à connecter')).toBeTruthy();
+  });
+
+  it('keeps the last measure with its time, and copes with no open 5 h window', async () => {
+    limitesRecues = {
+      actualiseLe: '2026-12-31T17:30:00.000Z',
+      fournisseurs: [
+        {
+          id: 'claude',
+          nom: 'Claude',
+          etat: 'ok',
+          mesureLe: '2026-12-31T17:10:00.000Z',
+          plan: 'Max',
+          fenetre5h: { restant: 100, reinitialiseLe: null },
+          hebdomadaire: { restant: 42, reinitialiseLe: '2027-01-01T13:00:00.000Z' },
+        },
+      ],
+    };
+    render(<Console slug="simatis" />);
+    expect(await screen.findByText('100 %')).toBeTruthy();
+    expect(screen.getByText('18:10')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Déplier la console'));
+    expect(screen.getByText('100 % restant')).toBeTruthy();
+    expect(screen.getByText('Pas de fenêtre en cours')).toBeTruthy();
+    expect(screen.getByText(/Màj 18:10/)).toBeTruthy();
+  });
+
+  it('shows no time next to a fresh measure', async () => {
+    limitesRecues = {
+      ...limites,
+      fournisseurs: [{ ...limites.fournisseurs[0], mesureLe: limites.actualiseLe }],
+    };
+    render(<Console slug="simatis" />);
+    expect(await screen.findByText('72 %')).toBeTruthy();
+    expect(screen.queryByText('14:18')).toBeNull();
   });
 
   it('folds the log back with a small arrow at its top left', async () => {
