@@ -124,6 +124,7 @@ export function useGestes(slug: string, { actualiser }: Boite, couvrir: Pages['c
   return {
     fait,
     le,
+    annoncer,
     faire,
     creer,
     filtrer,

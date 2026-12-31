@@ -3,12 +3,17 @@ import { and, eq, sql } from 'drizzle-orm';
 import { entreprises } from '../crm/schema.js';
 import type { Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
-import { entreprisesParNom, SANS_DOSSIER } from './copie.js';
+import { entreprisesParNom, SANS_DOSSIER, sectionDesClients } from './copie.js';
 import { verrouiller } from './gestes.js';
-import { mailDossiers, mailExemplaires, mailLibelles, type Boite } from './schema.js';
+import { mailDossiers, mailExemplaires, mailLibelles, mailSections, type Boite } from './schema.js';
 
 export class NomRefuse extends Error {}
-export type RetoucheLibelle = { nom?: string; fond?: string | null; entrepriseId?: string | null };
+export type RetoucheLibelle = {
+  nom?: string | undefined;
+  fond?: string | null | undefined;
+  entrepriseId?: string | null | undefined;
+  sectionId?: string | undefined;
+};
 
 const NOM_MAX = 120;
 // Le serveur donnerait à un dossier de ce nom un autre rôle que celui d'un libellé.
@@ -43,6 +48,14 @@ async function connue(tx: Tx, entrepriseId: string): Promise<boolean> {
   return trouvees.length > 0;
 }
 
+async function sectionConnue(tx: Tx, id: string): Promise<boolean> {
+  const trouvees = await tx
+    .select({ id: mailSections.id })
+    .from(mailSections)
+    .where(and(eq(mailSections.instanceId, currentInstance), eq(mailSections.id, id)));
+  return trouvees.length > 0;
+}
+
 // Le dossier d'un libellé supprimé puis recréé : ses mails le portent de nouveau au prochain relevé.
 async function reprendreDossier(tx: Tx, boite: Boite, nom: string): Promise<string | null> {
   const oublies = await tx
@@ -73,7 +86,13 @@ async function reprendreDossier(tx: Tx, boite: Boite, nom: string): Promise<stri
 
 export async function creerLibelle(
   tx: Tx,
-  o: { nom: string; fond: string | null; entrepriseId?: string | null | undefined },
+  o: {
+    nom: string;
+    fond: string | null;
+    entrepriseId?: string | null | undefined;
+    // Sans choix de la main, un client va sous « Clients », le reste sous « Autres ».
+    sectionId?: string | undefined;
+  },
 ): Promise<{ id: string }> {
   const nom = nomDeLibelle(o.nom);
   const boite = await verrouiller(tx);
@@ -81,6 +100,13 @@ export async function creerLibelle(
   const la = await tx.select({ nom: mailLibelles.nom }).from(mailLibelles).where(deLaBoite(boite));
   if (la.some((l) => pareil(l.nom, nom))) throw new NomRefuse('Ce libellé existe déjà.');
   const id = randomUUID();
+  const entrepriseId =
+    o.entrepriseId === undefined
+      ? (await entreprisesParNom(tx))(nom)
+      : o.entrepriseId && (await connue(tx, o.entrepriseId))
+        ? o.entrepriseId
+        : null;
+  const choisie = o.sectionId !== undefined && (await sectionConnue(tx, o.sectionId));
   await tx.insert(mailLibelles).values({
     id,
     instanceId: currentInstance,
@@ -88,17 +114,13 @@ export async function creerLibelle(
     cle: (await reprendreDossier(tx, boite, nom)) ?? `${SANS_DOSSIER}${id}`,
     nom,
     fond: o.fond,
-    entrepriseId:
-      o.entrepriseId === undefined
-        ? (await entreprisesParNom(tx))(nom)
-        : o.entrepriseId && (await connue(tx, o.entrepriseId))
-          ? o.entrepriseId
-          : null,
+    entrepriseId,
+    sectionId: choisie ? o.sectionId : entrepriseId && (await sectionDesClients(tx)),
   });
   return { id };
 }
 
-// Rend false si le libellé ou l'entreprise n'existe pas ici.
+// Rend false si le libellé, l'entreprise ou la section n'existe pas ici.
 export async function modifierLibelle(
   tx: Tx,
   id: string,
@@ -109,6 +131,7 @@ export async function modifierLibelle(
   const la = boite ? await tx.select().from(mailLibelles).where(deLaBoite(boite)) : [];
   const lui = la.find((l) => l.id === id);
   if (!lui || (o.entrepriseId && !(await connue(tx, o.entrepriseId)))) return false;
+  if (o.sectionId && !(await sectionConnue(tx, o.sectionId))) return false;
   if (o.nom !== undefined) {
     const nom = nomDeLibelle(o.nom);
     if (nom !== lui.nom) {
@@ -131,6 +154,7 @@ export async function modifierLibelle(
     .set({
       ...(o.fond === undefined ? {} : { fond: o.fond, encre: null }),
       ...(o.entrepriseId === undefined ? {} : { entrepriseId: o.entrepriseId }),
+      ...(o.sectionId === undefined ? {} : { sectionId: o.sectionId }),
       updatedAt: maintenant,
     })
     .where(eq(mailLibelles.id, id));

@@ -10,6 +10,7 @@ import {
   supprimerLibelle,
   type FiltreMail,
   type LibelleMail,
+  type SectionMail,
 } from '../../messages.js';
 import { nomEntier } from './Colonne.js';
 import { couleurLibre, COULEURS } from './couleurs.js';
@@ -20,7 +21,12 @@ import { useEntree } from './useEntree.js';
 import './libelles.css';
 
 type Entreprise = { id: string; nom: string };
-type Champs = { nom: string; fond: string | null; entrepriseId: string | null };
+type Champs = {
+  nom: string;
+  fond: string | null;
+  entrepriseId: string | null;
+  sectionId: string;
+};
 const NOUVEAU = 'nouveau';
 const raison = (e: unknown) =>
   e instanceof ApiError ? e.message : 'Rien n’a été enregistré. Réessayez dans un instant.';
@@ -34,7 +40,9 @@ export type DepartLibelles = 'nouveau' | 'filtres' | undefined;
 export function Libelles({
   slug,
   libelles,
+  sections,
   depart,
+  section,
   onChange,
   onFiltrer,
 }: {
@@ -42,6 +50,9 @@ export function Libelles({
   libelles: LibelleMail[];
   // Ce qu'on vient y faire : créer un libellé, ou voir les filtres proposés.
   depart?: DepartLibelles;
+  sections: SectionMail[];
+  // Celle où créer ce libellé.
+  section?: string | undefined;
   onChange: () => Promise<unknown>;
   onFiltrer: () => void;
 }) {
@@ -81,7 +92,15 @@ export function Libelles({
     <div className="libelles" ref={boite}>
       <h3 id="libelles-titre">Libellés</h3>
       {ouvert === NOUVEAU ? (
-        <Reglages slug={slug} l={null} libelles={libelles} onFait={fait} onAnnuler={fermer} />
+        <Reglages
+          slug={slug}
+          l={null}
+          libelles={libelles}
+          sections={sections}
+          section={section}
+          onFait={fait}
+          onAnnuler={fermer}
+        />
       ) : (
         <button
           type="button"
@@ -102,6 +121,7 @@ export function Libelles({
                   slug={slug}
                   l={l}
                   libelles={libelles}
+                  sections={sections}
                   filtres={filtres?.filter((f) => f.libelle?.id === l.id).length ?? 0}
                   onFait={fait}
                   onAnnuler={fermer}
@@ -113,6 +133,7 @@ export function Libelles({
                     <b>{nomEntier(l.nom)}</b>{' '}
                     <small>
                       {pluriel(l.conversations, 'conversation', 'conversations')}
+                      {`, dans ${sections.find((s) => s.id === l.sectionId)?.nom ?? ''}`}
                       {l.entreprise && `, relié à ${l.entreprise.nom}`}
                     </small>
                   </p>
@@ -201,6 +222,8 @@ function Reglages({
   slug,
   l,
   libelles,
+  sections,
+  section,
   filtres = 0,
   onFait,
   onAnnuler,
@@ -209,6 +232,8 @@ function Reglages({
   // null : un libellé à créer.
   l: LibelleMail | null;
   libelles: LibelleMail[];
+  sections: SectionMail[];
+  section?: string | undefined;
   // Ceux qui rangent dans ce libellé.
   filtres?: number;
   onFait: () => Promise<void>;
@@ -217,6 +242,9 @@ function Reglages({
   const [nom, setNom] = useState(l?.nom ?? '');
   const [fond, setFond] = useState(l ? l.fond : couleurLibre(libelles));
   const [entreprise, setEntreprise] = useState<Entreprise | null>(l?.entreprise ?? null);
+  const [sectionId, setSectionId] = useState(
+    l?.sectionId ?? section ?? sections.find((s) => s.role === 'autres')?.id ?? '',
+  );
   const [confirmer, setConfirmer] = useState(false);
   const [erreur, setErreur] = useState('');
   const [enCours, setEnCours] = useState(false);
@@ -237,12 +265,18 @@ function Reglages({
     if (!l)
       // Sans choix de la main, le serveur relie d'office à l'entreprise du même nom.
       return void agir(() =>
-        creerLibelle(slug, { nom, fond, ...(entreprise ? { entrepriseId: entreprise.id } : {}) }),
+        creerLibelle(slug, {
+          nom,
+          fond,
+          sectionId,
+          ...(entreprise ? { entrepriseId: entreprise.id } : {}),
+        }),
       );
     const change: Partial<Champs> = {
       ...(nom.trim() === l.nom ? {} : { nom }),
       ...(fond === l.fond ? {} : { fond }),
       ...(entreprise?.id === l.entreprise?.id ? {} : { entrepriseId: entreprise?.id ?? null }),
+      ...(sectionId === l.sectionId ? {} : { sectionId }),
     };
     if (Object.keys(change).length === 0) return onAnnuler();
     void agir(() => modifierLibelle(slug, l.id, change));
@@ -294,6 +328,21 @@ function Reglages({
           </label>
         ))}
       </fieldset>
+      <div className="field">
+        <label htmlFor="libelle-section">Section</label>
+        <select
+          id="libelle-section"
+          className="input"
+          value={sectionId}
+          onChange={(e) => setSectionId(e.target.value)}
+        >
+          {sections.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.nom}
+            </option>
+          ))}
+        </select>
+      </div>
       <ChoixEntreprise slug={slug} choisie={entreprise} onChoix={setEntreprise} />
       {erreur && (
         <p role="alert" className="signatures-erreur">
@@ -419,8 +468,7 @@ function ChoixEntreprise({
         }}
       />
       <small id="libelle-entreprise-aide">
-        Facultatif. Relié, le libellé se range sous «&nbsp;Clients&nbsp;», sinon sous
-        «&nbsp;Autres&nbsp;».
+        Facultatif. Ses rendez-vous prennent la couleur du libellé dans l’agenda.
       </small>
       <ul className="mails-choix" aria-live="polite">
         {trouvees?.map((e) => (

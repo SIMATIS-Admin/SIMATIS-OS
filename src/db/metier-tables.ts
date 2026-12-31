@@ -42,6 +42,7 @@ import {
   mailPieces,
   mailRedactionPieces,
   mailRedactions,
+  mailSections,
 } from '../messages/schema.js';
 import { enregistrementsVisio, morceauxVisio } from '../visio/schema.js';
 import {
@@ -177,6 +178,7 @@ export const METIER_TABLES = [
   mailConversations,
   mailFiltres,
   mailLibelles,
+  mailSections,
   mailExemplaires,
   mailDossiers,
   mailBoites,

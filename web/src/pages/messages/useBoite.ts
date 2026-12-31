@@ -23,6 +23,8 @@ export type Boite = {
   // Augmente à chaque actualisation : la liste et la conversation ouverte se relisent alors.
   tour: number;
   actualiser: () => Promise<void>;
+  // Montre un réglage de la colonne sans attendre qu'il soit enregistré.
+  changer: (effet: (c: ColonneMails) => ColonneMails) => void;
   copier: () => Promise<void>;
   // Passe la copie de Gmail à Infomaniak.
   basculer: (quandMeme: boolean) => Promise<void>;
@@ -54,6 +56,10 @@ export function useBoite(slug: string, actif: boolean): Boite {
       if (monte.current) setEchec(true);
     }
   }, [slug]);
+  const changer = useCallback(
+    (effet: (c: ColonneMails) => ColonneMails) => setColonne((c) => c && effet(c)),
+    [],
+  );
   const copier = useCallback(async () => {
     const e = await copierBoite(slug);
     retenirCopie(slug, estCopiee(e));
@@ -98,5 +104,5 @@ export function useBoite(slug: string, actif: boolean): Boite {
     };
   }, [actif, actualiser, rapide]);
 
-  return { etat, colonne, echec, tour, actualiser, copier, basculer, relever, effacer };
+  return { etat, colonne, echec, tour, actualiser, changer, copier, basculer, relever, effacer };
 }
