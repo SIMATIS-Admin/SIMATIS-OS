@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -82,5 +82,52 @@ describe('synchro-serveur.sh', () => {
     expect(await readFile(path.join(serveur, 'secrets/ia-limites.json'), 'utf8')).toBe(
       '{"claude":1}',
     );
+  });
+
+  describe('second cerveau', () => {
+    let cerveau: string;
+    let copie: string;
+    const git = (...args: string[]) =>
+      run('git', ['-C', cerveau, '-c', 'user.name=Test', '-c', 'user.email=t@exemple.fr', ...args]);
+    const synchroCerveau = () =>
+      run('sh', [SCRIPT], {
+        cwd: poste,
+        env: {
+          PATH: process.env.PATH,
+          SYNCHRO_DESTINATION: serveur,
+          SECOND_CERVEAU_DIR: cerveau,
+          SYNCHRO_CERVEAU: copie,
+        },
+      });
+
+    beforeEach(async () => {
+      cerveau = path.join(poste, 'Second Cerveau');
+      copie = path.join(serveur, 'second-cerveau');
+      await mkdir(cerveau);
+      await mkdir(copie);
+      await run('git', ['init', '-q', cerveau]);
+      await writeFile(path.join(cerveau, 'index.md'), 'v1');
+      await writeFile(path.join(cerveau, 'ancienne note.md'), 'à retirer');
+      await git('add', '.');
+      await git('commit', '-qm', 'notes');
+    });
+
+    it('envoie les notes enregistrées, jamais le brouillon ni le dossier git', async () => {
+      await writeFile(path.join(cerveau, 'brouillon.md'), 'en cours');
+      await synchroCerveau();
+      expect((await readdir(copie)).sort()).toEqual(['ancienne note.md', 'index.md']);
+    });
+
+    it('suit les modifications et les retraits, sans réécrire les notes inchangées', async () => {
+      await synchroCerveau();
+      await utimes(path.join(copie, 'index.md'), ANCIEN, ANCIEN);
+      await git('rm', '-q', 'ancienne note.md');
+      await writeFile(path.join(cerveau, 'nouvelle.md'), 'v1');
+      await git('add', 'nouvelle.md');
+      await git('commit', '-qm', 'suite');
+      await synchroCerveau();
+      expect((await readdir(copie)).sort()).toEqual(['index.md', 'nouvelle.md']);
+      expect((await stat(path.join(copie, 'index.md'))).mtimeMs).toBe(ANCIEN.getTime());
+    });
   });
 });

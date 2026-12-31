@@ -15,6 +15,7 @@ describe('lireSante', () => {
           backupOk: false,
           lastBackupAt: '2026-12-08T03:00:00Z',
           backupError: 'dépôt restic inaccessible',
+          copieFichiers: { ok: true, derniereReussiteAt: '2026-12-08T02:30:00Z', erreur: null },
         }),
       );
     }) as typeof fetch;
@@ -23,6 +24,7 @@ describe('lireSante', () => {
       backupOk: false,
       lastBackupAt: '2026-12-08T03:00:00Z',
       backupError: 'dépôt restic inaccessible',
+      copieFichiers: { ok: true, derniereReussiteAt: '2026-12-08T02:30:00Z', erreur: null },
     });
     expect(appels).toEqual(['https://serveur.exemple.ts.net/health']);
   });

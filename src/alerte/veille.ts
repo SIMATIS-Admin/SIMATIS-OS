@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import type { CopieFichiers } from '../backup-status.js';
 import { decider, type Etat, type Notification, type Sante } from './decider.js';
 
 type Fetch = typeof fetch;
@@ -23,12 +24,14 @@ export async function lireSante(
       backupOk?: boolean;
       lastBackupAt?: string | null;
       backupError?: string | null;
+      copieFichiers?: CopieFichiers;
     };
     return {
       joignable: true,
       backupOk: d.backupOk === true,
       lastBackupAt: d.lastBackupAt ?? null,
       backupError: d.backupError ?? null,
+      copieFichiers: d.copieFichiers ?? null,
     };
   } catch {
     const internet = await f(testInternet, { signal: AbortSignal.timeout(10_000) }).then(

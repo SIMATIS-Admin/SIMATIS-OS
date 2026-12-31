@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -80,6 +80,25 @@ describe('GET /health', () => {
       });
     } finally {
       await withBackup.close();
+    }
+  });
+
+  it('shows the nightly file copy once the server has run it', async () => {
+    const sousDossier = path.join(dir, 'avec-copie');
+    await mkdir(sousDossier);
+    const etat = { ok: false, derniereReussiteAt: '2026-10-07T02:30:00Z', erreur: 'jeton refusé' };
+    await writeFile(path.join(sousDossier, 'copie-kdrive.json'), JSON.stringify(etat));
+    const avecCopie = buildApp({
+      pool,
+      db,
+      version: '1.2.3',
+      backupStatusFile: path.join(sousDossier, 'last.json'),
+    });
+    try {
+      const response = await avecCopie.inject({ method: 'GET', url: '/health' });
+      expect(response.json()).toMatchObject({ status: 'ok', copieFichiers: etat });
+    } finally {
+      await avecCopie.close();
     }
   });
 

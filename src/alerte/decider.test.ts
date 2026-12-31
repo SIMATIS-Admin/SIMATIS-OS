@@ -63,4 +63,32 @@ describe('decider', () => {
     const r = decider({}, ancienne, T0);
     expect(r.notifications.map((n) => n.message)).toEqual(['Aucune sauvegarde depuis 28 h.']);
   });
+
+  it('signale la copie des fichiers en échec, à part de la sauvegarde, puis son rétablissement', () => {
+    const reussie = { ok: true, derniereReussiteAt: '2026-12-08T02:30:00Z', erreur: null };
+    const echec: Sante = {
+      ...OK,
+      copieFichiers: { ...reussie, ok: false, erreur: 'jeton refusé' },
+    };
+    let r = decider({}, echec, T0);
+    expect(r.notifications).toEqual([
+      { titre: 'SIMATIS OS — copie des fichiers', message: 'jeton refusé' },
+    ]);
+    r = decider(r.etat, echec, T0 + 11 * H);
+    expect(r.notifications).toEqual([]);
+    r = decider(r.etat, { ...OK, copieFichiers: reussie }, T0 + 12 * H);
+    expect(r.notifications.map((n) => n.message)).toEqual(['La copie des fichiers est rétablie.']);
+    expect(r.etat).toEqual({});
+  });
+
+  it('signale une copie des fichiers trop ancienne, et se tait si elle n’est pas installée', () => {
+    const vieille: Sante = {
+      ...OK,
+      copieFichiers: { ok: true, derniereReussiteAt: '2026-12-07T02:30:00Z', erreur: null },
+    };
+    expect(decider({}, vieille, T0).notifications.map((n) => n.message)).toEqual([
+      'Aucune copie des fichiers depuis 31 h.',
+    ]);
+    expect(decider({}, { ...OK, copieFichiers: null }, T0).notifications).toEqual([]);
+  });
 });
