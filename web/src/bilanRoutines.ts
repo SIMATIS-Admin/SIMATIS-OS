@@ -65,10 +65,16 @@ const SUITE_NOTES = {
   dossier: 'Un autre travail bloque le dossier : demandez à Claude de regarder.',
 };
 
-// Les notes que l'OS a écrites et qui restent sur le Mac. Rien en retard : rien à dire.
+// Les notes qui restent sur le Mac au lieu de partir sur GitHub. Rien en retard : rien à dire.
 export function texteNotes({ notes, jour }: BilanRoutines): string | null {
   if (!notes) return null;
   const s = notes.nombre > 1;
+  if (notes.raison === 'suppressions')
+    return `Second cerveau : ${notes.nombre} notes ont disparu du dossier${depuis(notes.depuis, jour)}, rien n’a été effacé sur GitHub. Demandez à Claude de les remettre, ou de confirmer leur suppression.`;
+  if (notes.raison === 'volume')
+    return s
+      ? `Second cerveau : ${notes.nombre} fichiers dépassent 100 Mo et ne peuvent pas partir sur GitHub. Rangez-les plutôt dans kDrive.`
+      : 'Second cerveau : 1 fichier dépasse 100 Mo et ne peut pas partir sur GitHub. Rangez-le plutôt dans kDrive.';
   const attente = `${notes.nombre} note${s ? 's attendent d’être envoyées' : ' attend d’être envoyée'}`;
   return `Second cerveau : ${attente}${depuis(notes.depuis, jour)}. ${SUITE_NOTES[notes.raison]}`;
 }
