@@ -47,6 +47,7 @@ const faux = (url: string, init?: { method?: string; body?: string }) => {
     liste = liste.map((a) => (a.id === id ? { ...a, suivi: body?.suivi === true } : a));
   if (method === 'POST' && url.endsWith('/agendas'))
     liste = [...liste, agenda(String(body?.identifiant), { suivi: true, sorte: 'relie' })];
+  if (url.endsWith('/reservation')) return Promise.resolve(Response.json({ possible: false }));
   if (url.includes('/agendas'))
     return Promise.resolve(
       Response.json({ etat: 'ok', releveLe: '2027-01-10T08:00:00Z', ...etat, agendas: liste }),

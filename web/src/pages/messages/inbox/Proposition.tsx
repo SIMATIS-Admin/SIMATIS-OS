@@ -25,6 +25,12 @@ function decision(type: string): [valider: string, ecarter: string, suite: strin
       'Écarter',
       'Il s’ajoute à votre agenda. Personne n’est prévenu.',
     ];
+  if (type === 'reservation.confirmer')
+    return [
+      'Confirmer le rendez-vous',
+      'Écarter',
+      'Confirmé, il s’ajoute à votre agenda et l’invitation part avec le lien de la visio. Écarté, personne n’est prévenu.',
+    ];
   if (type === 'devis.transmettre')
     return [
       'Transmettre le devis',
@@ -47,6 +53,16 @@ function decision(type: string): [valider: string, ecarter: string, suite: strin
     'Elle y arrive en brouillon : vous la relirez là-bas avant qu’elle compte.',
   ];
 }
+
+// Une réservation du site validée trop tard, ou que l'agenda a refusée : le dire, plutôt que
+// « validée ».
+const SANS_RENDEZ_VOUS: Record<string, string> = {
+  prise:
+    'Cette heure n’est plus libre dans votre agenda. Un mail propose au contact d’en choisir une autre.',
+  manquee: 'Cette heure est trop proche ou déjà passée. Une entrée vous invite à rappeler.',
+  a_reessayer:
+    'Le rendez-vous n’a pas pu être écrit. Il revient dans l’Inbox pour un nouvel essai.',
+};
 
 const Faits = ({ l }: { l: [string, ReactNode][] }) => {
   const connus = l.filter(([, v]) => v !== null && v !== false && v !== '');
@@ -82,9 +98,11 @@ export function Proposition({ p }: { p: PropositionItem }) {
           choix,
           choix === 'valider' && modifie ? { ...c, objet, corps } : undefined,
         );
-        const issue = r.resultat as { erreur?: string } | null;
+        const issue = r.resultat as { erreur?: string; suite?: string; raison?: string } | null;
         if (r.statut === 'echec')
           throw new Error(issue?.erreur ?? 'Validée, mais l’OS n’a pas pu l’appliquer.');
+        const autrement = SANS_RENDEZ_VOUS[issue?.suite ?? ''];
+        if (autrement) throw new Error(`${autrement}${issue?.raison ? ` ${issue.raison}` : ''}`);
         return {};
       },
       choix === 'valider' ? 'proposition validée.' : 'proposition écartée.',
@@ -159,6 +177,18 @@ export function Proposition({ p }: { p: PropositionItem }) {
             ['Début', str(c.debut) && enTete(quandLong(str(c.debut)))],
             ['Durée', typeof c.dureeMinutes === 'number' && `${c.dureeMinutes} min`],
             ['Lieu', str(c.lieu)],
+          ]}
+        />
+      )}
+      {p.type === 'reservation.confirmer' && (
+        <Faits
+          l={[
+            ['Avec', [str(c.nom), str(c.entreprise)].filter(Boolean).join(', ')],
+            ['Email', str(c.email)],
+            ['Téléphone', str(c.telephone)],
+            ['Heure choisie', str(c.debut) && enTete(quandLong(str(c.debut)))],
+            ['Message', str(c.message)],
+            ['À vérifier', Array.isArray(c.raisons) && enTete((c.raisons as string[]).join(', '))],
           ]}
         />
       )}

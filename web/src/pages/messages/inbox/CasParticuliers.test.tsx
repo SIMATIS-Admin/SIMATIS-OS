@@ -278,6 +278,29 @@ describe('Inbox : cas particuliers', () => {
       expect(await decide(s)).toBe('valider');
     });
 
+    it('réservation suspecte du site : pourquoi elle l’est, et ce que « confirmer » fait', async () => {
+      const s = await proposer('reservation.confirmer', {
+        nom: 'Jeanne Fictive',
+        entreprise: 'Atelier fictif',
+        email: 'jeanne@atelier.example',
+        telephone: null,
+        debut: '2027-01-14T09:00:00.000Z',
+        message: 'Voir ce lien',
+        raisons: ['lien dans le message'],
+      });
+      for (const t of ['Jeanne Fictive, Atelier fictif', 'jeanne@atelier.example', 'Voir ce lien'])
+        expect(page()).toContain(t);
+      expect(page()).toContain('Lien dans le message');
+      expect(page()).toMatch(/Jeudi 14 janvier/);
+      expect(page()).not.toContain('Téléphone');
+      expect(page()).toContain('l’invitation part avec le lien de la visio');
+      // Prise entre-temps : le rendez-vous n'existe pas, l'écran ne dit pas « validée ».
+      s.autres.set('/decision', () => ({ statut: 'appliquee', resultat: { suite: 'prise' } }));
+      fireEvent.click(bouton('Confirmer le rendez-vous', pied()));
+      expect((await screen.findByRole('alert')).textContent).toContain('n’est plus libre');
+      expect(await decide(s)).toBe('valider');
+    });
+
     it('message pour un partenaire : à qui, le sujet et le texte', async () => {
       const s = await proposer('partenaire.message', {
         partenaire: 'OS partenaire fictif',

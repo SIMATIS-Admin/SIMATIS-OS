@@ -221,7 +221,8 @@ export async function agendasPerimes(tx: Tx, maintenant: Date): Promise<string[]
 // que l'agenda n'a pas encore.
 export async function heuresPrises(
   tx: Tx,
-  { du, au }: { du: Date; au: Date },
+  // `sauf` : l'identifiant d'un événement qui ne se gêne pas lui-même.
+  { du, au, sauf }: { du: Date; au: Date; sauf?: string },
 ): Promise<Intervalle[]> {
   const [e, r] = [agendaEvenements, rendezVous];
   const dansLAgenda = tx
@@ -238,6 +239,7 @@ export async function heuresPrises(
         or(isNull(e.maReponse), ne(e.maReponse, 'non')),
         gt(e.fin, du),
         lt(e.debut, au),
+        sauf ? ne(e.uid, sauf) : undefined,
       ),
     );
   const dansLOs = tx

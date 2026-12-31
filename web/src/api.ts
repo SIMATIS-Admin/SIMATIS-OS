@@ -1584,6 +1584,21 @@ export const confirmerPassageAgenda = (slug: string) =>
   sendJson<AgendasReponse>('POST', inst(slug, 'agendas/passage'), {});
 export const ajouterAgendaGoogle = (slug: string, identifiant: string) =>
   sendJson<AgendasReponse>('POST', inst(slug, 'agendas'), { identifiant });
+// La page de rendez-vous du site. `possible: false` : cet espace n'en a pas.
+export type ReservationReponse =
+  | { possible: false }
+  | {
+      possible: true;
+      active: boolean;
+      publieLe: string | null;
+      nombre: number;
+      empeche: string | null;
+      erreur: string | null;
+    };
+export const fetchReservation = (slug: string) =>
+  getJson<ReservationReponse>(inst(slug, 'reservation'));
+export const reglerReservation = (slug: string, active: boolean) =>
+  sendJson<ReservationReponse>('PUT', inst(slug, 'reservation'), { active });
 export const fetchRendezVous = (slug: string) =>
   getJson<RendezVousReponse>(inst(slug, 'rendez-vous'));
 // A meeting created in the OS, without Google: its id starts with `os:`.

@@ -28,7 +28,9 @@ function domaineDe(email: string): string {
 
 // Contrôles côté OS, après ceux du site : ils décident seulement si l'accusé de réception part. La
 // demande, même suspecte, reste dans l'Inbox (marquée), pour ne perdre aucun vrai prospect.
-export function evaluerDemande(d: DemandeSite): VerdictDemande {
+export function evaluerDemande(
+  d: Pick<DemandeSite, 'email' | 'message' | 'nom' | 'entreprise'>,
+): VerdictDemande {
   const raisons: string[] = [];
   const domaine = domaineDe(d.email);
 

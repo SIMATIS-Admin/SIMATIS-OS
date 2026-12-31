@@ -21,6 +21,7 @@ import { technique } from './db/technique.js';
 import { startCopieMails } from './messages/passage.js';
 import { startReports } from './messages/reporter.js';
 import { ouvrirBoite } from './messages/routes.js';
+import { startReservations } from './reservation/passage.js';
 import { startReleveSite } from './site/releve.js';
 import { startRelevePassations } from './diagnostic/passation.js';
 import { startReleveVma } from './vma/releve.js';
@@ -69,6 +70,7 @@ const app = buildApp({
     config.site && config.sitePlanToken
       ? { url: config.site.url, token: config.sitePlanToken }
       : null,
+  siteRelie: config.site !== null,
   vma: config.site && config.vmaOsToken ? { url: config.site.url, token: config.vmaOsToken } : null,
   enrichissement: config.enrichissement,
   partageKdriveUrl: config.partageKdriveUrl,
@@ -109,6 +111,7 @@ let stopOriginaux = () => {};
 let stopEnvois = () => Promise.resolve();
 let stopReports = () => Promise.resolve();
 let stopReleveSite = () => {};
+let stopReservations = () => {};
 let stopPartagePlan = () => {};
 let stopReleveVma = () => {};
 let stopRelevePassations = () => {};
@@ -198,6 +201,16 @@ try {
       },
       onError: (err) => app.log.warn({ err }, 'website contact pass failed'),
     });
+    stopReservations = startReservations(db, {
+      ...config.site,
+      secretsDir: config.secretsDir,
+      realWrites: config.realWrites,
+      hote: config.visioNomHote,
+      onResult: (r) => {
+        if (Object.keys(r).length > 0) app.log.info(r, 'website bookings pulled');
+      },
+      onError: (err) => app.log.warn({ probleme: technique(err) }, 'website booking pass failed'),
+    });
     stopReleveVma = startReleveVma(db, {
       ...config.site,
       ecriture: { secretsDir: config.secretsDir, realWrites: config.realWrites },
@@ -259,6 +272,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopOriginaux();
     const envoisFinis = Promise.all([stopEnvois(), stopReports()]);
     stopReleveSite();
+    stopReservations();
     stopPartagePlan();
     stopReleveVma();
     stopRelevePassations();

@@ -15,6 +15,7 @@ import {
 } from '../../api.js';
 import { Tip } from '../widgets.js';
 import { depuis, Echec, messageDe, Verrou } from './communs.js';
+import { PageReservation } from './PageReservation.js';
 
 const DROITS: Record<AgendaOs['droits'], string> = {
   modification: 'accès complet',
@@ -420,6 +421,7 @@ export function AgendaConnexion({
       <Verrou>
         L’OS garde sa propre copie de ces agendas : il continue de marcher en cas de panne.
       </Verrou>
+      <PageReservation slug={slug} />
       <ChangerDeFournisseur key={c.fournisseur} slug={slug} c={c} onChange={onChange} />
     </div>
   );
