@@ -10,6 +10,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type pg from 'pg';
 import { registerApi } from './api/routes.js';
 import { registerBaseVivanteRoutes } from './base-vivante/routes.js';
+import { registerReservationRoutes } from './reservation/routes.js';
 import type { Config } from './config.js';
 import type { ClientIA } from './enrichissement/client.js';
 import { registerEnrichissementRoutes } from './enrichissement/routes.js';
@@ -79,6 +80,8 @@ export type AppDeps = {
   vma?: { url: string; token: string } | null;
   // Plan d'action, mode dégradé : site qui reçoit les pages des plans ; null ou absent = non configuré.
   sitePlan?: { url: string; token: string } | null;
+  // Le site relève et reçoit les échanges de l'OS (page de rendez-vous) ; absent = non configuré.
+  siteRelie?: boolean;
   // Relais d'agents des OS partenaires ; null ou absent = module éteint.
   relais?: { url: string; cleInscription?: string; fetch?: typeof fetch } | null;
   // Lien du dossier de l'espace partagé sur le kDrive ; null ou absent = pas de lien affiché.
@@ -125,6 +128,7 @@ export function buildApp({
   agendaServeur,
   vma = null,
   sitePlan = null,
+  siteRelie = false,
   relais = null,
   partageKdriveUrl = null,
   enrichissement = null,
@@ -151,6 +155,7 @@ export function buildApp({
     hote: visioNomHote,
     fetch: googleFetch,
   });
+  registerReservationRoutes(app, { db, siteRelie });
   registerBaseVivanteRoutes(app, { db, secretsDir, realWrites, googleFetch });
   if (transfertDb) registerTransfertRoutes(app, { db, transfertDb });
   registerVmaRoutes(app, { db, connexionDeps: { secretsDir, realWrites }, vma });

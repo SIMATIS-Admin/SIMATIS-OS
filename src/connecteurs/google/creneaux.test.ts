@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creneauxLibres, zoned, type CreneauxOptions } from './creneaux.js';
+import { creneauxLibres, tousLesCreneaux, zoned, type CreneauxOptions } from './creneaux.js';
 
 const OPTIONS: CreneauxOptions = {
   nombre: 3,
@@ -77,5 +77,53 @@ describe('creneauxLibres', () => {
     const slots = creneauxLibres([], { ...OPTIONS, jours: 'lun-jeu', nombre: 4 }, JEUDI);
     const jours = slots.map((s) => new Date(`${jourParis(s)}T12:00:00Z`).getUTCDay());
     expect(jours.every((w) => w >= 1 && w <= 4)).toBe(true);
+  });
+});
+
+describe('tousLesCreneaux', () => {
+  const PAGE = {
+    plages: OPTIONS.plages,
+    tamponMin: 15,
+    jours: 'ouvres' as const,
+    fuseau: 'Europe/Paris' as const,
+    dureeMin: 15,
+    delaiHeures: 24,
+    horizonJours: 21,
+    sauf: new Set<string>(),
+  };
+  const dit = (d: Date) => `${jourParis(d)} ${heureParis(d)}`;
+
+  it('rend chaque heure des plages, de 24 heures à trois semaines, sans week-end ni jour fermé', () => {
+    const tous = tousLesCreneaux([], { ...PAGE, sauf: new Set(['2026-10-12']) }, JEUDI);
+    // Jeudi 10 h : vendredi à partir de 10 h.
+    expect(tous.slice(0, 11).map(dit)).toEqual([
+      '2026-10-09 10:00',
+      '2026-10-09 10:30',
+      '2026-10-09 11:00',
+      '2026-10-09 11:30',
+      '2026-10-09 14:00',
+      '2026-10-09 14:30',
+      '2026-10-09 15:00',
+      '2026-10-09 15:30',
+      '2026-10-09 16:00',
+      '2026-10-09 16:30',
+      '2026-10-13 09:30',
+    ]);
+    // Trois semaines tombent à 9 h, l’heure d’hiver étant passée : rien le 29.
+    expect(dit(tous.at(-1)!)).toBe('2026-10-28 16:30');
+    expect(tous.every((d) => ![0, 6].includes(d.getUTCDay()))).toBe(true);
+  });
+
+  it('garde la marge autour des rendez-vous, et reste à l’heure de Paris au changement d’heure', () => {
+    const occupe = [
+      {
+        debut: zoned('2026-10-26', '10:00', 'Europe/Paris'),
+        fin: zoned('2026-10-26', '15:00', 'Europe/Paris'),
+      },
+    ];
+    // L'heure d'hiver commence le 25 octobre 2026.
+    const lundi = tousLesCreneaux(occupe, PAGE, JEUDI).filter((d) => jourParis(d) === '2026-10-26');
+    expect(lundi.map(heureParis)).toEqual(['09:30', '15:30', '16:00', '16:30']);
+    expect(lundi[0]!.toISOString()).toBe('2026-10-26T08:30:00.000Z');
   });
 });

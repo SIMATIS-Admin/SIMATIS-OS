@@ -1,7 +1,7 @@
 import { bouton, habillerMail, paragraphe, salutation } from '../mail/gabarit.js';
 
-// Le formulaire du site, avec « Échange de 15 minutes » déjà choisi.
-export const DEMANDER_RDV = 'https://www.simatis.fr/contact?objet=echange';
+// La page où le visiteur choisit son heure ; éteinte, elle mène au formulaire du site.
+export const DEMANDER_RDV = 'https://www.simatis.fr/rendez-vous';
 
 // Accusé de réception du formulaire de contact : même promesse que la page « Merci » du site.
 export function mailAccuse(p: { nom: string; objet?: string }): { subject: string; html: string } {

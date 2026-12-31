@@ -74,6 +74,25 @@ const minutes = (hhmm: string) => {
 const hhmm = (min: number) =>
   `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
+const libreParmi = (occupe: Intervalle[], dureeMin: number, tamponMin: number) => {
+  const tampon = tamponMin * 60_000;
+  return (debut: Date) => {
+    const fin = new Date(debut.getTime() + dureeMin * 60_000);
+    return occupe.every(
+      (o) =>
+        fin.getTime() <= o.debut.getTime() - tampon || debut.getTime() >= o.fin.getTime() + tampon,
+    );
+  };
+};
+
+function departs(plages: [string, string][], duree: number): string[] {
+  const out: string[] = [];
+  for (const [debut, fin] of plages) {
+    for (let m = minutes(debut); m + duree <= minutes(fin); m += PAS_MIN) out.push(hhmm(m));
+  }
+  return out;
+}
+
 // Free slots to offer a contact (mockup rule): varied times, each on a different day, within the
 // windows, never before today + delaiJours working days, away from meetings and their margin.
 export function creneauxLibres(
@@ -82,14 +101,7 @@ export function creneauxLibres(
   maintenant: Date,
 ): Date[] {
   const duree = options.dureeMin ?? 60;
-  const tampon = options.tamponMin * 60_000;
-  const libre = (debut: Date) => {
-    const fin = new Date(debut.getTime() + duree * 60_000);
-    return occupe.every(
-      (o) =>
-        fin.getTime() <= o.debut.getTime() - tampon || debut.getTime() >= o.fin.getTime() + tampon,
-    );
-  };
+  const libre = libreParmi(occupe, duree, options.tamponMin);
 
   let day = dayOf(maintenant, options.fuseau);
   for (let n = 0; n < options.delaiJours;) {
@@ -101,10 +113,7 @@ export function creneauxLibres(
   // Alternate morning and afternoon, and move along the window, so the offer looks natural.
   for (let i = 0; out.length < options.nombre && i < 60; i += 1, day = addDays(day, 1)) {
     if (!eligible(day, options.jours)) continue;
-    const candidats: string[] = [];
-    for (const [debut, fin] of options.plages) {
-      for (let m = minutes(debut); m + duree <= minutes(fin); m += PAS_MIN) candidats.push(hhmm(m));
-    }
+    const candidats = departs(options.plages, duree);
     if (candidats.length === 0) break;
     const rotation = (out.length * 5) % candidats.length;
     const ordre = [...candidats.slice(rotation), ...candidats.slice(0, rotation)];
@@ -112,6 +121,36 @@ export function creneauxLibres(
       .map((t) => zoned(day, t, options.fuseau))
       .find((d) => d.getTime() > maintenant.getTime() && libre(d));
     if (trouve) out.push(trouve);
+  }
+  return out;
+}
+
+// Toutes les heures libres d'une période, pour une page où le visiteur choisit lui-même.
+export function tousLesCreneaux(
+  occupe: Intervalle[],
+  options: Pick<CreneauxOptions, 'plages' | 'tamponMin' | 'jours' | 'fuseau'> & {
+    dureeMin: number;
+    delaiHeures: number;
+    horizonJours: number;
+    // Jours fermés, AAAA-MM-JJ.
+    sauf: Set<string>;
+  },
+  maintenant: Date,
+): Date[] {
+  const { fuseau, dureeMin } = options;
+  const [auPlusTot, auPlusTard] = [
+    maintenant.getTime() + options.delaiHeures * 3_600_000,
+    maintenant.getTime() + options.horizonJours * 86_400_000,
+  ];
+  const libre = libreParmi(occupe, dureeMin, options.tamponMin);
+  const out: Date[] = [];
+  let day = dayOf(new Date(auPlusTot), fuseau);
+  for (const fin = dayOf(new Date(auPlusTard), fuseau); day <= fin; day = addDays(day, 1)) {
+    if (!eligible(day, options.jours) || options.sauf.has(day)) continue;
+    for (const t of departs(options.plages, dureeMin)) {
+      const d = zoned(day, t, fuseau);
+      if (d.getTime() >= auPlusTot && d.getTime() <= auPlusTard && libre(d)) out.push(d);
+    }
   }
   return out;
 }
