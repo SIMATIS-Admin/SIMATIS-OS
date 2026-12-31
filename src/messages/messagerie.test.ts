@@ -81,7 +81,8 @@ describe('La copie lue comme une messagerie', () => {
   });
 
   it('ne laisse pas un nom affiché passer pour une adresse', async () => {
-    await ranger(messageFictif('m', { de: { ...lea, nom: 'Moi <faux@x.example>, "' } }));
+    const de = { ...lea, nom: 'Moi <faux@x.example>, "' };
+    await ranger(messageFictif('m', { de, recuLe: ilYA(3) }));
     const [m] = await copie.historique('lea@acme.example', { mois: 1 });
     expect(m?.de).toBe('lea@acme.example');
   });
