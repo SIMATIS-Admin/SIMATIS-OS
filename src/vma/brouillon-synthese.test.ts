@@ -136,7 +136,7 @@ describe('mail de résultat, méthode 3.3 (trois questions)', () => {
     expect(html).toContain('✓ Relance des devis');
     expect(html).toContain('Étape A');
     expect(html).toContain('Échanger 15 minutes');
-    expect(html).toContain('contact.html?objet=echange');
+    expect(html).toContain('href="https://www.simatis.fr/rendez-vous"');
   });
 
   it('signature courte, sans le pied nuit répété', () => {
