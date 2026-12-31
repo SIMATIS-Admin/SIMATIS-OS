@@ -65,7 +65,11 @@
   color: var(--ink-3);
   font-size: 13px;
 }
+/* La taille est donnée ici : la fenêtre d'invitation de l'Agenda n'est pas dans `.mails`. */
 .mails-item svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
   color: var(--ink-2);
 }
 .mails-item[aria-pressed='true'] {
