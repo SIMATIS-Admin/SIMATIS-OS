@@ -17,6 +17,8 @@ export type InstanceConfig = {
   phase?: 'closing' | 'en_cours';
   // Site web screen (module site-web): the website's Google Analytics 4 property.
   siteWeb?: { proprieteId: string; proprieteNom: string };
+  // Same screen, counted by Cloudflare instead of Google when set (its key stays in the secrets).
+  siteWebCloudflare?: { compte: string; hote: string };
   // Mandate only: start of the mandate (AAAA-MM-JJ). The living base reads the mailbox from there.
   debutMandat?: string;
   // Diagnostic module: reread the last final reports / opening decks before writing a new one (default true).
