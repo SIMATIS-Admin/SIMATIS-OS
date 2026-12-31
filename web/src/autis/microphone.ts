@@ -1,16 +1,7 @@
-// Bas de l’échelle affichée : le souffle d’une pièce calme.
-const PLANCHER_DB = -60;
-// Plus bas que tout micro ouvert (-90 dB) : il est coupé ou débranché.
-const SILENCE = 1e-9;
-// Un micro ouvert ne vaut jamais 0, réservé au vrai silence.
-const SOUFFLE = 0.01;
+import { MesureSonore } from './mesure.js';
 
 export class MicrophoneAutis {
-  private mesure: {
-    contexte: AudioContext;
-    analyseur: AnalyserNode;
-    ondes: Float32Array<ArrayBuffer>;
-  } | null = null;
+  private mesure: MesureSonore | null = null;
   private stream: MediaStream | null = null;
   private enregistreur: MediaRecorder | null = null;
   private minuteur: ReturnType<typeof setTimeout> | undefined;
@@ -107,28 +98,17 @@ export class MicrophoneAutis {
   }
   private mesurer() {
     try {
-      const contexte = new AudioContext();
-      const analyseur = contexte.createAnalyser();
-      analyseur.fftSize = 1024;
-      contexte.createMediaStreamSource(this.stream!).connect(analyseur);
-      void contexte.resume().catch(() => undefined);
-      this.mesure = { contexte, analyseur, ondes: new Float32Array(analyseur.fftSize) };
+      this.mesure = new MesureSonore(this.stream!);
     } catch {
       // Le niveau n’est qu’un témoin : la capture continue sans lui.
     }
   }
   /** Niveau capté, de 0 (aucun son) à 1, ou null quand il n’est pas mesurable. */
   niveau(): number | null {
-    if (this.mesure?.contexte.state !== 'running') return null;
-    const { analyseur, ondes } = this.mesure;
-    analyseur.getFloatTimeDomainData(ondes);
-    const puissance = ondes.reduce((somme, v) => somme + v * v, 0) / ondes.length;
-    if (puissance < SILENCE) return 0;
-    const db = 10 * Math.log10(puissance);
-    return Math.min(1, Math.max(SOUFFLE, 1 - db / PLANCHER_DB));
+    return this.mesure?.niveau() ?? null;
   }
   private libererMicro() {
-    void this.mesure?.contexte.close().catch(() => undefined);
+    this.mesure?.fermer();
     this.mesure = null;
     this.stream?.getTracks().forEach((piste) => {
       piste.onended = null;
