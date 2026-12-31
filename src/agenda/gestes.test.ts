@@ -401,7 +401,8 @@ describe('Gestes sur l’agenda', () => {
 
   const ecran = () => {
     const jour = (d: Date) => d.toISOString().slice(0, 10);
-    return tx((x) => lireEcran(x, siege, { du: jour(DEBUT), au: jour(dans(28 * 24)) }, 'Marc'));
+    // Un jour de marge : le soir, une série décalée de deux heures finit le lendemain.
+    return tx((x) => lireEcran(x, siege, { du: jour(DEBUT), au: jour(dans(29 * 24)) }, 'Marc'));
   };
 
   it('une série avec un client connu : toutes ses dates, et une seule fiche qui ne bouge plus', async () => {
