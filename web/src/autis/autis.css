@@ -1755,3 +1755,151 @@ textarea.autis-champ {
     padding-top: 16px;
   }
 }
+
+/* Les trois rubriques : en bas au téléphone, sous le pouce ; en tête de colonne sur Mac. */
+.autis-rubriques {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--trait);
+  background: var(--fond);
+}
+.autis-rubriques button {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 52px;
+  padding: 6px 4px;
+  color: var(--secondaire);
+  font-size: 0.75rem;
+}
+.autis-rubriques button[aria-current] {
+  color: var(--accent);
+  font-weight: 650;
+}
+.autis-sidebar .autis-rubriques {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin-block: 8px;
+  padding: 8px 0;
+  border-block: 1px solid var(--trait);
+}
+.autis-sidebar .autis-rubriques button {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  color: var(--encre);
+  font-size: 0.875rem;
+}
+.autis-sidebar .autis-rubriques button[aria-current] {
+  background: var(--selection);
+}
+/* La barre des rubriques protège déjà le bas de l’écran. */
+.autis.autis-simple .autis-dock:has(+ .autis-rubriques) {
+  padding-bottom: 12px;
+}
+
+.autis-scribe {
+  max-width: 680px;
+  margin-inline: auto;
+}
+.autis-scribe-accueil button {
+  margin: 0 auto 24px;
+}
+.autis-scribe-accueil small {
+  display: block;
+  max-width: 52ch;
+  margin-inline: auto;
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+.autis-echanges {
+  display: grid;
+  gap: 24px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.autis-question {
+  justify-self: end;
+  max-width: 85%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--selection);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.autis-reponse > p {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.autis-reponse > .autis-incomplet {
+  margin-top: 6px;
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+}
+.autis-reponse-suite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 8px;
+  margin: 4px 0 0 -14px;
+  color: var(--secondaire);
+  font-size: 0.8125rem;
+}
+.autis-reponse-suite button {
+  font-size: inherit;
+}
+.autis-reponse-suite summary {
+  min-height: 44px;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+.autis-reponse-suite ul {
+  margin: 0 0 8px;
+  padding: 0 14px 0 32px;
+  line-height: 1.6;
+}
+.autis-scribe-dock > * {
+  max-width: 680px;
+  margin-inline: auto;
+}
+.autis-scribe-avis {
+  margin-block: 0 12px;
+  color: var(--secondaire);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.autis-scribe-avis.panne {
+  color: var(--danger);
+}
+.autis-scribe-ecrire {
+  display: flex;
+  gap: 8px;
+}
+* + .autis-scribe-ecrire {
+  margin-top: 12px;
+}
+/* Sous 16 px, l’iPhone agrandit la page à la saisie. */
+.autis-scribe-ecrire .autis-champ {
+  font-size: 1rem;
+}
+.autis-reglages + .autis-reglages {
+  margin-top: 40px;
+  padding-top: 32px;
+  border-top: 1px solid var(--trait);
+}
+.autis-voix {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+.autis-voix .autis-etiquette {
+  flex: 1;
+}

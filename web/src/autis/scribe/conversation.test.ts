@@ -61,7 +61,10 @@ const creer = () =>
       dire,
       async *repondre(echanges) {
         demandes.push(echanges);
-        if (lignes) return yield* lignes();
+        if (lignes) {
+          yield* lignes();
+          return;
+        }
         await Promise.resolve();
         yield { sources: [{ chemin: 'brain/phare.md', titre: 'Le phare' }] };
         yield { texte: 'Le phare ouvre le matin. Il ferme' };
@@ -157,8 +160,10 @@ it('rend la parole quand on interrompt la lecture', async () => {
   await attendre(() => expect(c.etat).toBe('lecture'));
   c.interrompre();
   await ecouteOuverte(2);
+  expect(c.mainsLibres).toBe(true);
   expect(lus).toEqual(['Le phare ouvre le matin.']);
   c.arreter();
+  expect(c.mainsLibres).toBe(false);
 });
 it('garde la réponse écrite et reprend l’écoute quand la voix tombe en panne', async () => {
   dire.mockRejectedValue(new Error('Le crédit Mistral est épuisé.'));
@@ -279,15 +284,31 @@ it('n’envoie que les douze derniers échanges', async () => {
 });
 it('prépare une note qui se relit seule, avec les fiches consultées', async () => {
   await c.ecrire('Quand ouvre le phare ?');
-  expect(c.gardee).toBe(false);
   expect(c.enNote()).toEqual({
     titre: 'Quand ouvre le phare ?',
     texte:
       'Vous : Quand ouvre le phare ?\n\nLe scribe : Le phare ouvre le matin. Il ferme à midi.\nFiches consultées : Le phare (brain/phare.md)',
   });
-  c.gardee = true;
+});
+it('ne garde qu’une note par conversation, même sur un double appui', async () => {
+  await c.ecrire('Le phare ?');
+  const creer = vi.fn(() => Promise.resolve('note-fictive'));
+  await Promise.all([c.garder(creer), c.garder(creer)]);
+  await c.garder(creer);
+  expect(creer).toHaveBeenCalledOnce();
+  expect(c.gardee).toBe('note-fictive');
+  // La suite de l’échange n’est pas encore dans la note.
+  await c.ecrire('Et le soir ?');
+  expect(c.gardee).toBeNull();
+  await c.garder(() => Promise.reject(new Error('Mémoire pleine.')));
+  expect(c.gardee).toBeNull();
+  expect(c.avis).toBe('Mémoire pleine. La conversation n’a pas été gardée.');
+});
+it('raccourcit un titre trop long à la fin d’un mot', async () => {
   await c.ecrire(
     'Une autre question, bien plus longue que ce qu’un titre peut raisonnablement contenir ?',
   );
-  expect(c.gardee).toBe(false);
+  expect(c.enNote().titre).toBe(
+    'Une autre question, bien plus longue que ce qu’un titre peut raisonnablement…',
+  );
 });

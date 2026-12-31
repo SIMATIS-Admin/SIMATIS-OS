@@ -46,8 +46,11 @@ export class ConversationScribe {
   messages: MessageScribe[] = [];
   avis = '';
   panne = false;
-  /** Vrai tant que rien n’a été ajouté depuis que la conversation a été gardée en note. */
-  gardee = false;
+  /** Note qui contient déjà toute la conversation. */
+  gardee: string | null = null;
+  private gardeEnCours = false;
+  /** L’écoute reprend après chaque réponse. */
+  mainsLibres = false;
   muet: boolean;
   voix: string;
   private passage = new AbortController();
@@ -77,6 +80,7 @@ export class ConversationScribe {
     this.outils.lecteur.couper();
     this.avis = '';
     this.panne = false;
+    this.mainsLibres = false;
   }
   private passer(etat: EtatScribe) {
     this.etat = etat;
@@ -85,7 +89,7 @@ export class ConversationScribe {
   private ajouter(message: Omit<MessageScribe, 'id'>) {
     const m = { id: crypto.randomUUID(), ...message };
     this.messages.push(m);
-    this.gardee = false;
+    this.gardee = null;
     this.notifier();
     return m;
   }
@@ -122,7 +126,7 @@ export class ConversationScribe {
   }
   nouvelle() {
     this.messages = [];
-    this.gardee = false;
+    this.gardee = null;
     this.arreter();
   }
   async reecouter(id: string) {
@@ -148,6 +152,23 @@ export class ConversationScribe {
     if (this.muet) this.outils.lecteur.couper();
     this.notifier();
   }
+  /** Garde la conversation en note ; un second appui pendant l’écriture n’en crée pas une autre. */
+  async garder(creer: (note: { titre: string; texte: string }) => Promise<string>) {
+    if (this.gardee || this.gardeEnCours) return;
+    const dernier = this.messages.at(-1);
+    this.gardeEnCours = true;
+    try {
+      const id = await creer(this.enNote());
+      // Un échange ajouté entre-temps n’est pas dans la note.
+      if (this.messages.at(-1) === dernier) this.gardee = id;
+    } catch (e) {
+      this.avis = `${motif(e)} La conversation n’a pas été gardée.`;
+      this.panne = true;
+    } finally {
+      this.gardeEnCours = false;
+      this.notifier();
+    }
+  }
   enNote() {
     const question = this.messages.find((m) => m.role === 'vous')?.texte ?? 'Le scribe';
     return {
@@ -170,6 +191,7 @@ export class ConversationScribe {
   }
 
   private async boucle(signal: AbortSignal) {
+    this.mainsLibres = true;
     let silences = 0;
     while (!signal.aborted) {
       let question: string | null;
@@ -187,7 +209,10 @@ export class ConversationScribe {
       silences = 0;
       const complete = await this.repondre(question, signal);
       if (signal.aborted) return;
-      if (!complete) return this.passer('repos');
+      if (!complete) {
+        this.mainsLibres = false;
+        return this.passer('repos');
+      }
     }
   }
   /** Question entendue, ou null pour un silence. */
