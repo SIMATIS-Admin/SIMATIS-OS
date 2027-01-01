@@ -175,7 +175,10 @@ it('démarre la conversation par le bouton d’essai, puis écoute', async () =>
   expect(screen.getByText(/passent par Mistral/)).toBeTruthy();
   fireEvent.click(bouton('Faire un essai'));
   expect(await screen.findByText(PHRASE)).toBeTruthy();
-  expect(dire.mock.calls[0]!.slice(0, 2)).toEqual(['voice_3161', PHRASE]);
+  expect(dire.mock.calls[0]!.slice(0, 2)).toEqual([
+    'voice_3161',
+    PHRASE.replace('Imotep', 'Imhotep'),
+  ]);
   await screen.findByText('Je vous écoute');
   expect(ecoutes).toHaveLength(1);
   // Quitter la rubrique ferme le micro et garde la conversation.

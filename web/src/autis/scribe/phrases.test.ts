@@ -40,3 +40,7 @@ it('retire ce qui ne se dit pas', () => {
   expect(pourLaVoix('- Premier point')).toBe('Premier point');
   expect(pourLaVoix('***')).toBe('');
 });
+it('écrit « Imotep » comme la voix sait le dire', () => {
+  // Constaté sur la vraie voix : sans h, elle dit à peu près « Timothée ».
+  expect(pourLaVoix('Imotep à toi, je suis Autis')).toBe('Imhotep à toi, je suis Autis');
+});

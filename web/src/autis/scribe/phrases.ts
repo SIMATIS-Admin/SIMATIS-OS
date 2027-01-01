@@ -37,6 +37,8 @@ export function pourLaVoix(texte: string) {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^\s*[-•]\s+/gm, '')
     .replace(/[*_`#~]/g, '')
+    // L’écran garde l’orthographe de Marc ; la voix, elle, bute sur ce nom sans son h.
+    .replace(/\bImotep\b/g, 'Imhotep')
     .replace(/\s+/g, ' ')
     .trim();
   return /[\p{L}\p{N}]/u.test(dit) ? dit : '';
