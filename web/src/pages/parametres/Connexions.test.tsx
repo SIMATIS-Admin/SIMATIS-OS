@@ -337,6 +337,33 @@ describe('Paramètres > Connexions', () => {
     expect(screen.queryByLabelText(/Mot de passe d'appareil/)).toBeNull();
   });
 
+  it('replaces the password of an Infomaniak mailbox already connected', async () => {
+    avecInfomaniak = true;
+    render(<Connexions slug="helioval" />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Changer le mot de passe de la boîte' }),
+    );
+    fireEvent.change(screen.getByPlaceholderText('prenom@exemple.fr'), {
+      target: { value: 'marc@pilote.example' },
+    });
+    const motDePasse = screen.getByLabelText(/Mot de passe d'appareil/);
+    const verifier = screen.getByText('Vérifier et brancher la boîte Infomaniak');
+    fireEvent.change(motDePasse, { target: { value: 'faux' } });
+    fireEvent.click(verifier);
+    expect(await screen.findByText(/refuse ce mot de passe/)).toBeTruthy();
+
+    fireEvent.change(motDePasse, { target: { value: 'bon-fictif' } });
+    fireEvent.click(verifier);
+    expect(
+      await screen.findByRole('button', { name: 'Changer le mot de passe de la boîte' }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText(/Mot de passe d'appareil/)).toBeNull();
+    expect(calls.filter((c) => c.url.endsWith('/connexions/infomaniak')).at(-1)).toMatchObject({
+      method: 'POST',
+      body: { email: 'marc@pilote.example', motDePasse: 'bon-fictif' },
+    });
+  });
+
   it('does not offer to go back to Gmail when the OS says it is no longer possible', async () => {
     avecInfomaniak = true;
     render(<Connexions slug="simatis" />);
