@@ -30,7 +30,9 @@ const entreprise = (id: string, nom: string): Entreprise =>
   ({ id, nom, secteur: null, ville: null, taille: null, domaine: null }) as Entreprise;
 
 const JOUR = 24 * 3600 * 1000;
-const il = (jours: number) => new Date(Date.now() - jours * JOUR).toISOString();
+// Une seule heure pour tout le fichier : à une milliseconde près, la fiche créée en second passerait devant.
+const MAINTENANT = Date.now();
+const il = (jours: number) => new Date(MAINTENANT - jours * JOUR).toISOString();
 
 const test = (extra: Partial<TestVma>): TestVma =>
   ({
