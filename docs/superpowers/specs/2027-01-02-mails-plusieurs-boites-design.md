@@ -1,6 +1,6 @@
 # Mails de plusieurs boîtes : conception
 
-Complète `2026-12-26-section-messages-design.md`, qui prévoyait plusieurs boîtes sans les détailler. Statut : en attente de l'accord de Marc sur la maquette.
+Complète `2026-12-26-section-messages-design.md`, qui prévoyait plusieurs boîtes sans les détailler. Maquette acceptée par Marc le 2 janvier 2027.
 
 ## Intention
 
