@@ -66,6 +66,7 @@ export const boiteCopiee = (plus: Partial<BoiteCopiee> = {}): BoiteCopiee => ({
   erreur: null,
   aReconnecter: false,
   classement: { possible: true, raison: null, enAttente: 0 },
+  envoisReels: true,
   bascule: null,
   ...plus,
 });

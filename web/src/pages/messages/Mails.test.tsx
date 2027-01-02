@@ -68,6 +68,7 @@ describe('Mails', () => {
       vi.mocked(fetchEtatBoite).mockResolvedValue({
         etat: 'a_copier',
         adresse: 'moi@exemple.example',
+        accord: false,
       });
       vi.mocked(copierBoite).mockResolvedValue(
         boiteCopiee({ etat: 'copie', copies: 0, total: 1234 }),
@@ -92,7 +93,11 @@ describe('Mails', () => {
     });
 
     it('dit pourquoi la copie n’a pas pu commencer', async () => {
-      vi.mocked(fetchEtatBoite).mockResolvedValue({ etat: 'a_copier', adresse: null });
+      vi.mocked(fetchEtatBoite).mockResolvedValue({
+        etat: 'a_copier',
+        adresse: null,
+        accord: false,
+      });
       vi.mocked(copierBoite).mockRejectedValue(new Error('Gmail ne répond pas.'));
       render(ecran());
       fireEvent.click(await screen.findByRole('button', { name: 'Copier ma boîte' }));
@@ -100,6 +105,42 @@ describe('Mails', () => {
       expect(
         screen.getByRole<HTMLButtonElement>('button', { name: 'Copier ma boîte' }).disabled,
       ).toBe(false);
+    });
+
+    it('ne copie la boîte d’un client qu’une fois son accord confirmé', async () => {
+      vi.mocked(fetchEtatBoite).mockResolvedValue({
+        etat: 'a_copier',
+        adresse: 'moi@client.example',
+        accord: true,
+      });
+      vi.mocked(copierBoite).mockReset().mockResolvedValue(boiteCopiee());
+      render(ecran());
+      const copier = await screen.findByRole<HTMLButtonElement>('button', {
+        name: 'Copier cette boîte',
+      });
+      expect(copier.disabled).toBe(true);
+      fireEvent.click(
+        screen.getByRole('checkbox', {
+          name: 'J’ai l’accord de ce client pour garder une copie de cette boîte dans l’OS',
+        }),
+      );
+      expect(copier.disabled).toBe(false);
+      fireEvent.click(copier);
+      await waitFor(() => expect(copierBoite).toHaveBeenCalledExactlyOnceWith('demo', true));
+    });
+
+    it('dit que la boîte branchée refuse l’accès', async () => {
+      vi.mocked(fetchEtatBoite).mockResolvedValue({
+        etat: 'indisponible',
+        raison: 'refus',
+        detail: 'Infomaniak refuse le mot de passe.',
+      });
+      render(ecran());
+      expect(
+        await screen.findByRole('heading', { name: 'La boîte de cet espace ne s’ouvre pas' }),
+      ).toBeTruthy();
+      expect(screen.getByText('Infomaniak refuse le mot de passe.')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Ouvrir les paramètres' })).toBeTruthy();
     });
 
     it('sans boîte branchée, mène aux paramètres', async () => {

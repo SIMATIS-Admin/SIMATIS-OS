@@ -142,6 +142,23 @@ describe('Routes de la copie des mails', () => {
     expect(new Set(methodes)).toEqual(new Set(['GET']));
   });
 
+  it('distingue un accès refusé d’une boîte absente', async () => {
+    await brancher();
+    await rm(googleTokenPath(secretsDir, 'siege'));
+    try {
+      expect(await etat()).toEqual({
+        etat: 'indisponible',
+        raison: 'refus',
+        detail: 'Google demande de reconnecter votre boîte dans Paramètres > Connexions.',
+      });
+    } finally {
+      await writeFile(
+        googleTokenPath(secretsDir, 'siege'),
+        JSON.stringify({ refresh_token: 'fictif' }),
+      );
+    }
+  });
+
   it('ne copie la boîte d’un client qu’avec son accord, et le note', async () => {
     await brancher('gmail', 'ok', mandat);
     expect(await etat('mandat')).toEqual({ etat: 'a_copier', adresse: MOI, accord: true });

@@ -65,6 +65,8 @@ export type EtatBascule =
 export type EtatBoite =
   // Une démonstration, ou aucune boîte branchée.
   | { etat: 'indisponible'; raison: 'espace' | 'connexion' }
+  // Une boîte est branchée, mais son fournisseur refuse l'accès.
+  | { etat: 'indisponible'; raison: 'refus'; detail: string }
   // null : le fournisseur ne répond pas pour dire l'adresse.
   // `accord` : la boîte est celle d'un client, qui doit être d'accord.
   | { etat: 'a_copier'; adresse: string | null; accord: boolean }
@@ -203,9 +205,10 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
     return { etat: 'a_copier', adresse, accord };
   } catch (erreur) {
     if (!(erreur instanceof SourceIndisponible)) throw erreur;
-    return erreur.aReconnecter
-      ? { etat: 'indisponible', raison: 'connexion' }
-      : { etat: 'a_copier', adresse: null, accord };
+    if (!erreur.aReconnecter) return { etat: 'a_copier', adresse: null, accord };
+    return (await withInstance(deps.db, instance.id, messagerieBranchee))
+      ? { etat: 'indisponible', raison: 'refus', detail: erreur.message }
+      : { etat: 'indisponible', raison: 'connexion' };
   }
 }
 

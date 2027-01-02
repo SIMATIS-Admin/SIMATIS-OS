@@ -87,7 +87,13 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
       <Silhouettes />
     );
   if (etat.etat === 'indisponible')
-    return etat.raison === 'connexion' ? (
+    return etat.raison === 'refus' ? (
+      <div className="messages-vide">
+        <h2>La boîte de cet espace ne s’ouvre pas</h2>
+        <p>{etat.detail}</p>
+        <Parametres slug={slug} />
+      </div>
+    ) : etat.raison === 'connexion' ? (
       <div className="messages-vide">
         <h2>Aucune boîte n’est branchée sur cet espace</h2>
         <p>Branchez-la dans les paramètres pour lire vos mails ici.</p>
@@ -98,7 +104,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         <h2>Les mails de cet espace ne sont pas copiés ici</h2>
       </div>
     );
-  if (etat.etat === 'a_copier') return <ACopier adresse={etat.adresse} copier={boite.copier} />;
+  if (etat.etat === 'a_copier') return <ACopier {...etat} copier={boite.copier} />;
 
   const libelles = colonne?.libelles ?? [];
   const { possible } = etat.classement;
@@ -184,6 +190,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           ordre={pages.ordre}
           encore={Boolean(pages.page?.suite)}
           moi={etat.adresse}
+          envoisReels={etat.envoisReels}
           libelles={libelles}
           tour={boite.tour}
           retour={adresseMails(slug, liste)}
@@ -204,6 +211,7 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
           slug={slug}
           moi={etat.adresse}
           r={envois.fenetre}
+          envoisReels={etat.envoisReels}
           envois={envois}
         />
       )}
@@ -258,14 +266,24 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   );
 }
 
-function ACopier({ adresse, copier }: { adresse: string | null; copier: Boite['copier'] }) {
+function ACopier({
+  adresse,
+  accord,
+  copier,
+}: {
+  adresse: string | null;
+  // Celui du client, à confirmer avant de copier sa boîte.
+  accord: boolean;
+  copier: Boite['copier'];
+}) {
+  const [confirme, setConfirme] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState('');
   const demander = async () => {
     setEnCours(true);
     setErreur('');
     try {
-      await copier();
+      await copier(confirme);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'La copie n’a pas pu commencer.');
       setEnCours(false);
@@ -273,9 +291,11 @@ function ACopier({ adresse, copier }: { adresse: string | null; copier: Boite['c
   };
   return (
     <div className="messages-vide">
-      <h2>Votre boîte n’est pas encore dans l’OS</h2>
+      <h2>{accord ? 'Cette' : 'Votre'} boîte n’est pas encore dans l’OS</h2>
       <p>
-        L’OS en garde une copie, reliée à vos clients. Rien ne change dans votre boîte.
+        {accord
+          ? 'L’OS en garde une copie dans l’espace de ce client. Rien ne change dans la boîte.'
+          : 'L’OS en garde une copie, reliée à vos clients. Rien ne change dans votre boîte.'}
         {adresse && (
           <>
             <br />
@@ -283,13 +303,23 @@ function ACopier({ adresse, copier }: { adresse: string | null; copier: Boite['c
           </>
         )}
       </p>
+      {accord && (
+        <label className="mails-accord">
+          <input
+            type="checkbox"
+            checked={confirme}
+            onChange={(e) => setConfirme(e.target.checked)}
+          />
+          J’ai l’accord de ce client pour garder une copie de cette boîte dans l’OS
+        </label>
+      )}
       <button
         type="button"
         className="btn primary"
-        disabled={enCours}
+        disabled={enCours || (accord && !confirme)}
         onClick={() => void demander()}
       >
-        {enCours ? 'La copie commence…' : 'Copier ma boîte'}
+        {enCours ? 'La copie commence…' : accord ? 'Copier cette boîte' : 'Copier ma boîte'}
       </button>
       {erreur && (
         <p role="alert" className="mails-erreur">

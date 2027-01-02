@@ -60,6 +60,7 @@ const ecran = (tour = 0) => (
     encore={false}
     libelles={[]}
     moi="moi@exemple.example"
+    envoisReels
     tour={tour}
     retour="#/demo/messages/onglet/mails"
     envois={envoisMail()}
