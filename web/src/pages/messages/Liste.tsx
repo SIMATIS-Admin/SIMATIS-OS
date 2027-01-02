@@ -14,7 +14,9 @@ import type {
   LigneMail,
   RedactionMail,
 } from '../../messages.js';
+import { melees, type Marque } from './boites.js';
 import { Bouton, Case, sansDouble } from './Boutons.js';
+import { DeBoite, teinte } from './DeBoite.js';
 import { Etiquette } from './Etiquette.js';
 import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
 import { actions, enAttente, quitte } from './gestesMails.js';
@@ -32,6 +34,7 @@ import {
   quandCourt,
   quandLong,
 } from './textes.js';
+import type { Boite } from './useBoite.js';
 import type { Gestes } from './useGestes.js';
 import { useGlisser } from './useGlisser.js';
 import type { DemandeListe, Pages } from './usePages.js';
@@ -47,6 +50,8 @@ const AVANCE = 600;
 function Ligne({
   slug,
   l,
+  marque,
+  nommee,
   libelles,
   tous,
   archive,
@@ -62,6 +67,9 @@ function Ligne({
 }: {
   slug: string;
   l: LigneMail;
+  // À qui est la boîte, quand il y en a plusieurs. `nommee` : elles sont mêlées ici.
+  marque: Marque | undefined;
+  nommee: boolean;
   // Ceux à montrer, et tous ceux de la boîte.
   libelles: LibelleMail[];
   tous: LibelleMail[];
@@ -73,10 +81,10 @@ function Ligne({
   possible: boolean;
   coche: boolean;
   onCocher: (suite: boolean) => void;
-  creer: Gestes['creer'];
+  creer: (nom: string, fond: string | null) => Promise<string>;
   faire: (geste: GesteMail) => void;
-  // Vers un dossier de la colonne : rend tout ce qui part avec cette ligne.
-  emporter: () => LigneMail[];
+  // Vers un dossier de la colonne : rend tout ce qui part avec cette ligne. null : rien ne peut partir.
+  emporter: (() => LigneMail[]) | null;
   lacher: () => void;
 }) {
   const maintenant = new Date();
@@ -89,7 +97,7 @@ function Ligne({
     permises.includes('archiver') ? () => faire({ geste: 'archiver' }) : null,
     permises.includes('attente') ? demain : null,
   );
-  const { noter, poignee } = useEmporter(possible ? emporter : null, lacher);
+  const { noter, poignee } = useEmporter(emporter, lacher);
   // Le client compte plus que le reste.
   const vues = [...libelles]
     .sort((a, b) => Number(!a.entreprise) - Number(!b.entreprise))
@@ -101,7 +109,8 @@ function Ligne({
       data-ligne={l.id}
       data-droite="Archiver"
       data-gauche="Demain"
-      className={`mails-ligne mails-conv${l.nonLu ? ' non-lu' : ''}${coche ? ' choisie' : ''}`}
+      className={`mails-ligne mails-conv${l.nonLu ? ' non-lu' : ''}${coche ? ' choisie' : ''}${marque ? ' de-boite' : ''}`}
+      style={teinte(marque)}
       {...glisse}
       {...poignee}
       onPointerDown={(e) => {
@@ -112,7 +121,7 @@ function Ligne({
       <Case nom={`Sélectionner : ${objetDe(l)}`} coche={coche} onChange={onCocher} />
       <Suivi l={l} possible={possible} faire={faire} />
       {/* Sinon le navigateur emporterait le lien, pas la ligne. */}
-      <a href={adresseMail(slug, l.id)} data-mail={l.id} draggable={false}>
+      <a href={adresseMail(slug, l.id, l.boite)} data-mail={l.id} draggable={false}>
         <span className="mails-qui">
           <span>{interlocuteur(l)}</span>
           {l.nbMessages > 1 && (
@@ -126,6 +135,7 @@ function Ligne({
           <b>{objetDe(l)}</b> <span>{l.extrait}</span>
         </span>
         <span className="mails-marques">
+          {marque && nommee && <DeBoite marque={marque} />}
           {l.aCreer && (
             <span className="mails-note a-creer">
               <Icon name="camera" />
@@ -213,13 +223,23 @@ export const Suivi = ({
   );
 
 // Un mail écrit dans l'OS et pas encore parti.
-function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => void }) {
+function LigneEcrite({
+  r,
+  marque,
+  nommee,
+  onReprendre,
+}: {
+  r: RedactionMail;
+  marque: Marque | undefined;
+  nommee: boolean;
+  onReprendre: () => void;
+}) {
   const qui = [...r.a, ...r.cc, ...r.cci].map(nomDe).join(', ');
   const programme = estProgramme(r);
   const quand = programme ? r.envoyerLe! : r.modifieLe;
   const laisse = r.etat === 'brouillon' && !programme && !r.claude && laisseDepuis(r.modifieLe);
   return (
-    <li className="mails-ligne mails-ecrite">
+    <li className={`mails-ligne mails-ecrite${marque ? ' de-boite' : ''}`} style={teinte(marque)}>
       <button type="button" data-mail={`ecrit-${r.id}`} onClick={onReprendre}>
         <span className="mails-suivi" />
         <span className="mails-qui">
@@ -229,6 +249,7 @@ function LigneEcrite({ r, onReprendre }: { r: RedactionMail; onReprendre: () => 
           <b>{objetDe(r)}</b> <span>{enTexte(r.corps)}</span>
         </span>
         <span className="mails-marques">
+          {marque && nommee && <DeBoite marque={marque} />}
           {programme && <span className="mails-note">{quandLong(quand)}</span>}
           {laisse && <span className="mails-note commencee">{laisse}</span>}
           {r.etat === 'echec' && <span className="mails-note commencee">Pas parti</span>}
@@ -254,7 +275,8 @@ type Props = {
   titre: string;
   demande: DemandeListe;
   pages: Pages;
-  libelles: LibelleMail[];
+  // Chaque conversation se range dans la sienne.
+  boite: Boite;
   // La première copie n'est pas finie : une vue vide ne prouve rien.
   enCopie: boolean;
   // Écrits dans l'OS et pas encore partis.
@@ -262,8 +284,6 @@ type Props = {
   onReprendre: (r: RedactionMail) => void;
   onEcrire: () => void;
   gestes: Gestes;
-  // La boîte se classe d'ici.
-  possible: boolean;
   onAide: () => void;
   // Conversation affichée à la place de la liste, qui garde alors ses pages et sa hauteur.
   ouverte?: string;
@@ -281,13 +301,12 @@ export function Liste({
   titre,
   demande,
   pages,
-  libelles,
+  boite,
   enCopie,
   ecrits,
   onReprendre,
   onEcrire,
   gestes,
-  possible,
   onAide,
   ouverte,
   bandeaux,
@@ -309,7 +328,15 @@ export function Liste({
   const [descendu, setDescendu] = useState(false);
   // Date du mail le plus récent la dernière fois que le haut de la liste était à l'écran.
   const [vuJusqua, setVuJusqua] = useState<string | null>(null);
-  const cle = JSON.stringify([vue, filtre, q]);
+  const plusieurs = boite.toutes.length > 1;
+  const marque = (slug: string) => (plusieurs ? boite.de(slug) : undefined);
+  const nommee = demande.boite === undefined;
+  const libellesDe = (l: LigneMail | undefined) =>
+    (l && boite.de(l.boite)?.colonne?.libelles) ?? [];
+  // Un choix ne se classe que si toutes ses boîtes le permettent : aucun geste à moitié fait.
+  const classables = (lignes: LigneMail[]) =>
+    lignes.every((l) => boite.de(l.boite)?.etat.classement.possible);
+  const cle = JSON.stringify([vue, filtre, q, demande.boite]);
   const plusRecent = ordre.reduce((max, l) => (l.dernierLe > max ? l.dernierLe : max), '');
   const nouveaux =
     descendu && vuJusqua !== null
@@ -456,7 +483,7 @@ export function Liste({
       return true;
     }
     const surQuoi = n > 0 ? choisies : l ? [l] : [];
-    const geste = gesteDeLaTouche(touche, surQuoi, possible);
+    const geste = gesteDeLaTouche(touche, surQuoi, classables(surQuoi));
     if (geste) faire(surQuoi, geste);
     return geste !== null;
   });
@@ -473,7 +500,13 @@ export function Liste({
         </h3>
         <ul>
           {liste.map((r) => (
-            <LigneEcrite key={r.id} r={r} onReprendre={() => onReprendre(r)} />
+            <LigneEcrite
+              key={r.id}
+              r={r}
+              marque={marque(r.boite)}
+              nommee={nommee}
+              onReprendre={() => onReprendre(r)}
+            />
           ))}
         </ul>
       </>
@@ -485,18 +518,20 @@ export function Liste({
           key={l.id}
           slug={slug}
           l={l}
-          tous={libelles}
-          possible={possible}
+          marque={marque(l.boite)}
+          nommee={nommee}
+          tous={libellesDe(l)}
+          possible={classables([l])}
           coche={selection.has(l.id)}
           onCocher={(suite) => cocher(l.id, suite)}
-          creer={gestes.creer}
+          creer={(nom, fond) => gestes.creer(l.boite, nom, fond)}
           faire={(geste) => faire([l], geste)}
-          emporter={() => emporter(l)}
+          emporter={classables(selection.has(l.id) ? choisies : [l]) ? () => emporter(l) : null}
           lacher={() => onGlisser(null)}
           reponse={reponses.get(l.id)}
           brouillons={vue === 'brouillons'}
           archive={q !== '' || vue === 'tous' || vue.startsWith('l:')}
-          libelles={libelles.filter((x) => l.libelles.includes(x.id) && `l:${x.id}` !== vue)}
+          libelles={libellesDe(l).filter((x) => l.libelles.includes(x.id) && `l:${x.id}` !== vue)}
         />
       ))}
     </ul>
@@ -521,14 +556,14 @@ export function Liste({
             </b>
             <GestesMail
               lignes={choisies}
-              libelles={libelles}
-              possible={possible}
-              creer={gestes.creer}
+              libelles={melees(choisies) ? [] : libellesDe(choisies[0])}
+              possible={classables(choisies)}
+              creer={(nom, fond) => gestes.creer(choisies[0]!.boite, nom, fond)}
               faire={(geste) => faire(choisies, geste)}
             />
             <AutresGestes
               lignes={choisies}
-              possible={possible}
+              possible={classables(choisies)}
               faire={(geste) => faire(choisies, geste)}
               onAide={onAide}
             />
@@ -573,7 +608,7 @@ export function Liste({
             ))}
             <AutresGestes
               lignes={[]}
-              possible={possible}
+              possible={false}
               faire={() => undefined}
               onAide={onAide}
               onTout={ordre.length > 0 ? choisirTout : undefined}

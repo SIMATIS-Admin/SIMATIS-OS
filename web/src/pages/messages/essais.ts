@@ -15,6 +15,7 @@ import type {
 // Données fictives des tests de l'écran Mails.
 export const ligneMail = (id: string, plus: Partial<LigneMail> = {}): LigneMail => ({
   id,
+  boite: 'demo',
   objet: `Objet ${id}`,
   extrait: `Extrait ${id}`,
   interlocuteurs: [{ nom: 'Paul Fictif', adresse: 'paul@acme.example' }],
@@ -124,6 +125,7 @@ export const redactionMail = (plus: Partial<RedactionMail> = {}): RedactionMail 
   claude: false,
   modifieLe: '2026-12-01T10:00:00.000Z',
   pieces: [],
+  boite: 'demo',
   ...plus,
 });
 export const signatureMail = (
@@ -154,11 +156,13 @@ export const gestesMail = (plus: Partial<Gestes> = {}): Gestes => ({
   ...plus,
 });
 export const envoisMail = (plus: Partial<Envois> = {}): Envois => ({
-  signatures: [],
+  signatures: () => [],
   setSignatures: rien,
   ecrits: [],
   jete: () => false,
   fenetre: null,
+  passee: null,
+  passer: rien,
   taille: 'normale',
   setTaille: rien,
   reprise: null,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchDepart, fetchPeriode, type SourceInvitation } from '../../agenda.js';
 import { fetchTaches } from '../../api.js';
 import { Annonce } from '../messages/Annonce.js';
@@ -26,7 +26,8 @@ const CLE_VIDE = 'visio';
 // `onFait` : quelque chose a été créé, envoyé ou annulé.
 // `ici` : la conversation ou la fiche affichée ; la quitter renonce à la fenêtre pas encore ouverte.
 // `enCours` : pour `aria-disabled` ; `disabled` ferait perdre le focus que la fenêtre rend en se fermant.
-export function useInviter(slug: string, onFait?: () => void, ici?: string) {
+// `pour` : en tête de la fenêtre, à qui est la boîte d'où part le mail.
+export function useInviter(slug: string, onFait?: () => void, ici?: string, pour?: ReactNode) {
   const maintenant = useMaintenant();
   const etroit = useEcran('(max-width: 767px)');
   const { visible } = useMasques();
@@ -164,6 +165,7 @@ export function useInviter(slug: string, onFait?: () => void, ici?: string) {
     <Invitation
       key={edition.id}
       slug={slug}
+      pour={pour}
       depart={edition.saisie}
       reprise={edition.reprise}
       manque={edition.saisie.invites.length === 0 ? manque : null}

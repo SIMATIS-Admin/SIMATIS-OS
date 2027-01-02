@@ -40,7 +40,7 @@ describe('Classer d’un geste', () => {
         const pages = usePages('demo', demande, true, tour);
         return {
           pages,
-          gestes: useGestes('demo', { actualiser } as unknown as Boite, pages.couvrir),
+          gestes: useGestes({ actualiser } as unknown as Boite, pages.couvrir),
         };
       },
       { initialProps: { tour: 0 } },

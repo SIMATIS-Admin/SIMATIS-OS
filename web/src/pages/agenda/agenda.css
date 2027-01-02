@@ -931,8 +931,11 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 32px;
 }
-.inviter > :is(.agenda-reprise, .agenda-refus, .inviter-choix, footer) {
+.inviter > :is(.mails-pour, .agenda-reprise, .agenda-refus, .inviter-choix, footer) {
   grid-column: 1 / -1;
+}
+.inviter > .mails-pour {
+  border-radius: 8px;
 }
 .inviter.seul {
   grid-template-columns: minmax(0, 1fr);

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react';
 import { ACCORD, estConvenu, rythmeDit } from '../../../../src/visio/invitation.js';
 import { fetchInvites, type MailInvitation, type Portee } from '../../agenda.js';
 import {
@@ -40,6 +47,8 @@ import type { Invite } from './useEdition.js';
 
 type Props = {
   slug: string;
+  // À qui est la boîte d'où part le mail, quand il faut le dire.
+  pour?: ReactNode;
   depart: Saisie;
   // Une saisie laissée en plan, remise dans le formulaire.
   reprise: boolean;
@@ -231,6 +240,7 @@ export function Invitation(p: Props) {
           }}
           noValidate
         >
+          {p.pour}
           {p.reprise && (
             <p className="agenda-reprise">
               Votre saisie précédente est revenue.{' '}

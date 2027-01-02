@@ -73,6 +73,12 @@ export type PageMails = {
   lignes: LigneMail[];
   suite: string | null;
 };
+export type DemandePage = {
+  vue: VueMails;
+  filtre: FiltreMails;
+  q?: string | undefined;
+  suite?: string | undefined;
+};
 export type Colonne = {
   nonLus: number;
   suivis: number;
@@ -121,7 +127,7 @@ export type ConversationVue = {
   claude: ClaudeVue | null;
 };
 
-const PAR_PAGE = 50;
+export const PAR_PAGE = 50;
 const MAX_ATTENTE = 500;
 const JOURS_A_REPONDRE = 30;
 const JOUR = 86_400_000;
@@ -268,7 +274,8 @@ async function lireLignes(
 
 // La page suivante part de la dernière ligne lue, pas d'un numéro : un mail qui arrive entre deux
 // pages ne décale rien.
-const ecrireSuite = (l: LigneMail) => Buffer.from(`${l.dernierLe}|${l.id}`).toString('base64url');
+export const ecrireSuite = (l: LigneMail) =>
+  Buffer.from(`${l.dernierLe}|${l.id}`).toString('base64url');
 function lireSuite(suite: string | undefined): SQL | undefined {
   if (!suite) return undefined;
   const [date = '', id = ''] = Buffer.from(suite, 'base64url').toString().split('|');
@@ -278,7 +285,7 @@ function lireSuite(suite: string | undefined): SQL | undefined {
 
 export async function pageMails(
   tx: Tx,
-  o: { vue: VueMails; filtre: FiltreMails; q?: string; suite?: string },
+  o: DemandePage,
   maintenant = new Date(),
 ): Promise<PageMails> {
   const q = o.q?.trim();

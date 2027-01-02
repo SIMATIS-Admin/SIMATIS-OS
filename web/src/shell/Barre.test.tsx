@@ -148,15 +148,23 @@ describe('Barre (recherche globale et ajout rapide)', () => {
     };
     const groupes = () => screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
     const appelsMails = () => calls.filter((c) => c.url.includes('/mails'));
-    const cinq = ['m1', 'm2', 'm3', 'm4', 'm5'].map((id) => ligneMail(id));
+    const cinq = ['m1', 'm2', 'm3', 'm4', 'm5'].map((id) =>
+      ligneMail(id, { boite: id === 'm2' ? 'mandat-a' : 'simatis' }),
+    );
 
     it('dans Messages, quatre mails passent devant les fiches', async () => {
       boite = boiteCopiee();
       mails = cinq;
-      render(<Barre slug="simatis" mails enMessages />);
+      render(
+        <Barre slug="simatis" mails enMessages boites={[{ slug: 'mandat-a', nom: 'Mandat A' }]} />,
+      );
       const r = within(await chercher());
+      // Un mail venu de la boîte d'un client le dit.
+      const client = await r.findByRole('option', { name: /Objet m2/ });
+      expect(client.textContent).toContain('boîte Mandat A');
       const premier = await r.findByRole('option', { name: /Objet m1/ });
       expect(premier.textContent).toContain('Paul Fictif');
+      expect(premier.textContent).not.toContain('boîte');
       expect(r.queryByText('Objet m5')).toBeNull();
       expect(groupes()).toEqual(['Mails', 'Affaires', 'Contacts', 'Organisations']);
       fireEvent.click(premier);

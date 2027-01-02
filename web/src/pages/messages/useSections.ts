@@ -23,10 +23,16 @@ const cite = (nom: string) => `«\u00a0${nom}\u00a0»`;
 
 export type Sections = ReturnType<typeof useSections>;
 
-// Les groupes de la colonne : l'effet se voit tout de suite, un refus rend ce qu'il y avait.
+// Les groupes de la colonne d'une boîte (`slug`) : l'effet se voit tout de suite, un refus rend ce qu'il y avait.
 export function useSections(
   slug: string,
-  { colonne, changer, actualiser }: Boite,
+  {
+    colonne,
+    changer,
+    actualiser,
+  }: Pick<Boite, 'changer' | 'actualiser'> & {
+    colonne: ColonneMails | null;
+  },
   annoncer: (f: Fait) => void,
 ) {
   return useMemo(() => {
@@ -34,7 +40,7 @@ export function useSections(
       effet: (c: ColonneMails) => ColonneMails,
       envoyer: () => Promise<unknown>,
     ): Promise<boolean> => {
-      changer(effet);
+      changer(effet, slug);
       try {
         await envoyer();
         return true;

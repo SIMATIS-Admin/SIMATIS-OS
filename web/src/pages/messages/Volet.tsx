@@ -18,6 +18,8 @@ import { affairesOuvertes, type FicheContact } from './useFiche.js';
 
 type Props = {
   slug: string;
+  // L'espace affiché, s'il montre la boîte d'un autre.
+  ici?: string;
   contact: ContactConversation;
   // Ce que la fiche accompagne.
   objet: 'échange' | 'entrée';
@@ -57,6 +59,7 @@ const texte = (valeur: unknown) => (typeof valeur === 'string' ? valeur.trim() :
 
 export function Volet({
   slug,
+  ici = slug,
   contact,
   objet,
   autres = [],
@@ -180,6 +183,7 @@ export function Volet({
           <>
             <Connu
               slug={slug}
+              ici={ici}
               id={contact.id}
               nom={contact.nom}
               lue={fiche}
@@ -263,6 +267,7 @@ const Candidat = ({
 
 function Connu({
   slug,
+  ici,
   id,
   nom,
   lue,
@@ -270,6 +275,7 @@ function Connu({
   onTache,
 }: {
   slug: string;
+  ici: string;
   id: string;
   nom: string;
   lue: FicheContact;
@@ -321,7 +327,7 @@ function Connu({
           <ul>
             {autres.map((l) => (
               <li key={l.id}>
-                <a href={adresseMail(slug, l.id)}>
+                <a href={adresseMail(ici, l.id, l.boite)}>
                   <b>{objetDe(l)}</b> <small>{quandCourt(l.dernierLe)}</small>
                 </a>
               </li>

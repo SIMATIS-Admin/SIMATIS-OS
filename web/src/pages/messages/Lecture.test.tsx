@@ -78,6 +78,40 @@ describe('Lecture d’une conversation', () => {
   });
   afterEach(cleanup);
 
+  it('dans la boîte d’un client, lit et classe chez lui sans quitter l’espace affiché', async () => {
+    const faire = vi.fn(() => Promise.resolve(true));
+    vi.mocked(fetchConversation).mockResolvedValue(
+      conversation({ ligne: ligneMail('b', { boite: 'acme' }) }),
+    );
+    render(
+      ecran({
+        slug: 'acme',
+        ici: 'siege',
+        marque: { nom: 'Acme', couleur: '#7a4fbf' },
+        moi: 'moi@acme.example',
+        ordre: [
+          ligneMail('a', { boite: 'siege' }),
+          ligneMail('b', { boite: 'acme' }),
+          ligneMail('c', { boite: 'acme' }),
+        ],
+        gestes: gestesMail({ faire }),
+      }),
+    );
+    await screen.findByRole('heading', { name: 'Objet b' });
+    expect(fetchConversation).toHaveBeenCalledWith('acme', 'b');
+    expect(document.querySelector('.mails-recu')!.textContent).toBe('Boîte Acme moi@acme.example');
+    fireEvent.click(screen.getByRole('button', { name: 'Conversation suivante' }));
+    expect(location.hash).toBe('#/siege/messages/mail/c?boite=acme');
+    fireEvent.click(screen.getByRole('button', { name: 'Conversation précédente' }));
+    expect(location.hash).toBe('#/siege/messages/mail/a');
+    fireEvent.click(screen.getByRole('button', { name: 'Archiver' }));
+    expect(faire).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'b', boite: 'acme' })],
+      { geste: 'archiver' },
+      undefined,
+    );
+  });
+
   it('ouvre sur l’objet, avec le retour à la liste d’où l’on vient', async () => {
     render(ecran({ libelles: [libelleMail('l1', 'Clients/Acme')] }));
     const titre = await screen.findByRole('heading', { name: 'Étude du site' });

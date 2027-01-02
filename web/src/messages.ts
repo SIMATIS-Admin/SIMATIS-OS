@@ -15,6 +15,8 @@ export type VueMails =
 export type FiltreMails = 'tous' | 'nonlus' | 'pj';
 export type LigneMail = {
   id: string;
+  // L'espace dont la boîte a reçu la conversation : tout ce qu'on en fait s'adresse à lui.
+  boite: string;
   objet: string | null;
   extrait: string;
   interlocuteurs: Adresse[];
@@ -128,6 +130,8 @@ export type RedactionMail = {
   claude: boolean;
   modifieLe: string;
   pieces: { id: string; nom: string; type: string; taille: number }[];
+  // L'espace d'où il part.
+  boite: string;
 };
 export type RetoucheMail = Partial<
   Pick<RedactionMail, 'a' | 'cc' | 'cci' | 'objet' | 'corps' | 'citation' | 'signature'>
@@ -202,6 +206,14 @@ export type EtatBoite =
       bascule: EtatBascule;
     };
 export type BoiteCopiee = Extract<EtatBoite, { copies: number }>;
+// Celle d'un client, montrée dans Mon activité.
+export type AutreBoite = {
+  slug: string;
+  nom: string;
+  couleur: string | null;
+  etat: BoiteCopiee;
+  colonne: ColonneMails;
+};
 
 const mails = (slug: string, suite = '') => `/api/i/${encodeURIComponent(slug)}/mails${suite}`;
 
@@ -226,9 +238,18 @@ export const actualiserBoite = (slug: string) =>
 export const effacerBoite = (slug: string) =>
   request<object>(mails(slug, '/boite'), { method: 'DELETE' });
 export const fetchColonneMails = (slug: string) => request<ColonneMails>(mails(slug, '/colonne'));
+export const fetchAutresBoites = (slug: string) =>
+  request<AutreBoite[]>(mails(slug, '/autres-boites'));
+// Toutes les boîtes que cet espace montre, ou une seule.
 export const fetchPageMails = (
   slug: string,
-  o: { vue: VueMails; filtre?: FiltreMails; q?: string; suite?: string },
+  o: {
+    vue: VueMails;
+    filtre?: FiltreMails;
+    q?: string;
+    suite?: string;
+    boite?: string | undefined;
+  },
 ) => {
   const params = new URLSearchParams();
   for (const [cle, valeur] of Object.entries(o)) if (valeur) params.set(cle, valeur);
@@ -325,8 +346,24 @@ export const fetchFilMail = (slug: string, cle: string) =>
   request<{ id: string }>(mails(slug, `/fil?cle=${encodeURIComponent(cle)}`));
 const conversation = (slug: string, id: string) =>
   mails(slug, `/conversations/${encodeURIComponent(id)}`);
-export const fetchConversation = (slug: string, id: string) =>
-  request<ConversationMail>(conversation(slug, id));
+type SansBoite<T> = Omit<T, 'boite'>;
+const dans =
+  (boite: string) =>
+  <T extends object>(x: T): T & { boite: string } => ({ ...x, boite });
+type ConversationLue = Omit<ConversationMail, 'ligne' | 'autres' | 'redactions'> & {
+  ligne: SansBoite<LigneMail>;
+  autres: SansBoite<LigneMail>[];
+  redactions: SansBoite<RedactionMail>[];
+};
+export const fetchConversation = async (slug: string, id: string): Promise<ConversationMail> => {
+  const c = await request<ConversationLue>(conversation(slug, id));
+  return {
+    ...c,
+    ligne: dans(slug)(c.ligne),
+    autres: c.autres.map(dans(slug)),
+    redactions: c.redactions.map(dans(slug)),
+  };
+};
 // `vuJusqua` : date du dernier mail vu, ou null pour annuler.
 export const marquerSansReponse = (slug: string, id: string, vuJusqua: string | null) =>
   request<object>(`${conversation(slug, id)}/sans-reponse`, {
@@ -372,17 +409,30 @@ export const fermerClaude = (slug: string, id: string, attente = false) =>
 export const revenirAvantClaude = (slug: string, id: string) =>
   request<EchangeClaude>(`${claude(slug, id)}/avant`, { method: 'POST' });
 
-export const fetchRedactions = (slug: string) =>
-  request<RedactionMail[]>(mails(slug, '/redactions'));
-export const fetchRedaction = (slug: string, id: string) =>
-  request<RedactionMail>(redaction(slug, id));
+const enRedaction = async (slug: string, suite: string, init?: RequestInit) =>
+  dans(slug)(await request<SansBoite<RedactionMail>>(suite, init));
+export const fetchRedactions = async (slug: string): Promise<RedactionMail[]> =>
+  (await request<SansBoite<RedactionMail>[]>(mails(slug, '/redactions'))).map(dans(slug));
+export const fetchRedaction = (slug: string, id: string) => enRedaction(slug, redaction(slug, id));
 export const creerRedaction = (slug: string, mode: ModeRedaction, messageId?: string) =>
-  request<RedactionMail>(mails(slug, '/redactions'), json('POST', { mode, messageId }));
+  enRedaction(slug, mails(slug, '/redactions'), json('POST', { mode, messageId }));
 export const modifierRedaction = (slug: string, id: string, retouche: RetoucheMail, vu: string) => {
   const init = json('PATCH', retouche, vu);
   const keepalive = new Blob([init.body as string]).size < LIMITE_KEEPALIVE;
-  return request<RedactionMail>(redaction(slug, id), { ...init, keepalive });
+  return enRedaction(slug, redaction(slug, id), { ...init, keepalive });
 };
+// Un nouveau mail partira d'une autre boîte : elle le rend, sous un nouvel identifiant.
+export const deplacerRedaction = (
+  slug: string,
+  id: string,
+  { de, vers }: { de: string; vers: string },
+  vu: string,
+) =>
+  enRedaction(
+    vers,
+    mails(slug, `/redactions/${encodeURIComponent(id)}/boite`),
+    json('POST', { de, vers }, vu),
+  );
 export const supprimerRedaction = (slug: string, id: string) =>
   request<object>(redaction(slug, id), { method: 'DELETE', keepalive: true });
 // Refusé si un autre écran y a écrit entre-temps.
@@ -394,14 +444,14 @@ export const envoyerRedaction = (
   id: string,
   o: { le?: string; malgre?: boolean },
   vu: string,
-) => request<RedactionMail>(redaction(slug, id, '/envoi'), json('POST', o, vu));
+) => enRedaction(slug, redaction(slug, id, '/envoi'), json('POST', o, vu));
 export const annulerEnvoi = (slug: string, id: string) =>
-  request<RedactionMail>(redaction(slug, id, '/envoi'), { method: 'DELETE' });
+  enRedaction(slug, redaction(slug, id, '/envoi'), { method: 'DELETE' });
 // Après une coupure : le pilote a regardé dans sa boîte si le mail est parti.
 export const trancherEnvoi = (slug: string, id: string, parti: boolean) =>
-  request<RedactionMail>(redaction(slug, id, '/parti'), json('POST', { parti }));
+  enRedaction(slug, redaction(slug, id, '/parti'), json('POST', { parti }));
 export const joindrePiece = (slug: string, id: string, fichier: File, vu: string) =>
-  request<RedactionMail>(redaction(slug, id, `/pieces?nom=${encodeURIComponent(fichier.name)}`), {
+  enRedaction(slug, redaction(slug, id, `/pieces?nom=${encodeURIComponent(fichier.name)}`), {
     method: 'POST',
     headers: {
       'content-type': 'application/octet-stream',
@@ -411,7 +461,7 @@ export const joindrePiece = (slug: string, id: string, fichier: File, vu: string
     body: fichier,
   });
 export const retirerPiece = (slug: string, id: string, piece: string, vu: string) =>
-  request<RedactionMail>(redaction(slug, id, `/pieces/${encodeURIComponent(piece)}`), {
+  enRedaction(slug, redaction(slug, id, `/pieces/${encodeURIComponent(piece)}`), {
     method: 'DELETE',
     headers: depuis(vu),
   });

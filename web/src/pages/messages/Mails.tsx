@@ -1,14 +1,14 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal } from '../Overlay.js';
-import { useInviter } from '../agenda/useInviter.js';
 import { Annonce } from './Annonce.js';
-import { Bandeaux, Parametres } from './Bandeaux.js';
+import { AutresMuettes, Bandeaux, Parametres } from './Bandeaux.js';
 import type { FiltreMails, VueMails } from '../../messages.js';
 import { raccourcis } from './GestesMail.js';
 import { Raccourcis } from './Raccourcis.js';
 import type { Glisse } from './glisser.js';
 import { useGestes } from './useGestes.js';
 import { useSections } from './useSections.js';
+import { Visio, type Inviter } from './Visio.js';
 import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
 import { Lecture } from './Lecture.js';
 import { Liste, Silhouettes } from './Liste.js';
@@ -28,19 +28,37 @@ type Props = {
   boite: Boite;
   vue: VueMails;
   q: string;
-  conversation?: string;
+  // La seule boîte à montrer ; absente : toutes celles de l'espace.
+  choisie?: string | undefined;
+  conversation?: string | undefined;
+  // L'espace dont la boîte a reçu la conversation ouverte, si ce n'est pas celui affiché.
+  boiteDuMail?: string | undefined;
   // Vers les décisions du même client.
   pont?: ReactNode;
 };
 
-type Reglage =
+// Dans quelle boîte on règle, et quoi.
+type Reglage = { boite: string } & (
   | { ecran: 'signatures' }
   | { ecran: 'libelles'; depart?: DepartLibelles; section?: string | undefined }
   // Pour cette adresse, s'il y en a une.
-  | { ecran: 'filtre'; de: string };
+  | { ecran: 'filtre'; de: string }
+);
 
-export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
-  const { etat, colonne } = boite;
+export function Mails({
+  slug,
+  boite,
+  vue,
+  q,
+  choisie,
+  conversation,
+  boiteDuMail = slug,
+  pont,
+}: Props) {
+  const { etat } = boite;
+  // Les libellés, les réglages et les nouveaux mails sont ceux d'une seule boîte à la fois.
+  const courante = choisie ?? slug;
+  const colonne = boite.de(courante)?.colonne ?? null;
   // Une conversation ouverte garde derrière elle la liste d'où elle vient.
   const [liste, setListe] = useState({ vue, q });
   const [filtre, setFiltre] = useState<FiltreMails>('tous');
@@ -51,18 +69,20 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
   const [colonneOuverte, setColonneOuverte] = useState(false);
   const [glisse, setGlisse] = useState<Glisse | null>(null);
   const boutonColonne = useRef<HTMLButtonElement>(null);
-  const demande = { ...liste, filtre };
+  const demande = { ...liste, filtre, boite: choisie ?? (boite.autresMuettes ? slug : undefined) };
   const copiee = estCopiee(etat);
   const pages = usePages(slug, demande, copiee, boite.tour);
   const envois = useEnvois(slug, boite, copiee);
   const { actualiser } = boite;
-  const visio = useInviter(slug, () => void actualiser(), conversation);
-  const gestes = useGestes(slug, boite, pages.couvrir);
-  const sections = useSections(slug, boite, gestes.annoncer);
+  const inviter = useRef<Inviter>(null);
+  const [invite, setInvite] = useState(false);
+  const [annonces, setAnnonces] = useState<HTMLElement | null>(null);
+  const gestes = useGestes(boite, pages.couvrir);
+  const sections = useSections(courante, { ...boite, colonne }, gestes.annoncer);
   const [reglage, setReglage] = useState<Reglage | null>(null);
   const [aide, setAide] = useState(false);
   useTouches(copiee, (touche) => {
-    if (touche === 'c') void envois.nouveau();
+    if (touche === 'c') void envois.nouveau(courante);
     else if (touche === '?') setAide(true);
     else if (touche !== 'z') return false;
     else if (
@@ -106,8 +126,19 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
     );
   if (etat.etat === 'a_copier') return <ACopier {...etat} copier={boite.copier} />;
 
-  const libelles = colonne?.libelles ?? [];
-  const { possible } = etat.classement;
+  const plusieurs = boite.toutes.length > 1;
+  const marque = (b: string) => (plusieurs ? boite.de(b) : undefined);
+  const libellesDe = (b: string) => boite.de(b)?.colonne?.libelles ?? [];
+  const libelles = libellesDe(courante);
+  const possible = boite.de(courante)?.etat.classement.possible ?? false;
+  const duMail = boite.de(boiteDuMail);
+  const ecrite = envois.fenetre;
+  const deLEcrite = ecrite && boite.de(ecrite.boite);
+  const montrees = boite.toutes.filter((b) => !choisie || b.slug === choisie);
+  const aussi = (cle: 'suivis' | 'attente' | 'brouillons' | 'nonLus') =>
+    montrees.reduce((n, b) => n + (b.colonne?.[cle] ?? 0), 0);
+  const reglages = (quoi: string) =>
+    plusieurs && reglage ? `${quoi} : ${boite.de(reglage.boite)?.nom ?? ''}` : quoi;
   const titre = liste.q
     ? `Recherche : ${liste.q}`
     : liste.vue.startsWith('l:')
@@ -123,19 +154,39 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
     <div className="mails">
       <Colonne
         slug={slug}
+        boites={boite.toutes}
+        choisie={choisie}
+        proprietaire={courante}
+        // Le dossier ouvert le reste ; un libellé, lui, n'existe que dans sa boîte.
+        versBoite={(b) =>
+          adresseMails(slug, {
+            ...liste,
+            vue: liste.vue.startsWith('l:') ? 'boite' : liste.vue,
+            boite: b,
+          })
+        }
         vue={liste.q ? null : liste.vue}
-        colonne={colonne}
+        colonne={
+          colonne && {
+            ...colonne,
+            nonLus: aussi('nonLus'),
+            suivis: aussi('suivis'),
+            attente: aussi('attente'),
+            brouillons: aussi('brouillons'),
+          }
+        }
         sections={sections}
         ouverte={colonneOuverte}
         glisse={glisse}
         onLacher={() => setGlisse(null)}
         onFermer={fermer}
-        onEcrire={() => void envois.nouveau()}
-        onSignatures={() => setReglage({ ecran: 'signatures' })}
+        onEcrire={() => void envois.nouveau(courante)}
+        onSignatures={() => setReglage({ boite: courante, ecran: 'signatures' })}
         onLibelles={
           possible
             ? (section) =>
                 setReglage({
+                  boite: courante,
                   ecran: 'libelles',
                   depart: section ? 'nouveau' : undefined,
                   section,
@@ -156,23 +207,29 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         titre={titre}
         demande={demande}
         pages={pages}
-        libelles={libelles}
-        enCopie={etat.etat === 'copie'}
-        ecrits={envois.ecrits}
+        boite={boite}
+        enCopie={montrees.some((b) => b.etat.etat === 'copie')}
+        ecrits={envois.ecrits.filter((r) => !choisie || r.boite === choisie)}
         onReprendre={envois.reprendre}
-        onEcrire={() => void envois.nouveau()}
+        onEcrire={() => void envois.nouveau(courante)}
         gestes={gestes}
-        possible={possible}
         onAide={() => setAide(true)}
         ouverte={conversation}
         bandeaux={
           <>
-            <Bandeaux
-              slug={slug}
-              etat={etat}
-              basculer={boite.basculer}
-              onFiltres={() => setReglage({ ecran: 'libelles', depart: 'filtres' })}
-            />
+            {boite.autresMuettes && <AutresMuettes />}
+            {montrees.map((b) => (
+              <Bandeaux
+                key={b.slug}
+                slug={b.slug}
+                nom={b.slug === slug ? undefined : b.nom}
+                etat={b.etat}
+                basculer={boite.basculer}
+                onFiltres={() =>
+                  setReglage({ boite: b.slug, ecran: 'libelles', depart: 'filtres' })
+                }
+              />
+            ))}
             {pont}
           </>
         }
@@ -182,42 +239,60 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         onFiltre={setFiltre}
         onGlisser={setGlisse}
       />
-      {conversation && (
+      {conversation && !duMail && (
+        <section className="mails-lecture" aria-label="Conversation">
+          <div className="messages-vide">
+            <h2>Cette boîte ne se lit pas d’ici</h2>
+            <p>Elle n’est plus copiée dans l’OS, ou le serveur n’a pas répondu.</p>
+            <a className="btn" href={adresseMails(slug, { ...liste, boite: choisie })}>
+              Revenir à la liste
+            </a>
+          </div>
+        </section>
+      )}
+      {conversation && duMail && (
         <Lecture
           key={conversation}
-          slug={slug}
+          slug={duMail.slug}
+          ici={slug}
+          marque={marque(duMail.slug)}
           id={conversation}
           ordre={pages.ordre}
           encore={Boolean(pages.page?.suite)}
-          moi={etat.adresse}
-          envoisReels={etat.envoisReels}
-          libelles={libelles}
+          moi={duMail.etat.adresse}
+          envoisReels={duMail.etat.envoisReels}
+          libelles={libellesDe(duMail.slug)}
           tour={boite.tour}
-          retour={adresseMails(slug, liste)}
+          retour={adresseMails(slug, { ...liste, boite: choisie })}
           envois={envois}
           gestes={gestes}
-          possible={possible}
+          possible={duMail.etat.classement.possible}
           onAide={() => setAide(true)}
-          onFiltrer={(de) => setReglage({ ecran: 'filtre', de })}
+          onFiltrer={(de) => setReglage({ boite: duMail.slug, ecran: 'filtre', de })}
           onSuivante={pages.suivante}
           onChange={() => void boite.actualiser()}
-          onInviter={() => visio.inviter({ fil: conversation })}
-          invite={visio.enCours}
+          onInviter={() => inviter.current?.({ fil: conversation })}
+          invite={invite}
         />
       )}
-      {envois.fenetre && (
+      {ecrite && deLEcrite && (
         <Fenetre
-          key={envois.fenetre.id}
-          slug={slug}
-          moi={etat.adresse}
-          r={envois.fenetre}
-          envoisReels={etat.envoisReels}
+          key={ecrite.id}
+          slug={ecrite.boite}
+          moi={deLEcrite.etat.adresse}
+          pour={marque(ecrite.boite)}
+          passage={plusieurs ? { ici: slug, boites: boite.toutes } : undefined}
+          r={ecrite}
+          envoisReels={deLEcrite.etat.envoisReels}
           envois={envois}
         />
       )}
       {reglage?.ecran === 'signatures' && (
-        <Modal title="Signatures" large onClose={() => setReglage(null)}>
-          <Signatures slug={slug} onChange={envois.setSignatures} />
+        <Modal title={reglages('Signatures')} large onClose={() => setReglage(null)}>
+          <Signatures
+            slug={reglage.boite}
+            onChange={(s) => envois.setSignatures(reglage.boite, s)}
+          />
           <div className="signatures-fin">
             <button type="button" className="btn primary" onClick={() => setReglage(null)}>
               Terminé
@@ -227,15 +302,15 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         </Modal>
       )}
       {reglage?.ecran === 'libelles' && (
-        <Modal title="Libellés et filtres" large onClose={() => setReglage(null)}>
+        <Modal title={reglages('Libellés et filtres')} large onClose={() => setReglage(null)}>
           <Libelles
-            slug={slug}
-            libelles={libelles}
-            sections={sections.liste}
+            slug={reglage.boite}
+            libelles={libellesDe(reglage.boite)}
+            sections={boite.de(reglage.boite)?.colonne?.sections ?? []}
             depart={reglage.depart}
             section={reglage.section}
             onChange={boite.actualiser}
-            onFiltrer={() => setReglage({ ecran: 'filtre', de: '' })}
+            onFiltrer={() => setReglage({ boite: reglage.boite, ecran: 'filtre', de: '' })}
           />
           <div className="signatures-fin">
             <button type="button" className="btn primary" onClick={() => setReglage(null)}>
@@ -245,22 +320,32 @@ export function Mails({ slug, boite, vue, q, conversation, pont }: Props) {
         </Modal>
       )}
       {reglage?.ecran === 'filtre' && (
-        <Modal title="Nouveau filtre" onClose={() => setReglage(null)}>
+        <Modal title={reglages('Nouveau filtre')} onClose={() => setReglage(null)}>
           <Filtre
-            slug={slug}
+            slug={reglage.boite}
             de={reglage.de}
-            libelles={libelles}
-            creer={gestes.filtrer}
+            libelles={libellesDe(reglage.boite)}
+            creer={(f) => gestes.filtrer(reglage.boite, f)}
             onFermer={() => setReglage(null)}
           />
         </Modal>
       )}
       {aide && <Raccourcis touches={raccourcis(possible)} onFermer={() => setAide(false)} />}
-      {visio.fenetre}
-      <div className="mails-annonces">
+      {boite.toutes.map((b) => (
+        <Visio
+          key={b.slug}
+          slug={b.slug}
+          marque={marque(b.slug)}
+          ici={conversation}
+          zone={annonces}
+          poignee={b.slug === boiteDuMail ? inviter : undefined}
+          onFait={() => void actualiser()}
+          onEnCours={setInvite}
+        />
+      ))}
+      <div className="mails-annonces" ref={setAnnonces}>
         <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={gestes.fini} />
         <Annonce fait={envois.fait} onAnnuler={envois.revenir} onFini={envois.fini} />
-        {visio.annonces}
       </div>
     </div>
   );

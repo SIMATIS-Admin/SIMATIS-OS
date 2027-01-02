@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Icon } from '../../icons.js';
 import type { ColonneMails, LibelleMail, SectionMail, VueMails } from '../../messages.js';
+import type { UneBoite } from './boites.js';
 import { gesteDuDepot } from './gestesMails.js';
 import type { Glisse } from './glisser.js';
 import { Choix, Menu } from './Menu.js';
@@ -37,6 +38,13 @@ const nomDans = (s: SectionMail, nom: string) =>
 
 type Props = {
   slug: string;
+  // Celles de l'espace affiché ; leur choix ne se propose que s'il y en a plusieurs.
+  boites: UneBoite[];
+  // La seule montrée, s'il y en a une ; et celle à qui sont les libellés.
+  choisie?: string | undefined;
+  proprietaire: string;
+  // L'écran d'une boîte, ou de toutes.
+  versBoite: (boite?: string) => string;
   // null pendant une recherche : aucun dossier n'est alors le bon.
   vue: VueMails | null;
   colonne: ColonneMails | null;
@@ -54,6 +62,10 @@ type Props = {
 
 export function Colonne({
   slug,
+  boites,
+  choisie,
+  proprietaire,
+  versBoite,
   vue,
   colonne,
   sections,
@@ -97,7 +109,9 @@ export function Colonne({
 
   const depot = (v: VueMails, nom: string) => {
     const geste = glisse && gesteDuDepot(v, glisse.lignes, vue, new Date());
-    if (!geste) return {};
+    // Un libellé ne range que les mails de sa boîte.
+    const ailleurs = v.startsWith('l:') && glisse?.lignes.some((l) => l.boite !== proprietaire);
+    if (!geste || ailleurs) return {};
     return {
       'data-depot': '',
       // Le navigateur refuse un dépôt tant qu'on ne l'en empêche pas.
@@ -141,7 +155,7 @@ export function Colonne({
   ) => (
     <a
       key={v}
-      href={adresseMails(slug, { vue: v })}
+      href={adresseMails(slug, { vue: v, boite: choisie })}
       aria-current={vue === v ? 'page' : undefined}
       className={
         [n > 0 && !total && 'fort', survol === v && 'survol'].filter(Boolean).join(' ') || undefined
@@ -295,6 +309,37 @@ export function Colonne({
         <Icon name="edit" />
         Nouveau mail
       </button>
+      {boites.length > 1 && (
+        <div className="mails-boites" role="group" aria-label="Boîtes">
+          <a
+            href={versBoite()}
+            aria-current={choisie === undefined ? 'true' : undefined}
+            onClick={onFermer}
+          >
+            <Icon name="mail" />
+            <span className="mails-nom">Toutes les boîtes</span>
+            <NonLus n={boites.reduce((n, b) => n + (b.colonne?.nonLus ?? 0), 0)} />
+          </a>
+          {boites.map((b) => (
+            <a
+              key={b.slug}
+              href={versBoite(b.slug)}
+              aria-current={choisie === b.slug ? 'true' : undefined}
+              onClick={onFermer}
+            >
+              <span
+                className="mails-pastille ronde"
+                style={{ background: b.couleur }}
+                aria-hidden="true"
+              />
+              <span className="mails-nom" title={`${b.nom}, ${b.etat.adresse}`}>
+                {b.nom}
+              </span>
+              <NonLus n={b.colonne?.nonLus ?? 0} />
+            </a>
+          ))}
+        </div>
+      )}
       <div>{DOSSIERS.slice(0, TOUJOURS).map(dossier)}</div>
       {liste.map(section)}
       {liste.length > 0 && (
@@ -327,3 +372,10 @@ export function Colonne({
     </nav>
   );
 }
+
+const NonLus = ({ n }: { n: number }) =>
+  n > 0 && (
+    <span className="mails-non-lus">
+      {nombre(n)} <span className="sr-only">{n > 1 ? 'non lus' : 'non lu'}</span>
+    </span>
+  );

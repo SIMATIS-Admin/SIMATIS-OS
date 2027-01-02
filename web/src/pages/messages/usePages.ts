@@ -9,7 +9,13 @@ import {
 } from '../../messages.js';
 import { dansLaVue, effet } from './gestesMails.js';
 
-export type DemandeListe = { vue: VueMails; filtre: FiltreMails; q: string };
+export type DemandeListe = {
+  vue: VueMails;
+  filtre: FiltreMails;
+  q: string;
+  // Une seule boîte ; absente : toutes celles que l'espace montre.
+  boite?: string | undefined;
+};
 // Un geste montré avant que la liste relue ne le montre. `tenu` : le serveur l'a enregistré.
 type Couche = { ids: ReadonlySet<string>; geste: GesteMail; tenu: boolean };
 type Lue = { cle: string; page: PageMails | null; pages: number; echec: boolean };
@@ -40,11 +46,11 @@ const reunir = (a: PageMails, b: PageMails): PageMails => {
 // Pages chargées d'une liste. `tour` change : toutes sont relues, sans rien vider à l'écran.
 export function usePages(
   slug: string,
-  { vue, filtre, q }: DemandeListe,
+  { vue, filtre, q, boite }: DemandeListe,
   actif: boolean,
   tour: number,
 ): Pages {
-  const cle = JSON.stringify([slug, vue, filtre, q]);
+  const cle = JSON.stringify([slug, vue, filtre, q, boite]);
   const [lue, setLue] = useState<Lue>({ cle: '', page: null, pages: 0, echec: false });
   const [echecSuite, setEchecSuite] = useState(false);
   // Seule la dernière demande a le droit d'écrire : changer de dossier annule la précédente.
@@ -62,10 +68,13 @@ export function usePages(
       // Cette relecture part après leur réponse : ce qu'elle rend les contient déjà.
       const contenues = couches.current.filter((c) => c.tenu);
       try {
-        let page = await fetchPageMails(slug, { vue, filtre, q });
+        let page = await fetchPageMails(slug, { vue, filtre, q, boite });
         let nb = 1;
         while (page.suite && nb < combien) {
-          page = reunir(page, await fetchPageMails(slug, { vue, filtre, q, suite: page.suite }));
+          page = reunir(
+            page,
+            await fetchPageMails(slug, { vue, filtre, q, boite, suite: page.suite }),
+          );
           nb += 1;
         }
         if (mien !== jeton.current) return;
@@ -77,7 +86,7 @@ export function usePages(
           setLue((l) => (l.cle === cle && l.page ? l : { cle, page: null, pages: 0, echec: true }));
       }
     },
-    [slug, vue, filtre, q, cle],
+    [slug, vue, filtre, q, boite, cle],
   );
 
   const tourLu = useRef(tour);
@@ -101,7 +110,7 @@ export function usePages(
     enSuite.current = true;
     setEchecSuite(false);
     const mien = ++jeton.current;
-    fetchPageMails(slug, { vue, filtre, q, suite })
+    fetchPageMails(slug, { vue, filtre, q, boite, suite })
       .then(
         (page) => {
           if (mien !== jeton.current) return;
@@ -112,7 +121,7 @@ export function usePages(
       .finally(() => {
         enSuite.current = false;
       });
-  }, [slug, vue, filtre, q, suite]);
+  }, [slug, vue, filtre, q, boite, suite]);
 
   const couvrir = useCallback((ids: string[], geste: GesteMail) => {
     const couche: Couche = { ids: new Set(ids), geste, tenu: false };

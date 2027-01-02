@@ -8,6 +8,7 @@ vi.mock('../../../messages.js', () => ({
   fetchRedaction: vi.fn(),
   envoyerRedaction: vi.fn(),
   creerRedaction: vi.fn(),
+  deplacerRedaction: vi.fn(),
   joindrePiece: vi.fn(),
   retirerPiece: vi.fn(),
   chercherPersonnes: vi.fn(),
@@ -17,6 +18,7 @@ import { ApiError } from '../../../api.js';
 import {
   chercherPersonnes,
   creerRedaction,
+  deplacerRedaction,
   envoyerRedaction,
   fetchRedaction,
   joindrePiece,
@@ -82,6 +84,103 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Répondre', () => {
+  it('avec plusieurs boîtes, dit pour qui l’on écrit, avant et sur le bouton', async () => {
+    envoyer.mockResolvedValue(redactionMail({ etat: 'a_envoyer' }));
+    ouvrir(
+      {},
+      { slug: 'acme', moi: 'moi@acme.example', pour: { nom: 'Acme', couleur: '#7a4fbf' } },
+    );
+    expect(screen.getByText(/Vous écrivez pour/).textContent).toContain('Acme moi@acme.example');
+    expect(screen.getByRole('group').style.getPropertyValue('--boite')).toBe('#7a4fbf');
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer pour Acme' }));
+    await waitFor(() => expect(envoyer.mock.lastCall?.[0]).toBe('acme'));
+    cleanup();
+    ouvrir();
+    expect(screen.queryByText(/Vous écrivez pour/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Envoyer' })).toBeTruthy();
+  });
+
+  describe('choisir la boîte d’envoi', () => {
+    const onPassee = vi.fn();
+    const choix = {
+      pour: { nom: 'Siège', couleur: '#41a594' },
+      passage: {
+        ici: 'demo',
+        boites: [
+          { slug: 'demo', nom: 'Siège' },
+          { slug: 'acme', nom: 'Acme' },
+        ],
+        onPassee,
+      },
+    };
+    const boite = () => screen.getByLabelText<HTMLSelectElement>('Vous écrivez pour');
+
+    it('garde d’abord ce qui vient d’être écrit, puis passe le mail dans l’autre boîte', async () => {
+      modifier
+        .mockReset()
+        .mockResolvedValue(redactionMail({ modifieLe: '2026-12-01T10:05:00.000Z' }));
+      const passe = redactionMail({ id: 'neuf', mode: 'nouveau', boite: 'acme' });
+      vi.mocked(deplacerRedaction).mockReset().mockResolvedValue(passe);
+      nouveau({}, choix);
+      expect([...boite().options].map((o) => o.text)).toEqual(['Siège', 'Acme']);
+      fireEvent.change(screen.getByLabelText('Objet'), { target: { value: 'Point du mois' } });
+      fireEvent.change(boite(), { target: { value: 'acme' } });
+      await waitFor(() => expect(onPassee).toHaveBeenCalledWith(passe));
+      expect(modifier).toHaveBeenCalledWith('demo', `r${n}`, { objet: 'Point du mois' }, VU);
+      expect(deplacerRedaction).toHaveBeenCalledExactlyOnceWith(
+        'demo',
+        `r${n}`,
+        { de: 'demo', vers: 'acme' },
+        '2026-12-01T10:05:00.000Z',
+      );
+      expect(modifier.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(deplacerRedaction).mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('un refus se dit, et le mail reste écrit pour la même boîte', async () => {
+      onPassee.mockReset();
+      vi.mocked(deplacerRedaction)
+        .mockReset()
+        .mockRejectedValue(new ApiError('Cet espace n’a pas de boîte copiée dans l’OS.', 409, {}));
+      nouveau({ objet: 'Point du mois' }, choix);
+      fireEvent.change(boite(), { target: { value: 'acme' } });
+      expect((await screen.findByRole('alert')).textContent).toContain('pas de boîte copiée');
+      expect(boite().value).toBe('demo');
+      await waitFor(() => expect(document.activeElement).toBe(boite()));
+      expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toBe('Point du mois');
+      expect(onPassee).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['coupé en route', new Error('coupure')],
+      ['déjà passé', new ApiError('Ce mail n’existe plus.', 404, {})],
+    ])('%s, il dit dans quels brouillons regarder', async (_, erreur) => {
+      vi.mocked(deplacerRedaction).mockReset().mockRejectedValue(erreur);
+      nouveau({ objet: 'Point du mois' }, choix);
+      fireEvent.change(boite(), { target: { value: 'acme' } });
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        'peut-être déjà dans les brouillons de la boîte Acme',
+      );
+    });
+
+    it('un texte pas encore gardé ne change pas de boîte', async () => {
+      modifier.mockReset().mockRejectedValue(new Error('coupure'));
+      vi.mocked(deplacerRedaction).mockReset();
+      nouveau({}, choix);
+      fireEvent.change(screen.getByLabelText('Objet'), { target: { value: 'Point du mois' } });
+      fireEvent.change(boite(), { target: { value: 'acme' } });
+      expect((await screen.findByRole('alert')).textContent).toContain('Votre texte est là');
+      expect(deplacerRedaction).not.toHaveBeenCalled();
+    });
+
+    it('une réponse part de la boîte qui a reçu le mail : rien à choisir', () => {
+      ouvrir({}, choix);
+      expect(screen.getByText(/Vous écrivez pour/)).toBeTruthy();
+      expect(screen.queryByRole('combobox', { name: 'Vous écrivez pour' })).toBeNull();
+    });
+  });
+
   it('ouvre sur le texte, avec le nom de la personne et le mail cité replié', () => {
     ouvrir();
     expect(document.activeElement).toBe(texte());

@@ -18,7 +18,9 @@ import {
   type ModeRedaction,
   type RedactionMail,
 } from '../../messages.js';
+import type { Marque } from './boites.js';
 import { CorpsHtml, CorpsTexte } from './Corps.js';
+import { DeBoite } from './DeBoite.js';
 import { DemandeClaude } from './DemandeClaude.js';
 import { Etiquette } from './Etiquette.js';
 import { AutresGestes, gesteDeLaTouche, GestesMail } from './GestesMail.js';
@@ -41,7 +43,12 @@ import { useTouches } from './useTouches.js';
 import { imagesDistantes, initiales, nombre, nomDe, objetDe, quandLong, taille } from './textes.js';
 
 type Props = {
+  // L'espace de la conversation : tout ce qu'on en fait s'adresse à lui.
   slug: string;
+  // L'espace affiché, où l'on reste en passant d'un mail à l'autre.
+  ici?: string;
+  // À qui est cette boîte, quand il y en a plusieurs.
+  marque?: Marque | undefined;
   id: string;
   // Conversations de la liste d'où l'on vient, dans l'ordre ; `encore` : elle continue.
   ordre: LigneMail[];
@@ -71,6 +78,8 @@ const estReponse = (r: RedactionMail) => r.mode === 'repondre' || r.mode === 'to
 
 export function Lecture({
   slug,
+  ici = slug,
+  marque,
   id,
   ordre,
   encore,
@@ -168,7 +177,7 @@ export function Lecture({
     }
   };
   const aller = (l: LigneMail | undefined) => {
-    if (l) location.hash = adresseMail(slug, l.id);
+    if (l) location.hash = adresseMail(ici, l.id, l.boite);
   };
   /* ---------- Classer ---------- */
   const barre = useRef<HTMLDivElement>(null);
@@ -339,7 +348,7 @@ export function Lecture({
             lignes={[lue.ligne]}
             libelles={libelles}
             possible={possible}
-            creer={gestes.creer}
+            creer={(nom, fond) => gestes.creer(slug, nom, fond)}
             faire={ranger}
           />
           <AutresGestes
@@ -468,6 +477,11 @@ export function Lecture({
                 {objetDe(ligne)}
               </h2>
               <Suivi l={ligne} possible={possible} faire={ranger} />
+              {marque && (
+                <p className="mails-recu">
+                  <DeBoite marque={marque} /> {moi}
+                </p>
+              )}
               <p>
                 {enAttente(ligne, maintenant) && (
                   <span className="mails-note attente">
@@ -514,7 +528,8 @@ export function Lecture({
                 forme="reponse"
                 moi={moi}
                 envoisReels={envoisReels}
-                signatures={envois.signatures}
+                pour={marque}
+                signatures={envois.signatures(slug)}
                 plusieurs={plusieurs}
                 auto={ouverte.auto}
                 occupe={attendClaude && estReponse(ouverte.r)}
@@ -630,6 +645,7 @@ export function Lecture({
       {volet && (
         <Volet
           slug={slug}
+          ici={ici}
           contact={lue.contact}
           objet="échange"
           autres={lue.autres}
