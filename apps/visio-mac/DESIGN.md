@@ -72,15 +72,17 @@ components:
 
 # Design System: Autis
 
-Autis est un carnet vocal privé commun au Mac et au téléphone : dicter, relire, conserver, puis envoyer volontairement une note dans l’Inbox du second cerveau. L’ergonomie reste calme, inspirée de Wispr Flow, avec la marque existante marine, menthe et papyrus.
+Autis est un carnet vocal privé commun au Mac et au téléphone : enregistrer, relire, conserver, interroger son second cerveau à voix haute, et envoyer volontairement une note dans son Inbox. L’ergonomie reste calme, inspirée de Wispr Flow, avec la marque existante marine, menthe et papyrus.
 
 ## Cadre commun
 
-L’application Mac conserve une navigation latérale étroite de 76 pt, une icône et un mot par fonction : Notes, Dictée, Visio, Réglages, et le lien vers l’OS. Avec la colonne des dossiers, les menus occupent environ un tiers de la largeur minimale. Le changement de fonction ne déplace pas cette navigation et ne recharge pas le carnet. Changer de fonction ne termine pas une capture. Pendant un enregistrement du carnet, un indicateur dans l’en-tête natif et la barre de menus permet de revenir à l’enregistrement ; les démarrages de captures concurrentes restent bloqués.
+L’application Mac conserve une navigation latérale étroite de 120 pt, une icône et un nom par rubrique : Enregistrements, Le scribe, Classeur, puis Réglages et le lien vers l’OS en bas. Ce sont les rubriques du carnet, que la page retire alors de sa colonne (`rubriques=appli`). Avec la colonne des dossiers, les menus occupent un peu plus d’un tiers de la largeur minimale ; le scribe n’a pas de colonne et prend toute la largeur. Le changement de fonction ne déplace pas cette navigation et ne recharge pas le carnet. Changer de fonction ne termine pas une capture. Pendant un enregistrement du carnet, un indicateur dans l’en-tête natif et la barre de menus permet de revenir à l’enregistrement ; les démarrages de captures concurrentes restent bloqués.
 
-Visio sert à enregistrer : le rendez-vous en cours, ou celui qui commence dans les dix minutes, est déjà choisi, et un choix manuel l’emporte. Pendant la prise, deux niveaux montrent le micro et le son du Mac ; un micro sans aucun son pendant dix secondes déclenche un avertissement. Dessous figurent les visios pas encore arrivées dans Mes notes, puis les trois dernières prêtes. Chercher, renommer et ranger se font seulement dans Mes notes.
+Les visios s’enregistrent dans un bandeau d’une ligne, en haut d’Enregistrements : le rendez-vous en cours, ou celui qui commence dans les dix minutes, est déjà choisi, et un choix manuel l’emporte. Pendant la prise, le bandeau reste visible dans toutes les rubriques, avec le temps, Pause et Terminer ; deux niveaux montrent le micro et le son du Mac, et un micro sans aucun son pendant dix secondes déclenche un avertissement. « N visios en préparation » ouvre celles qui ne sont pas encore dans la liste. Une fois relues, les visios se cherchent, se renomment et se rangent dans la liste du carnet, avec les autres enregistrements.
 
-Les Réglages du Mac sont l’unique entrée des réglages : « Relecture IA » ouvre le panneau du carnet, qui retire alors son propre bouton (`reglages=appli`).
+Le raccourci global ouvre la fenêtre et le scribe écoute ; un second appui envoie la question, ou coupe la réponse. Le micro ne sert qu’à une chose à la fois : une visio ou une session fait taire le scribe, qui reste disponible par écrit. Une fenêtre fermée ne laisse pas de micro ouvert.
+
+Les Réglages du Mac sont l’unique entrée des réglages : « Scribe et relecture » ouvre le panneau du carnet, qui retire alors son propre bouton (`reglages=appli`).
 
 Le carnet utilise la même interface web dans WKWebView et sur téléphone. Avec `cadre=mac`, il retire son bloc de marque pour éviter un second logo et affiche une colonne de dossiers de 240 px ; la liste des enregistrements occupe la zone principale et la note ouverte prend sa place. La fenêtre Mac accepte un minimum de 980 × 600 pt. L’en-tête de contenu mesure 60 pt ; les contenus natifs et l’éditeur partagent une largeur de lecture maximale de 680 pt et des marges de 32 pt (24 px sur petit écran).
 
@@ -88,8 +90,8 @@ Le carnet utilise la même interface web dans WKWebView et sur téléphone. Avec
 
 ## Couleurs et marque
 
-- Marine `#0C376B` : action principale native et fond de dictée.
-- Menthe `#9FF7E8` : commande de dictée web, avec texte encre ; accent lisible en sombre.
+- Marine `#0C376B` : action principale native et fond d’enregistrement.
+- Menthe `#9FF7E8` : commande « Enregistrer » du web, avec texte encre ; accent lisible en sombre.
 - Papyrus `#F7F5EF` : navigation globale et panneaux calmes.
 - Blanc `#FFFFFF` : lecture et en-tête.
 - Encre `#17324D`, secondaire `#526579`, contour `#D8E1E6`.
@@ -101,7 +103,7 @@ La couleur accompagne toujours un libellé ou une forme. Le logo utilise le papy
 
 Les polices système évitent un décalage entre le carnet et les écrans natifs. Les titres de page sont semibold, autour de 28 pt ; texte de lecture 16 pt, commandes et contexte 14 pt, métadonnées 12 pt. `AutisIdentite` porte les tailles natives communes ; les styles du carnet sont dans `web/src/autis/autis.css`.
 
-Les boutons ont une hauteur minimale de 44 pt/px, un rayon de 8 pt/px et un retour de pression sans déplacement. `BoutonAutis` partage ces règles entre dictée, visios et réglages. Les panneaux ont un rayon de 12 pt et un contour fin ; les erreurs un rayon de 10 pt. Les sélecteurs, dialogues de confirmation, menus et interactions clavier restent natifs sur Mac.
+Les boutons ont une hauteur minimale de 44 pt/px, un rayon de 8 pt/px et un retour de pression sans déplacement. `BoutonAutis` partage ces règles entre visios et réglages. Les panneaux ont un rayon de 12 pt et un contour fin ; les erreurs un rayon de 10 pt. Les sélecteurs, dialogues de confirmation, menus et interactions clavier restent natifs sur Mac.
 
 Le carnet sépare les outils de texte (Copier, Partager, Archiver) de la destination « Second cerveau · Inbox · Envoi sur demande ». Une version déjà envoyée est signalée ; une correction affiche « À renvoyer » et propose une mise à jour. Aucun envoi ne découle d’une navigation, d’une sauvegarde ou d’une capture.
 
@@ -119,6 +121,6 @@ Les contrôles ont un nom accessible ; les icônes décoratives sont masquées. 
 
 ## Sources et continuité
 
-Sources de vérité : `Sources/VisioMac/VueAppli.swift`, `VueBibliotheque.swift`, `VueDictaphone.swift`, `IdentiteAutis.swift`, et le carnet `web/src/autis/`. Le sidecar historique de documentation représente l’ancienne présentation et ne remplace pas ces sources.
+Sources de vérité : `Sources/VisioMac/VueAppli.swift`, `BandeauVisio.swift`, `VueReglages.swift`, `IdentiteAutis.swift`, et le carnet `web/src/autis/`. Le sidecar historique de documentation représente l’ancienne présentation et ne remplace pas ces sources.
 
 Le bundle `os.simatis.visio`, le schéma `visio-simatis://` et la signature locale existante sont conservés. Les règles de capture, la bibliothèque commune et les protections de l’envoi au second cerveau sont indépendantes de cette présentation.

@@ -36,11 +36,11 @@ Identité dans `apps/visio-mac/Resources/Autis/`. Toutes les notes de démonstra
 - **Le scribe** : une conversation mains libres avec le second cerveau, écrite et dite. Écoute et voix par Mistral, réponse par Claude, aucun son conservé. L’échange ne se garde que sur demande, comme une note ordinaire.
 - **Classeur** : les dossiers, « À trier », le tri à la suite et les archives, pour les enregistrements comme pour les notes gardées du scribe.
 
-Au téléphone, les rubriques sont en bas de l’écran et laissent la place à la note ouverte. Sur Mac, elles sont en tête de la colonne des dossiers.
+Au téléphone, les rubriques sont en bas de l’écran et laissent la place à la note ouverte. Dans un navigateur sur Mac, elles sont en tête de la colonne des dossiers ; dans l’application Mac, sa navigation les porte.
 
 ## Interface commune
 
-Navigation globale Mac fixe entre carnet, dictée, visios et réglages ; la liste occupe la zone principale. Renommer, ranger et archiver se font depuis la liste, avec annulation du rangement et de l’archivage. L’éditeur partage ses commandes avec le téléphone. Le dock d’enregistrement réserve sa place dans la fenêtre. Une note ouverte se lit en pleine page : titre, synthèse, puis texte entier, sans cadre défilant ; ranger, copier et envoyer restent collés en haut pendant la lecture. L’état de la version envoyée s’affiche sous l’action d’envoi.
+Navigation globale Mac fixe entre les trois rubriques et les réglages ; les visios s’enregistrent dans un bandeau au-dessus des enregistrements. La liste occupe la zone principale. Renommer, ranger et archiver se font depuis la liste, avec annulation du rangement et de l’archivage. L’éditeur partage ses commandes avec le téléphone. Le dock d’enregistrement réserve sa place dans la fenêtre. Une note ouverte se lit en pleine page : titre, synthèse, puis texte entier, sans cadre défilant ; ranger, copier et envoyer restent collés en haut pendant la lecture. L’état de la version envoyée s’affiche sous l’action d’envoi.
 
 ## Product Principles
 
