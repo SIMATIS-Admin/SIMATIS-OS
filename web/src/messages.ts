@@ -177,7 +177,10 @@ export type EtatBascule =
   | { etat: 'finie'; retrouves: number; gardes: number; ranges: number; le: string };
 export type EtatBoite =
   | { etat: 'indisponible'; raison: 'espace' | 'connexion' }
-  | { etat: 'a_copier'; adresse: string | null }
+  // Une boîte est branchée, mais son fournisseur refuse l'accès.
+  | { etat: 'indisponible'; raison: 'refus'; detail: string }
+  // `accord` : la boîte est celle d'un client, qui doit être d'accord.
+  | { etat: 'a_copier'; adresse: string | null; accord: boolean }
   | {
       etat: 'copie' | 'a_jour';
       adresse: string;
@@ -194,6 +197,8 @@ export type EtatBoite =
       // Archiver, jeter, libeller. `raison` : pourquoi non, ou pourquoi pas encore chez le
       // fournisseur ; `enAttente` : les mails qu'il n'a pas encore reçus.
       classement: { possible: boolean; raison: string | null; enAttente: number };
+      // Un mail écrit ici peut vraiment partir.
+      envoisReels: boolean;
       bascule: EtatBascule;
     };
 export type BoiteCopiee = Extract<EtatBoite, { copies: number }>;
@@ -201,8 +206,12 @@ export type BoiteCopiee = Extract<EtatBoite, { copies: number }>;
 const mails = (slug: string, suite = '') => `/api/i/${encodeURIComponent(slug)}/mails${suite}`;
 
 export const fetchEtatBoite = (slug: string) => request<EtatBoite>(mails(slug, '/etat'));
-export const copierBoite = (slug: string) =>
-  request<EtatBoite>(mails(slug, '/boite'), { method: 'POST' });
+export const copierBoite = (slug: string, accord: boolean) =>
+  request<EtatBoite>(mails(slug, '/boite'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ accord }),
+  });
 // `quandMeme` : même si les nouveaux mails n'arrivent pas encore chez Infomaniak.
 export const basculerBoite = (slug: string, quandMeme: boolean) =>
   request<EtatBoite>(mails(slug, '/bascule'), {

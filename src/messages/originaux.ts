@@ -7,10 +7,10 @@ import type { Database } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
-import { listInstances } from '../instances/service.js';
 import { cleImap, piecesDeLOriginal } from './original.js';
 import { technique } from '../db/technique.js';
-import { boiteDe } from './passage.js';
+import { boiteDe } from './boite.js';
+import { parEspace } from './espaces.js';
 import { mailMessages } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
@@ -221,36 +221,37 @@ export function startOriginaux(
     onError: (probleme: string, slug: string) => void;
     everyMs?: number;
   },
-): () => void {
-  let enCours = false;
-  let menageLe = 0;
+): () => Promise<void> {
+  const menages = new Map<string, number>();
   // En panne, le même problème ne remplit pas le journal chaque minute.
-  let reprise = 0;
-  const tourner = async () => {
-    const menage = Date.now() - menageLe >= JOUR;
-    for (const instance of await listInstances(db)) {
-      if (instance.type !== 'propre') continue;
+  const reprises = new Map<string, number>();
+  const tourner = async (instance: Instance) => {
+    const { id } = instance;
+    if (Date.now() < (reprises.get(id) ?? 0)) return;
+    if (Date.now() - (menages.get(id) ?? 0) >= JOUR) {
+      await menageOriginaux(db, instance, o);
+      menages.set(id, Date.now());
+    }
+    if (!(await withInstance(db, id, boiteDe))) return;
+    await garderOriginaux(db, instance, await o.ouvrir(instance), o);
+  };
+  return parEspace(
+    db,
+    async (instance) => {
       try {
-        if (menage) await menageOriginaux(db, instance, o);
-        if (!(await withInstance(db, instance.id, boiteDe))) continue;
-        await garderOriginaux(db, instance, await o.ouvrir(instance), o);
+        await tourner(instance);
       } catch (erreur) {
-        reprise = Date.now() + 15 * MINUTE;
+        reprises.set(instance.id, Date.now() + 15 * MINUTE);
+        throw erreur;
+      }
+    },
+    {
+      everyMs: o.everyMs ?? MINUTE,
+      onError: (erreur, slug) => {
         const connue = erreur instanceof SourceIndisponible;
         if (!connue || !erreur.aReconnecter)
-          o.onError(connue ? erreur.message : technique(erreur), instance.slug);
-      }
-    }
-    if (menage) menageLe = Date.now();
-  };
-  const timer = setInterval(() => {
-    if (enCours || Date.now() < reprise) return;
-    enCours = true;
-    tourner()
-      .catch((e: unknown) => o.onError(technique(e), ''))
-      .finally(() => {
-        enCours = false;
-      });
-  }, o.everyMs ?? MINUTE);
-  return () => clearInterval(timer);
+          o.onError(connue ? erreur.message : technique(erreur), slug);
+      },
+    },
+  );
 }

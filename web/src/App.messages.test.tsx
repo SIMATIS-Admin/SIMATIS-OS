@@ -29,7 +29,7 @@ vi.mock('./pages/messages/inbox/Entrees.js', () => ({
   ),
 }));
 vi.mock('./messages.js', () => ({
-  fetchEtatBoite: vi.fn().mockResolvedValue({ etat: 'a_copier', adresse: null }),
+  fetchEtatBoite: vi.fn().mockResolvedValue({ etat: 'a_copier', adresse: null, accord: false }),
   fetchFilMail: vi.fn((_slug: string, cle: string) =>
     cle === 'f/1'
       ? Promise.resolve({ id: 'c1' })
@@ -70,6 +70,13 @@ describe('Section Messages', () => {
     render(<App />);
     expect(await screen.findByText('Inbox démo')).toBeTruthy();
     expect(location.hash).toBe('#/demo/messages/onglet/inbox');
+  });
+
+  it('un mandat a ses mails et les cherche dans la barre du haut', async () => {
+    history.replaceState(null, '', '#/mandat-demo/messages/onglet/mails');
+    render(<App />);
+    expect(await screen.findByText('Mails : boite / / liste')).toBeTruthy();
+    expect(screen.getByPlaceholderText(/^Rechercher un mail/)).toBeTruthy();
   });
 
   it('revient à l’onglet précédent avec Retour', async () => {

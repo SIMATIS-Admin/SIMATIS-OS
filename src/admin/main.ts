@@ -20,6 +20,7 @@ const code = await runCommand(process.argv.slice(2), {
   dossierArchives: process.env.SECRETS_DIR
     ? `${process.env.SECRETS_DIR}/../archives-hubspot`
     : undefined,
+  ...(process.env.MAILS_DIR ? { dossierMails: process.env.MAILS_DIR } : {}),
   realWrites: process.env.REAL_WRITES === 'on',
   // Bascule du relais : RELAIS_URL est celui en service ; la clé du nouveau relais ne passe que
   // par l'environnement de cette commande, jamais par la ligne de commande.

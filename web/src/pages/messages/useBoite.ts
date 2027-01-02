@@ -25,7 +25,8 @@ export type Boite = {
   actualiser: () => Promise<void>;
   // Montre un réglage de la colonne sans attendre qu'il soit enregistré.
   changer: (effet: (c: ColonneMails) => ColonneMails) => void;
-  copier: () => Promise<void>;
+  // `accord` : celui du client, quand la boîte est la sienne.
+  copier: (accord: boolean) => Promise<void>;
   // Passe la copie de Gmail à Infomaniak.
   basculer: (quandMeme: boolean) => Promise<void>;
   // Relève la boîte chez son fournisseur, puis relit la copie.
@@ -60,11 +61,14 @@ export function useBoite(slug: string, actif: boolean): Boite {
     (effet: (c: ColonneMails) => ColonneMails) => setColonne((c) => c && effet(c)),
     [],
   );
-  const copier = useCallback(async () => {
-    const e = await copierBoite(slug);
-    retenirCopie(slug, estCopiee(e));
-    if (monte.current) setEtat(e);
-  }, [slug]);
+  const copier = useCallback(
+    async (accord: boolean) => {
+      const e = await copierBoite(slug, accord);
+      retenirCopie(slug, estCopiee(e));
+      if (monte.current) setEtat(e);
+    },
+    [slug],
+  );
   const basculer = useCallback(
     async (quandMeme: boolean) => {
       const e = await basculerBoite(slug, quandMeme);
@@ -91,18 +95,21 @@ export function useBoite(slug: string, actif: boolean): Boite {
 
   const rapide =
     estCopiee(etat) && (etat.copies === 0 || etat.bascule?.etat === 'en_cours') && !etat.erreur;
+  const sansCopie = etat !== null && !estCopiee(etat);
   useEffect(() => {
     if (!actif) return;
     const siVisible = () => {
       if (document.visibilityState === 'visible') void actualiser();
     };
-    const minuteur = window.setInterval(siVisible, rapide ? VITE : MINUTE);
+    // Sans copie, chaque demande ouvre la boîte chez son fournisseur : un mot de passe refusé toutes les
+    // minutes finirait par la bloquer.
+    const minuteur = sansCopie ? undefined : window.setInterval(siVisible, rapide ? VITE : MINUTE);
     document.addEventListener('visibilitychange', siVisible);
     return () => {
       window.clearInterval(minuteur);
       document.removeEventListener('visibilitychange', siVisible);
     };
-  }, [actif, actualiser, rapide]);
+  }, [actif, actualiser, rapide, sansCopie]);
 
   return { etat, colonne, echec, tour, actualiser, changer, copier, basculer, relever, effacer };
 }

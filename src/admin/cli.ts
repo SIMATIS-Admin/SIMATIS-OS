@@ -8,7 +8,7 @@ import type { Database } from '../db.js';
 import { withInstance } from '../db/context.js';
 import { connexions } from '../connexions/schema.js';
 import { brancherGoogle } from '../connexions/brancher.js';
-import { eq, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { detacherHubspot } from '../crm/detachement.js';
 import { enrichirActivites } from '../crm/archive-hubspot.js';
 import { ecrireArchive, lireTout } from '../connecteurs/hubspot/archive.js';
@@ -30,6 +30,8 @@ import type { RelaisDeps } from '../partenaires/service.js';
 import { separerContacts } from '../crm/separer-contacts.js';
 import { seedDemoIfEmpty } from '../demo/seed.js';
 import type { InstanceType } from '../instances/schema.js';
+import { effacerOriginaux } from '../messages/originaux.js';
+import { mailBoites, mailMessages } from '../messages/schema.js';
 import { createToken, listTokens, revokeToken } from '../mcp/tokens.js';
 import {
   archiveInstance,
@@ -85,6 +87,8 @@ type Deps = {
   dossierSauvegarde?: string;
   // Où `crm:archiver-hubspot` écrit la copie complète (hors du dépôt).
   dossierArchives?: string;
+  // Où l'OS garde les mails entiers (MAILS_DIR).
+  dossierMails?: string;
   realWrites?: boolean;
   openUrl?: (url: string) => void;
   connectGoogle?: GoogleConnect;
@@ -97,6 +101,30 @@ type Deps = {
     fetchNouveau?: typeof fetch;
   };
 };
+
+// Les mails gardés en entier sont des fichiers : supprimer les lignes de la base ne les retire pas.
+async function purger({ db, dossierMails }: Deps, slug: string): Promise<string> {
+  const instance = (await listInstances(db, { includeArchived: true })).find(
+    (i) => i.slug === slug,
+  );
+  if (!instance) throw new Error(`Instance inconnue : ${slug}`);
+  const boites = await db
+    .select({ id: mailBoites.id })
+    .from(mailBoites)
+    .where(eq(mailBoites.instanceId, instance.id));
+  const gardes = await db.$count(
+    mailMessages,
+    and(eq(mailMessages.instanceId, instance.id), isNotNull(mailMessages.originalAt)),
+  );
+  if (gardes > 0 && !dossierMails)
+    throw new Error(
+      'MAILS_DIR absente : les mails gardés de cette instance resteraient sur le disque.',
+    );
+  await purgeInstance(db, slug);
+  if (dossierMails)
+    for (const { id } of boites) await effacerOriginaux({ dossier: dossierMails }, id);
+  return slug;
+}
 
 function relaisEnService(deps: Deps): RelaisDeps {
   if (!deps.relais?.url) throw new Error('RELAIS_URL absente : aucun relais en service.');
@@ -215,7 +243,7 @@ export async function runCommand(argv: string[], deps: Deps): Promise<number> {
           out('Purge irréversible des données métier : relancer avec --confirmer.');
           return 1;
         }
-        out(`Instance purgée et archivée : ${(await purgeInstance(db, need('slug'))).slug}`);
+        out(`Instance purgée et archivée : ${await purger(deps, need('slug'))}`);
         return 0;
       case 'diagnostic:import': {
         const instance = await requireActive(db, need('slug'));

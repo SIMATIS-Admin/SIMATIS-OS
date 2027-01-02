@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./inbox/Entrees.js', () => ({
@@ -42,6 +42,7 @@ const ecran = (p: Props = {}) => (
     onglet="inbox"
     aDecider={0}
     espaceMails="demo"
+    mailsIci
     mails={{ vue: 'boite', q: '' }}
     inbox={{ vue: 'decider' }}
     {...p}
@@ -53,7 +54,11 @@ describe('Messages', () => {
   beforeEach(() => {
     localStorage.clear();
     location.hash = '#/demo/messages/onglet/inbox';
-    vi.mocked(fetchEtatBoite).mockReset().mockResolvedValue({ etat: 'a_copier', adresse: null });
+    vi.mocked(fetchEtatBoite).mockReset().mockResolvedValue({
+      etat: 'a_copier',
+      adresse: null,
+      accord: false,
+    });
     vi.mocked(fetchColonneMails).mockReset().mockResolvedValue(colonneMails());
     vi.mocked(fetchPageMails)
       .mockReset()
@@ -90,8 +95,29 @@ describe('Messages', () => {
     expect(fetchPageMails).not.toHaveBeenCalled();
   });
 
-  it('depuis un mandat, mène aux mails de Mon activité', () => {
+  it('dans un mandat, montre sa boîte à lui', async () => {
+    vi.mocked(fetchEtatBoite).mockResolvedValue(boiteCopiee({ adresse: 'moi@client.example' }));
+    vi.mocked(fetchColonneMails).mockResolvedValue(colonneMails({ nonLus: 2 }));
     render(ecran({ slug: 'mandat', onglet: 'mails' }));
+    expect(await screen.findByRole('tab', { name: 'Mails 2 non lus' })).toBeTruthy();
+    expect(vi.mocked(fetchEtatBoite).mock.calls).toEqual([['mandat']]);
+    expect(vi.mocked(fetchPageMails).mock.calls.map(([slug]) => slug)).toEqual(['mandat']);
+  });
+
+  it('sans copie, ne rouvre pas la boîte chaque minute', async () => {
+    vi.useFakeTimers();
+    try {
+      render(ecran({ onglet: 'mails' }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      await act(() => vi.advanceTimersByTimeAsync(180_000));
+      expect(fetchEtatBoite).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('dans une démonstration, mène aux mails de Mon activité', () => {
+    render(ecran({ slug: 'essai', onglet: 'mails', mailsIci: false }));
     expect(screen.queryByText(/pas encore dans l’OS/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Ouvrir vos mails' }).getAttribute('href')).toBe(
       '#/demo/messages/onglet/mails',
@@ -209,7 +235,11 @@ describe('Messages', () => {
       await waitFor(() => expect(fetchColonneMails).toHaveBeenCalled());
       expect(screen.queryByRole('button', { name: 'Actualiser les mails' })).toBeNull();
       unmount();
-      vi.mocked(fetchEtatBoite).mockResolvedValue({ etat: 'a_copier', adresse: null });
+      vi.mocked(fetchEtatBoite).mockResolvedValue({
+        etat: 'a_copier',
+        adresse: null,
+        accord: false,
+      });
       render(ecran({ onglet: 'mails' }));
       await screen.findByRole('button', { name: 'Copier ma boîte' });
       expect(screen.queryByRole('button', { name: 'Actualiser les mails' })).toBeNull();
@@ -259,7 +289,11 @@ describe('Messages', () => {
         fenetre.getByText('La copie sera effacée de l’OS. Vos mails restent dans votre boîte.'),
       ).toBeTruthy();
       expect(effacerBoite).not.toHaveBeenCalled();
-      vi.mocked(fetchEtatBoite).mockResolvedValue({ etat: 'a_copier', adresse: null });
+      vi.mocked(fetchEtatBoite).mockResolvedValue({
+        etat: 'a_copier',
+        adresse: null,
+        accord: false,
+      });
       fireEvent.click(fenetre.getByRole('button', { name: 'Arrêter et effacer' }));
       expect(await screen.findByRole('button', { name: 'Copier ma boîte' })).toBeTruthy();
       expect(effacerBoite).toHaveBeenCalledExactlyOnceWith('demo');

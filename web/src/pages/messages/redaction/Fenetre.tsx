@@ -9,11 +9,13 @@ export function Fenetre({
   slug,
   moi,
   r,
+  envoisReels,
   envois,
 }: {
   slug: string;
   moi: string;
   r: RedactionMail;
+  envoisReels: boolean;
   envois: Envois;
 }) {
   const { taille, setTaille } = envois;
@@ -43,6 +45,7 @@ export function Fenetre({
           depart={r}
           forme="fenetre"
           moi={moi}
+          envoisReels={envoisReels}
           signatures={envois.signatures}
           entete={entete}
           onPartie={envois.partie}

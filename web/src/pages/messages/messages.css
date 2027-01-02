@@ -180,6 +180,12 @@
   margin: 8px 0 20px;
   color: var(--ink-2);
 }
+.mails-accord {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 20px;
+  text-align: left;
+}
 @media (max-width: 767px) {
   .main .messages-onglets button {
     flex: 1;
@@ -1658,6 +1664,13 @@
   color: #7b3d27;
   font-size: 14px;
   font-weight: 500;
+}
+.mails-coupes {
+  display: flex;
+  gap: 8px;
+  margin: 10px 16px 0;
+  color: var(--ink-2);
+  font-size: 14px;
 }
 .mails-fil > .inbox-demande {
   margin-top: 14px;

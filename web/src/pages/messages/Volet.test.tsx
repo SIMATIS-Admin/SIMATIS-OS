@@ -92,6 +92,7 @@ const ecran = (tour = 0) => (
     encore={false}
     libelles={[libelleMail('l1', 'Acme', { entreprise: { id: 'e1', nom: 'Acme' } })]}
     moi="moi@exemple.example"
+    envoisReels
     tour={tour}
     retour="#/demo/messages/onglet/mails"
     envois={envoisMail()}
