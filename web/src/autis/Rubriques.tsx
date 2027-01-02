@@ -6,8 +6,10 @@ const RUBRIQUES: { id: Rubrique; nom: string; icone: IconeNom }[] = [
   { id: 'scribe', nom: 'Le scribe', icone: 'scribe' },
   { id: 'classeur', nom: 'Classeur', icone: 'dossier' },
 ];
+export const estRubrique = (valeur: unknown): valeur is Rubrique =>
+  RUBRIQUES.some((r) => r.id === valeur);
 export const rubriqueDemandee = (demande: string | null): Rubrique =>
-  RUBRIQUES.find((r) => r.id === demande)?.id ?? 'enregistrements';
+  estRubrique(demande) ? demande : 'enregistrements';
 
 export function Rubriques({
   active,

@@ -1923,3 +1923,8 @@ textarea.autis-champ {
   margin: 0;
   padding-inline: 0;
 }
+
+/* L’appli Mac porte elle-même les rubriques : le scribe occupe alors toute la largeur. */
+.autis.autis-mac:not(:has(> .autis-sidebar)) {
+  grid-template-columns: minmax(0, 1fr);
+}
