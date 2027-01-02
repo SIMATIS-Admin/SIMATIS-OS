@@ -121,7 +121,7 @@ describe('LinkedIn : lecture du libellé', () => {
     const lus = urls.length;
     for (const instance of [propre, sansGmail]) {
       const fournisseur = instance === propre ? 'gmail' : 'infomaniak';
-      await creerBoite(t.app.db, instance, 'moi@exemple.example', fournisseur);
+      await creerBoite(t.app.db, instance, `moi@${fournisseur}.example`, fournisseur);
       await withInstance(t.app.db, instance.id, async (tx) => {
         const boite = (await boiteDe(tx))!;
         const mail = messageFictif('g1', {

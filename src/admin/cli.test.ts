@@ -1,7 +1,14 @@
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
+import { messageFictif } from '../../test/message-fictif.js';
 import { contacts, entreprises } from '../crm/schema.js';
+import { withInstance } from '../db/context.js';
 import { getInstanceBySlug } from '../instances/service.js';
+import { rangerMessages } from '../messages/copie.js';
+import { boiteDe, creerBoite } from '../messages/passage.js';
 import { runCommand } from './cli.js';
 
 describe('admin CLI and instance lifecycle', () => {
@@ -113,6 +120,34 @@ describe('admin CLI and instance lifecycle', () => {
         "select count(*)::int as n from instances where slug = 'alpha' and statut = 'archive'",
       ),
     ).toBe(1);
+  });
+
+  it('purges the kept mail files of this instance only', async () => {
+    const dossier = await mkdtemp(path.join(tmpdir(), 'mails-'));
+    const boites: string[] = [];
+    for (const slug of ['delta', 'epsilon']) {
+      await run('instance:create', '--slug', slug, '--nom', slug, '--type', 'mandat');
+      const instance = (await getInstanceBySlug(t.owner.db, slug))!;
+      await creerBoite(t.app.db, instance, `${slug}@exemple.example`);
+      const boite = await withInstance(t.app.db, instance.id, async (tx) => {
+        const b = (await boiteDe(tx))!;
+        await rangerMessages(tx, b, [messageFictif(`m-${slug}`)], new Date());
+        return b.id;
+      });
+      boites.push(boite);
+      await mkdir(path.join(dossier, boite, 'ab'), { recursive: true });
+      await writeFile(path.join(dossier, boite, 'ab', 'mail.eml.gz'), 'fictif');
+    }
+    await t.owner.pool.query('update mail_messages set original_at = now()');
+    const purge = ['instance:purge', '--slug', 'delta', '--confirmer'];
+    // Without the folder, the files would silently stay behind.
+    expect(await run(...purge)).toBe(1);
+    expect(lines.join('\n')).toMatch(/MAILS_DIR/);
+    lines = [];
+    const out = (line: string) => lines.push(line);
+    expect(await runCommand(purge, { db: t.owner.db, out, dossierMails: dossier })).toBe(0);
+    expect(await readdir(dossier)).toEqual([boites[1]]);
+    await rm(dossier, { recursive: true });
   });
 
   it('prints usage and fails on an unknown command', async () => {

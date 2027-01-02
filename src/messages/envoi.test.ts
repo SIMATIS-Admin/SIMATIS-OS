@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupTestApp, type TestApp } from '../../test/database.js';
 import { messageFictif } from '../../test/message-fictif.js';
 import { EnvoiRefuse, type MailBrut } from '../connecteurs/envoi-refuse.js';
@@ -489,6 +489,47 @@ describe('Envoi des mails', () => {
     await parti;
     await arreter();
     expect(await lire(id)).toMatchObject({ etat: 'envoye' });
+  });
+
+  it('chaque espace envoie depuis sa boîte, même si une autre ne répond pas', async () => {
+    const mandat = await createInstance(t.owner.db, {
+      slug: 'mandat',
+      nom: 'Mandat',
+      type: 'mandat',
+    });
+    const LUI = 'moi@client.example';
+    await t.owner.pool.query(
+      `update instances set config = '{"ecrituresReelles": true}' where id = $1`,
+      [mandat.id],
+    );
+    await creerBoite(t.app.db, mandat, LUI);
+    const chezLui = <T>(fn: Parameters<typeof withInstance<T>>[2]) =>
+      withInstance(t.app.db, mandat.id, fn);
+    await chezLui((tx) => configureConnexion(tx, { kind: 'messagerie', fournisseur: 'essai' }));
+    const sienne = (await chezLui((tx) => creerRedaction(tx, { mode: 'nouveau' })))!;
+    await chezLui((tx) =>
+      modifierRedaction(tx, sienne.id, { a: [paul], objet: 'Chez lui', corps: '<p>Bonjour</p>' }),
+    );
+    await chezLui((tx) => demanderEnvoi(tx, sienne.id, {}, DEBUT));
+    await demander(await preparer());
+    let finir = () => {};
+    const muet = new Promise<void>((ok) => (finir = ok));
+    repondre = async (m) => {
+      if (m.de === MOI) await muet;
+      return {};
+    };
+    const passage = tourner(plus(1));
+    try {
+      await vi.waitFor(async () =>
+        expect(await chezLui((tx) => lireRedaction(tx, sienne.id))).toMatchObject({
+          etat: 'envoye',
+        }),
+      );
+    } finally {
+      finir();
+    }
+    expect(await passage).toBe(2);
+    expect(partis.map((m) => m.de).sort()).toEqual([LUI, MOI]);
   });
 
   it('n’écrit ni objet ni adresse au journal', async () => {

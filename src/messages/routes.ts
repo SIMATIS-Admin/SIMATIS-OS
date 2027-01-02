@@ -9,8 +9,11 @@ import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { getInstanceBySlug } from '../instances/service.js';
+import { logEvent } from '../journal/service.js';
+import { canWriteReal } from '../propositions/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
 import { commencerBascule } from './bascule.js';
+import { aUneBoite } from './boite.js';
 import { choisirContact } from './fiche.js';
 import { sourceGmail } from './gmail.js';
 import { sourceInfomaniak } from './infomaniak/source.js';
@@ -30,6 +33,7 @@ import {
   boiteDe,
   creerBoite,
   effacerBoite,
+  EspaceSansBoite,
   passer,
   PasEncorePartis,
 } from './passage.js';
@@ -59,10 +63,13 @@ export type EtatBascule =
   | ({ etat: 'finie' } & BilanBascule);
 
 export type EtatBoite =
-  // Pas l'espace de Marc, ou aucune boîte branchée.
+  // Une démonstration, ou aucune boîte branchée.
   | { etat: 'indisponible'; raison: 'espace' | 'connexion' }
+  // Une boîte est branchée, mais son fournisseur refuse l'accès.
+  | { etat: 'indisponible'; raison: 'refus'; detail: string }
   // null : le fournisseur ne répond pas pour dire l'adresse.
-  | { etat: 'a_copier'; adresse: string | null }
+  // `accord` : la boîte est celle d'un client, qui doit être d'accord.
+  | { etat: 'a_copier'; adresse: string | null; accord: boolean }
   | {
       etat: 'copie' | 'a_jour';
       adresse: string;
@@ -78,8 +85,13 @@ export type EtatBoite =
       erreur: string | null;
       aReconnecter: boolean;
       classement: Classement;
+      // Un mail écrit ici peut vraiment partir.
+      envoisReels: boolean;
       bascule: EtatBascule;
     };
+
+const SANS_ACCORD = 'Confirmez d’abord l’accord de ce client.';
+const avecAccord = (instance: Instance) => instance.type === 'mandat';
 
 async function messagerieBranchee(tx: Tx): Promise<SourceMail['fournisseur'] | null> {
   const [c] = await tx
@@ -145,7 +157,7 @@ async function arriveAilleurs(deps: MessagesDeps, adresse: string): Promise<bool
 }
 
 export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise<EtatBoite> {
-  if (instance.type !== 'propre') return { etat: 'indisponible', raison: 'espace' };
+  if (!aUneBoite(instance)) return { etat: 'indisponible', raison: 'espace' };
   const copie = await withInstance(deps.db, instance.id, async (tx) => {
     const boite = await boiteDe(tx);
     if (!boite) return null;
@@ -183,17 +195,20 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
       erreur: change ? null : boite.erreur,
       aReconnecter: !change && (boite.aReconnecter || !branchee),
       classement,
+      envoisReels: canWriteReal(instance, deps.realWrites),
       bascule,
     };
   }
+  const accord = avecAccord(instance);
   try {
     const { adresse } = await (await deps.ouvrir(instance)).profil();
-    return { etat: 'a_copier', adresse };
+    return { etat: 'a_copier', adresse, accord };
   } catch (erreur) {
     if (!(erreur instanceof SourceIndisponible)) throw erreur;
-    return erreur.aReconnecter
-      ? { etat: 'indisponible', raison: 'connexion' }
-      : { etat: 'a_copier', adresse: null };
+    if (!erreur.aReconnecter) return { etat: 'a_copier', adresse: null, accord };
+    return (await withInstance(deps.db, instance.id, messagerieBranchee))
+      ? { etat: 'indisponible', raison: 'refus', detail: erreur.message }
+      : { etat: 'indisponible', raison: 'connexion' };
   }
 }
 
@@ -260,7 +275,11 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
       return rendu ?? reply.code(404).send({ error: 'Ce mail n’est plus dans votre boîte.' });
     });
   const refus = (reply: FastifyReply, erreur: unknown) => {
-    if (erreur instanceof AutreBoite || erreur instanceof PasEncorePartis)
+    if (
+      erreur instanceof AutreBoite ||
+      erreur instanceof EspaceSansBoite ||
+      erreur instanceof PasEncorePartis
+    )
       return reply.code(409).send({ error: erreur.message });
     if (!(erreur instanceof SourceIndisponible)) throw erreur;
     return reply.code(erreur.aReconnecter ? 409 : 502).send({ error: erreur.message });
@@ -390,13 +409,22 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
 
   app.post<Slug>(
     '/api/i/:slug/mails/boite',
-    surInstance(async (instance, reply) => {
-      if (instance.type !== 'propre')
-        return reply.code(409).send({ error: 'Les mails ne se copient que dans Mon activité.' });
+    surInstance(async (instance, reply, request) => {
+      const demande = z.object({ accord: z.boolean().optional() }).safeParse(request.body ?? {});
+      if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
+      if (avecAccord(instance) && !demande.data.accord)
+        return reply.code(409).send({ error: SANS_ACCORD });
       try {
         const source = await ouvrir(instance);
         const { adresse } = await source.profil();
-        await creerBoite(db, instance, adresse, source.fournisseur);
+        const neuve = await creerBoite(db, instance, adresse, source.fournisseur);
+        if (neuve && avecAccord(instance))
+          await withInstance(db, instance.id, (tx) =>
+            logEvent(tx, {
+              acteur: 'pilote',
+              action: 'Copie de la boîte mail commencée, accord du client confirmé',
+            }),
+          );
         lancer(instance, source);
       } catch (erreur) {
         return refus(reply, erreur);

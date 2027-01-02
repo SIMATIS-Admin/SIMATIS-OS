@@ -8,7 +8,7 @@ import { rejoindreMails, rendreALInbox } from '../inbox/dans-mails.js';
 import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { suivreArrivees } from './arrivees.js';
-import { boiteDe } from './boite.js';
+import { aUneBoite, boiteDe } from './boite.js';
 import { poserReponses } from './claude.js';
 import {
   rangerEtats,
@@ -48,16 +48,24 @@ export class PasEncorePartis extends Error {}
 const deLaBoite = (id: string) =>
   and(eq(mailBoites.instanceId, currentInstance), eq(mailBoites.id, id));
 
+// Rend vrai si la copie commence, faux si elle existait déjà.
 export async function creerBoite(
   db: Database,
   instance: Instance,
   adresse: string,
   fournisseur: Boite['fournisseur'] = 'gmail',
-): Promise<void> {
-  if (instance.type !== 'propre')
-    throw new EspaceSansBoite('Les mails ne se copient que dans Mon activité.');
+): Promise<boolean> {
+  if (!aUneBoite(instance))
+    throw new EspaceSansBoite('Une démonstration n’a pas de vraie boîte mail.');
   const voulue = adresse.toLowerCase();
-  await withInstance(db, instance.id, async (tx) => {
+  // Copiée deux fois, chacun de ses mails paraîtrait en double dans Mon activité.
+  for (const autre of await listInstances(db)) {
+    if (autre.id === instance.id) continue;
+    const copie = await withInstance(db, autre.id, boiteDe);
+    if (copie?.adresse === voulue)
+      throw new AutreBoite(`Cette boîte est déjà copiée dans l’espace ${autre.nom}.`);
+  }
+  return withInstance(db, instance.id, async (tx) => {
     const [neuve] = await tx
       .insert(mailBoites)
       .values({ instanceId: instance.id, adresse: voulue, fournisseur })
@@ -69,6 +77,7 @@ export async function creerBoite(
       throw new AutreBoite(
         `L’OS copie déjà la boîte ${boite.adresse}. Effacez cette copie avant d’en commencer une autre.`,
       );
+    return neuve !== undefined;
   });
 }
 
@@ -325,9 +334,9 @@ async function unPassage(
   });
   // La copie est faite : une panne de l'Inbox ou de la prospection se journalise sans la retarder.
   let ennui: string | null = null;
-  for (const suite of [rejoindreMails, suivreArrivees])
+  for (const suite of [(tx: Tx) => rejoindreMails(tx), (tx: Tx) => suivreArrivees(tx, instance)])
     try {
-      await ecrire<unknown>((tx) => suite(tx));
+      await ecrire<unknown>(suite);
     } catch (erreur) {
       if (erreur instanceof CopieEffacee) throw erreur;
       ennui = technique(erreur);
@@ -405,24 +414,24 @@ export async function passer(
 }
 
 // `ouvrir` rend une source neuve à chaque passage : les accès de Google changent quand Marc se
-// reconnecte.
+// reconnecte. Les boîtes avancent ensemble : une qui tarde à répondre ne retient pas les autres.
 export async function tournerCopies(
   db: Database,
   ouvrir: (instance: Instance) => Promise<SourceMail>,
   onError: (probleme: string, slug: string) => void,
   maintenant = new Date(),
 ): Promise<void> {
-  for (const instance of await listInstances(db)) {
-    if (instance.type !== 'propre') continue;
-    if (!(await withInstance(db, instance.id, boiteDe))) continue;
+  const copier = async (instance: Instance) => {
     try {
+      if (!(await withInstance(db, instance.id, boiteDe))) return;
       const probleme = await passer(db, instance, await ouvrir(instance), maintenant);
       if (probleme) onError(probleme, instance.slug);
     } catch (erreur) {
       // Boîte débranchée : l'écran le dit déjà, inutile de le répéter chaque minute au journal.
       if (!(erreur instanceof SourceIndisponible)) onError(technique(erreur), instance.slug);
     }
-  }
+  };
+  await Promise.all((await listInstances(db)).filter(aUneBoite).map(copier));
 }
 
 export function startCopieMails(

@@ -84,6 +84,22 @@ describe('Un mail copié met à jour l’Inbox et la prospection au même passag
     const entrees = () =>
       dans((tx) => tx.select({ titre: sujets.titre, cle: sujets.sourceId }).from(sujets));
 
+    it('reste réservé à Mon activité', async () => {
+      const mandat = await createInstance(t.owner.db, {
+        slug: 'mandat',
+        nom: 'Mandat',
+        type: 'mandat',
+      });
+      await creerBoite(t.app.db, mandat, 'moi@client.example');
+      source.adresse = 'moi@client.example';
+      source.recevoir(notification('l9', 'Zoé'));
+      expect(await passer(t.app.db, mandat, source, new Date())).toBeNull();
+      expect((await t.owner.pool.query('select cle from mail_messages')).rows).toEqual([
+        { cle: 'l9' },
+      ]);
+      expect((await t.owner.pool.query('select 1 from sujets')).rows).toEqual([]);
+    });
+
     it('le message a son entrée tout de suite, une seule fois', async () => {
       source.recevoir(notification('l1', 'Inès'));
       await passe();

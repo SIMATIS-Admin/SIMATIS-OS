@@ -34,8 +34,10 @@ type Props = {
   onglet: OngletMessages;
   // Entrées de l'Inbox qui attendent une décision.
   aDecider: number;
-  // Espace où se lisent les mails (Mon activité) : un mandat n'a pas de boîte à lui.
+  // Mon activité.
   espaceMails?: string;
+  // Cet espace peut avoir une boîte à lui ; une démonstration, non.
+  mailsIci: boolean;
   // Les mandats en cours : chacun est aussi un client de Mon activité.
   mandats?: Mandat[];
   // Dossier ou libellé, recherche et conversation que dit l'adresse.
@@ -50,12 +52,13 @@ export function Messages({
   onglet,
   aDecider,
   espaceMails,
+  mailsIci,
   mandats = [],
   mails,
   inbox,
 }: Props) {
   const libelles = useLibelles();
-  const boite = useBoite(slug, slug === espaceMails);
+  const boite = useBoite(slug, mailsIci);
   const nonLus = boite.colonne?.nonLus ?? 0;
   const boutons = useRef<Partial<Record<OngletMessages, HTMLButtonElement | null>>>({});
   useEffect(() => retenirOnglet(onglet), [onglet]);
@@ -87,8 +90,7 @@ export function Messages({
   const [releve, setReleve] = useState(0);
   const relever = useCallback(() => setReleve((n) => n + 1), []);
 
-  const copiee =
-    onglet === 'mails' && slug === espaceMails && estCopiee(boite.etat) ? boite.etat : null;
+  const copiee = onglet === 'mails' && mailsIci && estCopiee(boite.etat) ? boite.etat : null;
 
   const onglets: { id: OngletMessages; nom: string; icone: string; nombre: number; dit: string }[] =
     [
@@ -179,7 +181,7 @@ export function Messages({
               }
             />
           </CouleurClient>
-        ) : slug === espaceMails ? (
+        ) : mailsIci ? (
           <Mails
             slug={slug}
             boite={boite}
@@ -196,7 +198,7 @@ export function Messages({
         ) : (
           <div className="messages-vide">
             <h2>Vos mails sont dans Mon activité</h2>
-            <p>Un mandat n’a pas de boîte à lui : tous vos mails se lisent au même endroit.</p>
+            <p>Cet espace est une démonstration : il n’a pas de vraie boîte.</p>
             {espaceMails && (
               <a className="btn" href={adresseOnglet(espaceMails, 'mails')}>
                 Ouvrir vos mails

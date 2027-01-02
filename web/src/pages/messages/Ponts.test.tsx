@@ -28,6 +28,7 @@ function Ecran() {
       onglet={conversation || /onglet\/mails/.test(adresse) ? 'mails' : 'inbox'}
       aDecider={0}
       espaceMails="simatis"
+      mailsIci
       mandats={[mandat]}
       mails={{ vue: lireVue(params.get('vue')), q: params.get('q') ?? '', conversation }}
       inbox={{ vue: lireVueInbox(params.get('vue')), entree: ouverte }}

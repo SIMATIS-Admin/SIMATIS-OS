@@ -290,6 +290,7 @@ export function App() {
             onglet={ongletMessages}
             aDecider={compteurs.messages ?? 0}
             espaceMails={instances.find((i) => i.type === 'propre')?.slug}
+            mailsIci={current.type !== 'prospect'}
             mandats={instances
               .filter((i) => i.type === 'mandat')
               .map((i) => ({ slug: i.slug, nom: i.nom }))}
@@ -557,7 +558,7 @@ export function App() {
                 <Barre
                   key={current.slug}
                   slug={current.slug}
-                  mails={current.type === 'propre'}
+                  mails={current.type !== 'prospect'}
                   enMessages={view === 'messages'}
                 />
               ) : (

@@ -51,6 +51,7 @@ const ecran = (p: Props = {}) => (
     encore={false}
     libelles={[]}
     moi="moi@exemple.example"
+    envoisReels
     tour={0}
     retour="#/demo/messages/onglet/mails?vue=suivis"
     envois={envoisMail()}

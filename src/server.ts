@@ -173,11 +173,13 @@ try {
     onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail filing pass failed'),
   });
   if (config.mailsDir) {
-    stopOriginaux = startOriginaux(db, {
+    const arreter = startOriginaux(db, {
       dossier: config.mailsDir,
       ouvrir,
       onError: (probleme, slug) => app.log.warn({ probleme, slug }, 'mail originals pass failed'),
     });
+    // Un original coupé en route se reprend au passage suivant : l'arrêt ne l'attend pas.
+    stopOriginaux = () => void arreter();
   }
   if (config.relaisUrl) {
     stopRelevePartenaires = startRelevePartenaires(db, {

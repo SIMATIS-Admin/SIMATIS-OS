@@ -49,6 +49,7 @@ type Props = {
   libelles: LibelleMail[];
   // Adresse de la boîte.
   moi: string;
+  envoisReels: boolean;
   tour: number;
   retour: string;
   envois: Envois;
@@ -75,6 +76,7 @@ export function Lecture({
   encore,
   libelles,
   moi,
+  envoisReels,
   tour,
   retour,
   envois,
@@ -511,6 +513,7 @@ export function Lecture({
                 depart={ouverte.r}
                 forme="reponse"
                 moi={moi}
+                envoisReels={envoisReels}
                 signatures={envois.signatures}
                 plusieurs={plusieurs}
                 auto={ouverte.auto}

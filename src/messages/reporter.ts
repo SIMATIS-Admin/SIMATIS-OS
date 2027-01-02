@@ -4,7 +4,9 @@ import type { Instance } from '../instances/schema.js';
 import { listInstances } from '../instances/service.js';
 import { canWriteReal } from '../propositions/service.js';
 import { technique } from '../db/technique.js';
-import { boiteDe, entreDeuxPassages } from './passage.js';
+import { aUneBoite, boiteDe } from './boite.js';
+import { parEspace } from './espaces.js';
+import { entreDeuxPassages } from './passage.js';
 import { libellesAReporter, mailsAReporter } from './infomaniak/pousser.js';
 import { mailLibelles, mailMessages, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
@@ -46,9 +48,14 @@ export async function classementDe(
 }
 
 type Essais = Map<string, { echecs: number; reprise: number }>;
-// Par boîte, quand le fournisseur ne répond pas ; par mail, quand il en refuse un.
+// Par boîte, quand le fournisseur ne répond pas ; par boîte puis par mail, quand il en refuse un.
 const pannes: Essais = new Map();
-const refus: Essais = new Map();
+const refusParBoite = new Map<string, Essais>();
+function refusDe(boiteId: string): Essais {
+  const connus = refusParBoite.get(boiteId) ?? new Map<string, never>();
+  refusParBoite.set(boiteId, connus);
+  return connus;
+}
 
 function espacer(essais: Essais, cle: string, maintenant: Date): void {
   const echecs = essais.get(cle)?.echecs ?? 0;
@@ -56,62 +63,66 @@ function espacer(essais: Essais, cle: string, maintenant: Date): void {
   essais.set(cle, { echecs: echecs + 1, reprise: maintenant.getTime() + attente * MINUTE });
 }
 
-// Reporte chez le fournisseur ce que le pilote a classé dans l'OS. Sous double verrou : fermé, rien
-// n'est écrit et les rangements attendent.
+// Reporte chez le fournisseur ce que le pilote a classé dans un espace. Sous double verrou : fermé,
+// rien n'est écrit et les rangements attendent.
+async function reporter(
+  db: Database,
+  instance: Instance,
+  deps: ReportDeps,
+  onError: (probleme: string, slug: string) => void,
+  maintenant: Date,
+): Promise<void> {
+  if (!canWriteReal(instance, deps.realWrites)) return;
+  const avant = new Date(maintenant.getTime() - DELAI);
+  const aFaire = await withInstance(db, instance.id, async (tx) => {
+    const boite = await boiteDe(tx);
+    if (!boite || boite.fournisseur === 'gmail') return null;
+    const sauf = [...refusDe(boite.id)].flatMap(([id, r]) =>
+      r.reprise > maintenant.getTime() ? [id] : [],
+    );
+    const n =
+      (await aReporter(tx, boite, avant, sauf)) +
+      (await tx.$count(mailLibelles, libellesAReporter(boite, avant)));
+    return n > 0 ? { boite, sauf } : null;
+  });
+  if (!aFaire) return;
+  const { boite, sauf } = aFaire;
+  const panne = pannes.get(boite.id);
+  if (panne && panne.reprise > maintenant.getTime()) return;
+  try {
+    await entreDeuxPassages(boite.id, async () => {
+      const source = await deps.ouvrir(instance);
+      if (source.fournisseur !== boite.fournisseur) return;
+      const refuses = (await source.pousser?.(avant, sauf)) ?? [];
+      pannes.delete(boite.id);
+      const refus = refusDe(boite.id);
+      // Les autres essais arrivés à terme ont abouti, ou n'ont plus lieu d'être.
+      for (const id of refus.keys())
+        if (!sauf.includes(id) && !refuses.includes(id)) refus.delete(id);
+      for (const id of refuses) espacer(refus, id, maintenant);
+    });
+  } catch (erreur) {
+    espacer(pannes, boite.id, maintenant);
+    if (!(erreur instanceof SourceIndisponible)) onError(technique(erreur), instance.slug);
+  }
+}
+
 export async function tournerReports(
   db: Database,
   deps: ReportDeps,
   onError: (probleme: string, slug: string) => void,
   maintenant = new Date(),
 ): Promise<void> {
-  const avant = new Date(maintenant.getTime() - DELAI);
-  const sauf = [...refus].flatMap(([id, r]) => (r.reprise > maintenant.getTime() ? [id] : []));
-  for (const instance of await listInstances(db)) {
-    if (instance.type !== 'propre' || !canWriteReal(instance, deps.realWrites)) continue;
-    const boite = await withInstance(db, instance.id, async (tx) => {
-      const b = await boiteDe(tx);
-      if (!b || b.fournisseur === 'gmail') return null;
-      const aFaire =
-        (await aReporter(tx, b, avant, sauf)) +
-        (await tx.$count(mailLibelles, libellesAReporter(b, avant)));
-      return aFaire > 0 ? b : null;
-    });
-    if (!boite) continue;
-    const panne = pannes.get(boite.id);
-    if (panne && panne.reprise > maintenant.getTime()) continue;
-    try {
-      await entreDeuxPassages(boite.id, async () => {
-        const source = await deps.ouvrir(instance);
-        if (source.fournisseur !== boite.fournisseur) return;
-        const refuses = (await source.pousser?.(avant, sauf)) ?? [];
-        pannes.delete(boite.id);
-        // Les autres essais arrivés à terme ont abouti, ou n'ont plus lieu d'être.
-        for (const id of refus.keys())
-          if (!sauf.includes(id) && !refuses.includes(id)) refus.delete(id);
-        for (const id of refuses) espacer(refus, id, maintenant);
-      });
-    } catch (erreur) {
-      espacer(pannes, boite.id, maintenant);
-      if (!(erreur instanceof SourceIndisponible)) onError(technique(erreur), instance.slug);
-    }
-  }
+  const espaces = (await listInstances(db)).filter(aUneBoite);
+  await Promise.all(espaces.map((i) => reporter(db, i, deps, onError, maintenant)));
 }
 
-export function startReports(
+// L'arrêt laisse finir un déplacement commencé : coupé, il laisserait le mail en double.
+export const startReports = (
   db: Database,
   o: ReportDeps & { everyMs?: number; onError: (probleme: string, slug: string) => void },
-): () => Promise<void> {
-  let enCours: Promise<void> | null = null;
-  const timer = setInterval(() => {
-    enCours ??= tournerReports(db, o, o.onError)
-      .catch((e: unknown) => o.onError(technique(e), ''))
-      .finally(() => {
-        enCours = null;
-      });
-  }, o.everyMs ?? 5_000);
-  // Un déplacement commencé se termine : coupé, il laisserait le mail en double.
-  return async () => {
-    clearInterval(timer);
-    await enCours;
-  };
-}
+): (() => Promise<void>) =>
+  parEspace(db, (instance) => reporter(db, instance, o, o.onError, new Date()), {
+    everyMs: o.everyMs ?? 5_000,
+    onError: (e, slug) => o.onError(technique(e), slug),
+  });

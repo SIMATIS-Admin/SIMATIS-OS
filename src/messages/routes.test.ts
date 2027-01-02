@@ -20,6 +20,7 @@ describe('Routes de la copie des mails', () => {
   let app: ReturnType<typeof buildApp>;
   let secretsDir: string;
   let siege: Instance;
+  let mandat: Instance;
   let journal: string[];
   let google: (chemin: string) => Response | object | undefined;
   let methodes: string[];
@@ -50,25 +51,32 @@ describe('Routes de la copie des mails', () => {
       };
     return undefined;
   };
-  const appeler = (method: 'GET' | 'POST' | 'DELETE', suite: string, slug = 'siege') =>
-    app.inject({ method, url: `/api/i/${slug}/mails/${suite}` });
+  const appeler = (
+    method: 'GET' | 'POST' | 'DELETE',
+    suite: string,
+    slug = 'siege',
+    payload?: object,
+  ) =>
+    app.inject({ method, url: `/api/i/${slug}/mails/${suite}`, ...(payload ? { payload } : {}) });
   const etat = async (slug = 'siege') => (await appeler('GET', 'etat', slug)).json<EtatBoite>();
-  const brancher = async (fournisseur = 'gmail', statut = 'ok') =>
+  const brancher = async (fournisseur = 'gmail', statut = 'ok', instance = siege) =>
     t.owner.pool.query(
       `insert into connexions (instance_id, kind, fournisseur, etat) values ($1, 'messagerie', $2, $3)
        on conflict (instance_id, kind) do update set fournisseur = $2, etat = $3`,
-      [siege.id, fournisseur, statut],
+      [instance.id, fournisseur, statut],
     );
 
   beforeAll(async () => {
     t = await setupTestApp();
     siege = await createInstance(t.owner.db, { slug: 'siege', nom: 'Siège', type: 'propre' });
-    await createInstance(t.owner.db, { slug: 'mandat', nom: 'Mandat', type: 'mandat' });
+    mandat = await createInstance(t.owner.db, { slug: 'mandat', nom: 'Mandat', type: 'mandat' });
+    await createInstance(t.owner.db, { slug: 'demo', nom: 'Démo', type: 'prospect' });
     secretsDir = await mkdtemp(path.join(tmpdir(), 'simatis-copie-mails-'));
-    await writeFile(
-      googleTokenPath(secretsDir, 'siege'),
-      JSON.stringify({ refresh_token: 'fictif' }),
-    );
+    for (const slug of ['siege', 'mandat'])
+      await writeFile(
+        googleTokenPath(secretsDir, slug),
+        JSON.stringify({ refresh_token: 'fictif' }),
+      );
     await writeFile(path.join(secretsDir, 'google-client.json'), JSON.stringify({ secret: 's' }));
     app = buildApp({
       pool: t.app.pool,
@@ -104,9 +112,10 @@ describe('Routes de la copie des mails', () => {
 
   it('dit pourquoi la copie n’est pas possible', async () => {
     expect(await etat()).toEqual({ etat: 'indisponible', raison: 'connexion' });
-    expect(await etat('mandat')).toEqual({ etat: 'indisponible', raison: 'espace' });
+    expect(await etat('mandat')).toEqual({ etat: 'indisponible', raison: 'connexion' });
+    expect(await etat('demo')).toEqual({ etat: 'indisponible', raison: 'espace' });
     expect((await appeler('POST', 'boite')).statusCode).toBe(409);
-    expect((await appeler('POST', 'boite', 'mandat')).statusCode).toBe(409);
+    expect((await appeler('POST', 'boite', 'demo', { accord: true })).statusCode).toBe(409);
     await brancher('imap');
     expect(await etat()).toEqual({ etat: 'indisponible', raison: 'connexion' });
     expect((await appeler('GET', 'etat', 'inconnu')).statusCode).toBe(404);
@@ -114,7 +123,7 @@ describe('Routes de la copie des mails', () => {
 
   it('propose de copier la boîte branchée, puis la copie', async () => {
     await brancher();
-    expect(await etat()).toEqual({ etat: 'a_copier', adresse: MOI });
+    expect(await etat()).toEqual({ etat: 'a_copier', adresse: MOI, accord: false });
     const r = await appeler('POST', 'boite');
     expect(r.statusCode).toBe(201);
     expect(r.json<EtatBoite>()).toMatchObject({ adresse: MOI });
@@ -131,6 +140,48 @@ describe('Routes de la copie des mails', () => {
     );
     // Lecture seule : aucun appel n'écrit chez Google.
     expect(new Set(methodes)).toEqual(new Set(['GET']));
+  });
+
+  it('distingue un accès refusé d’une boîte absente', async () => {
+    await brancher();
+    await rm(googleTokenPath(secretsDir, 'siege'));
+    try {
+      expect(await etat()).toEqual({
+        etat: 'indisponible',
+        raison: 'refus',
+        detail: 'Google demande de reconnecter votre boîte dans Paramètres > Connexions.',
+      });
+    } finally {
+      await writeFile(
+        googleTokenPath(secretsDir, 'siege'),
+        JSON.stringify({ refresh_token: 'fictif' }),
+      );
+    }
+  });
+
+  it('ne copie la boîte d’un client qu’avec son accord, et le note', async () => {
+    await brancher('gmail', 'ok', mandat);
+    expect(await etat('mandat')).toEqual({ etat: 'a_copier', adresse: MOI, accord: true });
+    for (const corps of [undefined, {}, { accord: false }]) {
+      const r = await appeler('POST', 'boite', 'mandat', corps);
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toEqual({ error: 'Confirmez d’abord l’accord de ce client.' });
+    }
+    expect((await t.owner.pool.query('select 1 from mail_boites')).rows).toEqual([]);
+    expect((await appeler('POST', 'boite', 'mandat', { accord: true })).statusCode).toBe(201);
+    await attendre(async () =>
+      expect(await etat('mandat')).toMatchObject({ etat: 'a_jour', copies: 2, envoisReels: false }),
+    );
+    const { rows } = await t.owner.pool.query<{ action: string }>(
+      'select action from journal where instance_id = $1',
+      [mandat.id],
+    );
+    expect(rows.map((r) => r.action)).toContain(
+      'Copie de la boîte mail commencée, accord du client confirmé',
+    );
+    // L'autre espace n'en voit rien.
+    const page = await app.inject({ method: 'GET', url: '/api/i/siege/mails' });
+    expect(page.json()).toEqual({ revenues: [], aRepondre: [], lignes: [], suite: null });
   });
 
   it('refuse de mêler une seconde boîte à la première', async () => {
@@ -166,7 +217,7 @@ describe('Routes de la copie des mails', () => {
   it('propose encore de copier quand Google ne répond pas', async () => {
     await brancher();
     google = () => new Response('{}', { status: 503 });
-    expect(await etat()).toEqual({ etat: 'a_copier', adresse: null });
+    expect(await etat()).toEqual({ etat: 'a_copier', adresse: null, accord: false });
     const r = await appeler('POST', 'boite');
     expect(r.statusCode).toBe(502);
     expect(r.json()).toEqual({ error: 'Gmail ne répond pas.' });
@@ -212,7 +263,7 @@ describe('Routes de la copie des mails', () => {
     expect((await t.owner.pool.query('select fournisseur, etat from connexions')).rows).toEqual([
       { fournisseur: 'gmail', etat: 'ok' },
     ]);
-    expect(await etat()).toEqual({ etat: 'a_copier', adresse: MOI });
+    expect(await etat()).toEqual({ etat: 'a_copier', adresse: MOI, accord: false });
   });
 
   it('ne laisse rien d’un mail dans les réponses d’erreur ni dans le journal', async () => {

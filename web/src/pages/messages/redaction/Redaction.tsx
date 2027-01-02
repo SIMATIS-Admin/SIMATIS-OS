@@ -28,6 +28,8 @@ type Props = {
   // Adresse d'envoi.
   moi: string;
   signatures: SignatureProspection[];
+  // Faux quand les écritures réelles de cet espace sont coupées.
+  envoisReels?: boolean;
   // D'autres personnes ont reçu le mail : on peut leur répondre aussi.
   plusieurs?: boolean;
   // Mise au point du clavier à l'ouverture.
@@ -59,6 +61,7 @@ function Ecriture({
   forme,
   moi,
   signatures,
+  envoisReels = true,
   plusieurs = false,
   auto = true,
   occupe = false,
@@ -300,6 +303,13 @@ function Ecriture({
       </div>
 
       <div className="mails-bas">
+        {!envoisReels && (
+          <p className="mails-coupes">
+            <Icon name="info" />
+            Les envois réels sont coupés pour cet espace&nbsp;: ce mail ne partira pas, il restera
+            en brouillon.
+          </p>
+        )}
         {(refus || doutes.length > 0 || r.erreur || arrete) && (
           <div role="alert" className="mails-refus">
             <Icon name="alerte" />

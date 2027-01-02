@@ -104,6 +104,18 @@ describe('Répondre', () => {
     expect(envoyer.mock.calls[0]?.slice(1)).toEqual([`r${n}`, {}, VU]);
   });
 
+  it('dit avant l’envoi que les envois réels sont coupés', () => {
+    const { unmount } = ouvrir();
+    expect(screen.queryByText(/envois réels/)).toBeNull();
+    unmount();
+    ouvrir({}, { envoisReels: false });
+    expect(
+      screen.getByText(
+        'Les envois réels sont coupés pour cet espace : ce mail ne partira pas, il restera en brouillon.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('n’envoie rien tant que le texte n’est pas gardé', async () => {
     modifier.mockRejectedValue(new Error('coupé'));
     ouvrir();
