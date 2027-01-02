@@ -63,6 +63,17 @@
 .mails-source .etroit {
   display: none;
 }
+.mails-fraicheur ul {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+.mails-source-boite {
+  display: block;
+}
+.mails-source-boite + .mails-source-boite {
+  margin-top: 8px;
+}
 .mails-date svg {
   width: 15px;
   height: 15px;
@@ -527,6 +538,14 @@
   margin: 0 4px;
   border-radius: 3px;
 }
+.mails-pastille.ronde {
+  border-radius: 50%;
+}
+.mails-boites {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-2);
+}
 .mails-autres {
   position: sticky;
   bottom: 0;
@@ -688,6 +707,34 @@
   flex: 1;
   min-width: 0;
   padding-left: 4px;
+}
+/* À qui est la boîte : un trait, et le nom écrit à côté. */
+.mails-ligne.de-boite {
+  box-shadow: inset 4px 0 0 var(--boite);
+}
+.mails-de-boite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 170px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  vertical-align: bottom;
+}
+.mails-de-boite::before {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--boite);
+  content: '';
+}
+.mails-de-boite > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mails-conv > .inbox-rapides {
   top: 4px;
@@ -1463,6 +1510,8 @@
     translate: 0;
     visibility: visible;
     box-shadow: 0 24px 80px #102d4f33;
+    /* Visible dès l'ouverture : le clavier y entre aussitôt. */
+    transition: translate 0.18s;
   }
   .mails-voile {
     position: absolute;
@@ -1651,6 +1700,40 @@
   z-index: 2;
   bottom: 0;
   background: var(--white);
+}
+.mails-redaction.reponse.de-boite {
+  border-color: var(--boite);
+}
+.mails-pour {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+  margin: 0;
+  padding: 9px 16px;
+  background: color-mix(in srgb, var(--boite) 11%, #fff);
+  color: var(--ink-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.mails-pour .mails-de-boite {
+  max-width: 100%;
+  color: var(--ink);
+  font-size: 14px;
+}
+.mails-pour select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--boite) 60%, #fff);
+  border-left: 4px solid var(--boite);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
 }
 .mails-redaction[inert] {
   opacity: 0.55;
@@ -2054,10 +2137,17 @@
 }
 .mails-envoyer {
   display: flex;
+  min-width: 0;
   margin-right: 8px;
 }
 .main .mails-envoyer > .btn {
+  min-width: 0;
   border-radius: 10px 0 0 10px;
+}
+.mails-envoyer > .btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .main .mails-envoyer .mails-menu-boite > .btn {
   height: 100%;
@@ -2221,6 +2311,10 @@
   }
 }
 @media (max-width: 767px) {
+  .mails-pour select {
+    min-height: 44px;
+    font-size: 16px;
+  }
   /* Le clavier du téléphone prend la moitié de l'écran : le mail a tout le reste. */
   .mails-fenetre,
   .mails-fenetre.grande {

@@ -11,9 +11,23 @@ function dateDeCopie(etat: BoiteCopiee): string {
   if (etat.etat === 'copie' || !etat.releveLe) return 'Première copie en cours';
   return `À jour ${quandA(etat.releveLe)}`;
 }
+// La plus en retard : ce qui est affiché date au moins d'elle.
+const enRetard = (a: BoiteCopiee, b: BoiteCopiee) =>
+  (a.releveLe ?? '') <= (b.releveLe ?? '') ? a : b;
+const enPanne = (etat: BoiteCopiee) => etat.erreur !== null || etat.aReconnecter;
 
 // À droite des onglets : de quand datent les mails, les relever, arrêter la copie.
-export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) {
+export function Fraicheur({
+  slug,
+  choisie,
+  boite,
+}: {
+  slug: string;
+  // La seule boîte montrée, s'il y en a une.
+  choisie: string | undefined;
+  boite: Boite;
+}) {
+  const montrees = boite.toutes.filter((b) => !choisie || b.slug === choisie);
   const [enCours, setEnCours] = useState(false);
   const [suite, setSuite] = useState<'faite' | 'ratee' | null>(null);
   const [effacer, setEffacer] = useState(false);
@@ -22,14 +36,16 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
     setEnCours(true);
     setSuite(null);
     try {
-      await boite.relever();
+      await boite.relever(choisie);
       setSuite('faite');
     } catch {
       setSuite('ratee');
     }
     setEnCours(false);
   };
-  const panne = etat.erreur !== null || etat.aReconnecter;
+  if (montrees.length === 0) return null;
+  const etat = montrees.map((b) => b.etat).reduce(enRetard);
+  const panne = montrees.some((b) => enPanne(b.etat));
   return (
     <div className="mails-fraicheur">
       {suite === 'ratee' && <p role="alert">Actualisation impossible</p>}
@@ -50,23 +66,17 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
               {dateDeCopie(etat)}
               <br />
             </span>
-            {pluriel(etat.copies, 'mail copié', 'mails copiés')} depuis {etat.adresse}
-            {etat.nonCopies > 0 && (
-              <>
-                <br />
-                {pluriel(etat.nonCopies, 'mail non copié', 'mails non copiés')}. L’OS réessaie seul.
-              </>
-            )}
-            {etat.sansOriginal !== null && etat.sansOriginal > 0 && (
-              <>
-                <br />
-                {pluriel(etat.sansOriginal, 'mail reste', 'mails restent')} à garder en entier,
-                pièces jointes comprises.
-              </>
-            )}
+            {montrees.map((b) => (
+              <Detail key={b.slug} etat={b.etat} nom={montrees.length > 1 ? b.nom : ''} />
+            ))}
           </p>
         }
-        entrees={[{ titre: 'Arrêter et effacer la copie', agir: () => setEffacer(true) }]}
+        // Une copie s'efface depuis son espace, jamais pour plusieurs à la fois.
+        entrees={
+          montrees.length === 1 && montrees[0]!.slug === slug
+            ? [{ titre: 'Arrêter et effacer la copie', agir: () => setEffacer(true) }]
+            : []
+        }
       />
       <button
         type="button"
@@ -84,6 +94,31 @@ export function Fraicheur({ etat, boite }: { etat: BoiteCopiee; boite: Boite }) 
     </div>
   );
 }
+
+const Detail = ({ etat, nom }: { etat: BoiteCopiee; nom: string }) => (
+  <span className="mails-source-boite">
+    {nom && (
+      <>
+        <b>{nom}</b>, {dateDeCopie(etat).toLowerCase()}
+        <br />
+      </>
+    )}
+    {pluriel(etat.copies, 'mail copié', 'mails copiés')} depuis {etat.adresse}
+    {etat.nonCopies > 0 && (
+      <>
+        <br />
+        {pluriel(etat.nonCopies, 'mail non copié', 'mails non copiés')}. L’OS réessaie seul.
+      </>
+    )}
+    {etat.sansOriginal !== null && etat.sansOriginal > 0 && (
+      <>
+        <br />
+        {pluriel(etat.sansOriginal, 'mail reste', 'mails restent')} à garder en entier, pièces
+        jointes comprises.
+      </>
+    )}
+  </span>
+);
 
 function Effacer({
   seulIci,

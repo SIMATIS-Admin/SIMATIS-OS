@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
-import type { Tx } from '../db.js';
+import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
+import { withInstance } from '../db/context.js';
 import { sujets } from '../inbox/schema.js';
+import type { Instance } from '../instances/schema.js';
 import { prospectionSignatures } from '../prospection/schema.js';
 import { citationDe } from './citation.js';
 import { classerSujets, fermerClaude } from './claude.js';
@@ -385,6 +387,58 @@ export async function supprimerRedaction(tx: Tx, id: string): Promise<boolean> {
       .set({ reponsePreparee: null })
       .where(and(eq(sujets.instanceId, currentInstance), inArray(sujets.id, preparees)));
   return faites.length > 0;
+}
+
+// Un nouveau mail change de boîte d'envoi : il repart entier de l'autre espace, avec la signature de
+// celui-ci. L'original s'efface en dernier : au pire il en reste deux, jamais aucun.
+export async function deplacerRedaction(
+  db: Database,
+  { de, vers }: { de: Instance; vers: Instance },
+  id: string,
+  ecran?: Ecran,
+): Promise<RedactionVue | 'fermee' | 'ailleurs' | 'liee' | 'sans_boite' | null> {
+  return withInstance(db, de.id, async (tx) => {
+    const [r] = await tx.select().from(mailRedactions).where(celle(id)).for('update');
+    if (!r) return null;
+    if (!MODIFIABLES.includes(r.etat)) return 'fermee';
+    if (r.mode !== 'nouveau' || r.conversationId || r.sujetId) return 'liee';
+    if (depasse(r, ecran)) return 'ailleurs';
+    const pieces = await tx
+      .select()
+      .from(mailRedactionPieces)
+      .where(
+        and(
+          eq(mailRedactionPieces.instanceId, currentInstance),
+          eq(mailRedactionPieces.redactionId, id),
+        ),
+      );
+    const copie = await withInstance(db, vers.id, async (la) => {
+      const boite = await boiteDe(la);
+      if (!boite) return 'sans_boite';
+      const { mode, a, cc, cci, objet, corps, citation, claudeAt } = r;
+      const [nouvelle] = await la
+        .insert(mailRedactions)
+        .values({
+          ...{ mode, a, cc, cci, objet, corps, citation, claudeAt },
+          instanceId: currentInstance,
+          boiteId: boite.id,
+          signatureId: await signatureParDefaut(la, mode),
+          ecran: ecran?.id ?? null,
+        })
+        .returning();
+      if (pieces.length > 0)
+        await la.insert(mailRedactionPieces).values(
+          pieces.map(({ nom, type, taille, contenu, createdAt }) => ({
+            ...{ nom, type, taille, contenu, createdAt },
+            instanceId: currentInstance,
+            redactionId: nouvelle!.id,
+          })),
+        );
+      return vue(la, nouvelle!);
+    });
+    if (typeof copie !== 'string') await supprimerRedaction(tx, id);
+    return copie;
+  });
 }
 
 export async function ajouterPiece(

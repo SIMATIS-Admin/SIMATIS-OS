@@ -7,6 +7,8 @@ import type { Boite } from './useBoite.js';
 
 type Props = {
   slug: string;
+  // À qui est la boîte, quand ce n'est pas celle de l'espace affiché.
+  nom?: string | undefined;
   etat: BoiteCopiee;
   basculer: Boite['basculer'];
   // Vers les filtres proposés.
@@ -188,18 +190,21 @@ function aGarder({ etat, copies, total, sansOriginal }: BoiteCopiee): string | n
 }
 
 // Au-dessus de la liste : ce que l'OS a à dire de la boîte, le plus important seulement.
-export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
-  const rappel = useUneFois(CLE_CLASSER, 'vu');
+export function Bandeaux({ slug, nom, etat, basculer, onFiltres }: Props) {
+  // Chaque boîte a le sien : ce qui est vrai de l'une ne dit rien de l'autre.
+  const rappel = useUneFois(nom ? `${CLE_CLASSER}.${slug}` : CLE_CLASSER, 'vu');
+  const avecNom = (titre: string) => (nom ? `${nom} : ${titre}` : titre);
   const { bascule } = etat;
   const panne = etat.erreur !== null || etat.aReconnecter;
   const { possible, raison, enAttente } = etat.classement;
-  if (bascule?.etat === 'possible') return <Passer basculer={basculer} aGarder={aGarder(etat)} />;
+  if (bascule?.etat === 'possible' && !nom)
+    return <Passer basculer={basculer} aGarder={aGarder(etat)} />;
   if (bascule?.etat === 'autre_adresse')
     return (
       <Bandeau
         genre="attention"
         icone="alerte"
-        titre="Une autre boîte est branchée"
+        titre={avecNom('Une autre boîte est branchée')}
         action={<Parametres slug={slug} />}
       >
         L’OS garde les mails de {etat.adresse}, et la messagerie branchée est celle de{' '}
@@ -210,7 +215,7 @@ export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
     <>
       {bascule?.etat === 'en_cours' && !panne && (
         <Bandeau
-          titre="L’OS retrouve vos mails chez Infomaniak"
+          titre={avecNom('L’OS retrouve vos mails chez Infomaniak')}
           action={
             <progress
               value={Math.min(bascule.vus, etat.copies)}
@@ -222,16 +227,18 @@ export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
           Vous pouvez continuer à lire. Les nouveaux mails arrivent juste après.
         </Bandeau>
       )}
-      {bascule?.etat === 'finie' && <Passe {...bascule} onFiltres={onFiltres} />}
+      {bascule?.etat === 'finie' && !nom && <Passe {...bascule} onFiltres={onFiltres} />}
       {!possible && !rappel.vu && (
         <Bandeau action={<Compris onClick={rappel.voir} />}>
-          Vous écrivez, répondez et mettez en attente d’ici. Archiver, supprimer et classer arrivent
-          avec Infomaniak : en attendant, cela se fait dans Gmail.
+          {nom
+            ? `${nom} : vous écrivez, répondez et mettez en attente d’ici. Archiver, supprimer et classer se font dans Gmail.`
+            : 'Vous écrivez, répondez et mettez en attente d’ici. Archiver, supprimer et classer arrivent avec Infomaniak : en attendant, cela se fait dans Gmail.'}
         </Bandeau>
       )}
-      {possible && raison && <Bandeau>{raison}</Bandeau>}
+      {possible && raison && <Bandeau>{avecNom(raison)}</Bandeau>}
       {possible && !raison && enAttente > 0 && !panne && (
         <Bandeau>
+          {nom && `${nom} : `}
           {pluriel(enAttente, 'mail classé', 'mails classés')} ici{' '}
           {enAttente > 1 ? 'ne le sont' : 'ne l’est'} pas encore dans votre boîte. L’OS réessaie
           tout seul.
@@ -241,7 +248,9 @@ export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
         <Bandeau
           genre="attention"
           icone="alerte"
-          titre={(etat.erreur ?? 'Aucune boîte n’est branchée sur cet espace').replace(/\.$/, '')}
+          titre={avecNom(
+            (etat.erreur ?? 'Aucune boîte n’est branchée sur cet espace').replace(/\.$/, ''),
+          )}
           action={etat.aReconnecter && <Parametres slug={slug} />}
         >
           {bascule?.etat === 'en_cours' &&
@@ -253,7 +262,7 @@ export function Bandeaux({ slug, etat, basculer, onFiltres }: Props) {
       )}
       {!panne && etat.etat === 'copie' && etat.copies < etat.total && (
         <Bandeau
-          titre={`Première copie de votre boîte : ${nombre(etat.copies)} mail${etat.copies > 1 ? 's' : ''} sur ${nombre(etat.total)}`}
+          titre={`Première copie de ${nom ? `la boîte ${nom}` : 'votre boîte'} : ${nombre(etat.copies)} mail${etat.copies > 1 ? 's' : ''} sur ${nombre(etat.total)}`}
           action={
             <progress value={etat.copies} max={etat.total} aria-label="Avancement de la copie" />
           }

@@ -179,8 +179,8 @@ describe('Routes de la copie des mails', () => {
     expect(rows.map((r) => r.action)).toContain(
       'Copie de la boîte mail commencée, accord du client confirmé',
     );
-    // L'autre espace n'en voit rien.
-    const page = await app.inject({ method: 'GET', url: '/api/i/siege/mails' });
+    // Rien n'entre dans la boîte de l'autre espace.
+    const page = await app.inject({ method: 'GET', url: '/api/i/siege/mails?boite=siege' });
     expect(page.json()).toEqual({ revenues: [], aRepondre: [], lignes: [], suite: null });
   });
 

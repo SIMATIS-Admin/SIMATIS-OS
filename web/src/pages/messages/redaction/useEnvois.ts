@@ -41,14 +41,19 @@ type Annoncee = Fait & { fini?: () => void };
 export type Taille = 'normale' | 'reduite' | 'grande';
 export type Envois = ReturnType<typeof useEnvois>;
 
-// Tout ce qui s'écrit dans l'OS : la fenêtre d'un nouveau mail, ce qui part, ce qui attend.
+const AUCUNE: SignatureProspection[] = [];
+
+// Tout ce qui s'écrit dans l'OS, dans chacune des boîtes affichées : la fenêtre d'un nouveau mail, ce
+// qui part, ce qui attend.
 export function useEnvois(slug: string, boite: Boite, actif: boolean) {
-  const [signatures, setSignatures] = useState<SignatureProspection[]>([]);
+  const [signatures, setSignatures] = useState<Record<string, SignatureProspection[]>>({});
   const [lus, setLus] = useState<RedactionMail[]>([]);
   const [jetes, setJetes] = useState<string[]>([]);
   // Refermés sans rien écrire : cachés aussi, sauf si un autre écran y a écrit.
   const [vides, setVides] = useState<string[]>([]);
   const [fenetre, setFenetre] = useState<RedactionMail | null>(null);
+  // Le mail de la fenêtre qui vient de changer de boîte.
+  const [passee, setPassee] = useState<string | null>(null);
   const [taille, setTaille] = useState<Taille>('normale');
   const [reprise, setReprise] = useState<RedactionMail | null>(null);
   const [partants, setPartants] = useState<RedactionMail[]>([]);
@@ -58,6 +63,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
   // Heure de la dernière chose annoncée ici : la touche Z annule la plus récente, envoi ou geste.
   const le = useRef(0);
   const { actualiser, relever, tour } = boite;
+  const noms = boite.toutes.map((b) => b.slug).join(' ');
 
   const annoncer = useCallback((a: Annoncee | null) => {
     const avant = affichee.current;
@@ -71,19 +77,31 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
 
   useEffect(() => {
     if (!actif) return;
-    fetchSignatures(slug).then(setSignatures, () => undefined);
-  }, [slug, actif]);
+    for (const b of noms.split(' '))
+      fetchSignatures(b).then(
+        (s) => setSignatures((avant) => ({ ...avant, [b]: s })),
+        () => undefined,
+      );
+  }, [noms, actif]);
   useEffect(() => {
     if (!actif) return;
     let actuel = true;
-    fetchRedactions(slug).then(
-      (r) => actuel && setLus(r),
-      () => undefined,
-    );
+    for (const b of noms.split(' '))
+      fetchRedactions(b).then(
+        (siens) =>
+          actuel &&
+          setLus((avant) =>
+            // Les plus récents d'abord, comme chacune les rend.
+            [...siens, ...avant.filter((r) => r.boite !== b)].sort((x, y) =>
+              y.modifieLe.localeCompare(x.modifieLe),
+            ),
+          ),
+        () => undefined,
+      );
     return () => {
       actuel = false;
     };
-  }, [slug, actif, tour]);
+  }, [noms, actif, tour]);
 
   const relireBientot = useCallback(
     () => void window.setTimeout(() => void actualiser(), APRES_DEPART),
@@ -91,6 +109,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
   );
   const reprendre = useCallback(
     (r: RedactionMail) => {
+      setPassee(null);
       setJetes((j) => j.filter((id) => id !== r.id));
       setVides((v) => v.filter((id) => id !== r.id));
       if (!r.conversation) {
@@ -99,7 +118,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
         return setFenetre((f) => (f?.id === r.id && f.etat === r.etat ? f : r));
       }
       setReprise(r);
-      location.hash = adresseMail(slug, r.conversation);
+      location.hash = adresseMail(slug, r.conversation, r.boite);
     },
     [slug],
   );
@@ -107,7 +126,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
     async (r: RedactionMail): Promise<void> => {
       setPartants((p) => p.filter((x) => x.id !== r.id));
       try {
-        reprendre(await annulerEnvoi(slug, r.id));
+        reprendre(await annulerEnvoi(r.boite, r.id));
         annoncer(null);
       } catch (e) {
         annoncer({
@@ -117,7 +136,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
       }
       void actualiser();
     },
-    [slug, reprendre, annoncer, actualiser],
+    [reprendre, annoncer, actualiser],
   );
 
   /* ---------- Ce qui part ---------- */
@@ -141,7 +160,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
         if (a) annoncer(a);
       };
       try {
-        const etat = await fetchRedaction(slug, r.id).then(
+        const etat = await fetchRedaction(r.boite, r.id).then(
           (x) => x,
           (e: unknown) => {
             // Déjà arrivé dans la copie : l'OS n'a plus besoin de sa version.
@@ -151,7 +170,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
         );
         if (etat.etat === 'envoye') {
           fin(etat.erreur ? { texte: '', refus: etat.erreur } : { texte: 'Mail envoyé' });
-          await relever().catch(() => actualiser());
+          await relever(r.boite).catch(() => actualiser());
         } else if (etat.erreur && etat.etat !== 'a_envoyer') {
           const parti = etat.etat === 'a_verifier' ? 'peut-être pas parti' : 'pas parti';
           fin({ texte: '', refus: `Votre mail${pourQui(r)} n’est ${parti}. ${etat.erreur}` });
@@ -165,7 +184,7 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
         demandes.current.delete(r.id);
       }
     },
-    [slug, annoncer, relever, actualiser],
+    [annoncer, relever, actualiser],
   );
   useEffect(() => {
     if (partants.length === 0) return;
@@ -191,9 +210,9 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
   const fait = annonce?.refus ? annonce : (envoi ?? annonce);
 
   /* ---------- Écrire, reprendre, jeter ---------- */
-  const nouveau = async () => {
+  const nouveau = async (depuis = slug) => {
     try {
-      setFenetre(await creerRedaction(slug, 'nouveau'));
+      setFenetre(await creerRedaction(depuis, 'nouveau'));
       setTaille('normale');
     } catch {
       annoncer({ texte: '', refus: 'Le nouveau mail ne s’ouvre pas. Réessayez dans un instant.' });
@@ -204,16 +223,16 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
     setFenetre((f) => (f?.id === r.id ? null : f));
     if (sansContenu(r)) {
       setVides((v) => [...v, r.id]);
-      return void oublier(retirerSiVide(slug, r.id));
+      return void oublier(retirerSiVide(r.boite, r.id));
     }
     setJetes((j) => [...j, r.id]);
     annoncer({
       texte: 'Brouillon supprimé',
-      fini: () => void oublier(supprimerRedaction(slug, r.id)),
+      fini: () => void oublier(supprimerRedaction(r.boite, r.id)),
       annuler: () => {
         // La dernière frappe n'était peut-être pas encore gardée.
         const { a, cc, cci, objet, corps, citation, signature } = r;
-        const gardien = gardienDe(slug, r.id);
+        const gardien = gardienDe(r.boite, r.id);
         gardien.voir(r.modifieLe);
         const texte = r.claude ? {} : { corps };
         gardien.noter({ a, cc, cci, objet, ...texte, citation, signature });
@@ -221,6 +240,12 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
         return Promise.resolve();
       },
     });
+  };
+  const passer = (avant: RedactionMail, r: RedactionMail) => {
+    setPassee(r.id);
+    setFenetre((f) => (f?.id === avant.id ? r : f));
+    setLus((l) => [r, ...l.filter((x) => x.id !== avant.id)]);
+    void actualiser();
   };
   const fermerFenetre = (r: RedactionMail) => {
     setFenetre(null);
@@ -233,8 +258,9 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
     jetes.includes(r.id) || (vides.includes(r.id) && sansContenu(r));
 
   return {
-    signatures,
-    setSignatures,
+    signatures: (b: string) => signatures[b] ?? AUCUNE,
+    setSignatures: (b: string, s: SignatureProspection[]) =>
+      setSignatures((avant) => ({ ...avant, [b]: s })),
     // Sans ce qui vient d'être jeté ni ce qui part à l'instant.
     ecrits: lus.filter(
       (r) =>
@@ -244,6 +270,8 @@ export function useEnvois(slug: string, boite: Boite, actif: boolean) {
     ),
     jete,
     fenetre,
+    passee,
+    passer,
     taille,
     setTaille,
     reprise,

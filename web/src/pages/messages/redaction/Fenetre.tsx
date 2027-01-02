@@ -1,19 +1,26 @@
 import { Icon } from '../../../icons.js';
 import type { RedactionMail } from '../../../messages.js';
+import type { Marque } from '../boites.js';
 import { Ecrit } from './Ecrit.js';
-import { Redaction } from './Redaction.js';
+import { Redaction, type Passage } from './Redaction.js';
 import { seModifie, type Envois } from './useEnvois.js';
 
 // Un nouveau mail par-dessus la liste, comme dans Gmail : on peut lire un autre mail pendant ce temps.
 export function Fenetre({
   slug,
   moi,
+  pour,
+  passage,
   r,
   envoisReels,
   envois,
 }: {
+  // L'espace d'où part ce mail.
   slug: string;
   moi: string;
+  pour?: Marque | undefined;
+  // De quoi le faire partir d'une autre boîte, quand il y en a plusieurs.
+  passage?: Pick<Passage, 'ici' | 'boites'> | undefined;
   r: RedactionMail;
   envoisReels: boolean;
   envois: Envois;
@@ -45,8 +52,16 @@ export function Fenetre({
           depart={r}
           forme="fenetre"
           moi={moi}
+          pour={pour}
+          passage={
+            passage && {
+              ...passage,
+              venu: envois.passee === r.id,
+              onPassee: (x) => envois.passer(r, x),
+            }
+          }
           envoisReels={envoisReels}
-          signatures={envois.signatures}
+          signatures={envois.signatures(slug)}
           entete={entete}
           onPartie={envois.partie}
           onJeter={envois.jeter}

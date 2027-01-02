@@ -70,11 +70,13 @@ type Props = {
   slug: string;
   // Espace où se lisent les mails (Mon activité).
   mails?: boolean;
+  // Les mandats, dont Mon activité lit aussi les boîtes.
+  boites?: { slug: string; nom: string }[];
   // L'écran Messages est ouvert : les mails passent devant les fiches.
   enMessages?: boolean;
 };
 
-export function Barre({ slug, mails = false, enMessages = false }: Props) {
+export function Barre({ slug, mails = false, boites = [], enMessages = false }: Props) {
   const { essentiel } = useLibelles();
   const [q, setQ] = useState('');
   const [groupes, setGroupes] = useState<[string, Resultat[]][] | null>(null);
@@ -193,6 +195,10 @@ export function Barre({ slug, mails = false, enMessages = false }: Props) {
     else setAjout(a);
   };
   const vides = groupes?.every(([, l]) => l.length === 0) && !trouves?.lignes.length;
+  const nomDeBoite = (boite: string) => {
+    const nom = boites.find((b) => b.slug === boite)?.nom;
+    return nom && `, boîte ${nom}`;
+  };
   const lesMails = trouves && trouves.lignes.length > 0 && (
     <div>
       <h4>Mails</h4>
@@ -202,11 +208,12 @@ export function Barre({ slug, mails = false, enMessages = false }: Props) {
           role="option"
           aria-selected={false}
           className="barre-resultat"
-          onClick={() => versMails(adresseMail(slug, l.id))}
+          onClick={() => versMails(adresseMail(slug, l.id, l.boite))}
         >
           <b>{objetDe(l)}</b>{' '}
           <span className="small muted">
             {interlocuteur(l)}, {quandCourt(l.dernierLe)}
+            {nomDeBoite(l.boite)}
           </span>
         </button>
       ))}

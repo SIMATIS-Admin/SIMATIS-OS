@@ -27,6 +27,7 @@ import {
   adresseEntree,
   dernierOnglet,
   estOnglet,
+  lireBoite,
   lireVue,
   NOUVELLE,
 } from './pages/messages/onglets.js';
@@ -110,6 +111,7 @@ function readHash(): {
   depuis?: string;
   vue?: string;
   q?: string;
+  boite?: string;
 } {
   const m = /^#\/([\w-]+)\/([\w-]+)(?:\/([\w-]+)\/([^/?#]+))?/.exec(location.hash);
   if (!m) return { slug: null, view: DEFAULT_VIEW };
@@ -141,6 +143,7 @@ function readHash(): {
     depuis,
     vue: options.get('vue') ?? undefined,
     q: options.get('q') ?? undefined,
+    boite: lireBoite(options.get('boite')),
   };
 }
 const KINDS_FICHE = ['affaire', 'contact', 'entreprise'];
@@ -287,6 +290,8 @@ export function App() {
           <Messages
             key={current.slug}
             slug={current.slug}
+            nom={current.nom}
+            couleur={current.couleur}
             onglet={ongletMessages}
             aDecider={compteurs.messages ?? 0}
             espaceMails={instances.find((i) => i.type === 'propre')?.slug}
@@ -294,7 +299,12 @@ export function App() {
             mandats={instances
               .filter((i) => i.type === 'mandat')
               .map((i) => ({ slug: i.slug, nom: i.nom }))}
-            mails={{ vue: lireVue(route.vue), q: route.q ?? '', conversation }}
+            mails={{
+              vue: lireVue(route.vue),
+              q: route.q ?? '',
+              conversation,
+              boite: route.boite,
+            }}
             inbox={{
               vue: lireVueInbox(route.vue),
               entree,
@@ -559,6 +569,9 @@ export function App() {
                   key={current.slug}
                   slug={current.slug}
                   mails={current.type !== 'prospect'}
+                  boites={
+                    current.type === 'propre' ? instances.filter((i) => i.type === 'mandat') : []
+                  }
                   enMessages={view === 'messages'}
                 />
               ) : (

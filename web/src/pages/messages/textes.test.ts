@@ -17,6 +17,7 @@ const paul = { nom: 'Paul Fictif', adresse: 'paul@acme.example' };
 const lea = { nom: 'Léa Fictive', adresse: 'lea@acme.example' };
 const ligne = (plus: Partial<LigneMail>): LigneMail => ({
   id: '1',
+  boite: 'demo',
   objet: 'Objet',
   extrait: '',
   interlocuteurs: [paul],

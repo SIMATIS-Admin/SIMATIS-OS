@@ -31,6 +31,9 @@ import './messages.css';
 
 type Props = {
   slug: string;
+  // Comment s'appelle cet espace, et sa couleur.
+  nom?: string;
+  couleur?: string | null;
   onglet: OngletMessages;
   // Entrées de l'Inbox qui attendent une décision.
   aDecider: number;
@@ -41,7 +44,13 @@ type Props = {
   // Les mandats en cours : chacun est aussi un client de Mon activité.
   mandats?: Mandat[];
   // Dossier ou libellé, recherche et conversation que dit l'adresse.
-  mails: { vue: VueMails; q: string; conversation?: string };
+  // `boite` : la seule à montrer, ou celle de la conversation.
+  mails: {
+    vue: VueMails;
+    q: string;
+    conversation?: string | undefined;
+    boite?: string | undefined;
+  };
   inbox: Pick<Parameters<typeof Entrees>[0], 'vue' | 'entree' | 'onChange'>;
 };
 
@@ -49,6 +58,8 @@ type Props = {
 // les liens fonctionnent.
 export function Messages({
   slug,
+  nom = '',
+  couleur = null,
   onglet,
   aDecider,
   espaceMails,
@@ -58,8 +69,16 @@ export function Messages({
   inbox,
 }: Props) {
   const libelles = useLibelles();
-  const boite = useBoite(slug, mailsIci);
-  const nonLus = boite.colonne?.nonLus ?? 0;
+  const boite = useBoite(
+    slug,
+    mailsIci,
+    slug === espaceMails ? { nom, couleur, mandats } : undefined,
+  );
+  const nonLus = boite.toutes.reduce((n, b) => n + (b.colonne?.nonLus ?? 0), 0);
+  // Un mail ouvert garde derrière lui la boîte choisie.
+  const [retenue, setRetenue] = useState(mails.conversation ? undefined : mails.boite);
+  if (!mails.conversation && retenue !== mails.boite) setRetenue(mails.boite);
+  const choisie = boite.toutes.length > 1 ? boite.de(retenue ?? '')?.slug : undefined;
   const boutons = useRef<Partial<Record<OngletMessages, HTMLButtonElement | null>>>({});
   useEffect(() => retenirOnglet(onglet), [onglet]);
 
@@ -153,7 +172,7 @@ export function Messages({
             </button>
           ))}
         </div>
-        {copiee && <Fraicheur etat={copiee} boite={boite} />}
+        {copiee && <Fraicheur slug={slug} choisie={choisie} boite={boite} />}
         {onglet === 'inbox' && (
           <Sources key={slug} slug={slug} propre={slug === espaceMails} onReleve={relever} />
         )}
@@ -185,7 +204,11 @@ export function Messages({
           <Mails
             slug={slug}
             boite={boite}
-            {...mails}
+            vue={mails.vue}
+            q={mails.q}
+            conversation={mails.conversation}
+            boiteDuMail={mails.boite}
+            choisie={choisie}
             pont={
               client && client.n > 0 && enFace.inbox ? (
                 <Pont href={enFace.inbox} icone="inbox">

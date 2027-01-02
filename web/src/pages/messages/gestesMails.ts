@@ -1,5 +1,6 @@
 import type { GesteMail, LigneMail, VueMails } from '../../messages.js';
 import { quandRevient } from './inbox/regles.js';
+import { melees } from './boites.js';
 import { nombre } from './textes.js';
 import type { DemandeListe } from './usePages.js';
 
@@ -85,7 +86,7 @@ export function actions(lignes: LigneMail[], possible: boolean, maintenant: Date
     'corbeille',
     lignes.some((l) => l.nonLu) ? 'lu' : 'non_lu',
     'attente',
-    'libeller',
+    ...(melees(lignes) ? [] : (['libeller'] as const)),
     'spam',
   ];
 }
@@ -125,7 +126,7 @@ export function gesteDuDepot(
     case 'tous':
       return si('archiver');
     case 'suivis':
-      return permises.includes('libeller') && lignes.some((l) => !l.suivi)
+      return permises.includes('attente') && lignes.some((l) => !l.suivi)
         ? { geste: 'suivre' }
         : null;
     case 'boite':

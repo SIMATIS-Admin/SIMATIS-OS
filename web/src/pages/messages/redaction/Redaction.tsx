@@ -3,11 +3,14 @@ import { ApiError, type SignatureProspection } from '../../../api.js';
 import { Icon } from '../../../icons.js';
 import {
   creerRedaction,
+  deplacerRedaction,
   envoyerRedaction,
   fetchRedaction,
   type RedactionMail,
 } from '../../../messages.js';
+import type { Marque } from '../boites.js';
 import { CorpsHtml } from '../Corps.js';
+import { DeBoite, teinte } from '../DeBoite.js';
 import { Claude } from '../inbox/Rangement.js';
 import { Choix, Menu } from '../Menu.js';
 import { nomDe, quandLong } from '../textes.js';
@@ -20,6 +23,13 @@ import { moments } from './plusTard.js';
 import { Signature } from './Signature.js';
 import { useRedaction } from './useRedaction.js';
 
+export type Passage = {
+  ici: string;
+  boites: { slug: string; nom: string }[];
+  // Le mail vient de changer de boîte : le clavier reste sur le choix.
+  venu?: boolean;
+  onPassee: (r: RedactionMail) => void;
+};
 type Props = {
   slug: string;
   depart: RedactionMail;
@@ -27,6 +37,10 @@ type Props = {
   forme: 'reponse' | 'fenetre';
   // Adresse d'envoi.
   moi: string;
+  // À qui est cette adresse, quand plusieurs boîtes se lisent au même endroit.
+  pour?: Marque | undefined;
+  // Les boîtes d'où un nouveau mail peut partir, vues depuis l'espace `ici`.
+  passage?: Passage | undefined;
   signatures: SignatureProspection[];
   // Faux quand les écritures réelles de cet espace sont coupées.
   envoisReels?: boolean;
@@ -60,6 +74,8 @@ function Ecriture({
   depart,
   forme,
   moi,
+  pour,
+  passage,
   signatures,
   envoisReels = true,
   plusieurs = false,
@@ -86,10 +102,14 @@ function Ecriture({
   const cadre = useRef<HTMLDivElement>(null);
   const editeur = useRef<PoigneeEditeur>(null);
   const fichiers = useRef<HTMLInputElement>(null);
-  const idObjet = useId();
-  const versTexte = auto && (reponse || r.a.length > 0);
+  const choix = useRef<HTMLSelectElement>(null);
+  const [passe, setPasse] = useState(false);
+  const [idObjet, idPour] = [useId(), useId()];
+  const venu = passage?.venu === true;
+  const versTexte = auto && !venu && (reponse || r.a.length > 0);
   useEffect(() => {
-    if (versTexte) editeur.current?.focus();
+    if (venu) choix.current?.focus();
+    else if (versTexte) editeur.current?.focus();
     // jsdom ne sait pas défiler.
     if (auto && forme === 'reponse') cadre.current?.scrollIntoView?.({ block: 'nearest' });
     // À l'ouverture seulement.
@@ -127,6 +147,36 @@ function Ecriture({
       else setRefus(e instanceof ApiError ? e.message : PAS_GARDE);
     } finally {
       setEnvoi(false);
+    }
+  };
+  // Figée le temps du passage, la fenêtre a perdu le clavier : un refus le rend au choix.
+  const refuse = useRef(false);
+  useEffect(() => {
+    if (passe || !refuse.current) return;
+    refuse.current = false;
+    choix.current?.focus();
+  }, [passe]);
+  const passer = async (vers: string) => {
+    if (!passage || passe || envoi) return;
+    setRefus('');
+    setDoutes([]);
+    if (pieces.ajouts.length > 0) return setRefus('Une pièce jointe s’ajoute encore, un instant.');
+    refuse.current = true;
+    setPasse(true);
+    try {
+      if (!(await gardien.garder())) {
+        if (!gardien.arrete) setRefus(PAS_GARDE);
+        return;
+      }
+      const passee = await deplacerRedaction(passage.ici, r.id, { de: slug, vers }, gardien.vu);
+      gardien.oublier();
+      refuse.current = false;
+      passage.onPassee(passee);
+    } catch (e) {
+      if (estAilleurs(e)) gardien.dire('ailleurs');
+      else setRefus(e instanceof ApiError ? e.message : PAS_GARDE);
+    } finally {
+      setPasse(false);
     }
   };
   const aTous = async () => {
@@ -168,10 +218,11 @@ function Ecriture({
   return (
     <div
       ref={cadre}
-      className={`mails-redaction ${forme}${survol ? ' survol' : ''}`}
+      className={`mails-redaction ${forme}${survol ? ' survol' : ''}${pour ? ' de-boite' : ''}`}
+      style={teinte(pour)}
       role="group"
       aria-label={reponse ? 'Votre réponse' : 'Votre mail'}
-      inert={occupe}
+      inert={occupe || passe}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
@@ -197,17 +248,45 @@ function Ecriture({
       }}
     >
       {entete?.(() => onFermer(r))}
+      {pour && (
+        <p className="mails-pour">
+          {passage && r.mode === 'nouveau' ? (
+            <>
+              <label htmlFor={idPour}>Vous écrivez pour</label>
+              <select
+                ref={choix}
+                id={idPour}
+                value={slug}
+                onChange={(e) => void passer(e.target.value)}
+              >
+                {passage.boites.map((b) => (
+                  <option key={b.slug} value={b.slug}>
+                    {b.nom}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <>
+              Vous écrivez pour <DeBoite marque={pour} />
+            </>
+          )}{' '}
+          {moi}
+        </p>
+      )}
       <div className="mails-redaction-corps">
         {champs ? (
           <div className="mails-champs">
-            <p className="mails-de">
-              <span>De</span> {moi}
-            </p>
+            {!pour && (
+              <p className="mails-de">
+                <span>De</span> {moi}
+              </p>
+            )}
             <Destinataires
               slug={slug}
               nom="À"
               gens={r.a}
-              auto={auto && !versTexte}
+              auto={auto && !venu && !versTexte}
               onChange={(a) => retoucher({ a })}
               suite={
                 (!copies.cc || !copies.cci) && (
@@ -339,7 +418,15 @@ function Ecriture({
               onClick={() => void envoyer()}
             >
               <Icon name="send" />
-              {envoi ? 'Envoi…' : doutes.length > 0 ? 'Envoyer quand même' : 'Envoyer'}
+              <span>
+                {envoi
+                  ? 'Envoi…'
+                  : doutes.length > 0
+                    ? 'Envoyer quand même'
+                    : pour
+                      ? `Envoyer pour ${pour.nom}`
+                      : 'Envoyer'}
+              </span>
             </button>
             <Menu nom="Envoyer plus tard" icone="down" classe="btn primary">
               {(fermer) => (

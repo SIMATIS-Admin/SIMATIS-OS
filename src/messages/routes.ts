@@ -8,7 +8,7 @@ import type { Database, Tx } from '../db.js';
 import { currentInstance } from '../db/columns.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
-import { getInstanceBySlug } from '../instances/service.js';
+import { getInstanceBySlug, perimetre } from '../instances/service.js';
 import { logEvent } from '../journal/service.js';
 import { canWriteReal } from '../propositions/service.js';
 import { loadInstanceSecrets } from '../secrets.js';
@@ -22,7 +22,6 @@ import {
   conversation,
   conversationDuFil,
   imagesIntegrees,
-  pageMails,
   pieceADonner,
   sansReponse,
   type VueMails,
@@ -38,6 +37,7 @@ import {
   PasEncorePartis,
 } from './passage.js';
 import { classementDe, type Classement } from './reporter.js';
+import { pageReunie } from './reunir.js';
 import { mailExemplaires, mailMessages, type BilanBascule, type Boite } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
@@ -212,6 +212,17 @@ export async function etatBoite(deps: MessagesDeps, instance: Instance): Promise
   }
 }
 
+// null : sa boîte n'est pas copiée. Rien n'est alors demandé à son fournisseur.
+async function autreBoite(deps: MessagesDeps, instance: Instance) {
+  const comptes = await withInstance(deps.db, instance.id, async (tx) =>
+    (await boiteDe(tx)) ? colonne(tx) : null,
+  );
+  if (!comptes) return null;
+  const { slug, nom, config } = instance;
+  const etat = await etatBoite(deps, instance);
+  return { slug, nom, couleur: config.couleur ?? null, etat, colonne: comptes };
+}
+
 const VUES = ['boite', 'suivis', 'attente', 'envoyes', 'brouillons', 'tous', 'spam', 'corbeille'];
 const pageSchema = z.object({
   vue: z
@@ -224,6 +235,8 @@ const pageSchema = z.object({
   filtre: z.enum(['tous', 'nonlus', 'pj']).default('tous'),
   q: z.string().max(200).optional(),
   suite: z.string().max(200).optional(),
+  // Une seule boîte, par son espace.
+  boite: z.string().max(100).optional(),
 });
 
 // Le nom vient de l'expéditeur, ou du Word déposé par le pilote : sans retour à la ligne, guillemet
@@ -295,10 +308,21 @@ export function registerMessagesRoutes(app: FastifyInstance, deps: MessagesDeps)
 
   app.get<Slug & { Querystring: Record<string, string> }>(
     '/api/i/:slug/mails',
-    surInstance((instance, reply, request) => {
+    surInstance(async (instance, reply, request) => {
       const demande = pageSchema.safeParse(request.query);
       if (!demande.success) return reply.code(400).send({ error: 'Demande invalide' });
-      return withInstance(db, instance.id, (tx) => pageMails(tx, demande.data));
+      const page = await pageReunie(db, instance, demande.data);
+      return page ?? reply.code(404).send({ error: 'Cette boîte ne se lit pas d’ici.' });
+    }),
+  );
+
+  // Les autres boîtes que cet espace montre : celles des mandats, dans Mon activité.
+  app.get<Slug>(
+    '/api/i/:slug/mails/autres-boites',
+    surInstance(async (instance) => {
+      const autres = (await perimetre(db, instance)).filter((i) => i.id !== instance.id);
+      const boites = await Promise.all(autres.map((i) => autreBoite(deps, i)));
+      return boites.filter((b) => b !== null);
     }),
   );
 

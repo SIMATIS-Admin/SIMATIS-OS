@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database, Tx } from '../db.js';
 import { withInstance } from '../db/context.js';
-import { getInstanceBySlug } from '../instances/service.js';
+import { getInstanceBySlug, perimetre } from '../instances/service.js';
 import { signatureExiste } from '../prospection/signatures.js';
 import { chercherPersonnes } from './personnes.js';
 import {
@@ -10,6 +10,7 @@ import {
   annulerEnvoi,
   creerRedaction,
   demanderEnvoi,
+  deplacerRedaction,
   lireRedaction,
   listerRedactions,
   MAX_PIECES,
@@ -38,6 +39,9 @@ const retouche = z.object({
 const creation = z
   .object({ mode: z.enum(MODES), messageId: z.uuid().optional() })
   .refine((d) => d.mode === 'nouveau' || d.messageId);
+const passage = z
+  .object({ de: z.string().max(100), vers: z.string().max(100) })
+  .refine((d) => d.de !== d.vers);
 const envoi = z.object({ le: z.iso.datetime().optional(), malgre: z.boolean().optional() });
 
 const REFUS = {
@@ -46,6 +50,8 @@ const REFUS = {
   trop_lourd: [413, 'Les pièces jointes dépassent 20 Mo. Envoyez plutôt un lien.'],
   signature: [400, 'Cette signature n’existe plus.'],
   ailleurs: [409, 'Ce mail a été modifié sur un autre écran.'],
+  liee: [409, 'Ce mail reprend un mail reçu : il part de la boîte qui l’a reçu.'],
+  sans_boite: [409, 'Cet espace n’a pas de boîte copiée dans l’OS.'],
 } as const;
 
 function ecranDe({ headers }: FastifyRequest): { ecran?: Ecran } {
@@ -70,6 +76,12 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
       return withInstance(db, instance.id, (tx) => faire(tx, request, reply));
     };
   // `null` : rien à cet identifiant dans cet espace. Un mot : pourquoi c'est refusé.
+  const rendre = (reply: FastifyReply, rendu: object | keyof typeof REFUS | null) => {
+    if (rendu === null) return reply.code(404).send({ error: 'Ce mail n’existe plus.' });
+    if (typeof rendu !== 'string') return rendu;
+    const [code, error] = REFUS[rendu];
+    return reply.code(code).send({ error, ...(rendu === 'ailleurs' ? { ailleurs: true } : {}) });
+  };
   const surRedaction = (
     faire: (o: {
       tx: Tx;
@@ -80,11 +92,7 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
   ) =>
     surInstance(async (tx, request, reply) => {
       const id = z.uuid().safeParse(request.params.id);
-      const rendu = id.success ? await faire({ tx, id: id.data, request, reply }) : null;
-      if (rendu === null) return reply.code(404).send({ error: 'Ce mail n’existe plus.' });
-      if (typeof rendu !== 'string') return rendu;
-      const [code, error] = REFUS[rendu];
-      return reply.code(code).send({ error, ...(rendu === 'ailleurs' ? { ailleurs: true } : {}) });
+      return rendre(reply, id.success ? await faire({ tx, id: id.data, request, reply }) : null);
     });
   const invalide = (reply: FastifyReply) => reply.code(400).send({ error: 'Demande invalide' });
   const base = '/api/i/:slug/mails/redactions';
@@ -138,6 +146,24 @@ export function registerRedactionRoutes(app: FastifyInstance, { db }: { db: Data
     }),
   );
 
+  // D'une boîte à une autre, parmi celles que l'espace affiché montre.
+  app.post<Route>(`${base}/:id/boite`, async (request, reply) => {
+    const instance = await getInstanceBySlug(db, request.params.slug);
+    if (!instance) return reply.code(404).send({ error: 'Instance inconnue' });
+    const id = z.uuid().safeParse(request.params.id);
+    const demande = passage.safeParse(request.body);
+    if (!id.success || !demande.success) return invalide(reply);
+    const espaces = await perimetre(db, instance);
+    const [de, vers] = [demande.data.de, demande.data.vers].map((slug) =>
+      espaces.find((i) => i.slug === slug),
+    );
+    if (!de || !vers) return reply.code(404).send({ error: 'Cette boîte ne se lit pas d’ici.' });
+    reply.header('cache-control', 'no-store');
+    return rendre(
+      reply,
+      await deplacerRedaction(db, { de, vers }, id.data, ecranDe(request).ecran),
+    );
+  });
   app.post<Route>(
     `${base}/:id/envoi`,
     surRedaction(async ({ tx, id, request, reply }) => {
