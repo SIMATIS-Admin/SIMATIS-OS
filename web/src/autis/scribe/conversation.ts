@@ -122,6 +122,11 @@ export class ConversationScribe {
   interrompre() {
     void this.parler();
   }
+  /** Le raccourci du Mac : une seule commande, qui fait ce que le moment demande. */
+  geste() {
+    if (this.etat === 'ecoute') this.envoyer();
+    else if (this.etat === 'repos' || this.etat === 'lecture') void this.parler();
+  }
   arreter(avis = '', panne = false) {
     this.fermer();
     this.avis = avis;

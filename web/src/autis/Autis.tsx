@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { appliConnait, prevenirAppli, suivreAppli, type OrdreAppli } from './appli.js';
 import { BibliothequeAutis } from './bibliotheque.js';
 import { ChoisirDossier } from './ChoisirDossier.js';
 import { ChoisirFiche } from './ChoisirFiche.js';
@@ -53,13 +54,7 @@ type FenetreOuverte =
   | { type: 'dossier'; edition?: DossierAutis; ancre?: Ancre }
   | { type: 'session'; note: Brouillon; mode: ModeSession };
 
-/** Ce que l’appli Mac écoute ; une version plus ancienne n’en connaît qu’une partie. */
-type Appli = Partial<
-  Record<'autisCapture' | 'autisDuree', { postMessage: (valeur: boolean | number) => void }>
->;
-const appli = () =>
-  (window as Window & { webkit?: { messageHandlers?: Appli } }).webkit?.messageHandlers;
-
+const VISIO_EN_COURS = 'Terminez la visio en cours pour enregistrer dans le carnet.';
 const TITRE_LISTE = '#autis-titre-liste';
 const NOTE_OUVERTE = '.autis-editeur';
 const ligne = (id: string) =>
@@ -95,7 +90,8 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const parametres = new URLSearchParams(window.location.search);
   const cadreMac = parametres.get('cadre') === 'mac';
   const reglagesAppli = parametres.get('reglages') === 'appli';
-  const protectionNative = cadreMac && !!appli()?.autisCapture;
+  const rubriquesAppli = cadreMac && parametres.get('rubriques') === 'appli';
+  const protectionNative = cadreMac && appliConnait('autisCapture');
   const [reglages, setReglages] = useState(false);
   const [aide, setAide] = useState(false);
   const [message, setMessage] = useState('');
@@ -105,6 +101,10 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const [secondes, setSecondes] = useState(0);
   const [protection, setProtection] = useState<ProtectionVeille>('active');
   const [pause, setPause] = useState<string | null>(null);
+  /** L’appli Mac enregistre une visio : le micro lui appartient. */
+  const [visio, setVisio] = useState(false);
+  /** Moment où le raccourci du Mac a demandé à parler au scribe. */
+  const [demande, setDemande] = useState<number | null>(null);
   const contenu = useRef<HTMLDivElement>(null);
   const position = useRef(0);
   const viser = useRef<string[]>([]);
@@ -116,13 +116,17 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   const acquis = useRef(0);
   const fin = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
-    const capture = appli()?.autisCapture;
-    capture?.postMessage(!!ecoute || preparation);
-    return () => capture?.postMessage(false);
+    prevenirAppli('autisCapture', !!ecoute || preparation);
+    return () => prevenirAppli('autisCapture', false);
   }, [ecoute, preparation]);
   useEffect(() => {
-    if (ecoute) appli()?.autisDuree?.postMessage(secondes);
+    if (ecoute) prevenirAppli('autisDuree', secondes);
   }, [ecoute, secondes]);
+  const scribeActif = scribe.etat !== 'repos';
+  useEffect(() => {
+    prevenirAppli('autisScribe', scribeActif);
+    return () => prevenirAppli('autisScribe', false);
+  }, [scribeActif]);
   useEffect(() => {
     void b
       .charger()
@@ -180,6 +184,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   }, [b.connecte, b.dossiers, dossierClasseur]);
   const note = id ? b.notes.get(id) : undefined;
   const captee = ecoute ?? pause;
+  const microPris = !!captee || preparation || visio;
   const aRacine = !reglages && !aide && !note && !suite;
   const surScribe = aRacine && rubrique === 'scribe';
   const surListe = aRacine && !surScribe;
@@ -292,6 +297,36 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     window.addEventListener('autis-reglages', ouvrirDepuisAppli);
     return () => window.removeEventListener('autis-reglages', ouvrirDepuisAppli);
   }, []);
+  const suivre = useRef<(ordre: OrdreAppli) => void>(() => {});
+  suivre.current = (o) => {
+    if (o.ordre === 'visio') {
+      if (o.valeur) scribe.arreter();
+      setVisio(o.valeur);
+    } else if (o.ordre === 'taire') {
+      scribe.arreter();
+      setDemande(null);
+    }
+    // Le micro s’ouvre pour une prise : l’appli garde la rubrique où elle commence.
+    else if (preparation) prevenirAppli('autisRubrique', rubrique);
+    else {
+      // Un clic dans l’appli ne retire pas le focus : sans cela, le nom en cours de saisie se perdrait.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      changerRubrique(o.ordre === 'rubrique' ? o.valeur : 'scribe');
+      setDemande(o.ordre === 'parler' ? Date.now() : null);
+    }
+  };
+  useEffect(() => {
+    const cesser = suivreAppli((o) => suivre.current(o));
+    prevenirAppli('autisPret', true);
+    return cesser;
+  }, []);
+  const affichee = reglages ? 'reglages' : rubrique;
+  const annoncee = useRef(affichee);
+  useEffect(() => {
+    if (annoncee.current === affichee) return;
+    annoncee.current = affichee;
+    prevenirAppli('autisRubrique', affichee);
+  }, [affichee]);
   const retour = () => {
     setReglages(false);
     setAide(false);
@@ -312,6 +347,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     setReglages(false);
     setId(null);
     setAnnulation(null);
+    setFenetre(null);
   };
   const allerA = (destination: Lieu) => {
     changerRubrique('classeur');
@@ -431,6 +467,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   };
   fin.current = () => terminer();
   const enregistrer = async (reprendre?: string) => {
+    if (visio) return setMessage(VISIO_EN_COURS);
     const reprise = reprendre ? b.notes.get(reprendre) : undefined;
     acquis.current = reprendre === pause ? secondes : ((reprise && dureeNote(reprise)) ?? 0);
     // Le micro ne se partage pas : la prise l’emporte sur la conversation.
@@ -751,11 +788,12 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
   );
   return (
     <div className={`autis ${cadreMac ? 'autis-mac' : 'autis-simple'}`}>
-      {cadreMac && (
+      {cadreMac && !(rubriquesAppli && surScribe) && (
         <aside className="autis-sidebar" aria-label="Notes Autis">
           <button
             className="autis-principal autis-enregistrer"
-            disabled={!charge || !!ecoute || !!pause || occupe}
+            disabled={!charge || !!ecoute || !!pause || occupe || visio}
+            title={visio ? VISIO_EN_COURS : undefined}
             onClick={() => void enregistrer()}
           >
             <Icone nom="micro" />
@@ -769,11 +807,13 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
             <Icone nom="plus" />
             Écrire une note
           </button>
-          <Rubriques
-            active={reglages || aide ? null : rubrique}
-            fige={preparation}
-            choisir={changerRubrique}
-          />
+          {!rubriquesAppli && (
+            <Rubriques
+              active={reglages || aide ? null : rubrique}
+              fige={preparation}
+              choisir={changerRubrique}
+            />
+          )}
           <RangementNotes
             b={b}
             lieu={rubrique === 'classeur' ? portee : null}
@@ -859,7 +899,9 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               <Scribe
                 conversation={scribe}
                 connecte={b.connecte}
-                microPris={!!ecoute || !!pause || preparation}
+                microPris={microPris}
+                demande={demande}
+                demandeVue={() => setDemande(null)}
                 noteExiste={(gardee) => b.notes.has(gardee)}
                 garder={async ({ titre, texte }) => {
                   const gardee = await b.nouvelle();
@@ -875,10 +917,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
               {surScribe ? null : reglages ? (
                 <>
                   <ReglagesRelecture />
-                  <ReglagesScribe
-                    conversation={scribe}
-                    microPris={!!ecoute || !!pause || preparation}
-                  />
+                  <ReglagesScribe conversation={scribe} microPris={microPris} />
                 </>
               ) : aide ? (
                 <section className="autis-aide">

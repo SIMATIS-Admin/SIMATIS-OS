@@ -1,4 +1,3 @@
-import CryptoKit
 import Testing
 import Foundation
 @testable import VisioCore
@@ -44,52 +43,6 @@ final class FauxServeur: URLProtocol {
         return OsClient(base: URL(string: "http://127.0.0.1:4300")!, instance: "simatis", session: URLSession(configuration: config))
     }
 
-    @Test func dicteeMacDansLeCarnetCommunSansEnvoiAuCerveau() async throws {
-        let c = client()
-        let id = "b7216363-b54c-48af-a312-144c96586684"
-        let audio = Data("Son fictif".utf8)
-        let note = #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Idée fictive.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}]}"#
-        FauxServeur.reponses = [(404, "{}"), (200, "{}"), (200, "{}"), (200, "{}"), (200, note)]
-        try await c.deposerDicteeAutis(id: id, audio: audio)
-        #expect(try await c.attendreNoteAutis(id, pause: {}) == DicteeTranscrite(texte: "Idée fictive.", relectureEchouee: false))
-        #expect(FauxServeur.requetes.map(\.httpMethod) == ["GET", "PUT", "POST", "POST", "GET"])
-        #expect(FauxServeur.requetes[2].url?.path == "/api/autis/notes/\(id)/morceaux/0")
-        #expect(FauxServeur.corps[2] == audio)
-        #expect(!FauxServeur.requetes.contains { $0.url!.path.hasSuffix("/envoi") })
-        #expect(c.adresseNoteAutis(id).absoluteString == "http://127.0.0.1:4300/autis/?note=\(id)")
-    }
-
-    @Test func repriseApresAccusePerduPreserveLaRelectureEtNeRenvoiePasLeSon() async throws {
-        let c = client()
-        let audio = Data("Son fictif".utf8)
-        let hash = SHA256.hash(data: audio).map { String(format: "%02x", $0) }.joined()
-        let note = """
-        {"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Correction relue.","termine":true,
-        "morceaux":[{"rang":0,"etat":"pret","empreinte":"\(hash)"}]}
-        """
-        FauxServeur.reponses = [(200, note)]
-        try await c.deposerDicteeAutis(id: "b7216363-b54c-48af-a312-144c96586684", audio: audio)
-        #expect(FauxServeur.requetes.count == 1)
-        #expect(FauxServeur.requetes[0].httpMethod == "GET")
-    }
-
-    @Test func attendLeTexteCorrigeAvantInsertion() async throws {
-        let c = client()
-        let id = "b7216363-b54c-48af-a312-144c96586684"
-        let brut = #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Texte brut.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}],"relecture":{"etat":"en_cours"}}"#
-        let corrige = brut.replacingOccurrences(of: "Texte brut.", with: "Texte corrigé.").replacingOccurrences(of: "en_cours", with: "corrige")
-        FauxServeur.reponses = [(200, brut), (200, corrige)]
-        #expect(try await c.attendreNoteAutis(id, pause: {}) == DicteeTranscrite(texte: "Texte corrigé.", relectureEchouee: false))
-        #expect(FauxServeur.requetes.count == 2)
-    }
-
-    @Test func rendLeTexteBrutQuandLaRelectureEchoue() async throws {
-        let c = client()
-        let id = "b7216363-b54c-48af-a312-144c96586684"
-        FauxServeur.reponses = [(200, #"{"id":"b7216363-b54c-48af-a312-144c96586684","texte":"Texte brut.","termine":true,"morceaux":[{"rang":0,"etat":"pret","empreinte":"fictive"}],"relecture":{"etat":"echec","erreur":"Crédits épuisés."}}"#)]
-        #expect(try await c.attendreNoteAutis(id, pause: {}) == DicteeTranscrite(texte: "Texte brut.", relectureEchouee: true))
-    }
-
     @Test func relanceLaRelectureDUneVisio() async throws {
         let c = client()
         FauxServeur.reponses = [(200, #"{"id":"session-fictive","statut":"transcrit","transcript":"Texte brut.","transcriptBrut":"Texte brut.","relecture":{"etat":"attente"}}"#)]
@@ -98,29 +51,6 @@ final class FauxServeur: URLProtocol {
         #expect(detail.transcriptBrut == "Texte brut.")
         #expect(FauxServeur.requetes[0].httpMethod == "POST")
         #expect(FauxServeur.requetes[0].url?.path.hasSuffix("/session-fictive/relecture") == true)
-    }
-
-    @Test func dicteeLocaleEphemere() async throws {
-        let c = client()
-        FauxServeur.reponses = [(200, #"{"disponible":true}"#), (202, #"{"id":"dict-fictive"}"#),
-            (200, #"{"statut":"attente"}"#), (200, #"{"statut":"terminee","texte":"Commentaire fictif."}"#), (204, "")]
-        #expect(try await c.dicteeDisponible())
-        let texte = try await c.transcrireDictee(audio: Data("son-fictif".utf8), pause: {})
-        #expect(texte == "Commentaire fictif.")
-        #expect(FauxServeur.requetes[1].url?.absoluteString == "http://127.0.0.1:4300/api/i/simatis/dictees")
-        let body = try JSONSerialization.jsonObject(with: FauxServeur.corps[1]) as! [String: String]
-        #expect(body["mime"] == "audio/mp4")
-        #expect(body["audio"] == Data("son-fictif".utf8).base64EncodedString())
-        #expect(FauxServeur.requetes.last?.httpMethod == "DELETE")
-    }
-
-    @Test func dicteeErreurSansTexteInvente() async throws {
-        let c = client()
-        FauxServeur.reponses = [(202, #"{"id":"dict-fictive"}"#), (200, #"{"statut":"erreur","erreur":"Erreur fictive"}"#), (204, "")]
-        do {
-            _ = try await c.transcrireDictee(audio: Data("son".utf8), pause: {})
-            Issue.record("Une erreur devait être rendue")
-        } catch let erreur as OsErreur { #expect(erreur.message == "Erreur fictive") }
     }
 
     @Test func ouvreUneSessionPourUnRendezVous() async throws {

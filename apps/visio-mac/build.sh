@@ -22,8 +22,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleDisplayName</key><string>Autis</string>
   <key>CFBundleExecutable</key><string>VisioMac</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>2</string>
-  <key>CFBundleShortVersionString</key><string>0.1.1</string>
+  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundleShortVersionString</key><string>0.2.0</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>CFBundleIconFile</key><string>Icone</string>
   <key>CFBundleURLTypes</key>
@@ -32,7 +32,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleURLSchemes</key><array><string>visio-simatis</string></array>
   </dict></array>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Autis enregistre votre voix pendant une visio, pour la transcrire dans l'OS.</string>
+  <string>Autis écoute votre voix quand vous enregistrez ou quand vous parlez au scribe.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Autis reconnaît la phrase « arrête l'enregistrement » pour arrêter l'enregistrement à la voix.</string>
   <key>NSAudioCaptureUsageDescription</key>

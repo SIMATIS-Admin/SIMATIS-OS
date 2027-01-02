@@ -2,7 +2,7 @@ import Carbon
 import Foundation
 
 @MainActor
-final class RaccourciDictee {
+final class RaccourciScribe {
     private var raccourci: EventHotKeyRef?
     private var gestionnaire: EventHandlerRef?
     var action: (() -> Void)?
@@ -11,7 +11,7 @@ final class RaccourciDictee {
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, evenement, contexte in
             guard let contexte else { return OSStatus(eventNotHandledErr) }
-            let objet = Unmanaged<RaccourciDictee>.fromOpaque(contexte).takeUnretainedValue()
+            let objet = Unmanaged<RaccourciScribe>.fromOpaque(contexte).takeUnretainedValue()
             Task { @MainActor in objet.action?() }
             return noErr
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &gestionnaire)
