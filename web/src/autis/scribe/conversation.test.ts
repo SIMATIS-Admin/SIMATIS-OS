@@ -403,3 +403,31 @@ it('ne laisse pas une réponse abandonnée couper la voix de la suivante', async
   expect(c.avis).toBe('');
   c.arreter();
 });
+
+it('répond au raccourci du Mac : parler, envoyer, puis reprendre la parole', async () => {
+  c.geste();
+  await ecouteOuverte(1);
+  lecture = differe<void>();
+  c.geste();
+  expect(ecoutes[0]!.terminer).toHaveBeenCalledOnce();
+  await attendre(() => expect(c.etat).toBe('lecture'));
+  c.geste();
+  await ecouteOuverte(2);
+  expect(enLecture).toBe(false);
+});
+it('ignore le raccourci du Mac tant que le micro s’ouvre ou que la réponse se prépare', async () => {
+  const reponse = differe<string>();
+  transcrire.mockReturnValue(reponse.promesse);
+  c.geste();
+  expect(c.etat).toBe('ouverture');
+  c.geste();
+  await ecouteOuverte(1);
+  ecoutes[0]!.entendre();
+  await attendre(() => expect(c.etat).toBe('transcription'));
+  c.geste();
+  expect(c.etat).toBe('transcription');
+  expect(ecoutes).toHaveLength(1);
+  reponse.tenir('Quand ouvre le phare ?');
+  await ecouteOuverte(2);
+  expect(demandes).toHaveLength(1);
+});

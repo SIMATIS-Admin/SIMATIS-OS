@@ -17,6 +17,9 @@ public struct EnregistrementResume: Equatable, Sendable, Identifiable {
         statut == "transcrit" && [nil, "corrige", "manuelle"].contains(relecture)
     }
 
+    /// Transcription ou relecture en échec : la visio n'ira pas dans le carnet sans un geste.
+    public var aVerifier: Bool { statut == "erreur" || (statut == "transcrit" && relecture == "echec") }
+
     // Le mot affiché à côté du titre, comme dans l'OS.
     public var etat: String {
         if statut == "transcrit" && !dansLeCarnet {

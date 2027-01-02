@@ -96,7 +96,11 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 
     func reprendre() {
-        file.async { self.enPause = false }
+        file.async {
+            self.enPause = false
+            // Le silence de la pause n'est pas celui du micro.
+            self.jauge.demarrer()
+        }
     }
 
     func sessionOuverte() async -> String? {
@@ -104,11 +108,13 @@ final class Enregistreur: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         return await envois.sessionOuverte(id)
     }
 
-    func arreter() async {
+    /// `microLibre` est appelé dès la fin de la capture, avant l'envoi, qui peut durer.
+    func arreter(microLibre: @MainActor () -> Void) async {
         minuteur?.cancel()
         minuteur = nil
         try? await flux?.stopCapture()
         flux = nil
+        await microLibre()
         // Le dernier morceau est coupé sur la file audio, après les derniers buffers reçus, et
         // rangé avant que l'enregistrement soit noté terminé.
         let dernierRangement = await withCheckedContinuation { (suite: CheckedContinuation<Task<Void, Never>?, Never>) in

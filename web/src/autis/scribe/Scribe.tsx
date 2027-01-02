@@ -7,6 +7,8 @@ import { serveurScribe, type EtatServeurScribe } from './serveur.js';
 
 // Le serveur redémarre à chaque mise à jour : ne pas laisser l’écran bloqué sur un seul échec.
 const NOUVEL_ESSAI_MS = 5000;
+// Passé ce délai, on a pu passer à autre chose : le micro ne doit plus s’ouvrir de lui-même.
+const DEMANDE_VALABLE_MS = 10_000;
 const ETATS: Record<Exclude<EtatScribe, 'repos'>, string> = {
   voix: 'Je prépare ma voix…',
   ouverture: 'Ouverture du micro…',
@@ -20,6 +22,8 @@ export function Scribe({
   conversation: c,
   connecte,
   microPris,
+  demande = null,
+  demandeVue,
   noteExiste,
   garder,
   ouvrir,
@@ -29,6 +33,9 @@ export function Scribe({
   connecte: boolean;
   /** Un enregistrement est en cours ou en pause : le micro lui appartient. */
   microPris: boolean;
+  /** Moment où le raccourci du Mac a demandé à parler, tant que l’écran n’y a pas répondu. */
+  demande?: number | null;
+  demandeVue?: () => void;
   noteExiste: (id: string) => boolean;
   /** Crée une note ordinaire et rend son identifiant. */
   garder: (note: { titre: string; texte: string }) => Promise<string>;
@@ -84,6 +91,15 @@ export function Scribe({
       ].filter(Boolean)
     : [];
   const pret = connecte && !!serveur && !manquantes.length;
+  const repondreDemande = useRef(() => {});
+  repondreDemande.current = () => {
+    if (pret && !microPris && demande && Date.now() - demande < DEMANDE_VALABLE_MS) c.geste();
+    demandeVue?.();
+  };
+  const reponsePossible = microPris || (connecte && !!serveur);
+  useEffect(() => {
+    if (demande && reponsePossible) repondreDemande.current();
+  }, [demande, reponsePossible]);
   const empechement =
     !connecte || injoignable
       ? 'Mac mini injoignable. Le scribe répondra au retour de la connexion.'
