@@ -201,12 +201,42 @@ describe('Originaux des mails', () => {
     let arreter = startOriginaux(t.app.db, reglages);
     await vi.waitFor(() => expect(pannes).toHaveLength(1));
     await new Promise((ok) => setTimeout(ok, 100));
-    arreter();
+    await arreter();
     expect(pannes).toEqual(['Gmail ne répond pas.']);
     source.panne = null;
     arreter = startOriginaux(t.app.db, reglages);
     await vi.waitFor(async () => expect(await fichiers()).toHaveLength(1), { timeout: 5000 });
-    arreter();
+    await arreter();
+  });
+
+  it('la panne d’une boîte laisse les autres garder les leurs', async () => {
+    const mandat = await createInstance(t.owner.db, {
+      slug: 'mandat',
+      nom: 'Mandat',
+      type: 'mandat',
+    });
+    await creerBoite(t.app.db, mandat, 'moi@client.example');
+    const sienne = new FausseBoite();
+    for (const cle of ['c1', 'c2']) {
+      sienne.recevoir(messageFictif(cle));
+      sienne.originaux.set(cle, brut(cle));
+    }
+    await withInstance(t.app.db, mandat.id, async (tx) => {
+      const b = (await boiteDe(tx))!;
+      await rangerMessages(tx, b, [...sienne.messages.values()], MAINTENANT);
+    });
+    source.panne = new SourceIndisponible('Gmail ne répond pas.', false);
+    await ranger(messageFictif('m1'));
+    const arreter = startOriginaux(t.app.db, {
+      ...o,
+      // Un mail par passage : le second n'est gardé que si le passage d'après a lieu.
+      parPassage: { gmail: 1, infomaniak: 1 },
+      everyMs: 10,
+      ouvrir: (i) => Promise.resolve(i.id === siege.id ? source : sienne),
+      onError: () => undefined,
+    });
+    await vi.waitFor(async () => expect(await fichiers()).toHaveLength(2), { timeout: 5000 });
+    await arreter();
   });
 
   it('un mail effacé pendant qu’on le gardait n’en laisse pas', async () => {

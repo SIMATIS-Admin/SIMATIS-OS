@@ -11,6 +11,7 @@ import { registerGestesRoutes } from './gestes.routes.js';
 import { boiteDe, creerBoite, passer } from './passage.js';
 import { tournerReports } from './reporter.js';
 import { registerMessagesRoutes, type EtatBoite } from './routes.js';
+import { mailMessages } from './schema.js';
 import { SourceIndisponible, type SourceMail } from './types.js';
 
 const MOI = 'moi@exemple.example';
@@ -20,6 +21,7 @@ describe('Gestes : routes et report', () => {
   let t: TestApp;
   let app: FastifyInstance;
   let siege: Instance;
+  let autre: Instance;
   let source: FausseBoite & Pick<SourceMail, 'pousser'>;
   let reports: Date[];
   let alertes: string[];
@@ -64,7 +66,7 @@ describe('Gestes : routes et report', () => {
   beforeAll(async () => {
     t = await setupTestApp();
     siege = await createInstance(t.owner.db, { slug: 'siege', nom: 'Siège', type: 'propre' });
-    await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
+    autre = await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
     app = Fastify({
       logger: { level: 'warn', stream: { write: (ligne) => void alertes.push(ligne) } },
     });
@@ -255,6 +257,51 @@ describe('Gestes : routes et report', () => {
     await tourner(150_000);
     expect(essais).toHaveLength(4);
     expect(essais.slice(2)).toEqual([[], [refuse]]);
+    expect(problemes).toEqual([]);
+  });
+
+  it('reporte dans chaque boîte, sans mêler leurs refus', async () => {
+    const [a, b] = (await ids()) as [string, string];
+    await creerBoite(t.app.db, autre, 'moi@client.example', 'infomaniak');
+    const { fil, refuse } = await withInstance(t.app.db, autre.id, async (tx) => {
+      const boite = (await boiteDe(tx))!;
+      await recalculer(
+        tx,
+        boite,
+        await rangerMessages(tx, boite, [messageFictif('c')], new Date()),
+      );
+      const [m] = await tx
+        .select({ id: mailMessages.id, conversation: mailMessages.conversationId })
+        .from(mailMessages);
+      return { fil: m!.conversation, refuse: m!.id };
+    });
+    const essais: string[] = [];
+    source.pousser = () => Promise.resolve([]);
+    const sienne = Object.assign(new FausseBoite(), {
+      fournisseur: 'infomaniak' as const,
+      pousser: (avant: Date, sauf: string[] = []) => {
+        essais.push(sauf.length > 0 ? 'attend' : 'essaie');
+        return Promise.resolve(sauf.includes(refuse) ? [] : [refuse]);
+      },
+    });
+    const passage = (dansCombien: number) =>
+      tournerReports(
+        t.app.db,
+        { ouvrir: (i) => Promise.resolve(i.id === siege.id ? source : sienne), realWrites: true },
+        (p) => void problemes.push(p),
+        new Date(Date.now() + dansCombien),
+      );
+    await poster('gestes', { ids: [fil], geste: 'archiver' }, 'autre');
+    await passage(20_000);
+    for (const [id, dansCombien] of [
+      [a, 81_000],
+      [b, 150_000],
+    ] as const) {
+      await poster('gestes', { ids: [id], geste: 'archiver' });
+      await passage(dansCombien);
+    }
+    // Le second refus attend deux minutes, même si l'autre boîte a reporté entre-temps.
+    expect(essais).toEqual(['essaie', 'essaie']);
     expect(problemes).toEqual([]);
   });
 

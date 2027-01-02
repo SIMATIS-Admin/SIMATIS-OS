@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Database } from '../db.js';
 import { withInstance } from '../db/context.js';
 import { getInstanceBySlug, listInstances } from '../instances/service.js';
+import { aUneBoite } from './boite.js';
 import {
   claudeDe,
   demanderAClaude,
@@ -99,11 +100,10 @@ export function registerClaudeMailRunnerRoutes(
   app.get('/api/runner/mails-reponses', async (request, reply) => {
     if (!(await auth(request, reply))) return reply;
     const demandes = [];
-    for (const instance of await listInstances(db))
-      if (instance.type === 'propre')
-        demandes.push(
-          ...(await withInstance(db, instance.id, (tx) => demandesAClaude(tx, instance))),
-        );
+    for (const instance of (await listInstances(db)).filter(aUneBoite))
+      demandes.push(
+        ...(await withInstance(db, instance.id, (tx) => demandesAClaude(tx, instance))),
+      );
     return demandes;
   });
   app.post('/api/runner/mails-reponses', async (request, reply) => {

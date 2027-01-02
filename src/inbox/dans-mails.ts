@@ -218,7 +218,7 @@ export async function rendreALInbox(tx: Tx, maintenant = new Date()): Promise<vo
 
 /* ---------- Un mandat branché sur la même boîte que Mon activité ---------- */
 
-// Marc ne lit ses mails qu'à un endroit, dans Mon activité : c'est là que la routine d'un mandat
+// Ce mandat n'a pas de copie à lui : ses mails se lisent dans Mon activité, et c'est là que sa routine
 // range ce qu'elle a préparé. Le fil doit y être le même.
 async function ailleurs<T>(
   db: Executor,

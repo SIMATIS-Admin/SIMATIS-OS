@@ -10,7 +10,8 @@ import { logEvent } from '../journal/service.js';
 import { prospectionSignatures } from '../prospection/schema.js';
 import { composer, enveloppe, type AComposer } from './composer.js';
 import { nomExpediteur } from './expediteur.js';
-import { boiteDe } from './passage.js';
+import { aUneBoite, boiteDe } from './boite.js';
+import { parEspace } from './espaces.js';
 import { reglerSujets } from './redaction.js';
 import {
   mailConversations,
@@ -340,51 +341,54 @@ async function reprendre(db: Database, instance: Instance, avant: Date): Promise
   );
 }
 
-const espaces = async (db: Database) =>
-  (await listInstances(db)).filter((i) => i.type === 'propre');
+const espaces = async (db: Database) => (await listInstances(db)).filter(aUneBoite);
 
 export async function reprendreEnvois(db: Database): Promise<void> {
   for (const instance of await espaces(db)) await reprendre(db, instance, new Date());
 }
 
-// Un passage : ce qui devait partir part. Rend le nombre de mails traités.
+// Un passage dans un espace : ce qui devait partir part. Rend le nombre de mails traités.
+async function envoyerLesSiens(
+  db: Database,
+  instance: Instance,
+  deps: EnvoiDeps,
+  maintenant: Date,
+): Promise<number> {
+  await reprendre(db, instance, new Date(Date.now() - ABANDON));
+  await rapprocher(db, instance);
+  for (let faits = 0; ; faits += 1) {
+    const r = await prendre(db, instance, maintenant);
+    if (!r) return faits;
+    await envoyer(db, instance, r, deps, maintenant);
+  }
+}
+
 export async function tournerEnvois(
   db: Database,
   deps: EnvoiDeps,
   maintenant = new Date(),
 ): Promise<number> {
-  let faits = 0;
-  for (const instance of await espaces(db)) {
-    await reprendre(db, instance, new Date(Date.now() - ABANDON));
-    await rapprocher(db, instance);
-    for (;;) {
-      const r = await prendre(db, instance, maintenant);
-      if (!r) break;
-      faits += 1;
-      await envoyer(db, instance, r, deps, maintenant);
-    }
-  }
-  return faits;
+  const passages = (await espaces(db)).map((i) => envoyerLesSiens(db, i, deps, maintenant));
+  return (await Promise.all(passages)).reduce((total, faits) => total + faits, 0);
 }
 
 export function startEnvois(
   db: Database,
   deps: EnvoiDeps & { everyMs?: number; onError: (probleme: unknown) => void },
 ): () => Promise<void> {
-  let enCours: Promise<void> | null = null;
-  const passer = (faire: () => Promise<unknown>) => {
-    enCours ??= faire()
-      .then(() => undefined, deps.onError)
-      .finally(() => {
-        enCours = null;
-      });
-  };
   // L'arrêt précédent a pu couper un envoi : on le dit avant d'en commencer un autre.
-  passer(() => reprendreEnvois(db));
-  const timer = setInterval(() => passer(() => tournerEnvois(db, deps)), deps.everyMs ?? 5_000);
+  const reprise = reprendreEnvois(db).catch(deps.onError);
   // À l'arrêt, l'envoi commencé se termine : le couper laisserait un doute.
+  const arreter = parEspace(
+    db,
+    async (instance) => {
+      await reprise;
+      await envoyerLesSiens(db, instance, deps, new Date());
+    },
+    { everyMs: deps.everyMs ?? 5_000, onError: deps.onError },
+  );
   return async () => {
-    clearInterval(timer);
-    await enCours;
+    await reprise;
+    await arreter();
   };
 }

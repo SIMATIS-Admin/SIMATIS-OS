@@ -10,11 +10,13 @@ import type { DemandeMail } from './claude.js';
 import { rangerMessages, recalculer } from './copie.js';
 import { boiteDe, creerBoite } from './passage.js';
 import { listerRedactions } from './redaction.js';
+import { mailConversations } from './schema.js';
 
 describe('Claude dans les mails : routes', () => {
   let t: TestApp;
   let app: FastifyInstance;
   let siege: Instance;
+  let autre: Instance;
   let conversation: string;
   let ouvert = true;
 
@@ -39,7 +41,7 @@ describe('Claude dans les mails : routes', () => {
   beforeAll(async () => {
     t = await setupTestApp();
     siege = await createInstance(t.owner.db, { slug: 'siege', nom: 'Siège', type: 'propre' });
-    await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
+    autre = await createInstance(t.owner.db, { slug: 'autre', nom: 'Autre', type: 'mandat' });
     app = Fastify();
     registerClaudeMailRoutes(app, { db: t.app.db });
     registerClaudeMailRunnerRoutes(app, {
@@ -89,6 +91,26 @@ describe('Claude dans les mails : routes', () => {
       claude: { enCours: false, mot: 'Voilà.' },
     });
     expect((await pilote('DELETE')).json()).toEqual({ claude: null });
+  });
+
+  it('sert aussi la boîte d’un mandat, chacun la sienne', async () => {
+    await creerBoite(t.app.db, autre, 'moi@client.example');
+    const sienne = await withInstance(t.app.db, autre.id, async (tx) => {
+      const b = (await boiteDe(tx))!;
+      await recalculer(tx, b, await rangerMessages(tx, b, [messageFictif('c1')], new Date()));
+      return (await tx.select({ id: mailConversations.id }).from(mailConversations))[0]!.id;
+    });
+    await pilote('POST', '', { consigne: 'Chez moi' });
+    const demander = await app.inject({
+      method: 'POST',
+      url: `/api/i/autre/mails/conversations/${sienne}/claude`,
+      payload: { consigne: 'Chez lui' },
+    });
+    expect(demander.statusCode).toBe(200);
+    expect((await attente()).map((d) => [d.instance, d.conversation, d.consigne]).sort()).toEqual([
+      ['autre', sienne, 'Chez lui'],
+      ['siege', conversation, 'Chez moi'],
+    ]);
   });
 
   it('ne plus attendre n’efface pas une réponse déjà là', async () => {

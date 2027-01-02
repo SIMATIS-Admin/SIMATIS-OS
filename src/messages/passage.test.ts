@@ -7,7 +7,14 @@ import { fabrique } from '../../test/transfert.js';
 import { withInstance } from '../db/context.js';
 import type { Instance } from '../instances/schema.js';
 import { createInstance } from '../instances/service.js';
-import { AutreBoite, creerBoite, effacerBoite, passer, tournerCopies } from './passage.js';
+import {
+  AutreBoite,
+  creerBoite,
+  effacerBoite,
+  EspaceSansBoite,
+  passer,
+  tournerCopies,
+} from './passage.js';
 import { mailBoites, mailConversations, mailMessages } from './schema.js';
 import { SourceIndisponible } from './types.js';
 
@@ -341,22 +348,69 @@ describe('Passages de la copie', () => {
     expect((await boite()).erreur).toBe('La copie a rencontré un problème.');
   });
 
-  it('ne copie que l’espace propre, et seulement une boîte demandée', async () => {
-    const mandat = await createInstance(t.owner.db, {
-      slug: 'mandat',
-      nom: 'Mandat',
-      type: 'mandat',
+  describe('plusieurs espaces', () => {
+    let mandat: Instance;
+    const LUI = 'moi@client.example';
+    const clesDe = async (i: Instance) =>
+      (
+        await withInstance(t.app.db, i.id, (tx) =>
+          tx.select({ cle: mailMessages.cle }).from(mailMessages).orderBy(asc(mailMessages.cle)),
+        )
+      ).map((m) => m.cle);
+    beforeAll(async () => {
+      mandat = await createInstance(t.owner.db, { slug: 'mandat', nom: 'Mandat', type: 'mandat' });
     });
-    await expect(creerBoite(t.app.db, mandat, MOI)).rejects.toThrow();
-    remplir(2);
-    const ouvrir = vi.fn(() => Promise.resolve(source));
-    await tournerCopies(t.app.db, ouvrir, () => undefined, minute(0));
-    expect(ouvrir).toHaveBeenCalledTimes(1);
-    expect(ouvrir).toHaveBeenCalledWith(expect.objectContaining({ slug: 'siege' }));
-    expect(await cles()).toHaveLength(2);
-    await effacerBoite(t.app.db, siege);
-    await tournerCopies(t.app.db, ouvrir, () => undefined, minute(1));
-    expect(ouvrir).toHaveBeenCalledTimes(1);
+
+    it('copie la boîte de chacun chez lui, et seulement une boîte demandée', async () => {
+      remplir(2);
+      const sienne = new FausseBoite();
+      sienne.adresse = LUI;
+      sienne.recevoir(messageFictif('chez-lui'));
+      const ouvrir = vi.fn((i: Instance) => Promise.resolve(i.id === siege.id ? source : sienne));
+      await tournerCopies(t.app.db, ouvrir, () => undefined, minute(0));
+      expect(ouvrir).toHaveBeenCalledTimes(1);
+      await creerBoite(t.app.db, mandat, LUI);
+      await tournerCopies(t.app.db, ouvrir, () => undefined, minute(1));
+      expect(await clesDe(siege)).toEqual(['m000', 'm001']);
+      expect(await clesDe(mandat)).toEqual(['chez-lui']);
+      await effacerBoite(t.app.db, siege);
+      expect(await clesDe(mandat)).toEqual(['chez-lui']);
+    });
+
+    it('refuse une démonstration, et une boîte déjà copiée ailleurs', async () => {
+      const demo = await createInstance(t.owner.db, {
+        slug: 'demo',
+        nom: 'Démo',
+        type: 'prospect',
+      });
+      await expect(creerBoite(t.app.db, demo, LUI)).rejects.toThrow(EspaceSansBoite);
+      const double = creerBoite(t.app.db, mandat, MOI.toUpperCase());
+      await expect(double).rejects.toThrow(AutreBoite);
+      await expect(double).rejects.toThrow('Cette boîte est déjà copiée dans l’espace Siège.');
+      expect(await clesDe(mandat)).toEqual([]);
+    });
+
+    it('une boîte qui ne répond pas n’arrête pas les autres', async () => {
+      await creerBoite(t.app.db, mandat, LUI);
+      const sienne = new FausseBoite();
+      sienne.adresse = LUI;
+      sienne.recevoir(messageFictif('chez-lui'));
+      let repondre: (s: FausseBoite) => void = () => undefined;
+      const muette = new Promise<FausseBoite>((ok) => {
+        repondre = ok;
+      });
+      const tour = tournerCopies(
+        t.app.db,
+        (i) => (i.id === siege.id ? muette : Promise.resolve(sienne)),
+        () => undefined,
+        minute(0),
+      );
+      await vi.waitFor(async () => expect(await clesDe(mandat)).toEqual(['chez-lui']), {
+        timeout: 20_000,
+      });
+      repondre(source);
+      await tour;
+    });
   });
 
   it('ne relit pas un mail déjà copié qui a seulement été lu ou rangé', async () => {
