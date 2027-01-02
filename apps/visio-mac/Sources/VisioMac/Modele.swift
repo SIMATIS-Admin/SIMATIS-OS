@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import UserNotifications
 import VisioCore
@@ -17,10 +18,9 @@ final class Modele: ObservableObject {
     // Morceaux enregistrés sur ce Mac et pas encore reçus par l'OS.
     @Published var enAttente = 0
 
-    @Published var onglet = "notes"
-    @Published var noteChoisie: String?
-    @Published var notesEnAttente = 0
-    @Published var captureCarnet = false {
+    @Published private(set) var navigation = NavigationAutis()
+    /// Le carnet enregistre avec son propre micro : pas de visio en même temps.
+    @Published private(set) var captureCarnet = false {
         didSet {
             if captureCarnet {
                 if debutCarnet == nil { debutCarnet = Date() }
@@ -32,22 +32,27 @@ final class Modele: ObservableObject {
         }
     }
     @Published private(set) var debutCarnet: Date?
-    /// Chaque demande ouvre les réglages de relecture dans le carnet.
-    @Published private(set) var demandesReglages = 0
     private let veilleCarnet = ResteEveille()
+    /// Le scribe écoute, cherche ou parle.
+    @Published private(set) var scribeActif = false {
+        didSet { scribeActif ? veilleScribe.activer() : veilleScribe.relacher() }
+    }
+    private let veilleScribe = ResteEveille()
+    private var demandeScribe = DemandeScribe()
     @Published var propositionReunion = false
-    @Published var raccourciDictee = UserDefaults.standard.string(forKey: "raccourciDictee") ?? "espace" {
+    @Published var raccourciScribe = UserDefaults.standard.string(forKey: "raccourciScribe") ?? "espace" {
         didSet {
-            UserDefaults.standard.set(raccourciDictee, forKey: "raccourciDictee")
+            UserDefaults.standard.set(raccourciScribe, forKey: "raccourciScribe")
             surRaccourci?()
         }
     }
+    @Published var raccourciRefuse = false
     var surRaccourci: (() -> Void)?
-    let dictee: Dictaphone
+    let pont: PontCarnet
+    private var microDeLaVisio: AnyCancellable?
     let os: OsClient
     private let enregistreur: Enregistreur
     private let envois: FileEnvoi
-    private let notes: FileNotesAutis?
     private let voix = ArretVocal()
     private var detecteur = Detecteur()
     private var minuteur: Timer?
@@ -60,12 +65,7 @@ final class Modele: ObservableObject {
         let defauts = UserDefaults.standard
         let base = URL(string: defauts.string(forKey: "osURL") ?? "http://127.0.0.1:4300")!
         os = OsClient(base: base, instance: defauts.string(forKey: "instance") ?? "simatis")
-        let carnet = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Autis/notes-en-attente", isDirectory: true)
-        // Aucun repli dans /tmp : un échec du stockage doit être expliqué avant toute capture.
-        let fileNotes = try? FileNotesAutis(dossier: carnet, serveur: os)
-        notes = fileNotes
-        dictee = Dictaphone(os: os, notes: fileNotes)
+        pont = PontCarnet(adresse: os.adresseCarnet)
         // L'enregistrement va d'abord sur ce Mac, puis part vers l'OS dès qu'il répond : une coupure
         // réseau pendant une visio ne fait plus rien perdre.
         let dossier = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -80,11 +80,11 @@ final class Modele: ObservableObject {
         enregistreur.surErreur = { [weak self] texte in
             DispatchQueue.main.async { self?.message = texte }
         }
-        let relais = dictee.relais
-        enregistreur.surMicro = { [weak self] tampon in
-            self?.voix.alimenter(tampon)
-            relais.alimenter(tampon)
-        }
+        enregistreur.surMicro = { [weak self] tampon in self?.voix.alimenter(tampon) }
+        pont.surMessage = { [weak self] in self?.recevoir($0) }
+        // Dès le démarrage d'une visio, et jusqu'à sa fin complète, le micro lui appartient.
+        microDeLaVisio = $occupe.combineLatest($enCours).map { $0 || $1 != nil }.removeDuplicates()
+            .sink { [weak self] in self?.pont.envoyer(.visio($0)) }
         voix.surCommande = { [weak self] in
             Task { @MainActor in
                 guard let self, self.enregistre else { return }
@@ -139,10 +139,7 @@ final class Modele: ObservableObject {
 
     // Renvoie ce qui attend sur ce Mac (OS injoignable pendant la visio, Autis relancé…).
     func envoyerLeReste() async {
-        async let notesVidage: Void? = notes?.vider()
         await envois.vider()
-        _ = await notesVidage
-        notesEnAttente = await notes?.enAttente() ?? 0
         let reste = await envois.enAttente()
         if reste != enAttente {
             enAttente = reste
@@ -153,24 +150,51 @@ final class Modele: ObservableObject {
         }
     }
 
-    func ouvrirNote(_ id: String? = nil) {
-        noteChoisie = id
-        onglet = "notes"
+    func aller(_ rubrique: RubriqueAutis) {
+        navigation.aller(rubrique)
+        pont.envoyer(.rubrique(rubrique))
     }
 
-    func ouvrirReglagesRelecture() {
-        onglet = "notes"
-        demandesReglages += 1
+    func ouvrirReglages() { navigation.ouvrirReglagesMac() }
+
+    func ouvrirReglagesCarnet() {
+        navigation.ouvrirReglagesCarnet()
+        pont.ouvrirReglages()
+    }
+
+    /// Le raccourci : parler, puis envoyer sa question. Le carnet décide selon ce que fait le scribe.
+    func parlerAuScribe() {
+        navigation.aller(.scribe)
+        if pont.pret { pont.envoyer(.parler); return }
+        demandeScribe.demander(Date())
+        pont.reessayer()
+    }
+
+    private func recevoir(_ message: PontCarnet.Message) {
+        switch message {
+        case .pret:
+            // Une page rechargée revient à son début : elle retrouve la rubrique et l'état du micro.
+            if navigation.rubrique == nil, navigation.carnetVisible { navigation.aller(navigation.derniere) }
+            pont.envoyer(.rubrique(navigation.derniere))
+            pont.envoyer(.visio(occupe || enregistre))
+            if demandeScribe.prendre(Date()) { pont.envoyer(.parler) }
+        case .rubrique(let valeur): navigation.recu(valeur)
+        case .capture(let active): captureCarnet = active
+        case .duree(let secondes): recalerCarnet(secondes: secondes)
+        case .scribe(let actif): scribeActif = actif
+        case .perdu:
+            captureCarnet = false
+            scribeActif = false
+        }
     }
 
     // Le carnet connaît le temps déjà enregistré avant une pause ou une reprise.
-    func recalerCarnet(secondes: Int) {
+    private func recalerCarnet(secondes: Int) {
         guard captureCarnet else { return }
         let debut = Date().addingTimeInterval(-TimeInterval(secondes))
         if abs((debutCarnet ?? .distantPast).timeIntervalSince(debut)) > 2 { debutCarnet = debut }
     }
 
-    var adresseNotes: URL { noteChoisie.map(os.adresseNoteAutis) ?? os.adresseAutis }
     var enregistre: Bool { enCours != nil }
     var enPause: Bool { chrono?.enPause == true }
     var jauge: JaugeNiveau { enregistreur.jauge }
@@ -192,9 +216,9 @@ final class Modele: ObservableObject {
 
     // `rendezVousId` nil : enregistrement libre, l'OS crée le rendez-vous.
     func demarrer(rendezVousId: String?, titre: String) {
-        guard !occupe, !enregistre, !captureCarnet else { return }
-        guard !dictee.actif else {
-            message = "Terminez la dictée avant de démarrer une visio."
+        guard !occupe, !enregistre else { return }
+        guard !captureCarnet else {
+            message = "Terminez l’enregistrement en cours dans le carnet avant de démarrer une visio."
             return
         }
         propositionReunion = false
@@ -216,7 +240,6 @@ final class Modele: ObservableObject {
 
     func arreter() {
         guard enregistre, !occupe else { return }
-        if dictee.etat == .ecoute { dictee.arreter() }
         occupe = true
         Task {
             voix.arreter()
@@ -231,7 +254,7 @@ final class Modele: ObservableObject {
 
     private func surveiller() {
         let apps = appsDeReunion(applisUtilisantLeMicro())
-        let disponible = !occupe && !captureCarnet && !dictee.actif
+        let disponible = !occupe && !captureCarnet && !scribeActif
         if !disponible { propositionReunion = false }
         switch detecteur.echantillon(apps: apps, enregistre: enregistre, maintenant: Date(), peutProposer: disponible) {
         case .proposer:

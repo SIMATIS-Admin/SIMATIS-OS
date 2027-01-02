@@ -60,7 +60,7 @@ struct VuePropositionReunion: View {
                     .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
                 Button("Enregistrer la réunion") { modele.accepterReunion() }
                     .buttonStyle(.borderedProminent).tint(AutisIdentite.marine)
-                    .disabled(modele.occupe || modele.enregistre || modele.captureCarnet || modele.dictee.actif)
+                    .disabled(modele.occupe || modele.enregistre || modele.captureCarnet)
             }
             .controlSize(.large)
         }

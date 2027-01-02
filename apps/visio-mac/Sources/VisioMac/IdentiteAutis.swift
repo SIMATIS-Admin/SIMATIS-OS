@@ -6,6 +6,8 @@ import SwiftUI
 enum AutisIdentite {
     static let nom = "Autis"
     static let tailleMin = NSSize(width: 980, height: 600)
+    /// « Enregistrements » y tient sur une ligne.
+    static let largeurNavigation: CGFloat = 120
     static let corps = Font.system(size: 16)
     static let detail = Font.system(size: 14)
     static let legende = Font.system(size: 12)
