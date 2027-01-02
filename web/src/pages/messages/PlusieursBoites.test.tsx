@@ -463,4 +463,16 @@ describe('Plusieurs boîtes dans Mon activité', () => {
     await waitFor(() => expect(fetchAutresBoites).toHaveBeenCalledTimes(2));
     expect(within(await ligne('a')).getByText('Acme')).toBeTruthy();
   });
+
+  it('sans les boîtes des clients, montre la sienne et le dit, puis les réunit toutes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(fetchAutresBoites).mockRejectedValueOnce(new Error('panne'));
+    render(ecran());
+    expect(await screen.findByText('Les boîtes de vos clients ne se chargent pas')).toBeTruthy();
+    // Sans leur nom, leurs mails passeraient pour les siens.
+    expect(vi.mocked(fetchPageMails).mock.calls.map(([, d]) => d.boite)).not.toContain(undefined);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await waitFor(() => expect(vi.mocked(fetchPageMails).mock.lastCall?.[1].boite).toBeUndefined());
+    expect(screen.queryByText('Les boîtes de vos clients ne se chargent pas')).toBeNull();
+  });
 });

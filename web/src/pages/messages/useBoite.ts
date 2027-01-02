@@ -29,6 +29,8 @@ export type Boite = {
   // Celles qui se lisent ici, la sienne d'abord ; vide tant qu'elle n'est pas copiée.
   toutes: UneBoite[];
   de: (slug: string) => UneBoite | undefined;
+  // Les autres ne se sont encore jamais chargées : leurs mails n'auraient pas de nom.
+  autresMuettes: boolean;
   echec: boolean;
   // Augmente à chaque actualisation : la liste et la conversation ouverte se relisent alors.
   tour: number;
@@ -49,6 +51,7 @@ export function useBoite(slug: string, actif: boolean, commune?: Commune): Boite
   const [etat, setEtat] = useState<EtatBoite | null>(null);
   const [colonne, setColonne] = useState<ColonneMails | null>(null);
   const [autres, setAutres] = useState<AutreBoite[]>([]);
+  const [muettes, setMuettes] = useState(false);
   const [echec, setEchec] = useState(false);
   const [tour, setTour] = useState(0);
   const monte = useRef(true);
@@ -69,6 +72,7 @@ export function useBoite(slug: string, actif: boolean, commune?: Commune): Boite
       setEtat(e);
       setColonne(c);
       if (a) setAutres(a);
+      setMuettes(a === null);
       setEchec(false);
       setTour((n) => n + 1);
     } catch {
@@ -167,6 +171,7 @@ export function useBoite(slug: string, actif: boolean, commune?: Commune): Boite
     colonne,
     toutes,
     de,
+    autresMuettes: muettes && autres.length === 0,
     echec,
     tour,
     actualiser,

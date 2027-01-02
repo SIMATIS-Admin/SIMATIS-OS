@@ -148,6 +148,24 @@ describe('Changer la boîte d’envoi d’un nouveau mail', () => {
     expect(await brouillons(acme)).toEqual([]);
   });
 
+  it('une invitation reste à l’agenda de son rendez-vous', async () => {
+    const r = await ecrire();
+    await dans(siege, (tx) =>
+      ajouterPiece(tx, r.id, {
+        nom: 'invitation.ics',
+        type: 'text/calendar; charset=utf-8; method=REQUEST',
+        contenu: Buffer.from('BEGIN:VCALENDAR'),
+      }),
+    );
+    const rendu = await deplacer(r.id, ['siege', 'acme']);
+    expect([rendu.statusCode, rendu.json()]).toEqual([
+      409,
+      { error: 'Cette invitation part de la boîte dont l’agenda a le rendez-vous.' },
+    ]);
+    expect(await brouillons(siege)).toHaveLength(1);
+    expect(await brouillons(acme)).toEqual([]);
+  });
+
   it('une réponse part toujours de la boîte qui a reçu le mail', async () => {
     await dans(siege, async (tx) => {
       const boite = (await boiteDe(tx))!;

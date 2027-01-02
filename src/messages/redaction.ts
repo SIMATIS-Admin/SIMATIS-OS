@@ -56,6 +56,7 @@ export const MAX_PIECES = 20 * 1024 * 1024;
 export const DELAI_ENVOI = 10_000;
 const ADRESSE = /^[^\s@<>,;:"']+@[^\s@<>,;:"']+\.[^\s@<>,;:"'.]+$/;
 const MODIFIABLES: EtatRedaction[] = ['brouillon', 'echec'];
+const INVITATION = /^text\/calendar\b.*\bmethod=/i;
 const REPONSES: Mode[] = ['repondre', 'tous'];
 export const enReponse = inArray(mailRedactions.mode, REPONSES);
 
@@ -396,7 +397,7 @@ export async function deplacerRedaction(
   { de, vers }: { de: Instance; vers: Instance },
   id: string,
   ecran?: Ecran,
-): Promise<RedactionVue | 'fermee' | 'ailleurs' | 'liee' | 'sans_boite' | null> {
+): Promise<RedactionVue | 'fermee' | 'ailleurs' | 'liee' | 'invitation' | 'sans_boite' | null> {
   return withInstance(db, de.id, async (tx) => {
     const [r] = await tx.select().from(mailRedactions).where(celle(id)).for('update');
     if (!r) return null;
@@ -412,6 +413,8 @@ export async function deplacerRedaction(
           eq(mailRedactionPieces.redactionId, id),
         ),
       );
+    // Elle nomme l'organisateur, et le rendez-vous est dans son agenda.
+    if (pieces.some((p) => INVITATION.test(p.type))) return 'invitation';
     const copie = await withInstance(db, vers.id, async (la) => {
       const boite = await boiteDe(la);
       if (!boite) return 'sans_boite';

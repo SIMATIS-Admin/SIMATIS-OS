@@ -189,6 +189,12 @@ function aGarder({ etat, copies, total, sansOriginal }: BoiteCopiee): string | n
     : '1 mail n’est pas encore gardé en entier.';
 }
 
+export const AutresMuettes = () => (
+  <Bandeau genre="attention" icone="alerte" titre="Les boîtes de vos clients ne se chargent pas">
+    Vous voyez seulement vos mails. L’OS réessaie tout seul.
+  </Bandeau>
+);
+
 // Au-dessus de la liste : ce que l'OS a à dire de la boîte, le plus important seulement.
 export function Bandeaux({ slug, nom, etat, basculer, onFiltres }: Props) {
   // Chaque boîte a le sien : ce qui est vrai de l'une ne dit rien de l'autre.

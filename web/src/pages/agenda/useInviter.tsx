@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchDepart, fetchPeriode, type SourceInvitation } from '../../agenda.js';
 import { fetchTaches } from '../../api.js';
 import { Annonce } from '../messages/Annonce.js';
@@ -26,8 +26,8 @@ const CLE_VIDE = 'visio';
 // `onFait` : quelque chose a été créé, envoyé ou annulé.
 // `ici` : la conversation ou la fiche affichée ; la quitter renonce à la fenêtre pas encore ouverte.
 // `enCours` : pour `aria-disabled` ; `disabled` ferait perdre le focus que la fenêtre rend en se fermant.
-export function useInviter(espace: string, onFait?: () => void, ici?: string) {
-  const [slug, setSlug] = useState(espace);
+// `pour` : en tête de la fenêtre, à qui est la boîte d'où part le mail.
+export function useInviter(slug: string, onFait?: () => void, ici?: string, pour?: ReactNode) {
   const maintenant = useMaintenant();
   const etroit = useEcran('(max-width: 767px)');
   const { visible } = useMasques();
@@ -53,13 +53,11 @@ export function useInviter(espace: string, onFait?: () => void, ici?: string) {
     };
   };
   // Lu à la demande : la plupart des mails se lisent sans inviter personne.
-  const { lu, echec, relire } = useRelu(`${slug} ${aujourdhui}`, lire, false);
+  const { lu, echec, relire } = useRelu(aujourdhui, lire, false);
   const gestes = useGestes(slug, relire, lu?.agenda.questions);
   const { fait, dire } = gestes;
   const { edition, ...saisies } = useEdition(slug, gestes);
   const taire = useCallback(() => dire(null), [dire]);
-  // Une invitation ouverte part de l'espace où elle est née, même si l'on passe à un mail d'un autre.
-  if (slug !== espace && !edition) setSlug(espace);
 
   const prevenu = useRef(onFait);
   prevenu.current = onFait;
@@ -167,6 +165,7 @@ export function useInviter(espace: string, onFait?: () => void, ici?: string) {
     <Invitation
       key={edition.id}
       slug={slug}
+      pour={pour}
       depart={edition.saisie}
       reprise={edition.reprise}
       manque={edition.saisie.invites.length === 0 ? manque : null}

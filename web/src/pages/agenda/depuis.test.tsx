@@ -23,13 +23,11 @@ const onFait = vi.fn();
 function Hote({
   sources,
   ici,
-  slug = 'simatis',
 }: {
   sources: Record<string, SourceInvitation | null>;
   ici?: string;
-  slug?: string;
 }) {
-  const { inviter, enCours, annonces, fenetre } = useInviter(slug, onFait, ici);
+  const { inviter, enCours, annonces, fenetre } = useInviter('simatis', onFait, ici);
   return (
     <>
       {Object.entries(sources).map(([nom, source]) => (
@@ -161,28 +159,6 @@ it('une fiche sans adresse le dit, et laisse l’écrire', async () => {
     liens: PAUL.liens,
     saisie: { invites: [{ adresse: 'paul@acme.example', nom: 'Paul Fictif' }] },
   });
-});
-
-it('passé à la boîte d’un autre espace, l’invitation ouverte part encore du sien', async () => {
-  const adresses: string[] = [];
-  const appeler = globalThis.fetch;
-  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-    adresses.push(`${init?.method ?? 'GET'} ${url}`);
-    return appeler(url.replace('/api/i/acme/', '/api/i/simatis/'), init);
-  });
-  const { rerender } = render(<Hote sources={SOURCES} ici="f1" slug="acme" />);
-  await ouvrir('Mail');
-  rerender(<Hote sources={SOURCES} ici="f2" slug="simatis" />);
-  cliquer('Envoyer l’invitation');
-  await waitFor(() => expect(envois()).toHaveLength(1));
-  const ecrites = adresses.filter((a) => a.startsWith('POST'));
-  expect(ecrites.filter((a) => !a.startsWith('POST /api/i/acme/'))).toEqual([]);
-  // Fermée, la suivante part de l'espace affiché, avec son agenda.
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  adresses.length = 0;
-  await ouvrir('Autre');
-  expect(adresses.some((a) => a.includes('/api/i/simatis/agenda/depart'))).toBe(true);
-  expect(adresses.filter((a) => a.includes('/api/i/acme/agenda/'))).toEqual([]);
 });
 
 it('sans personne ni mail, la fenêtre s’ouvre aussitôt sur une visio', async () => {

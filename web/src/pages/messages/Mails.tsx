@@ -1,14 +1,14 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal } from '../Overlay.js';
-import { useInviter } from '../agenda/useInviter.js';
 import { Annonce } from './Annonce.js';
-import { Bandeaux, Parametres } from './Bandeaux.js';
+import { AutresMuettes, Bandeaux, Parametres } from './Bandeaux.js';
 import type { FiltreMails, VueMails } from '../../messages.js';
 import { raccourcis } from './GestesMail.js';
 import { Raccourcis } from './Raccourcis.js';
 import type { Glisse } from './glisser.js';
 import { useGestes } from './useGestes.js';
 import { useSections } from './useSections.js';
+import { Visio, type Inviter } from './Visio.js';
 import { Colonne, dernierSegment, DOSSIERS } from './Colonne.js';
 import { Lecture } from './Lecture.js';
 import { Liste, Silhouettes } from './Liste.js';
@@ -69,12 +69,14 @@ export function Mails({
   const [colonneOuverte, setColonneOuverte] = useState(false);
   const [glisse, setGlisse] = useState<Glisse | null>(null);
   const boutonColonne = useRef<HTMLButtonElement>(null);
-  const demande = { ...liste, filtre, boite: choisie };
+  const demande = { ...liste, filtre, boite: choisie ?? (boite.autresMuettes ? slug : undefined) };
   const copiee = estCopiee(etat);
   const pages = usePages(slug, demande, copiee, boite.tour);
   const envois = useEnvois(slug, boite, copiee);
   const { actualiser } = boite;
-  const visio = useInviter(boiteDuMail, () => void actualiser(), conversation);
+  const inviter = useRef<Inviter>(null);
+  const [invite, setInvite] = useState(false);
+  const [annonces, setAnnonces] = useState<HTMLElement | null>(null);
   const gestes = useGestes(boite, pages.couvrir);
   const sections = useSections(courante, { ...boite, colonne }, gestes.annoncer);
   const [reglage, setReglage] = useState<Reglage | null>(null);
@@ -215,6 +217,7 @@ export function Mails({
         ouverte={conversation}
         bandeaux={
           <>
+            {boite.autresMuettes && <AutresMuettes />}
             {montrees.map((b) => (
               <Bandeaux
                 key={b.slug}
@@ -268,8 +271,8 @@ export function Mails({
           onFiltrer={(de) => setReglage({ boite: duMail.slug, ecran: 'filtre', de })}
           onSuivante={pages.suivante}
           onChange={() => void boite.actualiser()}
-          onInviter={() => visio.inviter({ fil: conversation })}
-          invite={visio.enCours}
+          onInviter={() => inviter.current?.({ fil: conversation })}
+          invite={invite}
         />
       )}
       {ecrite && deLEcrite && (
@@ -328,11 +331,21 @@ export function Mails({
         </Modal>
       )}
       {aide && <Raccourcis touches={raccourcis(possible)} onFermer={() => setAide(false)} />}
-      {visio.fenetre}
-      <div className="mails-annonces">
+      {boite.toutes.map((b) => (
+        <Visio
+          key={b.slug}
+          slug={b.slug}
+          marque={marque(b.slug)}
+          ici={conversation}
+          zone={annonces}
+          poignee={b.slug === boiteDuMail ? inviter : undefined}
+          onFait={() => void actualiser()}
+          onEnCours={setInvite}
+        />
+      ))}
+      <div className="mails-annonces" ref={setAnnonces}>
         <Annonce fait={gestes.fait} onAnnuler={() => void gestes.revenir()} onFini={gestes.fini} />
         <Annonce fait={envois.fait} onAnnuler={envois.revenir} onFini={envois.fini} />
-        {visio.annonces}
       </div>
     </div>
   );

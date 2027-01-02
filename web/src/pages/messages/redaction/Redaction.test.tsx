@@ -152,6 +152,18 @@ describe('Répondre', () => {
       expect(onPassee).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['coupé en route', new Error('coupure')],
+      ['déjà passé', new ApiError('Ce mail n’existe plus.', 404, {})],
+    ])('%s, il dit dans quels brouillons regarder', async (_, erreur) => {
+      vi.mocked(deplacerRedaction).mockReset().mockRejectedValue(erreur);
+      nouveau({ objet: 'Point du mois' }, choix);
+      fireEvent.change(boite(), { target: { value: 'acme' } });
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        'peut-être déjà dans les brouillons de la boîte Acme',
+      );
+    });
+
     it('un texte pas encore gardé ne change pas de boîte', async () => {
       modifier.mockReset().mockRejectedValue(new Error('coupure'));
       vi.mocked(deplacerRedaction).mockReset();

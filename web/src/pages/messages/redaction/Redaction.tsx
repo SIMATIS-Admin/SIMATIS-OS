@@ -173,8 +173,14 @@ function Ecriture({
       refuse.current = false;
       passage.onPassee(passee);
     } catch (e) {
+      const perdue = !(e instanceof ApiError) || e.status === 404;
       if (estAilleurs(e)) gardien.dire('ailleurs');
-      else setRefus(e instanceof ApiError ? e.message : PAS_GARDE);
+      else if (perdue) {
+        const nom = passage.boites.find((b) => b.slug === vers)?.nom ?? '';
+        setRefus(
+          `L’OS n’a pas confirmé. Votre mail est peut-être déjà dans les brouillons de la boîte ${nom} : regardez-y avant de le réécrire.`,
+        );
+      } else setRefus(e.message);
     } finally {
       setPasse(false);
     }

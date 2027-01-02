@@ -51,6 +51,7 @@ const REFUS = {
   signature: [400, 'Cette signature n’existe plus.'],
   ailleurs: [409, 'Ce mail a été modifié sur un autre écran.'],
   liee: [409, 'Ce mail reprend un mail reçu : il part de la boîte qui l’a reçu.'],
+  invitation: [409, 'Cette invitation part de la boîte dont l’agenda a le rendez-vous.'],
   sans_boite: [409, 'Cet espace n’a pas de boîte copiée dans l’OS.'],
 } as const;
 
