@@ -179,8 +179,10 @@ describe("Plan d'action : plan ouvert", () => {
 
   it('un refus du serveur remet l’ancienne valeur et affiche son message', async () => {
     api.modifierElementPlan.mockRejectedValue(new ApiErreur('La fin précède le début'));
-    rendre();
+    const { onTitre } = rendre();
     const ligne = (await screen.findByText('1.1')).closest('tr') as HTMLElement;
+    // Comme pour le titre : saisir avant l'effet qui pose la valeur, c'est la perdre.
+    await waitFor(() => expect(onTitre).toHaveBeenCalled());
     const fin = within(ligne).getByDisplayValue('2027-02-26');
     fireEvent.change(fin, { target: { value: '2026-01-01' } });
     fireEvent.blur(fin);
