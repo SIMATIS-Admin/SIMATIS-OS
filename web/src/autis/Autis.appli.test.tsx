@@ -152,6 +152,57 @@ it('n’ouvre pas le micro pour une demande devenue trop ancienne', async () => 
   await waitFor(() => expect(bouton('Parler').disabled).toBe(false));
   expect(ecoutes).toHaveLength(0);
 });
+it('oublie la demande en attente quand la fenêtre se ferme ou qu’on va ailleurs', async () => {
+  let repondre!: (v: typeof PRET) => void;
+  etat.mockReturnValue(new Promise((r) => (repondre = r)));
+  await ouvrir();
+  ordre({ ordre: 'parler' });
+  ordre({ ordre: 'taire' });
+  await act(() => Promise.resolve(repondre(PRET)));
+  await waitFor(() => expect(bouton('Parler').disabled).toBe(false));
+  expect(ecoutes).toHaveLength(0);
+  ordre({ ordre: 'rubrique', valeur: 'classeur' });
+  etat.mockReturnValue(new Promise((r) => (repondre = r)));
+  ordre({ ordre: 'parler' });
+  ordre({ ordre: 'rubrique', valeur: 'classeur' });
+  ordre({ ordre: 'rubrique', valeur: 'scribe' });
+  await act(() => Promise.resolve(repondre(PRET)));
+  await waitFor(() => expect(bouton('Parler').disabled).toBe(false));
+  expect(ecoutes).toHaveLength(0);
+});
+it('referme la fenêtre ouverte : elle cacherait de quoi arrêter l’écoute', async () => {
+  await ouvrir();
+  fireEvent.click(bouton('Nouveau dossier'));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  ordre({ ordre: 'parler' });
+  await enEcoute();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+it('enregistre le nom en cours de saisie avant de changer de rubrique', async () => {
+  const b = carnet();
+  const renommer = vi.spyOn(b, 'renommer').mockResolvedValue();
+  b.notes.set('n0', {
+    id: 'n0',
+    titre: 'Alpha fictif',
+    texte: 'Texte fictif',
+    revision: 1,
+    creeLe: '2026-12-20T09:30:00.000Z',
+    modifieLe: '2026-12-20T09:30:00.000Z',
+    archive: false,
+    termine: true,
+    morceaux: [],
+    envoi: null,
+  });
+  window.history.replaceState(null, '', `${window.location.search}&rubrique=classeur`);
+  render(<Autis bibliotheque={b} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Renommer Alpha fictif' }));
+  const champ = screen.getByRole('textbox', { name: 'Nom de l’enregistrement' });
+  champ.focus();
+  fireEvent.change(champ, { target: { value: 'Atelier fictif' } });
+  ordre({ ordre: 'parler' });
+  await enEcoute();
+  expect(renommer).toHaveBeenCalledWith('n0', 'Atelier fictif');
+});
 it('n’interrompt ni une prise ni une visio au raccourci, et le dit', async () => {
   await ouvrir();
   fireEvent.click(bouton('Enregistrer'));

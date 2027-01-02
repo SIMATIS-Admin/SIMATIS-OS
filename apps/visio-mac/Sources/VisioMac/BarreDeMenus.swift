@@ -63,8 +63,8 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     func application(_ application: NSApplication, open urls: [URL]) {
         montrerFenetre()
         guard urls.contains(where: { $0.host == "enregistrer" }) else { return }
-        // Le bandeau des visios dit ce qui empêcherait de démarrer. Une note déjà ouverte le reste.
-        if modele.navigation.rubrique != .enregistrements { modele.aller(.enregistrements) }
+        // Le bandeau des visios dit ce qui empêcherait de démarrer.
+        modele.revenirAuxEnregistrements()
         let rdv = URLComponents(url: urls[0], resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "rdv" }?.value
         modele.demarrer(rendezVousId: rdv, titre: rdv == nil ? "Enregistrement libre" : "Rendez-vous")
@@ -95,7 +95,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     }
 
     // Une fenêtre fermée ne laisse pas de micro ouvert derrière elle.
-    func windowWillClose(_ notification: Notification) { modele.pont.envoyer(.taire) }
+    func windowWillClose(_ notification: Notification) { modele.taire() }
 
     private func configurerRaccourci() {
         modele.raccourciRefuse = raccourci?.configurer(modele.raccourciScribe) == false
@@ -111,12 +111,8 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
         bouton?.toolTip = modele.enAttente > 0
             ? "Autis · \(modele.enAttente) morceau(x) en attente d’envoi à l’OS"
             : "Autis · Enregistrer, ou parler au scribe"
-        if modele.scribeActif {
-            bouton?.image = NSImage(systemSymbolName: "text.bubble.fill", accessibilityDescription: "Conversation avec le scribe")
-            bouton?.contentTintColor = nil
-            bouton?.title = " Autis · Scribe"
-            NSApp.dockTile.badgeLabel = nil
-        } else if let secondes = modele.debutCarnet.map({ Date().timeIntervalSince($0) }) ?? modele.chrono?.secondes(Date()) {
+        // L'enregistrement d'abord : une question écrite au scribe ne doit pas cacher qu'il continue.
+        if let secondes = modele.debutCarnet.map({ Date().timeIntervalSince($0) }) ?? modele.chrono?.secondes(Date()) {
             let temps = secondes.dureeAutis
             bouton?.image = modele.enPause
                 ? NSImage(systemSymbolName: "pause.circle.fill", accessibilityDescription: "Enregistrement en pause")
@@ -125,6 +121,11 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             bouton?.title = " " + temps
             // Visible aussi dans le Dock, au cas où l'icône de la barre de menus est cachée par l'encoche.
             NSApp.dockTile.badgeLabel = temps
+        } else if modele.scribeActif {
+            bouton?.image = NSImage(systemSymbolName: "text.bubble.fill", accessibilityDescription: "Conversation avec le scribe")
+            bouton?.contentTintColor = nil
+            bouton?.title = " Autis · Scribe"
+            NSApp.dockTile.badgeLabel = nil
         } else {
             if let image = AutisIdentite.image("autis-icone-macos") {
                 image.size = NSSize(width: 22, height: 22)
@@ -157,7 +158,7 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
         }
         if modele.captureCarnet {
             menu.addItem(withTitle: "Enregistrement en cours · Écran maintenu allumé", action: nil, keyEquivalent: "")
-            ajouter("Revenir à l’enregistrement", #selector(ouvrirEnregistrements))
+            ajouter("Revenir à l’enregistrement", #selector(revenirAuxEnregistrements))
         } else if modele.enregistre {
             menu.addItem(withTitle: "\(modele.enPause ? "En pause" : "En cours") : \(modele.enCours ?? "")", action: nil, keyEquivalent: "")
             ajouter(modele.enPause ? "Reprendre l'enregistrement" : "Mettre en pause", #selector(basculerPause))
@@ -179,12 +180,13 @@ final class BarreDeMenus: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
     @objc private func arreter() { modele.arreter() }
     @objc private func basculerPause() { modele.enPause ? modele.reprendre() : modele.pause() }
     @objc private func ouvrirEnregistrements() { modele.aller(.enregistrements); montrerFenetre() }
+    @objc private func revenirAuxEnregistrements() { modele.revenirAuxEnregistrements(); montrerFenetre() }
     @objc private func ouvrirFenetre() { montrerFenetre() }
     @objc private func voirOS() { NSWorkspace.shared.open(modele.adresseCockpit) }
 
     @objc private func quitter() {
         guard !modele.captureCarnet else {
-            modele.aller(.enregistrements)
+            modele.revenirAuxEnregistrements()
             montrerFenetre()
             let alerte = NSAlert()
             alerte.messageText = "Un enregistrement est en cours."

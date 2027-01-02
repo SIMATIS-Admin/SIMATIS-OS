@@ -24,7 +24,8 @@ struct BandeauVisio: View {
                 if modele.enregistre { enCours } else { auRepos }
             }
             .frame(minHeight: 44)
-            if modele.enregistre { AlerteMicro(jauge: modele.jauge) }
+            // En pause ou pendant le dernier envoi, plus rien n'est capté : le silence est normal.
+            if modele.enregistre, !modele.enPause, !modele.occupe { AlerteMicro(jauge: modele.jauge) }
             if let message = modele.message { alerte(message) }
             if modele.enAttente > 0 {
                 Label(modele.enAttente == 1
@@ -115,22 +116,31 @@ struct BandeauVisio: View {
 
     private var choisi: String { etat.rendezVousChoisi ?? modele.rendezVousActuel?.id ?? "" }
 
-    // Ce que le carnet ne montre pas encore : le reste est dans sa liste, et s'y cherche.
-    private var aVenir: [EnregistrementResume] { modele.enregistrements.filter { !$0.dansLeCarnet } }
+    // Ce que le carnet ne montre pas : le reste est dans sa liste, et s'y cherche.
+    private var aVerifier: [EnregistrementResume] { modele.enregistrements.filter(\.aVerifier) }
+    private var aVenir: [EnregistrementResume] { modele.enregistrements.filter { !$0.dansLeCarnet && !$0.aVerifier } }
 
     @ViewBuilder private var enPreparation: some View {
-        if !aVenir.isEmpty {
+        let verifier = aVerifier, venir = aVenir
+        if !verifier.isEmpty || !venir.isEmpty {
             Button { etat.enPreparation = true } label: {
-                Label(aVenir.count == 1 ? "1 visio en préparation" : "\(aVenir.count) visios en préparation", systemImage: "clock")
+                // Ce qui demande un geste passe devant ce qui arrivera seul.
+                if verifier.isEmpty {
+                    Label(venir.count == 1 ? "1 visio en préparation" : "\(venir.count) visios en préparation", systemImage: "clock")
+                } else {
+                    Label(verifier.count == 1 ? "1 visio à vérifier" : "\(verifier.count) visios à vérifier", systemImage: "exclamationmark.triangle")
+                }
             }
-            .help("Visios pas encore arrivées dans la liste")
+            .help("Visios absentes de la liste")
             .popover(isPresented: $etat.enPreparation, arrowEdge: .bottom) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Visios en préparation").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                        Text("Elles rejoindront vos enregistrements une fois transcrites et relues.")
-                            .font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
-                        ForEach(aVenir) { ligne($0) }
+                        if !verifier.isEmpty {
+                            groupe("Visios à vérifier", "Leur transcription ou leur relecture a échoué : elles n’iront pas seules dans vos enregistrements.", verifier)
+                        }
+                        if !venir.isEmpty {
+                            groupe("Visios en préparation", "Elles rejoindront vos enregistrements une fois transcrites et relues.", venir)
+                        }
                     }
                     .padding(20)
                 }
@@ -141,6 +151,13 @@ struct BandeauVisio: View {
                 .background(AutisIdentite.fond.padding(-80))
             }
         }
+    }
+
+    @ViewBuilder private func groupe(_ titre: String, _ explication: String, _ visios: [EnregistrementResume]) -> some View {
+        Text(titre).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        Text(explication).font(AutisIdentite.detail).foregroundStyle(AutisIdentite.secondaire)
+            .fixedSize(horizontal: false, vertical: true)
+        ForEach(visios) { ligne($0) }
     }
 
     private func ligne(_ e: EnregistrementResume) -> some View {

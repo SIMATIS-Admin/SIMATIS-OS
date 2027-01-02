@@ -61,4 +61,13 @@ import Testing
         let ensuite = d.prendre(debut)
         #expect([sansDemande, aTemps, deuxFois, tropTard, ensuite] == [false, true, false, false, false])
     }
+
+    // Une fenêtre fermée entre-temps ne laisse pas le micro s'ouvrir derrière elle.
+    @Test func oublieLaDemandeAnnulee() {
+        var d = DemandeScribe()
+        d.demander(Date(timeIntervalSince1970: 1_000))
+        d.annuler()
+        let apres = d.prendre(Date(timeIntervalSince1970: 1_001))
+        #expect(!apres)
+    }
 }

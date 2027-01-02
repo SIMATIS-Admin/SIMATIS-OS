@@ -69,6 +69,7 @@ public struct DemandeScribe: Sendable {
     public init() {}
 
     public mutating func demander(_ maintenant: Date) { date = maintenant }
+    public mutating func annuler() { date = nil }
 
     public mutating func prendre(_ maintenant: Date) -> Bool {
         defer { date = nil }

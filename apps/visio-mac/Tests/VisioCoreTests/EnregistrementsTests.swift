@@ -14,6 +14,8 @@ struct EnregistrementsTests {
                      visio("f", "transcrit", relecture: "echec", resume: true),
                      visio("g", "transcrit", relecture: "corrige"), visio("h", "transcrit", relecture: "manuelle")]
         #expect(liste.filter(\.dansLeCarnet).map(\.id) == ["d", "g", "h"])
+        // Celles-là n'arriveront pas d'elles-mêmes : les dire « en préparation » ferait attendre pour rien.
+        #expect(liste.filter(\.aVerifier).map(\.id) == ["c", "f"])
     }
 
     @Test func ditCeQuiManquePlutotQuUnEtatRassurant() {

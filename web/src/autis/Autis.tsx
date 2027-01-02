@@ -302,13 +302,17 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     if (o.ordre === 'visio') {
       if (o.valeur) scribe.arreter();
       setVisio(o.valeur);
-    } else if (o.ordre === 'taire') scribe.arreter();
+    } else if (o.ordre === 'taire') {
+      scribe.arreter();
+      setDemande(null);
+    }
     // Le micro s’ouvre pour une prise : l’appli garde la rubrique où elle commence.
     else if (preparation) prevenirAppli('autisRubrique', rubrique);
-    else if (o.ordre === 'rubrique') changerRubrique(o.valeur);
     else {
-      changerRubrique('scribe');
-      setDemande(Date.now());
+      // Un clic dans l’appli ne retire pas le focus : sans cela, le nom en cours de saisie se perdrait.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      changerRubrique(o.ordre === 'rubrique' ? o.valeur : 'scribe');
+      setDemande(o.ordre === 'parler' ? Date.now() : null);
     }
   };
   useEffect(() => {
@@ -343,6 +347,7 @@ export function Autis({ bibliotheque }: { bibliotheque?: BibliothequeAutis }) {
     setReglages(false);
     setId(null);
     setAnnulation(null);
+    setFenetre(null);
   };
   const allerA = (destination: Lieu) => {
     changerRubrique('classeur');

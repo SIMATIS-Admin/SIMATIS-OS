@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import Foundation
 import UserNotifications
 import VisioCore
@@ -28,11 +27,13 @@ final class Modele: ObservableObject {
             } else {
                 debutCarnet = nil
                 veilleCarnet.relacher()
+                if message == Self.carnetEnregistre { message = nil }
             }
         }
     }
     @Published private(set) var debutCarnet: Date?
     private let veilleCarnet = ResteEveille()
+    private static let carnetEnregistre = "Terminez l’enregistrement en cours dans le carnet avant de démarrer une visio."
     /// Le scribe écoute, cherche ou parle.
     @Published private(set) var scribeActif = false {
         didSet { scribeActif ? veilleScribe.activer() : veilleScribe.relacher() }
@@ -49,7 +50,8 @@ final class Modele: ObservableObject {
     @Published var raccourciRefuse = false
     var surRaccourci: (() -> Void)?
     let pont: PontCarnet
-    private var microDeLaVisio: AnyCancellable?
+    /// Dès le démarrage d'une visio, et jusqu'à la fin de sa capture, le micro lui appartient.
+    private var microVisio = false { didSet { pont.envoyer(.visio(microVisio)) } }
     let os: OsClient
     private let enregistreur: Enregistreur
     private let envois: FileEnvoi
@@ -82,9 +84,6 @@ final class Modele: ObservableObject {
         }
         enregistreur.surMicro = { [weak self] tampon in self?.voix.alimenter(tampon) }
         pont.surMessage = { [weak self] in self?.recevoir($0) }
-        // Dès le démarrage d'une visio, et jusqu'à sa fin complète, le micro lui appartient.
-        microDeLaVisio = $occupe.combineLatest($enCours).map { $0 || $1 != nil }.removeDuplicates()
-            .sink { [weak self] in self?.pont.envoyer(.visio($0)) }
         voix.surCommande = { [weak self] in
             Task { @MainActor in
                 guard let self, self.enregistre else { return }
@@ -151,11 +150,26 @@ final class Modele: ObservableObject {
     }
 
     func aller(_ rubrique: RubriqueAutis) {
+        demandeScribe.annuler()
         navigation.aller(rubrique)
         pont.envoyer(.rubrique(rubrique))
     }
 
-    func ouvrirReglages() { navigation.ouvrirReglagesMac() }
+    /// Montre les enregistrements ; une note déjà ouverte le reste.
+    func revenirAuxEnregistrements() {
+        if navigation.rubrique != .enregistrements { aller(.enregistrements) }
+    }
+
+    /// Le scribe n'écoute ni ne parle derrière une fenêtre fermée ou un écran qui le cache.
+    func taire() {
+        demandeScribe.annuler()
+        pont.envoyer(.taire)
+    }
+
+    func ouvrirReglages() {
+        taire()
+        navigation.ouvrirReglagesMac()
+    }
 
     func ouvrirReglagesCarnet() {
         navigation.ouvrirReglagesCarnet()
@@ -176,7 +190,7 @@ final class Modele: ObservableObject {
             // Une page rechargée revient à son début : elle retrouve la rubrique et l'état du micro.
             if navigation.rubrique == nil, navigation.carnetVisible { navigation.aller(navigation.derniere) }
             pont.envoyer(.rubrique(navigation.derniere))
-            pont.envoyer(.visio(occupe || enregistre))
+            pont.envoyer(.visio(microVisio))
             if demandeScribe.prendre(Date()) { pont.envoyer(.parler) }
         case .rubrique(let valeur): navigation.recu(valeur)
         case .capture(let active): captureCarnet = active
@@ -218,11 +232,12 @@ final class Modele: ObservableObject {
     func demarrer(rendezVousId: String?, titre: String) {
         guard !occupe, !enregistre else { return }
         guard !captureCarnet else {
-            message = "Terminez l’enregistrement en cours dans le carnet avant de démarrer une visio."
+            message = Self.carnetEnregistre
             return
         }
         propositionReunion = false
         occupe = true
+        microVisio = true
         message = nil
         Task {
             do {
@@ -231,6 +246,7 @@ final class Modele: ObservableObject {
                 chrono = Chrono(debut: Date())
                 voix.demarrer()
             } catch {
+                microVisio = false
                 message = (error as? OsErreur)?.message ?? error.localizedDescription
             }
             occupe = false
@@ -243,7 +259,7 @@ final class Modele: ObservableObject {
         occupe = true
         Task {
             voix.arreter()
-            await enregistreur.arreter()
+            await enregistreur.arreter { microVisio = false }
             await envoyerLeReste()
             enCours = nil
             chrono = nil
